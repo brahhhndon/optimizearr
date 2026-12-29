@@ -4105,8 +4105,8 @@ EXPLAIN_UNSCORED = ("{app} scores a name only for a title that is in the library
                     "have to see its real score.")
 
 
-EXPLAIN_FILE_ONLY = ("By quality, score, whether the title is monitored and what a pack holds. Size can add or take points, so it can make "
-                     "an upgrade or stop one: the answer says when it could. Size limits, language, delays, release profiles, the "
+EXPLAIN_FILE_ONLY = ("By quality, score, propers, whether the title is monitored and what a pack holds. Size can add or take points, so it "
+                     "can make an upgrade or stop one: the answer says when it could. Size limits, language, delays, release profiles, the "
                      "queue and the blocklist aren't checked and can still stop it.")
 
 

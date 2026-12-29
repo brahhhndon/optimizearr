@@ -315,7 +315,14 @@ class ReleaseOverFile(unittest.TestCase):
         self.assertEqual(self.ask(side(7, 4000), side(7, 10, version=2), "preferAndUpgrade"), (False, "proper"))
         self.assertEqual(self.ask(side(7, 4000), side(7, 10, version=2)), (True, "score"))
         self.assertEqual(self.ask(side(7, 0, real=1), side(7, 10, version=3), "preferAndUpgrade"), (True, "proper"))
-        self.assertEqual(self.ask(new, side(7, 10), "doNotUpgrade"), (False, "propers off"))
+        self.assertEqual(self.ask(new, side(7, 10), "doNotUpgrade"), (True, "propers off"))         # a search takes it
+        self.assertEqual(self.ask(dict(new, repack=True), side(7, 10), "doNotUpgrade"), (False, "repack off"))
+        # 1.3.0 (C5-5): a new version of an anime episode only from the very same group
+        for mine, theirs, want in (("NOVA", "NOVA", (True, "proper")), ("NOVA", "nova", (False, "anime")), ("", "", (False, "anime")),
+                                   ("NOVA", "ORBIT", (False, "anime"))):
+            got = self.ask(dict(side(7, 9000, version=2, group=mine), anime=True), side(7, 10, group=theirs), "preferAndUpgrade")
+            self.assertEqual(got, want, (mine, theirs))
+        self.assertEqual(self.ask(dict(side(7, 4000, version=2, group="X"), anime=True), side(7, 10)), (True, "score"))
         # another quality of the same group isn't "the same release again": the setting doesn't stop it
         self.assertEqual(self.ask(side(3, 0, version=2), side(15, 10), "doNotUpgrade"), (True, "proper"))
         # seen on a real Radarr 7.1.2: a repack counts only from the file's own group
@@ -348,7 +355,8 @@ class YourFile(unittest.TestCase):
         live = {"movie": {"id": 7, "qualityProfileId": 1, "hasFile": has}, "customFormatScore": score,
                 "parsedMovieInfo": {"quality": self.quality(q, version)}}
         if files is None:
-            files = [{"id": 70, "quality": self.quality(fq), "customFormatScore": fscore}] if fq else []
+            files = [{"id": 70, "quality": self.quality(fq), "customFormatScore": fscore,
+                      "dateAdded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}] if fq else []
         cli, self.log = self.cli({"/qualityprofile": [dict(ReleaseOverFile.PROF, **(prof or {}))], "/moviefile": files,
                                   "/config/mediamanagement": mm})
         return T.explain_file(cli, "radarr", live)
@@ -399,7 +407,8 @@ class YourFile(unittest.TestCase):
         self.assertNotIn("is set not to", got["words"])
         got = self.movie(7, 0, 7, 4000, version=2, mm={"downloadPropersAndRepacks": "doNotUpgrade"})
         self.assertEqual((got["upgrade"], got["words"]), (
-            False, "This is a newer proper or repack of what you have, but Radarr is set not to upgrade to those by itself."))
+            False, "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores. Radarr is set "
+                   "not to upgrade to propers by itself, but a search can still take it."))
         self.assertIn("This is a repack from A, your file is from an unknown group: Radarr takes a repack only from the same group.",
                       T._explain_file_words("Radarr", {}, side(7, 1), side(7, 1, group=""), False, "repack"))
         got = self.movie(7, 0, 7, 4000, version=2, mm=RuntimeError("500"))
@@ -534,6 +543,51 @@ class WhatStopsIt(unittest.TestCase):
         self.assertEqual([p for p in self.log if p.startswith("/episode?")], ["/episode?seriesId=9&seasonNumber=1"])
         third = [dict(two["episodes"][1], id=300, episodeNumber=3), dict(two["episodes"][1], id=301, episodeNumber=4, episodeFileId=99)]
         self.assertIn("also holds S01E03, so", self.ask("sonarr", two, held=two["episodes"] + third)["words"])
+
+    def test_a_proper_by_itself_and_in_a_search(self):
+        def added(days):
+            return {"dateAdded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400 - 60))}
+        on, off = {"downloadPropersAndRepacks": "preferAndUpgrade"}, {"downloadPropersAndRepacks": "doNotUpgrade"}
+        fix = {"quality": self.quality(version=2)}
+        for app, live in (("radarr", self.movie(0, fix)), ("sonarr", self.show(1, 0, fix))):
+            for days, up in ((0, True), (6, True), (7, None), (8, False), (30, False)):
+                got = self.ask(app, live, mm=on, file=added(days))
+                self.assertIs(got["upgrade"], up, (app, days))
+                self.assertEqual(f"only for a file added in the last 7 days (yours: {days} days ago). A search can still take it."
+                                 in got["words"], up is not True)
+            for file in ({}, {"dateAdded": "x"}):
+                got = self.ask(app, live, mm=on, file=file)
+                self.assertIsNone(got["upgrade"])
+                self.assertIn("it didn't say when yours was. A search can", got["words"])
+            got = self.ask(app, live, mm=off, file=added(0))
+            self.assertEqual((got["upgrade"], got["stops"]), (False, ["propers off"]))
+            self.assertTrue(got["words"].endswith("not to upgrade to propers by itself, but a search can still take it."))
+            # by its score it is no proper to the app: neither the setting nor the age counts
+            self.assertIs(self.ask(app, dict(live, customFormatScore=4860), mm={"downloadPropersAndRepacks": "doNotPrefer"}, file=added(30))[
+                "upgrade"], True)
+        # a repack: refused in a search too
+        got = self.ask("radarr", self.movie(0, {"quality": self.quality(version=2, isRepack=True), "releaseGroup": "A"}), mm=off, file={
+            "releaseGroup": "A", **added(0)})
+        self.assertEqual((got["upgrade"], got["why"]), (False, "repack off"))
+        self.assertNotIn("can still take it", got["words"])
+        # one episode of two is no proper and no upgrade: no search takes it, so none is promised
+        two = self.show(2, 0, fix)
+        rows = [{"id": 70, "quality": self.quality(), "customFormatScore": 9, "dateAdded": added(30)["dateAdded"]},
+                {"id": 71, "quality": self.quality(version=3), "customFormatScore": 9}]
+        cli = type("Cli", (), {"get": staticmethod(lambda p: {"/qualityprofile": [ReleaseOverFile.PROF], "/config/mediamanagement": on}.get(
+            p, rows)), "version": "4.0.20"})()
+        got = T.explain_file(cli, "sonarr", two)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Counts as an upgrade for only 1 of its 2 episodes, so Sonarr refuses it."))
+
+    def test_a_new_version_of_an_anime_episode(self):
+        on = {"downloadPropersAndRepacks": "preferAndUpgrade"}
+        fix = {"quality": self.quality(version=2), "releaseGroup": "NOVA"}
+        file = {"releaseGroup": "ORBIT", "dateAdded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        got = self.ask("sonarr", self.show(1, 900, fix, seriesType="anime"), mm=on, file=file)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "This is a newer version from NOVA, your file is from ORBIT: for an anime "
+                                                                 "series Sonarr takes one only from the same group."))
+        self.assertIs(self.ask("sonarr", self.show(1, 900, fix), mm=on, file=file)["upgrade"], True)
+        self.assertIs(self.ask("sonarr", self.show(1, 900, fix, seriesType="anime"), mm=on, file=dict(file, releaseGroup="NOVA"))["upgrade"], True)
 
     def test_a_season_that_has_not_all_aired(self):
         def day(hours):

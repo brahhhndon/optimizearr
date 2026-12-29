@@ -2808,10 +2808,15 @@ def release_over_file(prof, new, old, propers):
     if fixed and not how:
         return None, "propers"
     if how and how != "doNotPrefer":           # a newer proper or repack of the very same quality
-        if how == "doNotUpgrade":
-            return False, "propers off"
-        return (False, "repack") if new["repack"] and (
-            not new["group"] or new["group"].lower() != old["group"].lower()) else (True, "proper")
+        # every search lets a plain proper through; what the app does by itself (its setting, the file's age) is explain_stops'
+        if new["repack"]:
+            if how == "doNotUpgrade":
+                return False, "repack off"
+            if not new["group"] or new["group"].lower() != old["group"].lower():
+                return False, "repack"
+        if new.get("anime") and (not new["group"] or new["group"] != old["group"]):
+            return False, "anime"                        # AnimeVersionUpgradeSpecification (Sonarr, a series of the type Anime)
+        return True, "propers off" if how == "doNotUpgrade" else "proper"
     if prof.get("upgradeAllowed") is False:
         return False, "off"
     under = place[old["quality"]] < cut
@@ -2987,12 +2992,15 @@ def _explain_file_words(who, prof, new, old, up, why):
     if why == "quality":
         so = "counts as" if up else "isn't"
         return f"Your file is {oq}, this is {nq}: it {so} an upgrade. The better quality counts first, whatever the scores."
-    if why == "proper":
+    if why in ("proper", "propers off"):
         if not up:
             return "Your file is the newer proper or repack: this isn't an upgrade."
         return "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores."
-    if why == "propers off":
-        return f"This is a newer proper or repack of what you have, but {who} is set not to upgrade to those by itself."
+    if why == "repack off":
+        return f"This is a newer repack of what you have, but {who} is set not to upgrade to those, in a search neither."
+    if why == "anime":
+        return (f"This is a newer version from {new['group'] or 'an unknown group'}, your file is from {old['group'] or 'an unknown group'}: "
+                "for an anime series Sonarr takes one only from the same group.")
     if why == "repack":
         return (f"This is a repack from {new['group'] or 'an unknown group'}, your file is from {old['group'] or 'an unknown group'}: "
                 f"{who} takes a repack only from the same group.")
@@ -3006,10 +3014,11 @@ def _explain_file_words(who, prof, new, old, up, why):
     return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
 
 
-def explain_stops(cli, app, live):
+def explain_stops(cli, app, live, propers=()):
     """1.3.0 (C5): what keeps the app from taking a release that its quality and score would let in, by what was read
     already -> [(kind, why, a sentence)]. kind: "no" (the app refuses it, whatever the scores), "self" (not by itself) or
-    "maybe" (that hangs on something not read here)"""
+    "maybe" (that hangs on something not read here). propers: for each file that a newer proper of the same quality would
+    replace (why, when the file was added)"""
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
     eps = [e for e in live.get("episodes") or [] if isinstance(e, dict)] if app == "sonarr" else []
@@ -3029,6 +3038,20 @@ def explain_stops(cli, app, live):
         what = (f"This {'movie' if app == 'radarr' else 'series'} isn't" if it.get("monitored") is False else
                 "This episode isn't" if len(eps) == 1 else f"{off} of its {len(eps)} episodes {'is not' if off == 1 else 'are not'}")
         out.append(("self", "monitored", f"{what} monitored, so {who} won't take it by itself."))
+    # ProperSpecification: a search takes a plain proper; from the indexers' new releases it needs the setting and a file no older than 7 days
+    if any(why == "propers off" for why, _at in propers):
+        out.append(("self", "propers off", f"{who} is set not to upgrade to propers by itself, but a search can still take it."))
+    elif propers:
+        try:
+            days = int((time.time() - min(datetime.datetime.fromisoformat(at).timestamp() for _why, at in propers)) // 86400)
+        except (TypeError, ValueError):
+            days = None
+        if days is None:
+            out.append(("maybe", "old file?", f"{who} takes a proper by itself only for a file added in the last 7 days, and it didn't say "
+                        "when yours was. A search can still take it."))
+        elif days >= 7:                                  # the app counts from its own midnight: on the eighth day it can go either way
+            out.append(("self" if days > 7 else "maybe", "old file", f"{who} takes a proper by itself only for a file added in the last 7 "
+                        f"days (yours: {days} days ago). A search can still take it."))
     return out
 
 
@@ -3095,6 +3118,7 @@ def explain_file(cli, app, live, title=""):
     if prof is None:
         return cant(f"{who} didn't give the title's quality profile.")
     new = _explain_side(info.get("quality"), live.get("customFormatScore"), info.get("releaseGroup"))
+    new["anime"] = app == "sonarr" and str(it.get("seriesType") or "").lower() == "anime"
     if app == "radarr":
         eps, path = [None], f"/moviefile?movieId={it.get('id')}"
     else:
@@ -3137,7 +3161,7 @@ def explain_file(cli, app, live, title=""):
     def done(up, why, words):
         """the answer by quality and score, and what stops the app all the same (explain_stops): said only for a yes or
         an open answer"""
-        stops = explain_stops(cli, app, live) if up is not False else []
+        stops = explain_stops(cli, app, live, fixes) if up is not False else []
         if up and app == "sonarr" and not info.get("fullSeason") and not any(k == "no" for k, _y, _w in stops):
             more = explain_other_episodes(cli, live)     # the one read more, only when the answer would be yes
             if more:
@@ -3155,14 +3179,16 @@ def explain_file(cli, app, live, title=""):
             up = False
         return dict(out, upgrade=up and None, why=why, words=" ".join([words, *(w for _k, _y, w in stops)]),
                     stops=[y for _k, y, _w in stops])
-    rows = []
+    rows, fixes = [], []
     for i in eps:
         f = files.get(i)
         old = _explain_side(f.get("quality"), f.get("customFormatScore"), f.get("releaseGroup")) if f else None
         # a file Sonarr names but didn't give: nothing is known of it, and that isn't "no file"
         rows.append((old, *(answer(old) if f or not i else (new, None, "file"))))
+        if rows[-1][2] and rows[-1][3] in ("proper", "propers off") and old["quality"] == new["quality"]:
+            fixes.append((rows[-1][3], f.get("dateAdded")))
     # what the app refuses for the whole release, whatever its other episodes: said once
-    whole = ("release", "not allowed", "minimum", "propers off", "repack", "formats")
+    whole = ("release", "not allowed", "minimum", "repack off", "repack", "anime", "formats")
     old, new, up, why = next((r for r in rows if r[3] in whole), rows[0])
     if len(rows) == 1 or why in whole:
         return done(up, why, _explain_file_words(who, prof, new, old, up, why))
@@ -3193,7 +3219,7 @@ def explain_file(cli, app, live, title=""):
 # explain_stops' plain refusals: no Apply of this tool changes them
 EXPLAIN_REFUSED = ("several seasons", "part of an episode", "not aired", "more episodes")
 # explain_file's answers that hang on no score: quality, a proper or repack, or no file to compare with
-EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack")
+EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack off", "repack", "anime")
 
 
 def explain_waits(b, R, prof, why):
