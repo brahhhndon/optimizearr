@@ -87,7 +87,7 @@ class RelabelFilesArrtool(RV.Base):
     def test_a_file_gone_since_the_dry_run_is_counted_and_the_rest_go_on(self):
         orig = T.write_label
 
-        def write(cli, app, journal, n, f, new, old):
+        def write(cli, app, journal, n, f, new, old, _it=None):
             if f["id"] == 12:                   # upgraded since the confirm page: the arr answers 404 for this id
                 self.radarr.files = [x for x in self.radarr.files if x["id"] != 12]
             return orig(cli, app, journal, n, f, new, old)
@@ -158,7 +158,7 @@ class RelabelFilesArrtool(RV.Base):
     def test_a_file_changed_since_is_left_alone(self):
         orig = T.write_label
 
-        def changed(cli, app, journal, n, f, new, old):
+        def changed(cli, app, journal, n, f, new, old, _it=None):
             next(x for x in self.radarr.files if x["id"] == f["id"])["releaseGroup"] = "SomeoneElse"
             return orig(cli, app, journal, n, f, new, old)
         with mock.patch.object(T, "write_label", changed):

@@ -870,14 +870,53 @@ def iter_files(cli, app, items):
                 yield it, f
 
 
-def write_label(cli, app, journal, n, f, new, expect_old):
+def journal_who(app, it, f):
+    """1.3.0 (C14-2): what a label's journal row says of its title, for the Undo: the tmdb or tvdb id, the title and the file's name"""
+    k = "tmdb" if app == "radarr" else "tvdb"
+    ext, name = (it or {}).get(k + "Id"), os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200]
+    return {**({k: ext} if _plain_int(ext) and ext > 0 else {}), **({"file_name": name} if name else {}),
+            **({"title": _replabel_title(app, it, f)} if (it or {}).get("title") else {})}
+
+
+def undo_other_title(cli, app, r, f, cache):
+    """1.3.0 (C14-2, 171a): why the file under this number now isn't the one the journal's row r changed, or "". After an app was
+    rebuilt its numbers are other titles'. A file added after the change is another file; else the title's tmdb or tvdb id
+    decides, or its name in a journal from before 1.3.0, and a season has to be the same one"""
+    was, k = str(r.get("title") or "").strip(), "tmdb" if app == "radarr" else "tvdb"
+    try:
+        at = datetime.datetime.fromisoformat(str(r.get("at") or "")).timestamp()
+    except ValueError:
+        at = None
+    added = _iso_ts(f.get("dateAdded"))
+    if at and added and added > at + 600:
+        return "that number is a file added after this change"
+    if not _plain_int(r.get(k)) and not was.strip("?"):
+        return ""                                            # an old row that names no title: only the date can tell
+    it = _replabel_item(cli, app, f, cache)
+    if not it.get("title"):
+        return "its title couldn't be read, so whether it is the same one isn't known"
+    now_is, sn = _replabel_title(app, it, f), re.search(r" S(\d{2,4})\Z", was)
+    words = lambda t: re.findall(r"[^\W_]+", t.lower())  # noqa: E731
+    # the upgrade search's own fixes named the file, not the title: "Title (2007) [...", "Title - S01E02 ..."
+    head = words(str(it["title"]))
+    same = it.get(k + "Id") == r[k] if _plain_int(r.get(k)) else _same_row_title(str(it["title"]).strip(), was, "") or (
+        words(was)[:len(head)] == head and re.match(rf"({it.get('year')}|s\d+e\d+)\Z", "".join(words(was)[len(head):][:1])) is not None)
+    if not same or app == "sonarr" and sn and int(sn.group(1)) != f.get("seasonNumber"):
+        return f"that number is {now_is} now"
+    return ""
+
+
+OTHER_TITLE_WORDS = "left alone (their number is another title's or file's now, or that couldn't be read)"
+
+
+def write_label(cli, app, journal, n, f, new, expect_old, it=None):
     ep = "/episodefile" if app == "sonarr" else "/moviefile"
     full = cli.get(f"{ep}/{f['id']}")
     if (full.get("releaseGroup") or "") != expect_old:
         return False
     full["releaseGroup"] = new
     journaled_write(cli, journal, n, "PUT", f"{ep}/{f['id']}", full, {"releaseGroup": new},
-                    {"releaseGroup": expect_old})
+                    {"releaseGroup": expect_old}, **journal_who(app, it, full))
     return True
 
 
@@ -944,7 +983,7 @@ def cmd_relabel_lo(model, args):
                     continue
                 hits[it["title"]] += 1
                 if args.apply:
-                    write_label(cli, app, journal, n, f, "LEGACY264LO", "LEGACY264")
+                    write_label(cli, app, journal, n, f, "LEGACY264LO", "LEGACY264", it)
             elif lo_large_candidate(model, app, f, h):
                 # past the cap a candidate is counted without asking the arr how it scores (no read per file): the
                 # count is an upper bound, and the next run checks each one
@@ -957,7 +996,7 @@ def cmd_relabel_lo(model, args):
                     continue
                 big[it["title"]] += 1
                 if args.apply:
-                    write_label(cli, app, journal, n, f, "LEGACY264LO", g)
+                    write_label(cli, app, journal, n, f, "LEGACY264LO", g, it)
         total += sum(hits.values()) + sum(big.values())
         print(f"  {n}: {sum(hits.values())} legacy x264 files under {model.d['lo_gbh']} GB/h in {len(hits)} titles "
               f"{'relabeled' if args.apply else '(dry run)'}")
@@ -1012,7 +1051,7 @@ def cmd_relabel_hq(model, args):
         rows = hq_candidates(model, n, cli, app)
         done = 0
         for it, f, g, gbh in rows:
-            if args.apply and write_label(cli, app, journal, n, f, "LEGACY264HQ", g):
+            if args.apply and write_label(cli, app, journal, n, f, "LEGACY264HQ", g, it):
                 done += 1
         groups = collections.Counter(g or "(none)" for _, _, g, _ in rows)
         print(f"  {n}: {len(rows)} x264 files at or above {model.d['hq_gbh']} GB/h "
@@ -1116,7 +1155,7 @@ def cmd_relabel_groups(model, args):
                 continue
             files = [(it, f) for it, f in iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series"))
                      if (f.get("releaseGroup") or "") == old]
-            done = sum(1 for it, f in files if args.apply and write_label(cli, app, journal, n, f, new, old))
+            done = sum(1 for it, f in files if args.apply and write_label(cli, app, journal, n, f, new, old, it))
             print(f"  {n}: {len(files)} file(s) with group '{old}' -> '{new}' "
                   f"{'relabeled ' + str(done) if args.apply else '(dry run)'}; no format's match changes")
     print(f"journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
@@ -1188,7 +1227,7 @@ def cmd_relabel_files(model, args):
         name = os.path.basename(f.get("relativePath") or f.get("path") or "")
         if args.apply:
             try:
-                wrote = write_label(cli, app, journal, n, f, found, f.get("releaseGroup") or "")
+                wrote = write_label(cli, app, journal, n, f, found, f.get("releaseGroup") or "", it)
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 if "HTTP 404" in str(e):        # deleted or replaced (an upgrade gives a new id) since the dry run
                     missing += 1
@@ -1286,7 +1325,7 @@ def repair_recent_imports(model, clients, since, apply, journal, log=print):
         tier_names = rank_formats(b, b.build())
         recs = history_since(cli, since, ["downloadFolderImported"])
         todo = collections.defaultdict(set)           # item id -> file ids to rename
-        seen = set()
+        seen, its = set(), {}
         ep_path = "/episodefile" if app == "sonarr" else "/moviefile"
         for r in sorted(recs, key=lambda x: x.get("date") or "", reverse=True):
             if r.get("eventType") not in ("downloadFolderImported", 3):
@@ -1322,7 +1361,7 @@ def repair_recent_imports(model, clients, since, apply, journal, log=print):
                     continue
                 found += 1
                 log(f"  {n}: '{base[:70]}' -> group {g} + rename")
-                if apply and write_label(cli, app, journal, n, f, g, ""):
+                if apply and write_label(cli, app, journal, n, f, g, "", _replabel_item(cli, app, f, its)):
                     todo[item].add(fid)
             elif tier_names and file_misscored(model, tier_names, f)[0] and \
                     not re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", base, re.I):
@@ -1595,7 +1634,7 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
     its edit is accepted. An edit the arr refuses stops the run (the caller still renames what was set). -> files set"""
     path, key = QUALITY_EDITOR[app]
     ep = "/episodefile" if app == "sonarr" else "/moviefile"
-    done = 0
+    done, its = 0, {}
     for r in rows:
         q = quals.get(r["to"])
         if not q:
@@ -1603,6 +1642,7 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
             continue
         try:
             f = cli.get(f"{ep}/{r['file']}") or {}
+            it = _replabel_item(cli, app, f, its)            # for the journal: who it was (its Undo asks)
         except (RuntimeError, *NO_ANSWER_ERRORS) as e:
             if "HTTP 404" not in str(e):
                 log(f"  {n}: {r['name'][:70]}: {read_stopped(e, REPAIR_READ)}; stopped here")
@@ -1619,7 +1659,8 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
         body = {key: [f["id"]], "quality": new}
         try:
             journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"],
-                            title=str(r.get("title") or "").strip("?")[:200])
+                            **{"title": str(r.get("title") or "").strip("?")[:200],
+                               **journal_who(app, it, f)})
         except (RuntimeError, *NO_ANSWER_ERRORS) as e:
             log(f"  {n}: {r['name'][:70]}: {change_stopped(e, REPAIR_CHANGE)}; stopped here")
             break
@@ -1793,7 +1834,7 @@ def repair_quality_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"quality-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
-    k, changed, gone, ronly, over = 0, 0, 0, 0, 0
+    k, changed, gone, ronly, over, other, its = 0, 0, 0, 0, 0, 0, collections.defaultdict(dict)
     todo = collections.defaultdict(lambda: collections.defaultdict(set))
     seen = set()                # a file the journal holds twice (a daily sweep journal) is looked at once: its last row
     for r in reversed(rows):
@@ -1821,6 +1862,11 @@ def repair_quality_undo(model, args):
             continue
         if ((f.get("quality") or {}).get("quality") or {}).get("id") != (new.get("quality") or {}).get("id"):
             changed += 1                     # changed since (an upgrade, or by hand): it stays
+            continue
+        why = undo_other_title(cli, app, r, f, its[n])
+        if why:
+            other += 1
+            print(f"  {n}: {r.get('title') or f'file {fid}'}: left alone: {why}")
             continue
         ok, why = quality_repair_writable(model, n)
         if ok and getattr(args, "page", False) and k >= REMUX_LABEL_MAX:
@@ -1857,6 +1903,7 @@ def repair_quality_undo(model, args):
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REMUX_LABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
           + (f"; {gone} no longer exist" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
     return 0
@@ -1924,17 +1971,7 @@ def _reslabel_title(cli, app, f, cache):
     item = f.get("movieId") if app == "radarr" else f.get("seriesId")
     if not isinstance(item, int) or isinstance(item, bool) or item <= 0:
         return "?", None
-    if item not in cache:
-        try:
-            it = cli.get(f"/movie/{item}" if app == "radarr" else f"/series/{item}") or {}
-        except RuntimeError:
-            it = {}
-        cache[item] = str(it.get("title") or "?") + (f" ({it['year']})" if it.get("year") else "")
-    t = cache[item]
-    sn = f.get("seasonNumber")
-    if app == "sonarr" and isinstance(sn, int) and not isinstance(sn, bool):
-        t += f" S{sn:02d}"
-    return t[:200], item
+    return _replabel_title(app, _replabel_item(cli, app, f, cache), f), item
 
 
 def _reslabel_read(cli, app, fid):
@@ -2066,7 +2103,7 @@ def cmd_fix_resolution_label(model, args):
                 "revision"]}}
             try:
                 journaled_write(cli, journal, n, "PUT", path, body, body, _reslabel_quality(f.get("quality")),
-                                file=f["id"], title=r["title"], kind=RESLABEL_KIND)
+                                file=f["id"], **{"title": r["title"], **journal_who(app, titles.get(r["item"]), f)}, kind=RESLABEL_KIND)
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 stopped = change_stopped(e)
                 r["result"] = "error"
@@ -2122,7 +2159,7 @@ def reslabel_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"res-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
-    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
     for r in reversed(rows):                 # a file the journal holds twice is looked at once: its last row
         n = r["instance"]
         if n not in clients:
@@ -2146,6 +2183,11 @@ def reslabel_undo(model, args):
         if ((f.get("quality") or {}).get("quality") or {}).get("id") != new.get("id"):
             changed += 1                     # upgraded or changed by hand since: it stays
             continue
+        why = undo_other_title(cli, app, r, f, its[n])
+        if why:
+            other += 1
+            print(f"  {n}: {r.get('title') or f'file {fid}'}: left alone: {why}")
+            continue
         ok, why = quality_repair_writable(model, n)
         if ok and k >= RESLABEL_MAX:
             over += 1                        # past this run's cap: left for the next run
@@ -2167,6 +2209,7 @@ def reslabel_undo(model, args):
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
           + (f"; {over} more than this run's cap of {RESLABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
           + (f"; {gone} no longer exist" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
     return 0
@@ -2563,7 +2606,7 @@ def cmd_relabel_replace(model, args):
             f["releaseGroup"] = label
             try:
                 journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
-                                {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REPLABEL_KIND,
+                                {"releaseGroup": r["from"]}, file=r["file"], **{"title": r["title"], **journal_who(app, it, f)}, kind=REPLABEL_KIND,
                                 reason=r["reason"])
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 stopped = change_stopped(e)
@@ -2631,7 +2674,7 @@ def replabel_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"replace-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
-    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
     for r in reversed(rows):                 # a file the journal holds twice is looked at once: its last row
         n, path = r["instance"], r["path"]
         if n not in clients or (n, path) in seen:
@@ -2649,6 +2692,11 @@ def replabel_undo(model, args):
             continue
         if (f.get("releaseGroup") or "").strip() != label:
             changed += 1
+            continue
+        why = undo_other_title(cli, app, r, f, its[n])
+        if why:
+            other += 1
+            print(f"  {n}: {r.get('title') or path}: left alone: {why}")
             continue
         old = r["old"]["releaseGroup"]
         if model.protected(n):
@@ -2671,6 +2719,7 @@ def replabel_undo(model, args):
           + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
           + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
     return 0
@@ -3020,7 +3069,7 @@ def cmd_relabel_real(model, args):
             f["releaseGroup"] = label
             try:
                 journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
-                                {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REALLOW_KIND,
+                                {"releaseGroup": r["from"]}, file=r["file"], **{"title": r["title"], **journal_who(app, it, f)}, kind=REALLOW_KIND,
                                 reason=r["reason"])
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 stopped = change_stopped(e)
@@ -3088,7 +3137,7 @@ def realow_undo(model, args):
     clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
     journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) \
         if args.apply else None
-    k, changed, gone, ronly, over, seen = 0, 0, 0, 0, 0, set()
+    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
     for r in reversed(rows):
         n, path = r["instance"], r["path"]
         if n not in clients or (n, path) in seen:
@@ -3106,6 +3155,11 @@ def realow_undo(model, args):
             continue
         if (f.get("releaseGroup") or "").strip() != label:
             changed += 1
+            continue
+        why = undo_other_title(cli, app, r, f, its[n])
+        if why:
+            other += 1
+            print(f"  {n}: {r.get('title') or path}: left alone: {why}")
             continue
         old = r["old"]["releaseGroup"]
         if model.protected(n):
@@ -3128,6 +3182,7 @@ def realow_undo(model, args):
           + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REALLOW_UNDO_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
           + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
           + (f"; journal: {journal.path}" if journal else ""))
     return 0
@@ -3149,7 +3204,7 @@ def cmd_label_imports(model, args):
             if tag:
                 cnt[tag] += 1
                 if args.apply:
-                    write_label(cli, app, journal, n, f, tag, f.get("releaseGroup") or "")
+                    write_label(cli, app, journal, n, f, tag, f.get("releaseGroup") or "", it)
         print(f"  {n}: {dict(cnt)} {'labeled' if args.apply else '(dry run)'}")
     return 0
 
@@ -3206,11 +3261,11 @@ def cmd_label_fragments(model, args):
                     and not _SCENE_TOKENS.search(os.path.basename(f.get("relativePath") or "").rsplit(".", 1)[0])
                 if fragment_of_title(g, titles.get(f["id"], [])) or old_rule:
                     new = ("LEGACY265" if c == "x265" else "LEGACY264") if tiered else ""
-                    hits.append((sr["title"], f, g, new))
-        done = sum(1 for _, f, g, new in hits if args.apply and write_label(cli, app, journal, n, f, new, g))
+                    hits.append((sr, f, g, new))
+        done = sum(1 for sr, f, g, new in hits if args.apply and write_label(cli, app, journal, n, f, new, g, sr))
         print(f"  {n}: {len(hits)} title-fragment group(s) {'fixed ' + str(done) if args.apply else '(dry run)'}")
-        for title, f, g, new in hits[:10]:
-            print(f"     {title[:30]:30} S{int(f.get('seasonNumber') or 0):02d}  '{g}' -> '{new or '(none)'}'")
+        for sr, f, g, new in hits[:10]:
+            print(f"     {sr['title'][:30]:30} S{int(f.get('seasonNumber') or 0):02d}  '{g}' -> '{new or '(none)'}'")
         if args.apply and done:
             print("     rename those titles again to clean the names: rename-apply --pilot \"<title>\" --apply")
     print(f"journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
@@ -3238,7 +3293,7 @@ def cmd_undo_labels(model, args):
         jdir = state_path(model, f"undo-labels-{now():%Y%m%d-%H%M%S}")
         os.makedirs(jdir, exist_ok=True)
         journal = Journal(os.path.join(jdir, "journal.jsonl"))
-    k, changed, gone = 0, 0, 0
+    k, changed, gone, other, its = 0, 0, 0, 0, collections.defaultdict(dict)
     for r in reversed(rows):
         cli, app, ver = clients[r["instance"]]
         path = r["path"]
@@ -3259,6 +3314,11 @@ def cmd_undo_labels(model, args):
         if any(not same(full.get(key), (r.get("body") or {}).get(key)) for key in r["old"]):
             changed += 1
             continue
+        why = undo_other_title(cli, app, r, full, its[r["instance"]]) if re.match(r"^/(movie|episode)file/", path) else ""
+        if why:
+            other += 1
+            print(f"  {r['instance']}: {r.get('title') or path}: left alone: {why}")
+            continue
         now_vals = {key: full.get(key) for key in r["old"]}
         for key, val in r["old"].items():
             full[key] = val
@@ -3267,6 +3327,7 @@ def cmd_undo_labels(model, args):
             journaled_write(cli, journal, r["instance"], "PUT", path, full, dict(r["old"]), now_vals)
     print(f"{k} record(s) {'restored' if args.apply else 'would be restored (add --apply)'}"
           + (f"; {changed} left alone (changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
           + (f"; {gone} no longer exist" if gone else ""))
     return 0
 

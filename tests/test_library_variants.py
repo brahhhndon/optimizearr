@@ -1,6 +1,7 @@
 """Rename-only 4K libraries, the Disney ladder (every decent x265 above every x264), the high-
 bitrate x264 label (relabel-hq) and score_profiles. Run from the tool folder:  python3 -m unittest discover -s tests -v"""
 import copy, json, os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -217,6 +218,11 @@ class HighBitrateX264(RV.Base):
             rows = [json.loads(x) for x in fh if x.strip()]
         self.assertTrue(any(r.get("old") == {"releaseGroup": "RANDOLONG"} and r["path"] == "/moviefile/130"
                             for r in rows))
+        mv = next(m for m in self.radarr.items if m["id"] == 30)                      # 1.3.0 (C14-2): another title's number now
+        with mock.patch.dict(mv, title="Another Movie", tmdbId=999):
+            rc, out = self.run_cmd(T.cmd_undo_labels, journal=js[-1], apply=True)
+        self.assertIn("left alone: that number is Another Movie", out)
+        self.assertEqual(next(f for f in self.radarr.files if f["id"] == 130)["releaseGroup"], "LEGACY264LO")
         rc, out = self.run_cmd(T.cmd_undo_labels, journal=js[-1], apply=True)
         self.assertEqual(next(f for f in self.radarr.files if f["id"] == 130)["releaseGroup"], "RANDOLONG")
 
