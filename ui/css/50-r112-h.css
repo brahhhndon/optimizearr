@@ -19,7 +19,12 @@ td.act.fx .acts:has(>span.rmenu:last-child)>:nth-last-child(3){order:-1}}
 /** R10-5: Status' rows (Broken now, Problems) start their buttons at the top of the row, in one column of a fixed
     width, so every row's first button starts at the same x */
 @media (min-width:1024px){ol.todo>li:has(>.tda){align-items:flex-start;flex-wrap:nowrap}
-ol.todo>li>.tda{flex:0 0 210px;justify-content:flex-start;align-items:center}}
+ol.todo>li>.tda{flex:0 0 210px;justify-content:flex-start;align-items:center}
+/** 1.2.12: words shorter than the row's button sit in the row's middle, not at its top; more lines still start at the top */
+ol.todo>li:has(>.tda>*)>.tdw{min-height:28px;align-content:center}}
+/** ... and at every width the room above the capitals equals the room under the last line's baseline: the font leaves
+    .1em more under its letters than over them */
+ol.todo>li:is(.bad,.warn,.prob):not(.th,.old)>.tdw{padding-top:.1em}
 /** R10-14: Tasks' run dots after the log and schedule links, a gap from the words (amber findings, 07-layout-a11y) */
 table.tasks div.jlog{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
 table.tasks div.jlog>span.nw{order:1}
