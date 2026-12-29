@@ -427,7 +427,8 @@ SENDERS = {
     "cmd_drift": "a notification",
     "unpackerr_state": "read", "doctor_cross_seed": "read", "MediaServerClient.get": "read", "test_key": "read",
     "_poster_get": "read", "backup_integrity": "a zip file", "detect_get": "read", "PlexClient.get": "read",
-    "QbitClient.login": "read", "QbitClient._get_json": "read", "_tautulli_rows": "read", "cloudflare_stats": "read",
+    "QbitClient.login": "read", "QbitClient._get_json": "read", "_tautulli_rows": "read", "tautulli_picture": "read",
+    "cloudflare_stats": "read",
     "fetch_url": "read", "SideClient.get": "read",
 }
 

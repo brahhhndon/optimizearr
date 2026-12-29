@@ -287,7 +287,7 @@ class SettingsCards(unittest.TestCase):
 class QualityRepairJournalsItsTitle(unittest.TestCase):
     def test_the_write_carries_the_title(self):
         src = _testenv.arrtool_source()
-        self.assertIn('file=f["id"], item=r["item"],\n                            title=str(r.get("title") or "")', src)
+        self.assertRegex(src, r'file=f\["id"\], item=r\["item"\],[^)]*?"title": str\(r.get\("title"\) or ""\)')
 
 
 if __name__ == "__main__":
