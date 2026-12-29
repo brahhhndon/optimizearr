@@ -229,8 +229,9 @@ def cli_parser():
                              "confirm). --preview only reads")
     sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
     sp.add_argument("--shown", action="append", metavar="LIBRARY:KEY=WHAT", help="what the confirm page listed for "
-                    "a title: its size in bytes, e.g. radarr:tmdb:603=size:8589934592 (another size now is refused), or the seasons "
-                    "in a per_season library, e.g. sonarr:tvdb:121361=1,2 (only those are deleted)")
+                    "a title: its size in bytes, e.g. radarr:tmdb:603=size:8589934592 (another size now is refused), or, in a "
+                    "per_season library, the seasons with their sizes, e.g. sonarr:tvdb:121361=1:8589934592,2:4294967296 (only "
+                    "those are deleted, and a season of another size now is refused)")
     sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
     sp.add_argument("--no-recycle-understood", action="store_true", help="Radarr/Sonarr has no recycle bin: you ticked "
                                                                           "that it can't be undone")

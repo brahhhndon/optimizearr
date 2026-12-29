@@ -171,7 +171,8 @@ Each one:
 - `ls-delete --sel LIBRARY:KEY … [--preview]`: Leaving Soon's **Delete ticked…** (danger confirm, below). Without the
   page's tick boxes (`--understood`, `--no-recycle-understood`) it refuses; `--preview` only reads. Each title also needs
   what the page listed: its size in bytes for a whole title (`--shown radarr:tmdb:603=size:8589934592`, refused at another
-  size, 1.2.11), its seasons in a `per_season` library (`--shown sonarr:tvdb:121361=1,2`, no other is deleted).
+  size, 1.2.11), its seasons in a `per_season` library, each with its size (`--shown sonarr:tvdb:121361=1:8589934592,2:4294967296`;
+  no other season is deleted, and one of another size is refused, 1.3.0).
 
 ### General
 
