@@ -23,7 +23,7 @@ const EVERY_PAGE = [
 const TO_FIX = [
   ["j", "Next row"],
   ["k", "Previous row"],
-  ["o or Enter", "Open the row's title"],
+  ["o or Enter", "Open the row's title (Ctrl+Enter or Cmd+Enter: in a new tab)"],
   ["e", "Explain (where the row has it)"],
   ["s", "Go to the row's Search button"],
   ["h", "Go to the row's Hide 30 days button"],
@@ -224,7 +224,30 @@ if (rowsHere) {
   rowFromAddress();
 }
 
+/**
+ * Ctrl+Enter or Cmd+Enter on a row (never on a button or a field in it): its title in a new tab, this page stays.
+ * Ctrl+o and Cmd+o are the browser's own.
+ * @param {KeyboardEvent} ev
+ * @returns {boolean}
+ */
+function newTab(ev) {
+  const cur = currentRow();
+  if (ev.key !== "Enter" || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.defaultPrevented || ev.target !== cur) {
+    return false;
+  }
+  const href = cur?.querySelector("a.tl[href]")?.getAttribute("href") || "";
+  if (!SAME_SITE.test(href)) {
+    return false;
+  }
+  ev.preventDefault();
+  window.open(href, "_blank", "noopener");
+  return true;
+}
+
 document.addEventListener("keydown", (ev) => {
+  if (rowsHere && newTab(ev)) {
+    return;
+  }
   if (notOurs(ev)) {
     return;
   }

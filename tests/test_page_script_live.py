@@ -89,7 +89,10 @@ class Answer(http.server.BaseHTTPRequestHandler):
         if path == "/favicon.ico":
             return self.send("", code=404)
         PAGE.gets.append(self.path)
-        return self.send(PAGE.html())
+        try:
+            return self.send(PAGE.html())
+        except BrokenPipeError:              # a tab closed before its page came
+            return None
 
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
@@ -100,15 +103,19 @@ class Answer(http.server.BaseHTTPRequestHandler):
         return self.send(PAGE.html())
 
 
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128                 # the script is some 30 modules, asked for at once
+
+
 @unittest.skipUnless(CHROME and os.path.exists(CHROME), "no Chrome here")
 class Live(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
-        cls.srv.daemon_threads = True
+        cls.srv = Server(("127.0.0.1", 0), Answer)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
-        cls.ch = L.Chrome()
+        cls.ch, cls.closed = L.Chrome(), set()
         cls.ch.viewport(1280)
 
     @classmethod
@@ -126,7 +133,10 @@ class Live(unittest.TestCase):
         # a page of its own first: an address that differs only in its fragment would not load again
         self.ch.load("about:blank")
         self.ch.load(self.base + path)
-        self.ch.settle()
+        # the blank page's own load event can come late, so the wait is for this page with its script started
+        self.assertTrue(self.until("location.host && document.readyState === 'complete' && "
+                                   "document.documentElement.classList.contains('js')"))
+        self.ch.call("Page.bringToFront", session=True)
 
     def ev(self, js):
         return self.ch.evaluate(js)
@@ -161,6 +171,25 @@ class Live(unittest.TestCase):
                 return got
             time.sleep(0.05)
 
+    def tabs(self):
+        """the addresses of the tabs besides this one, each closed again"""
+        out = []
+        for t in self.ch.call("Target.getTargets")["targetInfos"]:
+            if t["type"] == "page" and not t["attached"] and t["targetId"] not in self.closed:
+                self.closed.add(t["targetId"])
+                out.append(t["url"].replace(self.base, ""))
+                self.ch.call("Target.closeTarget", {"targetId": t["targetId"]})
+        return [u for u in out if u != "about:blank"]
+
+    def new_tab(self, max_s=10):
+        end = time.time() + max_s
+        while time.time() < end:
+            got = self.tabs()
+            if got:
+                return got
+            time.sleep(0.05)
+        return []
+
     def at(self):
         """the element with the focus: its id, else its tag"""
         return self.ev("document.activeElement.id || document.activeElement.tagName")
@@ -189,6 +218,39 @@ class Rows(Live):
         self.assertFalse(self.ev("document.querySelector('#two details').open"))
         self.key("j")
         self.assertTrue(self.ev("document.querySelector('#two details').open"))
+
+
+class NewTab(Live):
+    def test_ctrl_enter_on_a_row_opens_its_title_in_a_new_tab(self):
+        self.open(body=BAR + section("one", [fix_row("a1")], True))
+        self.tabs()
+        self.key("j")
+        for mod in (CTRL, META):
+            self.key("Enter", mod)
+            self.assertEqual(self.new_tab(), ["/title?id=a1"])
+            self.assertEqual(self.ev("location.pathname"), "/fix")
+        # on a button in the row the key is the button's, never the row's
+        self.ev("document.getElementById('hide-a1').focus()")
+        self.ev("document.addEventListener('submit', (e) => e.preventDefault(), true)")
+        self.key("Enter", CTRL)
+        time.sleep(0.3)
+        self.assertEqual(self.tabs(), [])
+
+    def test_ctrl_enter_in_the_jump_box_opens_a_new_tab(self):
+        find = "<header class=top><form class=find method=get action='/find'><input type=search name=q id=q></form></header>"
+        nav = "<nav><div class=links><a href='/queue/strikes'>Strikes</a></div></nav>"
+        self.open(body=find + nav)
+        self.tabs()
+        PAGE.api["/ui/api/find"] = (200, {"q": "strikes", "release": None, "titles": [], "total": 0})
+        self.ev("document.getElementById('q').focus()")
+        self.ch.call("Input.insertText", {"text": "strikes"}, session=True)
+        self.assertTrue(self.until("!!document.querySelector('#jumpl a[aria-selected=true]')"))
+        for mod in (CTRL, META):
+            self.key("Enter", mod)
+            self.assertEqual(self.new_tab(), ["/queue/strikes"])
+            self.assertEqual(self.ev("location.pathname"), "/fix")
+        self.key("Enter")
+        self.assertTrue(self.until("location.pathname === '/queue/strikes'"))
 
 
 if __name__ == "__main__":

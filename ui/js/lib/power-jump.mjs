@@ -1,7 +1,7 @@
 // @ts-check
 // The header's Find box as a jump-to box: while you type it lists the pages that match, your titles (GET
 // /ui/api/find, the same title search as the Find page) and, for a pasted release name, Explain. Arrow keys pick,
-// Enter goes there; Enter with nothing picked submits the box as before (Find, or Explain for a release name).
+// Enter goes there (with Ctrl or Cmd: in a new tab); Enter with nothing picked submits the box as before (Find, or Explain for a release name).
 // Every entry is a link: picking one only opens a page.
 // 1.1.2 (R11-01): the pages come from the server's one fixed index (service.py jump_index: every sidebar page, hub
 // tab, Settings tab and Settings place, each job's Schedule row, the ranks and release groups), read once from GET
@@ -450,6 +450,10 @@ function jump(form, box) {
       const href = options()[active]?.getAttribute("href") || "";
       if (SAME_SITE.test(href)) {
         ev.preventDefault();
+        if (ev.ctrlKey || ev.metaKey) {
+          window.open(href, "_blank", "noopener"); // as a Ctrl or Cmd press on the link itself: this page stays
+          return;
+        }
         markLeaving();
         window.location.assign(href);
       }
