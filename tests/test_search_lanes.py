@@ -216,6 +216,24 @@ class Snooze(RV.Base):
         self.assertIn("resting until", why["Fast Five"])
         self.assertIn("grabbed in the last", why["Barbershop"])
 
+    def test_the_date_a_rest_ends_is_the_later_of_the_two(self):
+        """1.3.0 (F6-3): 30 days after its last search at the earliest, also after Stop skipping"""
+        t = time.time()
+        day = lambda n: f"{datetime.datetime.fromtimestamp(t + n * 86400):%b} {datetime.datetime.fromtimestamp(t + n * 86400).day}"  # noqa: E731
+        r = {"instance": "radarr", "app": "radarr", "id": 5, "season": "", "lane": "x264"}
+        state = {"radarr:5:": t - 5 * 86400}
+        say = lambda m, st=state: T.plan_skip(dict(r), {"radarr:5:": m}, st, None, set(), dict(SW), t)  # noqa: E731
+        self.assertIn(f"resting until {day(25)} (", say({"next": t + 7 * 86400, "streak": 3}))
+        self.assertIn(f"resting until {day(40)} (", say({"next": t + 40 * 86400, "streak": 3}))
+        self.assertIn(f"resting until {day(7)} (", say({"next": t + 7 * 86400, "streak": 3}, {}))
+        self.assertIn(f"rested until {day(25)}:", say({"next": t + 7 * 86400, "loop_rest": "x"}))
+        mine = say({"next": t + 7 * 86400, "manual": "7"})
+        self.assertTrue(mine.startswith(f"skipped by you until {day(7)}"), mine)
+        self.assertIn(f"not before {day(25)}", mine)
+        self.assertEqual(say({"next": t + 90 * 86400, "manual": "90"}), f"skipped by you until {day(90)}")
+        self.assertEqual(say({"next": T.SNOOZE_FOREVER, "manual": "forever"}, {}), "skipped by you, until you press Stop skipping")
+        self.assertIn("searched in the last 30 days", say({"next": 0}))         # Stop skipping: still its 30 days
+
     def test_recent_grabs_from_history(self):
         self.radarr.history = [{"eventType": "grabbed", "date": F.utc(), "movieId": 3}]
         self.assertEqual(T.recent_grabs({"radarr": self.clients["radarr"]}, 3), {("radarr", 3, "")})

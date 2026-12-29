@@ -3578,6 +3578,13 @@ def lossless_now(model, n, cli, app, r):
         return f"it can't be read again ({redact(str(e))[:80]})"
 
 
+def turn_after(rest, last, sw, now_ts):
+    """1.3.0 (F6-3): when a target that rests until `rest` (0: it doesn't) can be searched again: recheck_days after its last
+    search at the earliest, also once its rest is over or Stop skipping was pressed. 0: now"""
+    turn = max(rest or 0, last + sw.get("recheck_days", 30) * 86400 if last else 0)
+    return turn if turn > now_ts else 0
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
     if r.get("to_lossless"):                    # before the guards: Allow an upgrade… doesn't let it go
@@ -3600,13 +3607,18 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     m, own = rest, m
     if (m.get("next") or 0) > now_ts and m.get("manual"):
         nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
+        again = 0 if r.get("by_episode") else turn_after(0, last_searched(r, state), sw, now_ts)
+        ad = datetime.datetime.fromtimestamp(again)
         return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
-                f"skipped by you until {nd:%b} {nd.day}")
+                f"skipped by you until {nd:%b} {nd.day}") + (
+                    f"; searched in the last {sw.get('recheck_days', 30)} days, so not before {ad:%b} {ad.day} either"
+                    if again > (0 if m["next"] >= SNOOZE_FOREVER else m["next"]) else "")
+    turn = turn_after(m.get("next"), 0 if r.get("by_episode") else last_searched(r, state), sw, now_ts)     # the later of the two
     if (m.get("next") or 0) > now_ts and m.get("loop_rest"):
-        nd = datetime.datetime.fromtimestamp(m["next"])
+        nd = datetime.datetime.fromtimestamp(turn)
         return f"rested until {nd:%b} {nd.day}: it looped ({m['loop_rest']}); pick a release yourself if you care"
     if (m.get("next") or 0) > now_ts:
-        nd = datetime.datetime.fromtimestamp(m["next"])
+        nd = datetime.datetime.fromtimestamp(turn)
         return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
     last = last_searched(r, state)
     if r.get("by_episode"):

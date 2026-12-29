@@ -352,7 +352,8 @@ the page picks up an edit within a minute, with no restart):
   searched longest ago, so a small daily limit reaches them all) and keeps each library's own
   order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**
   picks one library; Upgrade search's **Searched first** section puts a library ahead of the others (one above the
-  highest number) or takes it out, one press and a confirm each.
+  highest number) or takes it out, one press and a confirm each. In each lane the other libraries wait until the first
+  one has nothing left to search there. With a long list and a small daily limit that can take weeks.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
   the opposite: searches a title released in the last day again every few hours. Such a title goes first in the missing
@@ -391,7 +392,8 @@ monitored, not released yet, too small a gain), what holds it now, its last sear
 and the verdict. It searches nothing. More, with What if and the naming trap: [why-not.md](why-not.md).
 
 **Skip in upgrade search** (7, 30, 90 days or for good; on title pages, To fix and Upgrade search) rests one title, or
-a whole series with **Skip the whole series**. **Stop skipping** ends the rest.
+a whole series with **Skip the whole series**. **Stop skipping** ends the rest. It doesn't shorten the `recheck_days` (30)
+after a title's last search: the page and `why-not` give the later date (1.3.0).
 
 **Skip the ticked for 30 days…** on a To fix section's bar skips many at once:
 
