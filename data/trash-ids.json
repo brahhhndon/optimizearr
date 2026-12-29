@@ -1,6 +1,6 @@
 {
  "_about": "Vendored from TRaSH Guides (MIT, LICENSES/TRaSH-Guides-MIT.txt) by tools/vendor_trash_ids.py for arrtool.py import: custom-format names, quality-profile templates and quality-size presets by trash_id. Changed only by a reviewed commit; never fetched at run time.",
- "source_commit": "d65a3014a7e46ca11a22d6f528dc92f7a9c2638d",
+ "source_commit": "51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae",
  "cf": {
   "radarr": {
    "017fadff92b872622448dae34a4de0c0": "CPNG",

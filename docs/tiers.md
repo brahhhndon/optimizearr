@@ -413,7 +413,7 @@ How a pack library behaves:
   x265 tiers: the upgrade search, `what-if` and the mis-scored-file reports don't rank by them.
 - **Sources.** Formats, conditions, regexes and `trash_id`s are copied from TRaSH-Guides/Guides, unchanged except for the
   HDR and Dolby Vision names below and one group's typing slip (`tests/trash-kept.json` lists both), at commit
-  `a4a5b72` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
+  `51ee012` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
   TRaSH `trash_id` per app and TRaSH's score. `tools/generate.py` also writes the pack formats to
   `dist/packs/<pack>/docs/json/<app>/cf/`. Those generated files carry their own `trash_id`, named after the pack (md5 of `arr-tiers:<app>:pack:<pack>:<name>`), not TRaSH's: a pack's `Repack/Proper` or `Remux Tier 01` differs from the main set's or another pack's format of that name, so two definitions never share an id.
 

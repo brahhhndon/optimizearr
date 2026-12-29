@@ -1716,7 +1716,7 @@
    "label": "4K: 2160p HDR / Dolby Vision / Atmos",
    "status": "draft",
    "apps": ["radarr", "sonarr"],
-   "source": "TRaSH-Guides/Guides@a4a5b72: docs/json/{app}/cf/*.json, profiles 'UHD Bluray + WEB' and 'Remux + WEB 2160p' (docs/json/{app}/quality-profiles), cf-groups hdr-formats-*, audio-formats",
+   "source": "TRaSH-Guides/Guides@51ee012: docs/json/{app}/cf/*.json, profiles 'UHD Bluray + WEB' and 'Remux + WEB 2160p' (docs/json/{app}/quality-profiles), cf-groups hdr-formats-*, audio-formats",
    "guards": ["Foreign dub (RU/UA)", "Dual audio (extra language)", "Dual audio (English title)", "Not original language", "Polish voice-over (block)", "Language code tag (not original)", "AI dub (block)"],
    "thresholds": {"minFormatScore": 0, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 25},
    "_thresholds_why": "TRaSH: 0 / 10000 / 1. minUpgradeFormatScore 25 here: a group tier (50 apart) or a repack (25+) upgrades, audio alone (at most 20) never re-downloads a 4K file.",
@@ -1841,6 +1841,7 @@
       ["source", "Not WEBDL", "webdl", true, true],
       ["source", "Not WEBRIP", "webrip", true, true],
       ["resolution", "2160p", 2160, false, true],
+      ["group", "ATELiER", "^(ATELiER)$", false, false],
       ["group", "CtrlHD", "^(CtrlHD)$", false, false],
       ["group", "MainFrame", "^(MainFrame)$", false, false],
       ["group", "DON", "^(DON)$", false, false],
@@ -1954,6 +1955,7 @@
      "trash": {"file": "docs/json/{app}/cf/web-tier-02.json", "trash_id": {"radarr": "403816d65392c79236dcb6dd591aeda4", "sonarr": "58790d4e2fdcd9733aa7ae68ba2bb503"}, "score": 1650},
      "specs_by_app": {
       "radarr": [
+       ["group", "CHORTLE", "^(CHORTLE)$", false, false],
        ["group", "dB", "^(dB)$", false, false],
        ["group", "Flights", "^(Flights)$", false, false],
        ["group", "MiU", "^(MiU)$", false, false],
@@ -2387,7 +2389,7 @@
    "label": "Anime (TRaSH anime tiers: BD and web groups, versions, LQ/raws)",
    "status": "draft",
    "apps": ["radarr", "sonarr"],
-   "source": "TRaSH-Guides/Guides@a4a5b72: docs/json/{app}/cf/*.json, profile '[Anime] Remux-1080p' (score sets anime-radarr / anime-sonarr), cf-groups release-groups-anime, required-anime-versions, optional-anime-optional",
+   "source": "TRaSH-Guides/Guides@51ee012: docs/json/{app}/cf/*.json, profile '[Anime] Remux-1080p' (score sets anime-radarr / anime-sonarr), cf-groups release-groups-anime, required-anime-versions, optional-anime-optional",
    "guards": ["Foreign dub (RU/UA)", "Not original language"],
    "_guards_why": "The dual-audio and language-code guards of the 1080p tiers would score a Japanese + English (dual audio) anime release -2000 or -10000; anime keeps only the RU/UA dub and wrong-language (GERMAN, FRENCH ...) guards.",
    "thresholds": {"minFormatScore": -1000, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 1},
