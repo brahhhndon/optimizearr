@@ -609,7 +609,7 @@ class Step3Help(unittest.TestCase):
         self.assertNotIn("value=suggest", html)
         # a first-start config: the suggestions are offered
         html = self.html(W.local(_seeded_by="x"))
-        self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", html)
+        self.assertIn("Suggested is the usual choice: Managed for your main Radarr and Sonarr", html)
         for h, _why in S.WIZ_PICK_IF:
             self.assertIn(f"<th>{S._e(h)}</th>", html)                # the header names the type only
             for k in S._e(h).replace(" or (anime)", "|Managed (anime)").split("|"):

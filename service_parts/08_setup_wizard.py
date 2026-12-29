@@ -1984,6 +1984,12 @@ WIZ_PRESETS = (
         "language.")),
 )
 WIZ_PRESET_KEYS = tuple(k for k, _n, _w in WIZ_PRESETS)
+# 1.3.0 (U1-4): each preset in one sentence for somebody new; what it sets, in the ladder's words, is in the fold under it
+WIZ_PRESET_SAID = {
+    "small": "Smaller files from careful encoders. Good files are kept.",
+    "smallest": "The smallest files win, not the best ones: picture quality goes down, and a good bigger file can be replaced.",
+    "keep": "Big movie files with lossless sound stay until one of the best small ones turns up.",
+    "originals": "Films and shows in their own language first. Dubbed copies are refused."}
 WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays until one of " + lossless_top_words()
                   + " turns up (its Lossless copy). Any other x264 file is replaced by x265 QxR or better unless you "
                   "keep it: Keep this copy is offered on every Managed library for any title you want to keep as it is.")
@@ -2119,9 +2125,9 @@ def wiz_presets_html(draft, cfg):
     no_anime = not wiz_anime_libs(draft, cfg)
     opts = "".join(
         f"<label class=wchoice><input type=radio name=preset value={k}{' checked' if k == cur else ''}> <b>{_e(n)}</b>"
-        + "<ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws)
-        + (f"<li><b>{_e(WIZ_NO_ANIME)}</b></li>" if k == "originals" and no_anime else "")
-        + "</ul></label>" for k, n, ws in WIZ_PRESETS)
+        + f"<span class=mut>{_e(WIZ_PRESET_SAID[k])}{' ' + _e(WIZ_NO_ANIME) if k == 'originals' and no_anime else ''}</span></label>"
+        + "<details class=hfold><summary>What it sets</summary><ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws)
+        + "</ul></details>" for k, n, ws in WIZ_PRESETS)
     said = (f"<p class=mut>Filled in from <b>{_e(dict((k, n) for k, n, _w in WIZ_PRESETS)[draft['preset']])}</b>. "
             "Change anything below before you press Next.</p>" if draft.get("preset") in WIZ_PRESET_KEYS else "")
     return ("<fieldset class=wpreset><legend>Start from a preset</legend><p class=mut>For a new setup. A preset fills "
@@ -2286,9 +2292,8 @@ def wiz_suggest(n, app, inst, cfg):
 
 
 WIZ_TYPICAL = "Managed for your main Radarr and Sonarr, Managed (4K) or (anime) where the name says so"
-# right on a first run and on a re-run: a library already Managed keeps its type; switching it to Read only is a change
-WIZ_NOT_SURE = ("Not sure about a library? Keep the type it has. For a new one pick Read only: it changes nothing, and "
-                "Settings → Libraries changes it later.")
+WIZ_LOOK_ONLY = ("Pick Read only if you only want to look around: it changes nothing, and Settings → Libraries changes it "
+                 "later.")
 
 
 # step 3's lead when no library is marked Suggested: no word about a mark the page doesn't show (J9)
@@ -2300,10 +2305,10 @@ WIZ_4K_GRAY = "not for 4K: use Managed (4K)"
 
 def wiz_taste_lead(n_sg, any_sugg):
     """step 3's first help line: take the Suggested picks only when Use the suggestions would change one"""
-    # one answer to "not sure": Read only (it changes nothing); Suggested is the usual setup, not a second answer
+    # 1.3.0 (U1-4): when each of the two is right, in one line; before, the page named both as the safe pick
     if n_sg:
-        return (f"Suggested marks the usual setup: {WIZ_TYPICAL}. A library with no Suggested mark keeps its pick. "
-                f"{WIZ_NOT_SURE}")
+        return (f"Suggested is the usual choice: {WIZ_TYPICAL}. {WIZ_LOOK_ONLY} A library with no Suggested mark keeps its "
+                "pick.")
     if any_sugg:
         return "Each library marked Suggested is already on its suggestion. Every library keeps its pick."
     return WIZ_TASTE_PLAIN

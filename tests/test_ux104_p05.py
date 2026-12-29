@@ -161,7 +161,7 @@ class Suggestions(unittest.TestCase):
         self.assertNotIn("Nothing is marked Suggested", h)
         cs = dict(c, _seeded_by="optimizearr 1.0.3")
         h = text(S._wiz_taste(S.wizard_draft_from_config(cs), W.ctx(cs)))
-        self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", h)
+        self.assertIn("Suggested is the usual choice: Managed for your main Radarr and Sonarr", h)
         self.assertNotIn("Nothing is marked Suggested", h)
         self.assertEqual(S.wiz_taste_lead(0, True),
                          "Each library marked Suggested is already on its suggestion. Every library keeps its pick.")

@@ -63,8 +63,8 @@ Welcome's sentence and links back to the steps before it.
    127.0.0.1, and steps 4 and 5 say to set it here first. Save writes it as `connection.host`. Folders named
    `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Taking a library out is Settings → Libraries' **Remove…**.
 3. **What you want:** on a new setup (the config is still the first start's, or has no Radarr or Sonarr yet) the
-   step opens with **Start from a preset**: four presets, each with the lines it sets listed under its name, and
-   **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
+   step opens with **Start from a preset**: four presets, each in one plain sentence with **What it sets** in a fold
+   under it, and **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
    until Save on Review, behind its confirm page). **Best encoders, still small** is the default below: the best encoders'
    x265 wins, upgrades stop at x265 QxR (3,700) for TV and at 4,100, between QxR and Sartre, for movies,
    lossless audio kept, language guards on. **Smallest files** ranks
@@ -96,9 +96,8 @@ Welcome's sentence and links back to the steps before it.
    with it changes another answer: it names which). On a
    re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never
    suggested away (a first-start config still gets its suggestions), and step 3 says so when nothing is marked
-   Suggested. Not sure about a library? The step gives one
-   answer: keep the type it has, and for a new one pick Read only (it changes nothing; Settings → Libraries changes it
-   later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
+   Suggested. The step says when to take which: Suggested is the usual choice, Read only is for looking around (it
+   changes nothing; Settings → Libraries changes it later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
    once the libraries were read.
    Language guards only keeps the library's own formats and scores and adds just the language guards. Managed (4K)
    and Managed (anime) keep the library's own profiles and qualities and add TRaSH's 2160p HDR/DV/Atmos or anime
