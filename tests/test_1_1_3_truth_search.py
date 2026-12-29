@@ -1,6 +1,6 @@
 """1.1.3 C-03: Upgrade search says what waits (the last plan) and what was searched (the search history), one number
 for each wherever it stands. Offline; made-up titles only."""
-import datetime, json, os, sys, tempfile, shutil, types, unittest
+import datetime, html, json, os, sys, tempfile, shutil, time, types, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -44,6 +44,19 @@ class Search(unittest.TestCase):
         self.assertNotIn("queued", lanes)
         self.assertRegex(h[h.index("id=caps>"):], r"last 24 h</span></div></td><td[^>]*><div class=v>3<")
         self.assertRegex(h[h.index("id=caps>"):], r"last hour</span></div></td><td[^>]*><div class=v>1<")
+
+    def test_the_date_on_skipped_and_the_words_of_retry_after_release(self):
+        """1.3.0 (F6-3, F6-2)"""
+        t = int(time.time())
+        rows = [{"key": f"radarr:{i}:", "lane": "x264", "streak": 2, "next": n, "turn": turn} for i, n, turn in (
+            (1, t + 3 * 86400, t + 20 * 86400), (2, t + 40 * 86400, None), (3, T.SNOOZE_FOREVER, t + 25 * 86400))]
+        rep = {"at": "x", "lanes": {}, "snoozed": rows, "caps": {"recent_release_retry": {"hours": 72, "every_hours": 6, "max_per_day": 10}}}
+        h = S.render_search(rep, st={"sweep_day": self.day, "sweep": {}, "jobs": {}})
+        part = h[h.index("id=skipped"):]
+        for days, there in ((20, True), (40, True), (3, False), (25, False)):
+            self.assertEqual(f"<div class=v>{S._date(t + days * 86400)}</div>" in part, there, days)
+        self.assertIn("<div class=v>you press Stop skipping</div>", part)
+        self.assertIn("they use the missing files' own daily limit", html.unescape(h))
 
     def test_a_kind_that_is_off_has_nothing_waiting(self):
         plan = S.sweep_plan_view({"eligible": 5, "lanes": {"x264": {"waiting": 2, "total": 2},

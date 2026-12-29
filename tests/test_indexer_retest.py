@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -522,6 +523,19 @@ class Held(Base):
         end = datetime.datetime.fromtimestamp(START + DAY, datetime.timezone.utc)
         self.net.prostatus = [{"indexerId": 2, "disabledTill": f"{end:%Y-%m-%dT%H:%M:%SZ}"}]
         self.held("Prowlarr is backing off B (Prowlarr) itself")
+        self.held("To have the others tested meanwhile, turn B (Prowlarr) off in Prowlarr")         # 1.3.0 (F15-7)
+
+    def test_the_way_out_it_names_is_one(self):
+        """1.3.0 (F15-7): off in Prowlarr and so in the library, the others are ready for a test"""
+        mine = [{"id": i, "name": f"{x} (Prowlarr)", "enableRss": True, "fields": [{"name": "baseUrl", "value": f"http://p:9696/{i}/"}]}
+                for i, x in ((1, "A"), (2, "B"))]
+        pro = {"/indexer": [{"id": 1, "name": "A", "enable": True}, {"id": 2, "name": "B", "enable": True}],
+               "/indexerstatus": [{"indexerId": 2, "disabledTill": "2999-01-01T00:00:00Z"}]}
+        lib = SimpleNamespace(get=lambda p: mine)
+        prowlarr = SimpleNamespace(get=pro.get, base="http://p:9696")
+        self.assertIn("backing off B", T.indexer_retest_prowlarr(lib, prowlarr, START))
+        mine[1]["enableRss"] = pro["/indexer"][1]["enable"] = False
+        self.assertEqual(T.indexer_retest_prowlarr(lib, prowlarr, START), "")
 
     def test_prowlarrs_own_backoff_that_is_over(self):
         end = datetime.datetime.fromtimestamp(START, datetime.timezone.utc)
@@ -956,6 +970,13 @@ class Service(CH.Base):
         with mock.patch.object(self.svc, "report_only_on", lambda: True):
             self.assertEqual(self.svc.indexer_retest_apply_hold(), S.REPORT_ONLY_HOLD)
             self.assertFalse(self.sends())
+        for key, words in (("user_stopped", "the upgrade search is stopped"), ("blocked", "waits for the next config check")):
+            with self.subTest(key), mock.patch.dict(self.svc.sweep, {key: "STOP: verify" if key == "blocked" else True}):
+                self.svc.sweep["blocked_verified"] = self.svc.verified_mtime           # 1.3.0 (S2-2)
+                self.assertIn(words, self.svc.indexer_retest_apply_hold())
+                self.assertFalse(self.sends())
+                self.svc.sweep["blocked_verified"] = self.svc.verified_mtime - 1        # a check passed since
+                self.assertEqual(self.svc.indexer_retest_apply_hold() is None, key == "blocked")
         self.svc.config_error = "instances.json: Expecting value"
         self.assertIn("tests paused", self.svc.indexer_retest_apply_hold())
         self.assertFalse(self.sends())

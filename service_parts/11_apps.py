@@ -2626,7 +2626,8 @@ def render_search_caps(caps, day=None):
               else "episode search for 1 or 2 episodes, season search for more", "cutoff_season_search"),
              ("Retry after release", (f"missing titles released in the last {_int(rr.get('hours'))} h are searched "
                                       f"again every {_int(rr.get('every_hours'))} h, at most "
-                                      f"{_int(rr.get('max_per_day'))} a day ({_int(caps.get('retries_today'))} today)")
+                                      f"{_int(rr.get('max_per_day'))} a day ({_int(caps.get('retries_today'))} today); they use the missing "
+                                      "files' own daily limit")
               if rr else "off", "recent_release_retry")]
     lx = caps.get("lane_exclude_tags") if isinstance(caps.get("lane_exclude_tags"), dict) else {}
     facts.append(("Tags left out per kind", "; ".join(f"{sweep_lane_words(k)}: {', '.join(str(t) for t in v[:10])}"
@@ -3008,13 +3009,15 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                "<li>Went back and forth: it rests until the date.</li>"
                "<li>Nothing it found scored higher (Your own scores): it rests 90 days. The second time only Stop "
                "skipping ends it.</li>"
-               "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
+               "<li>Skipped by you: only Stop skipping ends it.</li>"
+               "<li>A title is searched again 30 days after its last search at the earliest (or your sweep.recheck_days), also "
+               "after Stop skipping: the date is the later of the two.</li></ul>"
                "<p class=mut>As of the last search report.</p>")
     if sz:
         out.append("<table><tr><th>title</th><th>kind</th><th>until</th><th>by</th><th class=act><span class=sr>Actions</span></th></tr>")
         for r in sz[:300]:
             nx = _int(r.get("next"))
-            until = "you press Stop skipping" if nx >= arrtool.SNOOZE_FOREVER else _date(nx)
+            until = "you press Stop skipping" if nx >= arrtool.SNOOZE_FOREVER else _date(max(nx, _int(r.get("turn"))))
             rid = row_id("s", r.get("key"))
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), *key_item(r.get('key')), libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(until)}</td>"

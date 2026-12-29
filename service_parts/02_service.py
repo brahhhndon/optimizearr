@@ -1092,6 +1092,11 @@ class Service(PushRetry):
             return REPORT_ONLY_HOLD
         if getattr(self, "config_error", None):
             return "tests paused: " + self.config_error
+        # 1.3.0 (S2-2): a test only helps a search that goes on by itself afterwards
+        if self.sweep["user_stopped"]:
+            return "tests paused: the upgrade search is stopped"
+        if self.sweep["blocked"] and self.verified_mtime <= self.sweep["blocked_verified"]:
+            return "tests paused: the upgrade search waits for the next config check that passes"
         return None
 
     def signals_missing(self):

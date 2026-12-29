@@ -233,7 +233,8 @@ def indexer_retest_prowlarr(cli, pcli, now_ts):
             if have[i].get("enable") is not True:
                 return f"{name} is turned off in Prowlarr"
             if i in off and (off[i] is None or off[i] > utc_from_ts(now_ts)):
-                return f"Prowlarr is backing off {name} itself"
+                return (f"Prowlarr is backing off {name} itself. To have the others tested meanwhile, turn {name} off in "
+                        "Prowlarr, and in this library too if Prowlarr's sync doesn't do that")
     except (Abort, Exception) as e:       # noqa: BLE001  can't tell: no test
         return f"Prowlarr couldn't be read ({short_error(e, 60)})"
     return ""

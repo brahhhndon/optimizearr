@@ -103,6 +103,34 @@ class Lanes(RV.Base):
         self.assertNotIn("Fast Five", [r["title"] for r in plan["cutoff"]])        # deduped into x264
         self.assertEqual([r["title"] for r in plan["missing"]], ["Older", "Old"])  # not released: skipped; oldest first
 
+    def missing(self, *days, **kw):
+        """the missing lane's order for movies released so many days ago ("D7": none searched before)"""
+        t = time.time()
+        self.radarr.wanted_missing_records = [
+            dict({"id": 100 + i, "title": f"{chr(65 + i)} D{d}", "isAvailable": True}, **(
+                {"digitalRelease": T.utc_from_ts(t - d * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")} if d is not None else {}))
+            for i, d in enumerate(days)]
+        plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW, lanes=kw.get("lanes") or {}), {},
+                            kw.get("state") or {})
+        return [r["title"].split()[1] for r in plan["missing"]]
+
+    def test_new_missing_titles_newest_release_first(self):
+        """1.3.0 (F6-7): never by letter; once a day the oldest one goes before them"""
+        t = time.time()
+        just = {T.OLDEST_KEY: t - 3600}
+        self.assertEqual(self.missing(400, 9, 30, 2, state=just), ["D2", "D9", "D30", "D400"])
+        self.assertEqual(self.missing(400, 9, None, 2, state=just), ["D2", "D9", "D400", "DNone"])
+        self.assertEqual(self.missing(9, 30, 400, 2), ["D400", "D2", "D9", "D30"])                 # its place for today
+        self.assertEqual(self.missing(9, None, 400, 2), ["DNone", "D2", "D9", "D400"])
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t - 21 * 3600})[0], "D400")
+        # a share of 1 a day: every second day, or no new release would ever go
+        one = {"lanes": {"missing": 1}}
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t - 21 * 3600}, **one)[0], "D2")
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t - 45 * 3600}, **one)[0], "D400")
+        # searched before: those keep their turn, the one searched longest ago first
+        self.assertEqual(self.missing(9, 400, 2, state={"radarr:101:": t - 40 * 86400}), ["D9", "D2", "D400"])
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t + 9e6})[0], "D400")          # a stamp ahead of now
+
     def test_lane_at_zero_is_off(self):
         self.radarr.wanted_missing_records = [{"id": 9, "title": "Older", "isAvailable": True}]
         plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW, lanes={"missing": 0}), {}, {})
@@ -187,6 +215,24 @@ class Snooze(RV.Base):
         why = {r["title"]: r["skip"] for r in plan["x264"]}
         self.assertIn("resting until", why["Fast Five"])
         self.assertIn("grabbed in the last", why["Barbershop"])
+
+    def test_the_date_a_rest_ends_is_the_later_of_the_two(self):
+        """1.3.0 (F6-3): 30 days after its last search at the earliest, also after Stop skipping"""
+        t = time.time()
+        day = lambda n: f"{datetime.datetime.fromtimestamp(t + n * 86400):%b} {datetime.datetime.fromtimestamp(t + n * 86400).day}"  # noqa: E731
+        r = {"instance": "radarr", "app": "radarr", "id": 5, "season": "", "lane": "x264"}
+        state = {"radarr:5:": t - 5 * 86400}
+        say = lambda m, st=state: T.plan_skip(dict(r), {"radarr:5:": m}, st, None, set(), dict(SW), t)  # noqa: E731
+        self.assertIn(f"resting until {day(25)} (", say({"next": t + 7 * 86400, "streak": 3}))
+        self.assertIn(f"resting until {day(40)} (", say({"next": t + 40 * 86400, "streak": 3}))
+        self.assertIn(f"resting until {day(7)} (", say({"next": t + 7 * 86400, "streak": 3}, {}))
+        self.assertIn(f"rested until {day(25)}:", say({"next": t + 7 * 86400, "loop_rest": "x"}))
+        mine = say({"next": t + 7 * 86400, "manual": "7"})
+        self.assertTrue(mine.startswith(f"skipped by you until {day(7)}"), mine)
+        self.assertIn(f"not before {day(25)}", mine)
+        self.assertEqual(say({"next": t + 90 * 86400, "manual": "90"}), f"skipped by you until {day(90)}")
+        self.assertEqual(say({"next": T.SNOOZE_FOREVER, "manual": "forever"}, {}), "skipped by you, until you press Stop skipping")
+        self.assertIn("searched in the last 30 days", say({"next": 0}))         # Stop skipping: still its 30 days
 
     def test_recent_grabs_from_history(self):
         self.radarr.history = [{"eventType": "grabbed", "date": F.utc(), "movieId": 3}]
@@ -389,6 +435,26 @@ class Reports(RV.Base):
         rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
         self.assertEqual([(r["key"], r["manual"]) for r in rep["snoozed"]], [("sonarr:1:1", True), ("sonarr:1:2", False)])
         self.assertEqual(rep["give_up"], [])                                 # 1.1.9: skipped by you, so it is decided
+
+    def test_the_skipped_table_and_stop_skipping_name_the_later_date(self):
+        """1.3.0 (F6-3): a title is searched recheck_days after its last search at the earliest, also after Stop skipping"""
+        t = time.time()
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, recheck_days=30)
+        rows = {"radarr:1:": (t - 86400, t + 2 * 86400), "radarr:2:": (t - 29 * 86400, t + 9 * 86400)}
+        T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), dict({
+            "_data_sha": self.model.tool_info()["data_sha"]},
+            **{k: {"lane": "x264", "streak": 2, "next": n, "last": last} for k, (last, n) in rows.items()}))
+        T.write_json_atomic(T.state_path(self.model, "sweep-state.json"), {k: last for k, (last, _n) in rows.items()})
+        self.model._pcli = None
+        rc, out = self.run_cmd(T.cmd_search_report)
+        self.assertEqual(rc, 0, out)
+        rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
+        by = {r["key"]: r for r in rep["snoozed"]}
+        self.assertAlmostEqual(by["radarr:1:"]["turn"], t + 29 * 86400, delta=5)
+        self.assertNotIn("turn", by["radarr:2:"])                            # its rest ends later than the 30 days
+        words = T.sweep_snooze(self.model, "radarr", "radarr", 1, None, None, "Example Movie", os.path.join(self.model.state_dir, "j.jsonl"))
+        day = datetime.datetime.fromtimestamp(t + 29 * 86400)
+        self.assertIn(f"it may pick it again from {day:%b} {day.day} on, 30 days after its last search", words)
 
     def test_load_report_flags_idle_library(self):
         self.radarr.config_indexer = {"rssSyncInterval": 60}

@@ -471,10 +471,14 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
             rounds = m.get("own") if isinstance(m.get("own"), dict) else {}
             if not any((x.get("next") or 0) > time.time() for x in (m, own, rounds) if isinstance(x, dict)):
                 die(f"{label} is not snoozed")
+            last, sw = _read_sweep_state(model).get(key), model.c.get("sweep") or {}
+            turn = turn_after(0, last if isinstance(last, (int, float)) else 0, sw, time.time())
+            day = datetime.datetime.fromtimestamp(turn)
             # its loop_at stays: the same loop never puts it back to sleep
             return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest", "was_skipped", "own_rest"],
                      "wake": True, "wake_own": True},
-                    f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again")
+                    f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again" + (
+                        f" from {day:%b} {day.day} on, {sw.get('recheck_days', 30)} days after its last search" if turn else ""))
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
         return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}, "drop": ["was_skipped", "own_rest"]},
                 f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}",

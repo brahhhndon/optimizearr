@@ -3443,6 +3443,8 @@ def search_end_words(end):
     if word == "better":
         return f"better copy, {size}" if end.get("gb_was") and size else \
             "a better or first copy came in" + (f", {size}" if size else "")
+    if word == "other" and end.get("up"):
+        return "a better copy came in, still x264" + (f": {size}" if size else "")
     if word == "lost":
         return "grabbed, but the download failed" if end.get("failed") else "grabbed, but nothing came in for 4 days"
     if word == "unknown":

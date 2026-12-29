@@ -414,7 +414,10 @@ everywhere.
   score, a format. The move itself is still only made by Apply.
   The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
   (`lossless_now`). `left_alone_now` (1.2.8) asks the same way whether the title, its season and its episodes are still
-  monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`, whether it is a Keep one. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`,
+  whether it is a Keep one. 1.3.0: a Keep one whose Upgrades Allowed is on is left alone with `skip_keep` off too
+  (`keep_left_alone`), and a title whose profile allows no upgrades now is searched for a missing file only. A library or a
+  movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
   for that movie. A title of the Keep list whose move there is held pauses them the same way (`keep_hold`, `to_keep`, 1.2.8).
@@ -1082,7 +1085,8 @@ failed (`arrtool_parts/indexer_retest.py`). The limits are fixed in code, not se
   24 hours or of the last hour used up (`sweep.quiet_hours`, `sweep.max_searches_per_day`,
   `sweep.max_searches_per_hour`); an indexer whose name isn't the one Prowlarr has under its number (renamed there and
   not synced since, or from another Prowlarr). With two Prowlarrs, only the one in the `prowlarr` block is asked, so
-  indexers of the other are held. Status and Indexers say which library is held, and why.
+  indexers of the other are held. Also while the upgrade search is stopped by you, or waits for a config check that
+  passes: a test only helps a search that goes on by itself. Status and Indexers say which library is held, and why.
 - **Limits:** one test an hour a library. After 3 in a row that didn't help, 24 hours' rest. A test didn't help when, by
   its own answer or at the next look, enough indexers still fail to hold the search. A refused test, or one with no
   clear answer, didn't help either. Only a test that helped starts the count over. A state file that can't be read, or
@@ -2996,7 +3000,8 @@ rule at the top of this file.
   Undo: restore the pre-restore backup.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
-  `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
+  `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked (1.3.0: never the
+  release that the grab history names for exactly the file it has now, or for every file of the season). Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
   - **The guards** (1.1.1; they only take targets away, no new write): an x264, cf_score or cutoff target is held
     (listed, never searched) when its file is at its profile's until score (1.2.9, `until_gives_way`: but for one under the

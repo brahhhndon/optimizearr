@@ -67,6 +67,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   series' episodes when a season goes pack first, below). `sweep --preview` and each
   run say how old the list is, and say plainly when it is more than 7 days old: run `audit` for a fresh one.
 - The skipped titles are listed in `sweep --preview` with the reason, and all of them in `sweep-targets.csv`.
+  That file has every title as the app gives it: a title that starts with `=`, `+`, `-` or `@` can be read as a formula
+  by a spreadsheet program, so import that column as text.
   `why-not` gives the same reason.
 - The list keeps 200 rows per library. When a library had more, the sweep says some flagged titles may not be
   skipped.
@@ -121,7 +123,8 @@ A season with a held file is searched two episodes at a time, so a season pack c
 
 **Whose turn.** Within a lane, titles the search never searched go first, then the one it searched longest ago, so
 every title gets a turn before any gets a second one. Among those the lane's own order counts (biggest gain, lowest
-bitrate).
+bitrate). Of the missing titles never searched, the newest release goes first (1.3.0). Once a day the oldest of them goes
+before all the others, so new releases never shut the old ones out; with a share of 1 a day that is every second day.
 
 A season with 3 or more missing episodes gets one season search. Sonarr may then also take a pack that scores above the
 episodes you have, so a season holding files the guards protect is searched by episode instead, two at a time. The
@@ -347,13 +350,17 @@ the page picks up an edit within a minute, with no restart):
   The confirm that turns the search on says how many searches a day it may send, how many files are x264 or below the
   wanted quality, about how much replacing them all would download, and which library has no Recycle Bin.
 - `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
-  higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
+  higher first; a library not named is 0). The search still takes turns between the lanes (from 1.3.0 each run starts with the lane
+  searched longest ago, so a small daily limit reaches them all) and keeps each library's own
   order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**
   picks one library; Upgrade search's **Searched first** section puts a library ahead of the others (one above the
-  highest number) or takes it out, one press and a confirm each.
+  highest number) or takes it out, one press and a confirm each. In each lane the other libraries wait until the first
+  one has nothing left to search there. With a long list and a small daily limit that can take weeks.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
-  the opposite: searches a title released in the last day again every few hours.
+  the opposite: searches a title released in the last day again every few hours. Such a title goes first in the missing
+  lane, also when it was never searched (1.3.0), and its searches count toward that lane's share a day: with a share of
+  2, two are sent.
 
 ## What a search brought
 
@@ -362,7 +369,8 @@ searches say how each search ended:
 
 - *better copy, 6.1 GB became 2.4 GB*, or *a better or first copy came in, 2.4 GB* when no old size is known. A season's
   sizes are all its files that came and all they replaced: *better copies came in: 10 files, 20 GB; they replaced 3 GB*.
-- *a copy came in, but no better*.
+- *a copy came in, but no better*. The *x264 files* lane looks for x265, so an x264 copy that scores higher is counted here
+  too. It says *a better copy came in, still x264* (1.3.0).
 - *grabbed, but the download failed*, or *grabbed, but nothing came in for 4 days*.
 - *grabbed, still on its way*. After 9 days: *grabbed, not known if it came in*, because nothing looked since.
 - *nothing grabbed*: Radarr or Sonarr took nothing. It doesn't mean that no better release exists.
@@ -386,7 +394,8 @@ monitored, not released yet, too small a gain), what holds it now, its last sear
 and the verdict. It searches nothing. More, with What if and the naming trap: [why-not.md](why-not.md).
 
 **Skip in upgrade search** (7, 30, 90 days or for good; on title pages, To fix and Upgrade search) rests one title, or
-a whole series with **Skip the whole series**. **Stop skipping** ends the rest.
+a whole series with **Skip the whole series**. **Stop skipping** ends the rest. It doesn't shorten the `recheck_days` (30)
+after a title's last search: the page and `why-not` give the later date (1.3.0).
 
 **Skip the ticked for 30 days…** on a To fix section's bar skips many at once:
 

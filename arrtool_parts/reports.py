@@ -539,6 +539,7 @@ def cmd_audit(model, args):
         qr = queue_review(model, n, cli, app, episode_files=ep_files)
         ep_files = None
         rep.append(f"- queue: {len(qr)} downloads, {sum(1 for r in qr if r['why'])} flagged by queue-review")
+        drop_unlisted(model, n, live["items"], rep)
         if app == "sonarr" and mis:
             rep.append("- import-path check (why pack imports lost their release name):")
             # one line per title and season (a pack's episodes all came the same way), newest first
@@ -2753,7 +2754,8 @@ def search_pack_first(model, cli, r, near, recheck):
              and x.get("seasonNumber", r["season"]) == r["season"] and isinstance(x.get("guid"), str)
              and 0 < len(x["guid"]) <= SAFE_GUID_MAX and _plain_int(x.get("indexerId"))]
     packs.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
-    pick = next((x for x in packs if rank_min is None or release_rank(lm, x.get("title") or "") >= rank_min), None)
+    pick = next((x for x in packs if (rank_min is None or release_rank(lm, x.get("title") or "") >= rank_min) and
+                 not (r.get("came_from") and str(x.get("title")).strip().casefold() == r["came_from"])), None)      # 1.3.0: not the one its files came from
     if pick is not None:
         why = recheck()
         if why:

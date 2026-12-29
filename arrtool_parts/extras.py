@@ -115,19 +115,6 @@ def recent_retry_conf(sw):
     return dict(RECENT_RETRY_DEFAULTS, **{k: v for k, v in rr.items() if k in RECENT_RETRY_DEFAULTS and _plain_int(v)})
 
 
-def recent_retry_due(r, last, sw, now_ts):
-    """a missing title released in the last recent_release_retry.hours, last searched at least every_hours ago:
-    -> when its window ends (the sweep may search it again now), else None"""
-    rc = recent_retry_conf(sw)
-    rel = r.get("released")
-    if not rc.get("hours") or r.get("lane") != "missing" or not isinstance(rel, (int, float)) or rel > now_ts:
-        return None
-    until = rel + rc["hours"] * 3600
-    if now_ts >= until or now_ts - (last or 0) < rc["every_hours"] * 3600:
-        return None
-    return until
-
-
 def hot_retries_today(meta, now_ts=None):
     """searches sent in the last 24 h as retries in the window after release (recent_release_retry.max_per_day)"""
     t = (now_ts or time.time()) - 86400

@@ -67,7 +67,7 @@ def cmd_search_report(model, args):
     t = time.time()
     lanes = sweep_lanes(sw)
     give_after = sw.get("snooze_after", 3) + 2
-    snoozed, give = [], []
+    snoozed, give, searched = [], [], _read_sweep_state(model)
     # 1.1.9 (P2-2): who is still monitored, there, and in the profile it was searched for. One list a library, and only
     # for the libraries with an empty search on record
     keys = [k for k, v in meta.items() if isinstance(v, dict) and _plain_int(v.get("streak")) and v["streak"] > 0]
@@ -107,6 +107,11 @@ def cmd_search_report(model, args):
         for row in sorted(rows, key=lambda r: (r["manual"], r["next"] or 0, r["streak"])):
             best[row["key"]] = row
         rows[:] = [row for row in rows if best[row["key"]] is row]
+    for row in snoozed:                                   # 1.3.0 (F6-3): the later of the rest's end and recheck_days after its search
+        last = searched.get(row["key"]) if isinstance(searched, dict) else 0
+        turn = turn_after(row["next"], last if isinstance(last, (int, float)) else 0, sw, t)
+        if turn > (row["next"] or 0):
+            row["turn"] = turn
     try:
         pcli = prowlarr_client(model, discover(model))[0]
         used = None
@@ -267,9 +272,9 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
         if leaving_profile(ctx["lib"], pname) not in notes:
             notes.append(leaving_profile(ctx["lib"], pname))
         return rows
-    if sw.get("skip_keep") and variant_of(pname) == "Keep":        # 1.2.7: as wanted_targets, in these lanes too
-        if not any("sweep.skip_keep" in x for x in notes):
-            notes.append(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+    if keep_left_alone(prof, sw):                                  # 1.2.7: as wanted_targets, in these lanes too
+        if keep_left_alone(prof, sw) not in notes:
+            notes.append(keep_left_alone(prof, sw))
         return rows
     if "tags" in ctx:
         why = ("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read" if ctx["tags"] is None

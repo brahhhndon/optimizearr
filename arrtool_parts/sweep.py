@@ -132,6 +132,27 @@ def searches_today(state, when=None):
     return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
 
 
+def stamps_to_now(state, meta, when=None):
+    """1.3.0 (S9-6): a search stamped ahead of now (the clock ran ahead, and is right again) was sent by now at the latest,
+    so it counts from now on: a limit is free again a day later at most, not days later, and never before the searches that
+    were really sent have aged out. In place; the caller saves it at once, or each start would count from its own now
+    -> whether a stamp was changed"""
+    when, n = when or time.time(), 0
+
+    def ahead(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and v > when
+    for k in [k for k, v in state.items() if not k.startswith("_") and ahead(v)]:
+        state[k], n = when, n + 1
+    for m in meta.values():
+        if isinstance(m, dict):
+            for k in [k for k in ("last", "hot_last") if ahead(m.get(k))]:
+                m[k], n = when, n + 1
+            for e in m.get("earlier") or []:
+                if isinstance(e, list) and e and ahead(e[0]):
+                    e[0], n = when, n + 1
+    return bool(n)
+
+
 def cap_room(state, sw, cost, when=None):
     """whether the hourly and daily caps leave room for a target that costs `cost` searches -> ("ok", ""), ("full",
     words) when not even one search fits, ("aside", words) when only this one doesn't, or ("over", words) when it costs
@@ -1355,12 +1376,26 @@ def file_id_list(files):
     return sorted(f["id"] for f in files or () if isinstance(f, dict) and _cf_int(f.get("id")))
 
 
-def left_alone_now(model, cli, app, r):
+def keep_left_alone(prof, sw):
+    """why no search looks at a title in this quality profile, a "· Keep" one, or "": sweep.skip_keep leaves them all alone, and
+    1.3.0 (opt-1000) one that allows upgrades is never searched, also with skip_keep off. The copies this tool makes don't
+    allow them; one made by hand can, and a search would then replace the file the title is there to keep"""
+    name = (prof or {}).get("name") or ""
+    if variant_of(name) != "Keep":
+        return ""
+    if sw.get("skip_keep"):
+        return f"its profile '{name}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone"
+    return "" if prof.get("upgradeAllowed") is False else \
+        f"its profile '{name}' is a Keep variant with Upgrades Allowed on, so no search looks at its titles"
+
+
+def left_alone_now(model, cli, app, r, built=None):
     """1.2.8: (why this target isn't searched any more or "", its movie or series as it is now). Read right before its search:
     the owner may have unmonitored it, tagged it or given it a Keep profile or one that delete_profiles names since the run's list was made, and the app
     searches an unmonitored title when it is told to. The same rules as the list's own, each lane with its own: missing and
     cutoff go by the episode, the other lanes by the season too. A search by episode loses the ones that aren't monitored any
-    more. Raises when something can't be read"""
+    more. Its profile is looked at each time (1.3.0, opt-168): one that allows no upgrades by now is searched for a missing file
+    only. built: built_once's. Raises when something can't be read"""
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{int(r['id'])}")
     if not isinstance(it, dict) or it.get("id") != r["id"]:
         raise RuntimeError("the answer isn't that title")
@@ -1384,21 +1419,22 @@ def left_alone_now(model, cli, app, r):
     if why:
         return why, it
     lib = model.inst(r["instance"])
-    if sw.get("skip_keep") or (lib or {}).get("delete_profiles"):
-        prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
-        if prof is None:
-            raise RuntimeError("its quality profile isn't there")
-        if sw.get("skip_keep") and variant_of(prof.get("name") or "") == "Keep":
-            return f"its profile is '{prof['name']}' now", it
-        if leaving_profile(lib, prof.get("name")):
-            return leaving_profile(lib, prof.get("name")), it
-    return keep_held_ids(model, r["instance"], cli, app, [it]).get(it["id"], ""), it
+    prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
+    if prof is None:
+        raise RuntimeError("its quality profile isn't there")
+    if keep_left_alone(prof, sw):
+        return f"its profile is '{prof['name']}' now", it
+    if leaving_profile(lib, prof.get("name")):
+        return leaving_profile(lib, prof.get("name")), it
+    if r["lane"] != "missing" and prof.get("upgradeAllowed") is False:
+        return f"its profile '{prof.get('name')}' allows no upgrades now", it
+    return keep_held_ids(model, r["instance"], cli, app, [it], built).get(it["id"], ""), it
 
 
-def pack_first_now(model, cli, r):
+def pack_first_now(model, cli, r, built=None):
     """pack_first_recheck, and first whether the season is to be left alone by now (left_alone_now)"""
     try:
-        why = left_alone_now(model, cli, "sonarr", r)[0]
+        why = left_alone_now(model, cli, "sonarr", r, built)[0]
     except Abort:
         raise
     except Exception as e:                              # noqa: BLE001
@@ -1406,11 +1442,11 @@ def pack_first_now(model, cli, r):
     return why or pack_first_recheck(model, cli, r)
 
 
-def files_changed(model, cli, app, r):
+def files_changed(model, cli, app, r, built=None):
     """"" while a target is still one to search (left_alone_now) and its files are the ones its plan saw, else why it isn't
     searched now: read right before the send. A run's plan can be hours old, and the guards looked at the files it had then"""
     try:
-        why, m = left_alone_now(model, cli, app, r)
+        why, m = left_alone_now(model, cli, app, r, built)
         if why:
             return why
         if r.get("file_ids") is None:
@@ -1447,12 +1483,11 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     rows, unsafe = [], 0
     prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
     pname = ctx["profs"].get(it.get("qualityProfileId"), "")
-    pol = variant_of(pname) or "Standard"
     if leaving_profile(model.inst(n), pname):
         note(leaving_profile(model.inst(n), pname))
         return rows, unsafe
-    if sw.get("skip_keep") and pol == "Keep":
-        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+    if keep_left_alone(prof, sw):
+        note(keep_left_alone(prof, sw))
         return rows, unsafe
     if "tags" in ctx:
         if ctx["tags"] is None:
@@ -1746,8 +1781,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
         going = {p["id"] for p in plist if leaving_profile(model.inst(n), p.get("name"))}
         first = len(rows)                               # this library's rows start here (the cutoff guards)
         season_files = {}                               # Sonarr: (series, season) -> its files
-        # sweep.skip_keep leaves Keep titles alone in every lane, as item_targets does for x264/cf_score
-        keep = {p["id"] for p in plist if variant_of(p.get("name") or "") == "Keep"} if sw.get("skip_keep") else set()
+        # Keep titles are left alone in every lane, as item_targets does for x264/cf_score
+        keep = {p["id"] for p in plist if keep_left_alone(p, sw)}
         if app == "radarr":
             for m in recs:
                 if lane == "missing" and m.get("isAvailable") is False:
@@ -2165,8 +2200,8 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
     if leaving_profile(model.inst(n), pname):
         note(leaving_profile(model.inst(n), pname))
         return rows, listed
-    if sw.get("skip_keep") and variant_of(pname) == "Keep":
-        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+    if keep_left_alone(prof, sw):
+        note(keep_left_alone(prof, sw))
         return rows, listed
     why = tag_skip(it.get("tags"), tsets)
     if why:
@@ -2305,7 +2340,7 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
 
 def rank_lane(rows, lane):
     """x264: lowest bitrate first (as before). cf_score: biggest tier gain, then most GB/h. missing/cutoff: the one
-    searched longest ago first."""
+    searched longest ago first; of the missing ones never searched, the newest release first (1.3.0, oldest_place)."""
     if lane == "x264":
         return sorted(rows, key=lambda r: r["gbh"])
     if lane == "cf_score":
@@ -2314,7 +2349,83 @@ def rank_lane(rows, lane):
         return sorted(rows, key=lambda r: (r["score"], r.get("last_search") or "", r["title"]))
     if lane in FIX_LANES:              # the biggest score gain first, then the one searched longest ago
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), r.get("last_search") or "", r["title"]))
-    return sorted(rows, key=lambda r: (r.get("last_search") or "", r["title"]))
+    return sorted(rows, key=lambda r: (r.get("last_search") or "", -(r.get("released") or 0) if lane == "missing" else 0,
+                                       r["title"]))
+
+
+OLDEST_KEY = "_missing_oldest"      # in sweep-state.json: when the oldest missing title last had its place
+
+
+def oldest_place(rows, state, share, now_ts):
+    """1.3.0 (F6-7): new releases go first in the missing lane, so once a day (every second day with a share of 1 a day)
+    the oldest title that was never searched goes before them all: a steady stream of new ones never shuts it out. One
+    with no release date counts as the oldest. In place: the order only; count_search stamps the turn (r["oldest"])"""
+    since = now_ts - (state.get(OLDEST_KEY) or 0)
+    if 0 <= since < (44 if share == 1 else 20) * 3600:
+        return rows
+    new = [r for r in rows if not r["skip"] and not last_searched(r, state)]
+    if new:
+        r = min(new, key=lambda x: x.get("released") or 0)
+        r["oldest"] = True
+        rows.remove(r)
+        rows.insert(0, r)
+    return rows
+
+
+def recent_retry_due(r, last, sw, now_ts):
+    """a missing title released in the last recent_release_retry.hours, last searched at least every_hours ago:
+    -> when its window ends (the sweep may search it again now), else None"""
+    rc = recent_retry_conf(sw)
+    rel = r.get("released")
+    if not rc.get("hours") or r.get("lane") != "missing" or not isinstance(rel, (int, float)) or rel > now_ts:
+        return None
+    until = rel + rc["hours"] * 3600
+    if now_ts >= until or now_ts - (last or 0) < rc["every_hours"] * 3600:
+        return None
+    return until
+
+
+def missing_first(rows, sw, state, share, now_ts):
+    """the missing lane's last word on its order, in place: a title in its window after release (recent_release_retry) goes
+    first, a retry or one never searched yet (1.3.0, F6-2), since that window is short; then oldest_place"""
+    rows.sort(key=lambda r: bool(r["skip"]) or not (r.get("hot") or recent_retry_due(r, 0, sw, now_ts)))
+    oldest_place(rows, state, share, now_ts)
+
+
+MISSING_AGAIN = 3600                # a run with recent_release_retry reads the missing list again this often
+
+
+def missing_again(model, clients, sw, meta, state, plan, libs, now_ts=None):
+    """1.3.0 (F6-2): the missing lane's list read again during a long run, in plan: a release that came out since is seen,
+    and a retry is due when its hours are over. libs: the run's own libraries, whose checks at its start passed. The same
+    rules as sweep_plan's, and a title another lane lists stays there. A library with nothing read keeps its old rows (each is
+    looked at again right before its search) -> whether the list was read; False when a grab history wasn't"""
+    now_ts, mine, failed = now_ts or time.time(), {n: clients[n] for n in clients if n in libs}, set()
+    recent = recent_grabs(mine, sw.get("skip_recent_grab_days", 3), failed)
+    if failed:
+        return False
+    old, rows = plan["missing"], wanted_targets(model, mine, sw, "missing")
+    got = {r["instance"] for r in rows}
+    rows += [{k: v for k, v in r.items() if k not in ("hot", "oldest", "requested")} for r in old if r["instance"] not in got]
+    hold_lossless(model, mine, rows)
+    others = {season_key(r): r for lane, rs in plan.items() if lane != "missing" for r in rs}
+    by_episode = {season_key(r) for r in old if r.get("by_episode")} | {k for k, r in others.items() if r.get("guard")}
+    left = []
+    for r in rows:
+        k = season_key(r)
+        if k in by_episode and r.get("missing") and not r.get("by_episode"):
+            search_by_episode(r)
+        if k not in others or k in by_episode and r.get("by_episode"):
+            left.append(r)
+    share = sweep_lanes(sw).get("missing")
+    out = requested_first(fair_order(watch_order(rank_lane(left, "missing"), watch_data(model, now_ts), float(
+        (model.c.get("tautulli") or {}).get("recent_days", 90)), now_ts), state),
+        seerr_approved(model, now_ts) if sw.get("seerr_first") and left else None)
+    for r in out:
+        r["skip"] = plan_skip(r, meta, state, recent, (), sw, now_ts)
+    missing_first(out, sw, state, share, now_ts)
+    plan["missing"] = out
+    return True
 
 
 def fair_order(rows, state):
@@ -2988,6 +3099,16 @@ def note_near_misses(store, key, rels, model, rank_min):
     return near
 
 
+def file_came_from(model, r):
+    """1.3.0 (opt-1002): the release that this target's file (every file of its season) was grabbed as, by the grab history's row
+    for exactly that file's id. "" when a file has no such row, or they came from several: then nothing is known; nor for a
+    missing episode, which that release may still hold"""
+    ids = {i for i in r.get("season_files") or r.get("file_ids") or () if _plain_int(i)} if r.get("lane") != "missing" else ()
+    rows = provenance_index(load_provenance(model).get(r.get("instance"))).get(str(r["id"])) or [] if ids else []
+    names = {e[3]: str(e[6]).strip().casefold() for e in sorted(rows, key=lambda e: e[0] or 0) if e[3] in ids and e[6]}
+    return names[min(ids)] if set(names) == ids and len(set(names.values())) == 1 else ""
+
+
 def search_min_tier(model, cli, app, r, min_tier, near=None):
     """interactive search (read-only) and grab the best approved release only if it reaches min_tier"""
     rank_min = model.d["x265_tiers"][min_tier]["rank"]
@@ -3000,8 +3121,11 @@ def search_min_tier(model, cli, app, r, min_tier, near=None):
     rels = [x for x in allr if x.get("approved") is True]
     # ties: the arr's own order (releaseWeight is the position in its prioritized list; lower is preferred)
     rels.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
+    has = file_came_from(model, r) if rels else ""
     for x in rels:
         if release_rank(model, x.get("title") or "") >= rank_min:
+            if has and str(x.get("title")).strip().casefold() == has:
+                continue                                # the very release its file came from: it would bring the same file
             cli.post("/release", {"guid": x["guid"], "indexerId": x["indexerId"]})
             return x.get("title")
     return None
@@ -3203,9 +3327,94 @@ class SweepBusy(Exception):
     """a search (or a probe) holds the sweep lock"""
 
 
+GONE_KEEP_DAYS = 30
+
+
+def gone_row_kept(m, now_ts):
+    """whether a title's row in sweep-meta.json stays when its library no longer lists it: the owner's Skip or Allow, a rest, a
+    round of own_score, a search still waited for, or one the limits may count"""
+    return not isinstance(m, dict) or any(m.get(k) for k in ("manual", "was_skipped", "own_rest", "allow", "own", "loop_rest",
+                                                             "fix_rest", "pending")) or any(
+        isinstance(m.get(k), (int, float)) and m[k] >= now_ts - GONE_KEEP_DAYS * 86400 for k in ("last", "hot_last"))
+
+
+def drop_unlisted(model, n, items, rep, now_ts=None):
+    """1.3.0 (S11-6), from the audit: what this tool still keeps of titles that library n, which just answered, no longer lists:
+    their imports in the grab history's cache, their rows in sweep-meta.json (not gone_row_kept) and their posters (not
+    touched for GONE_KEEP_DAYS). An empty list drops nothing, nor does an id above the highest listed one: that title came
+    after the list was read. A side job: it never stops the audit"""
+    now_ts, ids = now_ts or time.time(), {i.get("id") for i in items or () if isinstance(i, dict) and _plain_int(i.get("id"))}
+
+    def gone(i):
+        return _plain_int(i) and i not in ids and i < max(ids)
+    if not ids:
+        return
+    done = []
+    try:
+        caches = load_provenance(model)
+        imps = (caches.get(n) or {}).get("imports") if isinstance(caches.get(n), dict) else None
+        old = [k for k, v in imps.items() if isinstance(v, list) and v and gone(v[0])] if isinstance(imps, dict) else []
+        if old:
+            for k in old:
+                del imps[k]
+            write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+            done.append(plural_n(len(old), "import"))
+        k = _drop_unlisted_rows(model, n, gone, now_ts)
+        if k:
+            done.append(plural_n(k, "row") + " of the upgrade search")
+        k, folder = 0, os.path.join(model.state_dir, "posters", str(n))             # POSTER_DIR
+        for f in os.listdir(folder) if os.path.isdir(folder) and not os.path.islink(folder) else []:
+            m = re.fullmatch(r"(\d{1,10})\.(?:jpg|miss)", f)
+            if m and gone(int(m.group(1))) and os.path.getmtime(os.path.join(folder, f)) < now_ts - GONE_KEEP_DAYS * 86400:
+                os.remove(os.path.join(folder, f))
+                k += 1
+        if k:
+            done.append(plural_n(k, "poster"))
+    except (Abort, Exception) as e:                     # noqa: BLE001
+        rep.append(f"- what is kept of removed titles was not cleared: {redact(str(e))[:100]}")
+    if done:
+        rep.append(f"- cleared from this tool's own state, for titles no longer in the library: {', '.join(done)}")
+
+
+def _drop_unlisted_rows(model, n, gone, now_ts):
+    """drop_unlisted's part in sweep-meta.json, under the search's lock, or through its inbox while it runs -> how many rows"""
+    def busy(_held):
+        raise SweepBusy()
+
+    def old(meta):
+        return [k for k, v in meta.items() if k.startswith(n + ":") and k.split(":")[1].isdigit() and gone(int(k.split(":")[1]))
+                and not gone_row_kept(v, now_ts)]
+    if not old(read_json_quiet(state_path(model, "sweep-meta.json")) or {}):
+        return 0
+    try:
+        handle = take_sweep_lock(state_path(model, "sweep.lock"), busy)
+    except SweepBusy:
+        keys, fh = old(load_meta(model)), _sweep_inbox(model)
+        try:
+            if keys and not any(ch.get("gone") for ch in _inbox_changes(fh)):
+                _inbox_add(fh, {"key": "", "gone": keys})
+        finally:
+            fh.close()
+        return len(keys)
+    try:
+        meta = load_meta(model)
+        take_sweep_inbox(model, meta)
+        keys = old(meta)
+        for k in keys:
+            del meta[k]
+        save_meta(model, meta)
+        return len(keys)
+    finally:
+        handle.release()
+
+
 def sweep_change_apply(meta, ch):
     """one change of sweep-meta.json: {"key", "set": {...}, "drop": [...]} or {"key", "remove": true}. "wake": true
     also ends the rest of the season's missing episodes (Stop skipping), "wake_own" one of own_score's rounds"""
+    if ch.get("gone"):                                  # drop_unlisted: looked at again, a press may have come since
+        for k in [k for k in ch["gone"] if k in meta and not gone_row_kept(meta[k], time.time())]:
+            del meta[k]
+        return
     own = meta.get(ch["key"] + SWEEP_MISSING_KEY)
     if ch.get("wake") and isinstance(own, dict):
         own.update(next=0, streak=0, pending=None)
@@ -3466,8 +3675,9 @@ def hold_lossless(model, clients, rows, items=None):
     for n in {r["instance"] for r in rows}:
         cli, app = clients[n][:2]
         try:
-            ids, why = {**lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)),
-                        **keep_held_ids(model, n, cli, app, (items or {}).get(n))}, ""
+            built = {}
+            ids, why = {**lossless_waiting_ids(model, n, cli, app, (items or {}).get(n), built),
+                        **keep_held_ids(model, n, cli, app, (items or {}).get(n), built)}, ""
         except Abort:
             raise
         except Exception as e:                          # noqa: BLE001  not known: nothing of it is searched
@@ -3478,7 +3688,7 @@ def hold_lossless(model, clients, rows, items=None):
     return rows
 
 
-def lossless_now(model, n, cli, app, r):
+def lossless_now(model, n, cli, app, r, built=None):
     """"" unless this movie waits to move to its Lossless copy now: asked right before its search, since a file can be read
     by Radarr, or a movie put in another profile, after the run's list was made"""
     if app != "radarr" or model.protected(n) or model.inst(n).get("mode") != "tiered":
@@ -3487,11 +3697,18 @@ def lossless_now(model, n, cli, app, r):
         it = cli.get(f"/movie/{int(r['id'])}")
         if not isinstance(it, dict) or it.get("id") != r["id"] or not it.get("qualityProfileId"):
             raise RuntimeError("the answer isn't that movie")
-        return lossless_waiting_ids(model, n, cli, app, [it]).get(it["id"], "")
+        return lossless_waiting_ids(model, n, cli, app, [it], built).get(it["id"], "")
     except Abort:
         raise
     except Exception as e:                              # noqa: BLE001
         return f"it can't be read again ({redact(str(e))[:80]})"
+
+
+def turn_after(rest, last, sw, now_ts):
+    """1.3.0 (F6-3): when a target that rests until `rest` (0: it doesn't) can be searched again: recheck_days after its last
+    search at the earliest, also once its rest is over or Stop skipping was pressed. 0: now"""
+    turn = max(rest or 0, last + sw.get("recheck_days", 30) * 86400 if last else 0)
+    return turn if turn > now_ts else 0
 
 
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
@@ -3516,13 +3733,18 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     m, own = rest, m
     if (m.get("next") or 0) > now_ts and m.get("manual"):
         nd = datetime.datetime.fromtimestamp(min(m["next"], 4102444800))
+        again = 0 if r.get("by_episode") else turn_after(0, last_searched(r, state), sw, now_ts)
+        ad = datetime.datetime.fromtimestamp(again)
         return ("skipped by you, until you press Stop skipping" if m["next"] >= SNOOZE_FOREVER else
-                f"skipped by you until {nd:%b} {nd.day}")
+                f"skipped by you until {nd:%b} {nd.day}") + (
+                    f"; searched in the last {sw.get('recheck_days', 30)} days, so not before {ad:%b} {ad.day} either"
+                    if again > (0 if m["next"] >= SNOOZE_FOREVER else m["next"]) else "")
+    turn = turn_after(m.get("next"), 0 if r.get("by_episode") else last_searched(r, state), sw, now_ts)     # the later of the two
     if (m.get("next") or 0) > now_ts and m.get("loop_rest"):
-        nd = datetime.datetime.fromtimestamp(m["next"])
+        nd = datetime.datetime.fromtimestamp(turn)
         return f"rested until {nd:%b} {nd.day}: it looped ({m['loop_rest']}); pick a release yourself if you care"
     if (m.get("next") or 0) > now_ts:
-        nd = datetime.datetime.fromtimestamp(m["next"])
+        nd = datetime.datetime.fromtimestamp(turn)
         return f"resting until {nd:%b} {nd.day} ({m.get('streak')} empty searches)"
     last = last_searched(r, state)
     if r.get("by_episode"):
@@ -3667,10 +3889,28 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
                 r["skip"] = file_only_apply(file_only, r, (clients.get(r["instance"]) or (None,))[0], ep_cache)
                 r["file_only_skip"] = bool(r["skip"])
             out.append(r)
-        if lane == "missing":       # a retry in the window after release goes first: its window is short
-            out.sort(key=lambda r: not (r.get("hot") and not r["skip"]))
+        if lane == "missing":
+            missing_first(out, sw, state, lanes.get(lane), now_ts)
         plan[lane] = out
     return plan
+
+
+def lane_place(lane):
+    """a kind's place in LANE_ORDER"""
+    return LANE_ORDER.index(lane) if lane in LANE_ORDER else len(LANE_ORDER)
+
+
+def lane_turns(plan, meta, when=None):
+    """1.3.0 (F6-4): the plan with the kind that was searched longest ago first (LANE_ORDER where that is the same). Each
+    run starts its turns there: a day's limit below the number of kinds then reaches every kind, a few of them a day"""
+    when, last = when or time.time(), collections.defaultdict(float)
+    for m in meta.values():
+        if isinstance(m, dict):
+            for t, lane, *_ in [(m.get("last"), m.get("lane"))] + [e for e in m.get("earlier") or []
+                                                                   if isinstance(e, list) and len(e) == 3]:
+                if isinstance(t, (int, float)) and isinstance(lane, str):
+                    last[lane] = max(last[lane], min(t, when))
+    return collections.OrderedDict((k, plan[k]) for k in sorted(sorted(plan, key=lane_place), key=lambda k: last[k]))
 
 
 def interleave(plan, priority=None):
@@ -3789,6 +4029,7 @@ def search_target(model, cli, app, r, near, recheck=None):
     pack-first season (sweep.skip_file_only, r["pack_first"]) goes to search_pack_first, never a SeasonSearch;
     recheck: its re-check right before each send (pack_first_now when not given)"""
     if r.get("pack_first") and app == "sonarr" and r["lane"] in FILE_ONLY_SKIP_LANES:
+        r["came_from"] = file_came_from(model, r)
         return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_now(model, cli, r)))
     model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
@@ -3872,7 +4113,8 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "preview": bool(preview), "eligible": pv["eligible"],
            # 1.1.3 (C-03): what waits per kind of search, of the kind's whole list
-           "lanes": {lane: {"waiting": sum(not r.get("skip") for r in rs), "total": len(rs)} for lane, rs in plan.items()},
+           "lanes": {lane: {"waiting": sum(not r.get("skip") for r in rs), "total": len(rs)}
+                     for lane, rs in sorted(plan.items(), key=lambda x: lane_place(x[0]))},
            "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
            "first": [_preview_row(r) for r in pv["first"][:SWEEP_PREVIEW_FIRST]],
@@ -4112,6 +4354,8 @@ def search_end(r):
     sent = _iso_ts(r.get("at"))
     if r["result"] == "coming" and sent and utcnow().timestamp() - sent > COMING_DAYS * 86400:
         out["old"] = True
+    if r["result"] == "other" and r.get("up") is True:
+        out["up"] = True
     return out
 
 
@@ -4291,6 +4535,10 @@ def search_result(model, h, win, recs, now_ts, taken, until):
     top = [s for s in (_hist_int(r["data"].get("customFormatScore")) for _t, r in came.values()) if s is not None]
     if h.get("lane") == "x264":
         ok = x265 > 0
+        # 1.3.0 (C1-4): the count stays strict, this lane looks for x265. But a copy that scores higher is no "no better"
+        if not ok and was and top and _cf_int(h.get("was")) and max(top) > h["was"] and all(
+                _codec_of(str(r.get("sourceTitle") or row["release"]), model) == "x264" for _t, r in came.values()):
+            row["up"] = True
     elif h.get("lane") == "missing":
         ok = True
     else:                                               # scores first; without them, whether the arr replaced a file
@@ -4516,6 +4764,9 @@ def _cmd_sweep(model, args):
     meta = load_meta(model)
     if args.apply or getattr(args, "probe", None):          # the lock is held: what was pressed since the last run
         take_sweep_inbox(model, meta)
+        if stamps_to_now(state, meta):
+            write_json_atomic(st_path, state)
+            save_meta(model, meta)
     if args.apply and not getattr(args, "probe", None) and not prot_sweep:
         # no library is searched as a protected one, so every target needs the passing check: refuse before the
         # target list is built (minutes of reads for nothing). The same comparison runs again below, unchanged
@@ -4557,6 +4808,7 @@ def _cmd_sweep(model, args):
     if args.apply and own_score_rounds(meta) != rounds:     # a round judged now rests from today, also when nothing is searched
         save_meta(model, meta)
     path, plan_ts = write_sweep_targets(model, plan), time.time()
+    plan = lane_turns(plan, meta)                       # the preview, a probe and the run all go by it
     if not getattr(args, "probe", None):
         write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None, now_ts=plan_ts)
     print("  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
@@ -4670,6 +4922,8 @@ def _cmd_sweep(model, args):
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
+    libs, missing_at = {r["instance"] for rs in plan.values() for r in rs}, plan_ts
+    built = {}                                      # built_once: a library's formats for the check before each search
     told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
@@ -4680,6 +4934,8 @@ def _cmd_sweep(model, args):
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
         state.pop(SWEEP_WAIT_KEY + key, None)
+        if r.get("oldest"):
+            state[OLDEST_KEY] = t
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)
@@ -4699,6 +4955,9 @@ def _cmd_sweep(model, args):
                 print("  stop file found; ending cleanly")
                 os.remove(stop)
                 break
+            if stamps_to_now(state, meta):              # the clock was set back during the run
+                write_json_atomic(st_path, state)
+                save_meta(model, meta)
             # a lane whose share for the last 24 h is spent: its targets wait aside (parked), not one batch (and one
             # pause) at a time, and come back when its window frees a search (a CLI run can outlast a day)
             spent = {L for L in {r["lane"] for r in todo}
@@ -4732,6 +4991,24 @@ def _cmd_sweep(model, args):
                     last_wait = g
                 rest(min(sw["pause"], 600))
                 continue
+            if recent_retry_conf(sw).get("hours") and "missing" in plan and "missing" not in spent and \
+                    lanes.get("missing") != 0 and time.time() - missing_at >= MISSING_AGAIN:
+                missing_at, again = time.time(), False
+                try:
+                    again = missing_again(model, clients, sw, meta, state, plan, libs)
+                except Abort:
+                    raise
+                except Exception as e:                  # noqa: BLE001  the list the run has is still good
+                    print(f"  missing list not read again: {redact(str(e))[:120]}", flush=True)
+                if again:                               # the others keep their places, and one that waits for room its first
+                    plan = lane_turns(plan, meta)
+                    todo = interleave({lane: rs if lane == "missing" else [r for r in todo if r["lane"] == lane]
+                                       for lane, rs in plan.items()}, sweep_priority(sw))
+                    todo.sort(key=lambda r: SWEEP_WAIT_KEY + target_key(r) not in state)
+                    write_sweep_targets(model, plan)
+                    plan_ts = time.time()
+                    write_sweep_preview(model, plan, now_ts=plan_ts)
+                    continue
             if cross_seed_on(model):               # cross_seed.trigger_after_upgrade: the owner turned it on
                 try:
                     cross_seed_after_upgrade(model, clients, state, True, log=lambda s_: print(s_, flush=True))
@@ -4860,8 +5137,8 @@ def _cmd_sweep(model, args):
                         print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
                               flush=True)
                         continue
-                why = "" if r.get("pack_first") else files_changed(model, cli, app, r) or \
-                    lossless_now(model, r["instance"], cli, app, r)                 # pack-first re-checks its own
+                why = "" if r.get("pack_first") else files_changed(model, cli, app, r, built) or \
+                    lossless_now(model, r["instance"], cli, app, r, built)          # pack-first re-checks its own
                 if why:
                     print(f"  {now():%m-%d %H:%M} not searched, {why}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
@@ -4870,7 +5147,7 @@ def _cmd_sweep(model, args):
                 try:
                     if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
                         note, grabbed, pending = search_target(
-                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_now(model, _c, _r))
+                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_now(model, _c, _r, built))
                     else:
                         note, grabbed, pending = search_target(model, cli, app, r, near)
                 except Abort:          # a refused write (protected instance) stops the sweep, not just this title

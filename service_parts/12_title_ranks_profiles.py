@@ -596,7 +596,7 @@ def missing_held_words(res, rows):
                 f"{'it' if movie else 'they'} went back and forth. " + REST_NEXT), False
     if not nxt or nxt >= arrtool.SNOOZE_FOREVER:
         return f"The upgrade search skips {it} until you press Stop skipping.", False
-    return f"The upgrade search skips {it} until {_date(nxt)}. To search again now, press Stop skipping.", False
+    return f"The upgrade search skips {it} until {_date(nxt)}. To end that, press Stop skipping.", False
 
 
 def _missing_left_words(res, look):
