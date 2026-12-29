@@ -335,6 +335,7 @@ class Filter(Live):
         enc = "Made%20Up%20%28a%2Bb%29%27s%20%C3%A9%2A%21"
         self.assertEqual(got, [f"/fix?q={enc}&tab=problems", f"/fix?lib=made-up&q={enc}&area=at-quality#r-fix-a1", "/fix",
                                "/queue"])
+        self.assertEqual(self.ev("document.querySelector('#bar input[name=back]').value"), "/fix?tab=problems")
         self.assertEqual(S.act_back(got[0]), got[0])
         self.assertEqual(S.act_back(got[1]), got[1])
         self.assertEqual(S.hide_back(got[0]), got[0])

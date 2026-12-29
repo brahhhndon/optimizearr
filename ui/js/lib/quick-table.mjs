@@ -358,7 +358,8 @@ function tablesFor(form) {
 /**
  * To fix: a row's buttons that open a page of their own (a confirm, a search) come back to the list as it is filtered
  * now, and the downloads hold the same rows. The way back the server wrote stays beside it (data-oa-back): an in-place
- * press sends that one (dialog-inplace.mjs), as the counts it answers with are written over the server's.
+ * press sends that one (dialog-inplace.mjs), as the counts it answers with are written over the server's. A bar's way
+ * back stays as it is: its confirm takes a tab or an area only (FIX_BACKS), and would lose the tab with the words.
  * @param {string} q
  */
 function keepFilter(q) {
@@ -366,7 +367,7 @@ function keepFilter(q) {
     return;
   }
   for (const el of Array.from(document.querySelectorAll("main input[type=hidden][name=back]"))) {
-    if (el instanceof HTMLInputElement) {
+    if (el instanceof HTMLInputElement && !el.form?.classList.contains("bulk")) {
       const was = el.dataset.oaBack ?? el.value;
       const now = fixWithQ(was, q);
       if (now !== el.value) {
