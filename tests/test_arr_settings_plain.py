@@ -333,6 +333,42 @@ class OwnWrites(unittest.TestCase):
         self.assertEqual([g["name"] for g in got], ["New"])
         self.assertEqual(T.settings_own_writes(os.path.join(self.tmp, "nope"), 0, time.time()), [])
 
+class OnePush(C.ServiceBase):
+    """F18-5: one changed setting is one push, the one that names it"""
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service(jobs={"arr-settings": {"at": "04:50"}})
+        self.got = []
+        self.svc.notifier = lambda t, m, level=None, key=None: self.got.append((key, m))
+
+    def night(self, *names, section="Indexer"):
+        rows = [chg(section, name=n, fields=[["priority", 25, 50]], at=S.iso(self.clock())) for n in names]
+        write_report(self.svc, rows)
+        self.svc.runner.rcs["arr-settings"] = 1 if rows else 0
+        self.svc.runner.lines = {"arr-settings": [f"ARR SETTINGS: {len(rows)} change(s) since the last run."]}
+        self.svc.run_job("arr-settings")
+        self.clock.advance(days=1)
+
+    def test_only_the_push_that_names_the_change(self):
+        self.night()
+        self.night("Indexer One")
+        self.assertEqual([k for k, _m in self.got], ["new to fix: arr-settings"])
+        self.assertIn("Indexer One", self.got[0][1])
+        self.assertNotIn("safety rule", self.got[0][1])
+
+    def test_it_says_a_safety_rule_is_touched(self):
+        self.night()
+        self.night("/media/films", section="Root folder")
+        self.assertEqual([k for k, _m in self.got], ["new to fix: arr-settings"])
+        self.assertIn("1 change touches a safety rule: see Problems on To fix.", self.got[0][1])
+
+    def test_a_change_no_other_push_names_is_still_said(self):
+        self.night("Indexer One")                                   # the first check after an update: a baseline
+        self.assertEqual([k for k, _m in self.got], ["arr settings changed"])
+        with mock.patch.object(self.svc, "fix_scan", side_effect=ValueError("a damaged report")):
+            self.night("Indexer Two")
+        self.assertEqual([k for k, _m in self.got], ["arr settings changed"] * 2)
+
 
 if __name__ == "__main__":
     unittest.main()

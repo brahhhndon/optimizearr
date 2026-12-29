@@ -1645,8 +1645,10 @@ class Service(PushRetry):
         if old and news and isinstance(old.get("news"), dict):
             by = collections.Counter(old["news"].get("by") or {})
             by.update(news["by"])
-            news = {"by": dict(by), "first": (list(old["news"].get("first") or []) + news["first"])[:3]}
-            msg = arrtool.redact(new_to_fix_words(by, news["first"]))
+            more = str(news.get("more") or old["news"].get("more") or "")
+            news = dict({"by": dict(by), "first": (list(old["news"].get("first") or []) + news["first"])[:3]},
+                        **({"more": more} if more else {}))
+            msg = arrtool.redact(new_to_fix_words(by, news["first"]) + more)
         elif old:
             msg = "\n".join(dict.fromkeys(str(old.get("msg") or "").split("\n") + msg.split("\n")))
         self.digest = [d for d in self.digest if d.get("key") != key] + [
@@ -2809,7 +2811,7 @@ class Service(PushRetry):
         elif name == "keep-fixed" and rc == 0:
             self.keep_fixed_after(lines, end)
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
-            self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day per key
+            pass                                        # said by fix_scan below, which names the change (F18-5)
         elif name == "fleet" and (rc == 0 or rc == 1 and summ.startswith("FLEET:")):
             self.fleet_after(rc, summ, lines, end)
             self._apps_back(end)
@@ -2889,7 +2891,18 @@ class Service(PushRetry):
             if name in FIX_SOURCES or name == "upgrade-report":
                 try:
                     if name in FIX_SOURCES:
-                        self.fix_scan(name)
+                        # 1.3.0 (F18-5): one push for a changed setting. fix_scan's names it; when that one says nothing (the
+                        # first check after an update, or a scan that failed), the count is said as before
+                        told = name == "arr-settings" and self._fix_based("settings", name)
+                        settings = name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:")
+                        try:
+                            told = bool(self.fix_scan(name)) and told
+                        except Exception:
+                            told = False
+                            raise
+                        finally:
+                            if settings and not told:
+                                self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day
                     self.fix_check_imports()
                 except Exception as e:       # a malformed report must not stop the scheduler
                     self.log("service").write(f"{self.clock():%m-%d %H:%M} to-fix scan failed: {arrtool.redact(e)}\n")
@@ -19196,8 +19209,9 @@ class Service(PushRetry):
             {i["was_dirs"]["folder"] for i in items if (i.get("was_dirs") or {}).get("whole")})}
         if news:
             by = collections.Counter(FIX_AREAS[i["area"]] for i in news)
-            self.alert(f"new to fix: {job or 'scan'}", new_to_fix_words(by, [i["what"] for i in news]), "low",
-                       news={"by": dict(by), "first": [str(i["what"]) for i in news[:3]]})
+            more = self.settings_safety_words() if job == "arr-settings" else ""
+            self.alert(f"new to fix: {job or 'scan'}", new_to_fix_words(by, [i["what"] for i in news]) + more, "low",
+                       news=dict({"by": dict(by), "first": [str(i["what"]) for i in news[:3]]}, **({"more": more} if more else {})))
         self.save()
         return new
 
