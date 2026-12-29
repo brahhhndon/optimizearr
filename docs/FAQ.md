@@ -417,8 +417,9 @@ Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual aud
 `Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. `Not original language`
 doesn't refuse a foreign film in its own language: it matches only a release that names a language and has audio
 that isn't the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English**
-choice). `Foreign dub (RU/UA)` doesn't ask for the title's language: it refuses a French film's `MULTi` release and a
-Russian film's `RUS` release too.
+choice). That goes for `RUS` and `UKR` in a name too. `Foreign dub (RU/UA)` doesn't ask for the title's language: it
+refuses `MULTi` on every title, a French film too, because that word doesn't say which languages are in it (the anime
+pack takes it), and it refuses Russian letters and voice-over tags (`MVO`, `DVO`).
 A name that gives English a sound track of its own beside Japanese, Korean or Chinese
 (`Japanese.DDP5.1.English.DDP5.1`) is dual audio, not a dub. The anime pack takes it; elsewhere it scores 3000 lower
 (4K: 2000). Any other language beside English still counts as a dub.

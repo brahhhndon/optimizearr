@@ -92,7 +92,7 @@ def queue_review(model, n, cli, app, episode_files=None):
     # only the guards this library has: language_blocks (code tags, Polish voice-over, AI dubs), language_guards (RU/UA dubs)
     lang_parts = ([model.lang_code_re(), model.rx("polish_voiceover"), model.ai_dub_re()]
                   if model.feat(n, "language_blocks") else []) + \
-        ([model.rx("foreign")] if language_guards_on(model.inst(n) or {}) else [])
+        ([model.rx(k) for k in ("foreign", "foreign_multi", "rus_ukr")] if language_guards_on(model.inst(n) or {}) else [])
     langre = re.compile("|".join(lang_parts), re.I) if lang_parts else None
     for dl, rs in by_dl.items():
         r = rs[0]

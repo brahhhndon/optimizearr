@@ -407,7 +407,8 @@ How a pack library behaves:
   never the "a block stays a block" check.
 - **Language guards.** The pack lists which of the 1080p language guards it keeps (`guards`). `uhd` keeps all of them
   (the dual-audio and language-code blocks only with `features.language_blocks`). `anime` keeps only `Foreign dub
-  (RU/UA)` and `Not original language`: the dual-audio guard would score a Japanese + English release -2000.
+  (RU/UA)`, without its `MULTi`, and `Not original language`: the dual-audio guard would score a Japanese + English
+  release -2000.
 - **`verify`** runs the pack's own parser titles (`packs.<pack>.verify`) through the arr's `/parse`, on top of the guard
   cases, and checks the pack's promises (`packs.<pack>.checks`, see below) on the live profiles. Pack formats are not
   x265 tiers: the upgrade search, `what-if` and the mis-scored-file reports don't rank by them.

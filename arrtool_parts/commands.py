@@ -1684,7 +1684,7 @@ def regression_cases(model, name, app, base):
         c += [(f"{base} [2002, USA, comedy, WEB-DL 1080p] MVO (MGM) + DVO (Gemini) + Original (Eng) + Sub (Rus, Eng)",
                {"Foreign dub (RU/UA)"}, allx)]
         c += [(f"Парикмахерская / {base} [2002, США, комедия, WEB-DL 1080p]", {"Foreign dub (RU/UA)"}, allx)]
-        c += [(f"{base}.2019.1080p.BluRay.x265-QxR.Rus.Eng", {"Foreign dub (RU/UA)", T["qxr"]}, allx - {T["qxr"]})]
+        c += [(f"{base}.2019.1080p.BluRay.x265-QxR.Rus.Eng", {T["qxr"]}, allx - {T["qxr"]} | {"Foreign dub (RU/UA)"})]
         c += [("The.Russia.House.1990.1080p.BluRay.x264-DON", {"x264 Tier 1"}, {"Foreign dub (RU/UA)"})]
         c += [(f"{base}.From.Russia.with.Love.1963.Russian.1080p.BluRay.x265-QxR", {T["qxr"]}, {"Foreign dub (RU/UA)"})]
         c += [(f"{base} (1981) RM4K (1080p BluRay x265 HEVC 10bit AAC 5.1 Tigole) [QxR]", {"Preferred edition", T["tigole"]},
@@ -1817,6 +1817,7 @@ def language_cases(app, lib):
             c += [(f"{t}.1080p.NF.WEB-DL.DDP5.1.Atmos.H.264.DUAL-BiOMA", {"Dual audio (English title)"}, set()),
                   (f"{t}.GERMAN.DL.1080p.WEB.H264-CLASSiCAL", {NOL}, set()),
                   (f"{t}.FRENCH.1080p.WEB.H264-FRG", {NOL}, set()),
+                  (f"{t}.1080p.WEB.H264.Rus.Eng-FRG", {NOL}, {FD}),
                   (f"{t}.MULTi.1080p.WEB.H265-FW", {FD}, set()),
                   (f"{t}.1080p.WEB.H264-ETHEL", set(), {NOL, FD})]
         else:

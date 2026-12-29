@@ -1304,6 +1304,9 @@ class Builder:
                 if pk is None or n in pk.get("guards", []):     # a pack keeps only the guards that suit it
                     if n in t["cfs"]:
                         R["cfs"][n], R["scores"][n] = t["cfs"][n], t["scores"][n]
+                        if n == "Foreign dub (RU/UA)" and pk and pk.get("multi_ok"):
+                            R["cfs"][n] = c = copy.deepcopy(t["cfs"][n])        # MULTi is no dub in this pack
+                            c["specifications"][0]["fields"][0]["value"] = m.rx("foreign")
                         if n == "Dual audio (extra language)" and "dual_extra" not in (cfg.get("score_overrides") or {}):
                             # the tiered -3000 assumes their -1000 floor; an add-on library keeps its own (often 0)
                             R["scores"][n] = d["scores"].get("dual_extra_addon", R["scores"][n])
@@ -1459,7 +1462,8 @@ class Builder:
         guards = language_guards_on(cfg)
         if guards:
             # a legacy label keeps its own score: a guard's -10000 on top would make the sweep search it first
-            add("Foreign dub (RU/UA)", [spec("RU/UA, MULTi", "ReleaseTitleSpecification", m.rx("foreign"),
+            add("Foreign dub (RU/UA)", [spec("RU/UA, MULTi", "ReleaseTitleSpecification",
+                                             m.rx("foreign_multi") + "|" + m.rx("foreign"),
                                              required=True)] + self.not_legacy(), S["foreign_block"])
         add("Audio description", [spec("Audio description", "ReleaseTitleSpecification", m.rx("audio_description"),
                                        required=True)] + self.not_legacy(), S["audio_description"])
@@ -1482,7 +1486,8 @@ class Builder:
                 S["dual_english"])
             nm, rx = d["lang_beside_english_sound"]
             add("Not original language", [lang, spec("Language tag", "ReleaseTitleSpecification",
-                                                     m.lang_named_re(d["lang_tag_template"], app), required=True)]
+                                                     m.lang_named_re(d["lang_tag_template"], app) + "|" + m.rx("rus_ukr"),
+                                                     required=True)]
                 + [spec(nm, "ReleaseTitleSpecification", rx, negate=True, required=True)
                    for nm, rx in beside + [(nm, m.lang_named_re(rx))]] + self.not_legacy(), S["not_original"])
         else:

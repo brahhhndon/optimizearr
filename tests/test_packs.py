@@ -206,6 +206,11 @@ class PackData(PackBase):
             self.assertFalse(names & {"Dual audio (extra language)", "Dual audio (English title)",
                                       "Language code tag (not original)", "Polish voice-over (block)"})
             self.assertLessEqual({"Foreign dub (RU/UA)", "Not original language"}, names)
+            # 1.3.0 (S13-5): MULTi on an anime release means Japanese and more, elsewhere it is still refused
+            for pack, want in (("anime", False), ("uhd", True)):
+                got = T.evaluate(list(self.built(app, pack)["cfs"].values()), "Orchard.Knights.S01E05.MULTi.1080p.WEB-DL.H.264-VARYG",
+                                 app, languages=["Japanese"], original="Japanese")
+                self.assertEqual("Foreign dub (RU/UA)" in got, want, (app, pack))
             uhd = set(self.built(app, "uhd")["cfs"])
             self.assertLessEqual(set(T.ADDON_LANGUAGE + T.ADDON_LANGUAGE_BLOCKS), uhd)
 
