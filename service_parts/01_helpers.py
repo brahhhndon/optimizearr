@@ -2663,9 +2663,37 @@ def _journal_time(stem):
         return None
 
 
+def journal_still_needed(path):
+    """1.3.0: does this journal hold the move of a file that is still in the quarantine? Empty expired… deletes a file only with
+    the record of its move. A journal or a folder that can't be read, or is empty (a disk that isn't there), is a yes"""
+    roots = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"quarantine"' not in line:
+                    continue
+                try:
+                    q = json.loads(line).get("quarantine")
+                except (ValueError, AttributeError):
+                    continue
+                if not isinstance(q, dict) or q.get("undo_of") or not q.get("dst"):
+                    continue
+                dst = str(q["dst"])
+                if os.path.lexists(dst):
+                    return True
+                root = next((dst.split(f"/{d}/")[0] for d in arrtool.QUARANTINE_DIRS if f"/{d}/" in dst), None)
+                if root and root not in roots:
+                    roots[root] = bool(os.listdir(root))
+                if root and not roots[root]:
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
+    journals_days (journal_still_needed: not one with a file still in the quarantine), and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
     those an Apply or a Restore took first, are counted apart, so a row of backups never pushes out an Apply's). Never
     a library's newest backup, nor its newest and its oldest one saved before an Apply (the way back from the last
     Apply, and to how the library was: docs/install.md, Uninstall).
@@ -2711,7 +2739,8 @@ def retention_plan(state_dir, ret, now):
         for f in os.listdir(jd):
             ts = _journal_time(f[:-6]) if f.endswith(".jsonl") else None
             # never under 30 days, whatever the setting: an Undo reads its journal that long
-            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]):
+            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]) and \
+                    not journal_still_needed(os.path.join(jd, f)):
                 out.append(os.path.join(jd, f))
     except OSError:
         pass

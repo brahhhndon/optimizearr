@@ -297,6 +297,34 @@ class Retention(unittest.TestCase):
         self.assertNotIn(os.path.dirname(b_kids), plan)
         self.assertNotIn(os.path.dirname(b_first), plan)
 
+    def test_a_journal_stays_while_its_file_is_in_the_quarantine(self):
+        """1.3.0 (C1-3): without the record of its move Empty expired… never deletes a file"""
+        media = os.path.join(self.d, "media")
+        dst = os.path.join(media, S.arrtool.QUARANTINE_DIR, "2020-01-01", "m", "a.mkv")
+        os.makedirs(os.path.dirname(dst))
+        j = self.touch("journals", f"actions-{self.ts(self.now, 200)[:8]}.jsonl")
+        with open(j, "w") as fh:
+            fh.write("not json\n" + json.dumps({"phase": "ok", "quarantine": {"batch": "b", "src": media + "/m/a.mkv", "dst": dst}}) + "\n")
+
+        def gone():
+            return j in S.retention_plan(self.d, dict(S.RETENTION_DEFAULT), self.now)
+        with open(dst, "w"):
+            pass
+        self.assertFalse(gone())
+        os.remove(dst)
+        self.assertTrue(gone())                                         # emptied or moved back: nothing needs it
+        os.rename(media, media + "-away")
+        self.assertFalse(gone())                                        # the disk isn't there: not known
+        os.makedirs(media)
+        self.assertFalse(gone())                                        # an empty mount point
+        os.rmdir(media)
+        os.rename(media + "-away", media)
+        self.assertTrue(gone())
+        if os.geteuid():
+            os.chmod(j, 0)
+            self.assertFalse(gone())
+            os.chmod(j, 0o600)
+
     def test_a_row_of_backups_never_pushes_out_the_last_applys(self):
         t = lambda d: self.ts(self.now, d)
         for d in (5, 1):

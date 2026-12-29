@@ -126,7 +126,8 @@ with title links, a type filter and an **Last night** filter (20:00–08:00, wit
 do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
 
 Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the
-nightly audit; the newest backup of each library, and its newest and oldest from before an Apply, are always kept).
+nightly audit; the newest backup of each library, and its newest and oldest from before an Apply, are always kept). A
+journal also stays while a file it moved is still in the quarantine: **Empty expired…** needs it.
 
 ## Every undo
 
