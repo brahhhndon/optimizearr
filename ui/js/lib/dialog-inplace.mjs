@@ -15,7 +15,7 @@
 
 import { bulkHandled, formPairs, indexAfter, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
-import { setText } from "./dom.mjs";
+import { onList, setText } from "./dom.mjs";
 import { followResult, pollNow } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, pressWords, statusWords, urlBase } from "./net.mjs";
 import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
@@ -626,10 +626,7 @@ function writeTabs(raw, sel, before) {
 function keysToNext(row, section = null) {
   row.classList.remove("kfocus");
   let next = row.nextElementSibling;
-  while (
-    next &&
-    !(next instanceof HTMLTableRowElement && next.id.startsWith("r-fix-") && next.getClientRects().length)
-  ) {
+  while (next && !(next instanceof HTMLTableRowElement && next.id.startsWith("r-fix-") && onList(next))) {
     next = next.nextElementSibling;
   }
   if (next instanceof HTMLTableRowElement) {

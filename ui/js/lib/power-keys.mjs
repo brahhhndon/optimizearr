@@ -7,7 +7,7 @@
 // A key never presses a button: the owner presses Enter (or clicks) on the button the key went to, so every write is
 // still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd.
 
-import { setText } from "./dom.mjs";
+import { onList, setText } from "./dom.mjs";
 import { markLeaving } from "./live-pulse.mjs";
 import { keyIsOurs, keyRow } from "./power-calc.mjs";
 import { TICKS_CHANGED } from "./quick-bulk.mjs";
@@ -105,11 +105,11 @@ function showHelp(rows) {
   }
 }
 
-/** @returns {HTMLTableRowElement[]} To fix's rows (the server's ids r-fix-…), the ones on screen */
+/** @returns {HTMLTableRowElement[]} To fix's rows (the server's ids r-fix-…), those in closed sections too */
 function fixRows() {
   return /** @type {HTMLTableRowElement[]} */ (
     Array.from(document.querySelectorAll("main tr[id^='r-fix-']")).filter(
-      (tr) => tr instanceof HTMLTableRowElement && tr.getClientRects().length > 0,
+      (tr) => tr instanceof HTMLTableRowElement && onList(tr),
     )
   );
 }
@@ -136,6 +136,9 @@ function goRow(tr) {
   if (!tr.hasAttribute("tabindex")) {
     tr.tabIndex = -1;
   }
+  for (let d = tr.closest("details"); d; d = d.parentElement?.closest("details") ?? null) {
+    d.open = true; // j and k open the section they walk into: a row in a closed one takes no focus
+  }
   tr.focus({ preventScroll: true });
   tr.scrollIntoView({ block: "nearest" });
 }
@@ -148,7 +151,7 @@ function currentRow() {
   return keyRow(
     tr instanceof HTMLTableRowElement ? tr : null,
     marked instanceof HTMLTableRowElement ? marked : null,
-    (r) => r.getClientRects().length > 0, // hidden in place or by the filter: off the list
+    onList, // hidden in place or by the filter: off the list
   );
 }
 
@@ -204,7 +207,7 @@ function rowFromAddress() {
     return;
   }
   let tr = document.getElementById(id);
-  while (tr && !(tr instanceof HTMLTableRowElement && tr.id.startsWith("r-fix-") && tr.getClientRects().length)) {
+  while (tr && !(tr instanceof HTMLTableRowElement && tr.id.startsWith("r-fix-") && onList(tr))) {
     tr = /** @type {HTMLElement | null} */ (tr.nextElementSibling);
   }
   if (tr instanceof HTMLTableRowElement) {

@@ -1,0 +1,195 @@
+"""The page script in a real Chrome (1.3.0): what the keys, the focus, the messages and the live updates do on a small
+made-up page. A tiny server on 127.0.0.1 serves the page, the real modules under ui/js and made-up answers.
+Run: python3 -m unittest tests.test_page_script_live -v"""
+import http.server, json, os, sys, threading, time, unittest, urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import layout_check as L  # noqa: E402
+
+try:
+    CHROME = L.chrome_path()
+except Exception:                            # noqa: BLE001
+    CHROME = ""
+
+PULSE = {"v": 1, "gen": "g0", "state": "s0", "running": None, "nav": {"links": {}, "groups": [], "mfix": None},
+         "foot": [], "queue": [], "batch": None}
+KEYS = {"Enter": ("Enter", 13, "\r"), "Tab": ("Tab", 9, ""), "Escape": ("Escape", 27, ""),
+        "ArrowDown": ("ArrowDown", 40, ""), "ArrowUp": ("ArrowUp", 38, "")}
+ALT, CTRL, META, SHIFT = 1, 2, 4, 8
+
+
+def fix_row(n, tick=True, back="/fix?tab=problems", more=""):
+    """a To fix row as the page draws one: its tick box (of the section's bar), title link, and Hide in place"""
+    rid = f"r-fix-{n}"
+    form = (f"<form class=inline method=post action='/fix/ignore' data-inplace><input type=hidden name=id value='import:{n}'>"
+            f"<input type=hidden name=days value=30><input type=hidden name=back value='{back}'>"
+            f"<button id=hide-{n}>Hide 30 days</button></form>")
+    box = f"<input type=checkbox class=bsel name=id value='import:{n}' form=bar>" if tick else ""
+    return (f"<tr id={rid}><td>{box}</td><td class=t><a class=tl href='/title?id={n}'>Made Up {n}</a></td>"
+            f"<td>{form}{more}</td></tr>")
+
+
+def section(area, rows, opened=False, extra=""):
+    return (f"<section id={area}><details{' open' if opened else ''}><summary><h2>{area} <span class=mut>(2 to do)</span></h2>"
+            f"</summary>{extra}<table><tbody>{''.join(rows)}</tbody></table></details></section>")
+
+
+BAR = ("<form id=bar class='bulk' method=post action='/fix/ignore-bulk' data-inplace><input type=hidden name=back "
+       "value='/fix?tab=problems'><button data-cap=4>Hide selected</button></form>")
+
+
+class Page:
+    """what the made-up server answers: the page's own body, the pulse, and each POST's JSON"""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.body, self.head, self.pulse, self.answers, self.posts, self.gets = "", "", dict(PULSE), {}, [], []
+        self.api = {}
+
+    def html(self):
+        return (f"<!doctype html><html><head><meta charset=utf-8><title>t</title><meta name=live-state content="
+                f"'{self.pulse['state']}'><meta name=live-reload content=1>{self.head}<style>{S.CSS}</style>"
+                "<script type=module src='/ui/js/x/app.mjs'></script></head><body><nav aria-label=Main></nav><main>"
+                f"<div class=toolbar><h1>Made up</h1></div>{self.body}</main></body></html>")
+
+
+PAGE = Page()
+
+
+class Answer(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, body, kind="text/html; charset=utf-8", code=200):
+        data = body if isinstance(body, bytes) else body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/ui/js/x/"):
+            with open(os.path.join(ROOT, "ui", "js", os.path.normpath(path[len("/ui/js/x/"):])), "rb") as fh:
+                return self.send(fh.read(), "text/javascript")
+        if path == "/ui/api/pulse":
+            return self.send(json.dumps(PAGE.pulse), "application/json")
+        if path in PAGE.api:
+            code, got = PAGE.api[path]
+            return self.send(json.dumps(got), "application/json", code)
+        if path == "/favicon.ico":
+            return self.send("", code=404)
+        PAGE.gets.append(self.path)
+        return self.send(PAGE.html())
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        PAGE.posts.append((path, urllib.parse.parse_qsl(raw, keep_blank_values=True)))
+        if path in PAGE.answers:
+            return self.send(json.dumps(PAGE.answers[path]), "application/json")
+        return self.send(PAGE.html())
+
+
+@unittest.skipUnless(CHROME and os.path.exists(CHROME), "no Chrome here")
+class Live(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        cls.srv.daemon_threads = True
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        cls.ch = L.Chrome()
+        cls.ch.viewport(1280)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.ch.close()
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        PAGE.reset()
+
+    def open(self, path="/fix?tab=problems", body=None):
+        if body is not None:
+            PAGE.body = body
+        # a page of its own first: an address that differs only in its fragment would not load again
+        self.ch.load("about:blank")
+        self.ch.load(self.base + path)
+        self.ch.settle()
+
+    def ev(self, js):
+        return self.ch.evaluate(js)
+
+    def key(self, k, mods=0, commands=()):
+        """one real key press"""
+        name, code, text = KEYS.get(k, (k, ord(k.upper()[0]), k))
+        p = {"key": name, "windowsVirtualKeyCode": code, "modifiers": mods}
+        if text and not mods & (ALT | CTRL | META):
+            p["text"] = text
+        self.ch.call("Input.dispatchKeyEvent", dict(p, type="keyDown" if "text" in p else "rawKeyDown"), session=True)
+        self.ch.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": name, "windowsVirtualKeyCode": code,
+                                                "modifiers": mods}, session=True)
+
+    def click(self, css, mods=0):
+        """a real mouse press on the middle of an element"""
+        x, y = self.ev(f"(() => {{ const e = document.querySelector({json.dumps(css)}); e.scrollIntoView({{block: 'center'}});"
+                       " const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        for t in ("mousePressed", "mouseReleased"):
+            self.ch.call("Input.dispatchMouseEvent", {"type": t, "x": x, "y": y, "button": "left", "clickCount": 1,
+                                                      "modifiers": mods}, session=True)
+
+    def until(self, js, max_s=10):
+        """wait for a condition on the page, never a fixed time; its last value"""
+        end = time.time() + max_s
+        while True:
+            try:
+                got = self.ev(js)
+            except RuntimeError:                 # the page is loading
+                got = None
+            if got or time.time() > end:
+                return got
+            time.sleep(0.05)
+
+    def at(self):
+        """the element with the focus: its id, else its tag"""
+        return self.ev("document.activeElement.id || document.activeElement.tagName")
+
+
+class Rows(Live):
+    def test_j_walks_through_closed_sections_and_opens_them(self):
+        folded = ("<div class=foldt><input type=checkbox class=moret id=m1><table><tbody>" + fix_row("b2")
+                  + "</tbody><tbody class=more>" + fix_row("b3") + "</tbody></table><label class=morel for=m1>more</label></div>")
+        self.open(body=BAR + section("one", [fix_row("a1"), fix_row("a2")], True)
+                  + section("two", [fix_row("b1")], extra=folded) + section("three", [fix_row("c1")]))
+        seen = []
+        for _ in range(6):
+            self.key("j")
+            seen.append(self.at())
+        # the row behind "Show N more" is on no list; the last row stays the last
+        self.assertEqual(seen, ["r-fix-a1", "r-fix-a2", "r-fix-b2", "r-fix-b1", "r-fix-c1", "r-fix-c1"])
+        self.assertEqual(self.ev("document.querySelectorAll('main details[open]').length"), 3)
+        self.key("k")
+        self.assertEqual(self.at(), "r-fix-b1")
+        self.assertEqual(self.ev("document.querySelectorAll('tr.kfocus').length"), 1)
+
+    def test_a_section_is_opened_only_when_j_gets_there(self):
+        self.open(body=BAR + section("one", [fix_row("a1")], True) + section("two", [fix_row("b1")]))
+        self.key("j")
+        self.assertFalse(self.ev("document.querySelector('#two details').open"))
+        self.key("j")
+        self.assertTrue(self.ev("document.querySelector('#two details').open"))
+
+
+if __name__ == "__main__":
+    unittest.main()
