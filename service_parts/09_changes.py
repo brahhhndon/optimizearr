@@ -1881,7 +1881,7 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
     if not sim:
         return ""
     out = ["<details class=estimate id=estimate><summary><b>Estimate</b>: " +
-           ("what the upgrade search will do with today's scores, per library" if nothing else
+           ("what the upgrade search is looking for with today's scores, per library" if nothing else
             "what this plan would do to your library, per library") + "</summary>"]
     if sim.get("error"):
         out.append(f"<p class=warn>No estimate: {_e(sim['error'])}</p></details>")
@@ -1919,9 +1919,10 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
         lanes = [(lane, ln or {}) for lane, ln in (res.get("lanes") or {}).items() if isinstance(ln or {}, dict)]
         x264 = dict(lanes).get("x264") or {}
         nx = _int(x264.get("files"))
-        xw = f"{nx:,} x264 file{'' if nx == 1 else 's'} would upgrade"
-        head = (f" · {xw}, {est_saved_words(x264.get('est_saved_gb'), x264.get('size_gb'))}"
-                if nx and x264.get("est_saved_gb") is not None else f" · {xw}" if nx else "")
+        xw = f"{nx:,} x264 file{'' if nx == 1 else 's'} could upgrade"      # 1.3.0 (X10-2): most searches find nothing
+        ew = est_saved_words(x264.get("est_saved_gb"), x264.get("size_gb"))
+        head = (f" · {xw}; {'up to ' if ew.endswith('smaller') else ''}{ew} if {'it' if nx == 1 else 'each'} found a copy"
+                if nx and ew != "unknown" else f" · {xw}" if nx else "")
         out.append(f"<details class=planlib><summary><b>{_e(n)}</b>{_e(head)}</summary>")
         got = (beside or {}).get(n)
         really, sw = estimate_beside_html(got, dict(lanes)), got.get("x265_swaps") if isinstance(got, dict) else None

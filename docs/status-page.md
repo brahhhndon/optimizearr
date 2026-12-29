@@ -881,7 +881,7 @@ Settings' Save buttons are off, with links to review or discard them.
    an apply**. A step that needs you stays open: staged changes, an out-of-date or failed plan, changes to apply, a
    failed Apply. Inside step 2 each library's plan and the **Estimate** (ranks best first, sizes as "about 5.9 TB
    smaller") are folded, as are what the plan printed and the Read only libraries it leaves out. When the plan
-   changes nothing, the Estimate is titled *what the upgrade search will do with today's scores*: its numbers come
+   changes nothing, the Estimate is titled *what the upgrade search is looking for with today's scores*: its numbers come
    from the scores already live.
 2. When the plan passes and the page has a login, **Apply…** applies that plan, puts the staged files in place and
    runs the config check, after a confirm page. While it runs, the top box and step 3 show **Applying the plan…**
