@@ -452,6 +452,45 @@ def remove_library_keeps(name, cfg):
             "apply</a> (its confirm shows what it changes), then remove the library.")
 
 
+def page_host_lost_html(host, cfg, mutate):
+    """1.3.0 (F17-4): the confirm's red line when this save makes the page refuse the address it was opened at (host: the
+    request's Host header), with the way back in; "" when it doesn't"""
+    def names(c):
+        sv, con = c.get("service"), c.get("connection")
+        con = str((con if isinstance(con, dict) else {}).get("host") or "").lower()
+        hosts = (sv if isinstance(sv, dict) else {}).get("allowed_hosts")
+        hosts = [str(h).strip().lower().rstrip(".") for h in hosts if h] if isinstance(hosts, list) else []
+        return {"localhost", *hosts, *([con] if con else [])}, con
+    new = copy.deepcopy(cfg or {})
+    try:
+        mutate(new)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return ""                                    # the save itself says what is wrong
+    if not host_allowed(host, names(cfg or {})[0]) or host_allowed(host, names(new)[0]):
+        return ""
+    con = names(new)[1]
+    try:
+        at = f" ({ipaddress.ip_address(con)})"
+    except ValueError:
+        at = ""
+    return (f"<section class=bad id=host-lost><p><b>You have this page open at {_e(urllib.parse.urlsplit('//' + host).hostname)}. After "
+            f"this save it no longer opens there.</b> Open it at your server's IP address{_e(at)} with the page's port instead. "
+            "To keep this address, press Cancel and leave its name in Other host names.</p></section>")
+
+
+def bulk_remove_starts(cfg, mutate):
+    """1.3.0 (F17-5): the confirm's line when this save writes the first queue cleaning rule, which also offers the Queue
+    page's bulk Remove (Service.queue_bulk_off); [] when it doesn't"""
+    new = copy.deepcopy(cfg or {})
+    try:
+        mutate(new)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return []
+    return ["The Queue page then also offers its bulk button, Remove the flagged downloads…: it comes with the first rule "
+            "you save. It removes nothing by itself and asks first, each time."] \
+        if new.get("queue_clean") and not (cfg or {}).get("queue_clean") else []
+
+
 def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     """(body, keyword slots) of the generic Settings save's confirm: what it saves, what stays (the arrs and the files:
     a save writes only Optimizearr's own settings), the undo (Config backups' Roll back…), the config keys in the
@@ -703,6 +742,8 @@ def config_mutation(f, cfg):
             raise ValueError("digest: a time like 0800 or 08:00 (24-hour clock)")
         if qh and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z", qh):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
+        if quiet_never(qh) and qh != str((cfg.get("notify") or {}).get("quiet_hours") or ""):
+            raise ValueError(f"quiet hours: {QUIET_NEVER_WORDS}")
 
         def mutate(c):
             # only what the owner changed: a field equal to what the file already says (or to its default, when

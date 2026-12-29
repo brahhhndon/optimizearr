@@ -4855,7 +4855,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                   backlog=keep_fixed_backlog_of(
                                                                       svc.state_dir, sw[len("keep_fixed."):])
                                                                   if sw.startswith("keep_fixed.") and sw_on
-                                                                  else None),
+                                                                  else None,
+                                                                  also=bulk_remove_starts(svc.cfg, mutate)),
                             CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             spec[2].rstrip("…") if sw_on else writer_switch_off_label(sw, srv), sback, danger=sw_on,
                             check=spec[3] if sw_on else None), "text/html; charset=utf-8")
@@ -4901,6 +4902,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             lead += [x + "." for x in profile_pick_said(svc.cfg, after_, live_quality_profiles(svc))]
                         except (KeyError, TypeError, ValueError, AttributeError):
                             pass
+                    lead += bulk_remove_starts(svc.cfg, mutate)
                     if f.get("section") == "general":
                         lead += variants_left_words(f, svc.cfg or {})
                     if f.get("section") == "start_jobs":
@@ -4920,6 +4922,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             "<p class=mut>Nothing changes: the form matches the config.</p>" if not ch and not lead
                             else "<p>What changes:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in lead)
                             + "".join(f"<li>{made_name_words(x, typed_names)}</li>" for x in words or []) + "</ul>")
+                    diff = page_host_lost_html(self.headers.get("Host"), svc.cfg, mutate) + diff
                     nothing = ch is not None and not ch and not lead and not keys_going and \
                         f.get("section") != "job_on"
                     sbody, slots = save_confirm_page(f, what, diff, ch, keys_going, mode_edits + file_edits, svc.cfg)

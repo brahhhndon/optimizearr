@@ -254,14 +254,14 @@ class WizardWords(unittest.TestCase):
 
     def test_every_link_to_the_wizard_says_when_a_key_is_saved(self):
         """1.3.0 (X10-4)"""
-        for h in (S.WIZARD_OFFER, S.SETUP_WIZARD_LINE, S.WIZARD_OFFER_LEAD, " ".join(S.PAGE_HELP["Setup wizard"])):
+        for h in (S.WIZARD_OFFER, S.SETUP_WIZARD_LINE, S.WIZARD_OFFER_LEAD, " ".join(S.PAGE_INTRO["Setup wizard"])):
             self.assertIn("Settings are saved at the last step; an API key is saved as soon as you test or enter it.", h)
             self.assertNotIn("Nothing is saved until", h)
 
     def test_dubs_choice_names_every_block_that_stays(self):
         self.assertIn("these blocks stay: Polish voice-overs, AI dubs, releases tagged with another language's code and, in "
                       "Managed libraries, names with ITA, HIND or UKR right before ENG", S.WIZ_LANG_YES[1])
-        self.assertEqual(T.ADDON_LANGUAGE_BLOCKS, ["Polish voice-over (block)", "Language code tag (not original)",
+        self.assertEqual(S.arrtool.ADDON_LANGUAGE_BLOCKS, ["Polish voice-over (block)", "Language code tag (not original)",
                                                    "AI dub (block)"])              # a new one has to be named there too
         self.assertIn(["ITA/HIND/UKR-ENG", r"\b(ITA|HIND|UKR)[ ._-]ENG\b"], S.tiers_data()["lq_title"])
 

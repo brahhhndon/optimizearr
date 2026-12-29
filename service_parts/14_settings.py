@@ -479,9 +479,12 @@ def client_switch_confirm_text(kind, want, cfg):
                "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
 
 
-def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog=None):
+def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog=None, also=()):
     """the switch's confirm: on is what becomes possible, what is never touched and the undo; off is plain. server:
-    one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview)"""
+    one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview).
+    also: lines on what the same save brings with it (bulk_remove_starts)"""
+    if also:
+        return writer_switch_confirm_text(sw, want, cfg, server, preview, backlog) + "".join(f"<p>{_e(x)}</p>" for x in also)
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
     if sw.startswith("keep_fixed."):
@@ -566,6 +569,11 @@ MOVER_PAUSE_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "mp_cach
 _CRON_RX = re.compile(r"^[0-9*/,-]{1,40}( [0-9*/,-]{1,40}){4}\Z")
 
 
+def cron_said(mp):
+    """the mover's schedule as a mover_pause block has it, with single spaces"""
+    return " ".join(str((mp if isinstance(mp, dict) else {}).get("schedule") or "").split())
+
+
 def mover_pause_mutation(f, cfg):
     """Settings → Rules → Torrent jobs → Mover pause -> (mutate, what): only qbit_writes.mover_pause's cache_map,
     lead_minutes, max_per_run, max_pause_hours and schedule; never enabled (its own switch), never another key. Blank
@@ -596,6 +604,8 @@ def mover_pause_mutation(f, cfg):
         sc = " ".join(str(f.get("mp_schedule") or "").split())
         if sc and (not _CRON_RX.match(sc) or arrtool.cron_fields(sc) is None):
             raise ValueError("The mover's schedule: five cron fields, e.g. 40 3 * * * (blank: read Unraid's own)")
+        if sc and sc != cron_said((qw or {}).get("mover_pause")) and cron_next(sc, datetime.datetime.now()) is None:
+            raise ValueError(f"The mover's schedule: {sc} never comes: {CRON_NEVER_WORDS}")
         want["schedule"] = sc or None
     if not want:
         raise ValueError("nothing to save: fill in a field; nothing was changed")

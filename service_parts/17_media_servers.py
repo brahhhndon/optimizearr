@@ -2059,6 +2059,13 @@ def config_key_name(k, labels=None):
     return config_area(k)
 
 
+def integration_default(key):
+    """an Integrations or Rules field's default (INTEGRATION_DEFAULTS), or None when it has none to name"""
+    blk, _, rest = str(key or "").partition(".")
+    d = _edit_get(INTEGRATION_DEFAULTS.get(blk) or {}, rest) if rest else None
+    return None if d == "" or isinstance(d, dict) else d
+
+
 def no_default(key):
     """1.F67: a config key whose blank has no default to fall back on (an address, a list of names, an Integrations
     field with no default value): "not set", never "not set (default)". A Variable field (its blank takes the name
@@ -2090,7 +2097,8 @@ def config_change_words(path, mutate, cap=8):
         if key in SCHED_LANE_KEYS and x in (None, 0):
             return "off"
         if x is None or x == "":
-            return "not set" if no_default(key) else "not set (default)"
+            d = integration_default(key)                  # 1.3.0 (F17-7): "14 (default)", not only that it is the default
+            return "not set" if no_default(key) else "not set (default)" if d is None else f"{val(d)} (default)"
         if isinstance(x, bool):
             return "on" if x else "off"
         if isinstance(x, list):
@@ -2841,6 +2849,10 @@ def schedule_timing(n, f, spec=None):
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
             cron_parse(line)
+            # 1.3.0 (F17-6): a line no day ever matches; one that is saved already stays as it is
+            if line != re.sub(r"\s+", " ", str((spec or {}).get("cron") or "").strip()) and \
+                    cron_next(line, datetime.datetime.now()) is None:
+                raise ValueError(f"cron {line} never comes: {CRON_NEVER_WORDS}")
         except ValueError as e:
             raise ScheduleFieldError(f"{job_label(n)[0]}: {e}.", n) from None
         timing = {"cron": line}
@@ -2878,6 +2890,18 @@ def schedule_timing(n, f, spec=None):
                 raise ScheduleFieldError(f"{job_label(n)[0]}: pick a day of the week, or every day.", n)
             timing["weekday"] = f[f"wd_{n}"]
     return timing
+
+
+CRON_NEVER_WORDS = "none of its months has that day"
+
+
+def quiet_never(qh):
+    """1.3.0 (F17-6): quiet hours that start and end at the same minute are never quiet (arrtool.in_quiet_hours)"""
+    m = re.match(r"(\d{1,2}):(\d\d)-(\d{1,2}):(\d\d)\Z", str(qh or ""))
+    return bool(m) and (int(m[1]), m[2]) == (int(m[3]), m[4])
+
+
+QUIET_NEVER_WORDS = "start and end are the same, so it would never be quiet. Leave it blank for no quiet hours"
 
 
 SCHEDULE_PREVIEW_PATH = "/ui/api/schedule-preview"
@@ -2936,6 +2960,8 @@ def sweep_pace_form(f, cfg):
     qh = f.get("sw_quiet", "").strip()
     if qh and not _QUIET_RX.match(qh):
         raise ScheduleFieldError("Quiet hours: two times like 23:00-07:00, or leave it blank.", "sweep")
+    if quiet_never(qh) and qh != sw.get("quiet_hours"):
+        raise ScheduleFieldError(f"Quiet hours: {QUIET_NEVER_WORDS}.", "sweep")
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:

@@ -4078,7 +4078,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None, run=""
                    + ("" if level or q else f"<span hidden id=live-log data-job='{_e(job)}' data-at='{_e(at)}'></span>")
                    # 1.1.2 (F1-06): where Newest line ↓ lands (live-log.mjs opens a plain view there)
                    + "<span id=log-end></span></section>" if kept or not (level or q) else
-                   f"<section class=empty><h2>No line matches</h2><p>Nothing in the whole log and its older copies"
+                   "<section class=empty><h2>No line matches</h2><p>Nothing in the whole log and its older copies"
                    + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
         return page(f"Log: {name}", body, h1=f"Logs · {name}")
