@@ -79,7 +79,7 @@ WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|trkn|pk|ptext|pshow
 WIZ_LOGIN_BLOCKS = ("qbit",)
 WIZ_LOGIN_ENVS = {"qbit": {"user_env": "QBIT_USER", "pass_env": "QBIT_PASSWORD"}}
 HOST_HINT_TTL = 600
-WIZARD_MANUAL_MAX = WIZARD_LIBS_MAX
+WIZARD_MANUAL_MAX = WIZARD_LIBS_MAX          # above the 30 libraries instance_add_mutation takes, so none is dropped
 WIZARD_AT_ONCE = 4              # step 2's key tests and pings side by side
 WIZARD_TRACKERS_MAX = 50
 _WIZ_STEP_RX = re.compile(r"[1-7]\Z")
@@ -1367,9 +1367,6 @@ def wizard_add_hand(f, draft, cfg):
         raise ValueError(f"{name}: an address such as http://192.168.1.10:7878, with no ? part and a path of at most "
                          "80 characters")
     d = copy.deepcopy(draft or {})
-    if len(d.get("manual") or []) >= WIZARD_MANUAL_MAX:
-        raise ValueError(f"the wizard takes at most {WIZARD_MANUAL_MAX} libraries added by hand: {name} wasn't added. Save "
-                         "this setup, then add the others under Settings → Libraries")
     d.setdefault("manual", []).append({"name": name, "app": app, "url": url, "env": env})
     d["started"] = True
     return wizard_clean({"draft": d})["draft"]
@@ -3704,6 +3701,126 @@ def log_lines_shown(path, job, count=True):
     return lines, (max(0, log_line_count(path) - len(lines)) if count else 0)
 
 
+LOG_FIND_BYTES = 40 * 1024 * 1024       # a search over all logs reads at most this much, the newest files first
+LOG_RUN_ID_RX = re.compile(r"run-\d{8}-\d{4}(?:-\d{1,3})?\Z")
+
+
+def log_copies(path):
+    """a log file and its older copies (RotatingLog), the newest first"""
+    return [p for p in [path] + [f"{path}.{i}" for i in range(1, LOG_KEEP + 1)] if os.path.isfile(p)]
+
+
+def log_file_lines(path, q=""):
+    """every line of one log file; [] when it can't be read, or when q isn't in it anywhere"""
+    try:
+        with open(path, "rb") as fh:
+            text = fh.read(2 * LOG_MAX).decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return text.splitlines() if not q or q.lower() in text.lower() else []
+
+
+def log_matches(path, level="", q="", most=LOG_LINES):
+    """1.3.0 (F16-4): the newest lines of one file that hold q (and read as errors) -> ([(the run's ===== line or "", its
+    anchor or "", the line)], oldest first, whether there are more). A line is compared as the page shows it, with its
+    secrets blanked: a search never tells whether a key is in there"""
+    lines, ql, out, clean = log_file_lines(path, q), q.lower(), [], lambda x: SECRET_RX.sub("[redacted]", no_names(x))
+    ids = log_run_ids(lines)
+    for i in range(len(lines) - 1, -1, -1):
+        while ids and ids[-1][0] > i:
+            ids.pop()
+        ln = lines[i]
+        if not ln.strip() or ids and ids[-1][0] == i or ql not in ln.lower() or level == "error" and not log_line_is_error(ln):
+            continue
+        ln = clean(ln)
+        if ql in ln.lower():
+            if len(out) >= most:
+                return out[::-1], True
+            out.append((clean(lines[ids[-1][0]]) if ids else "", ids[-1][1] if ids else "", ln))
+    return out[::-1], False
+
+
+def log_find(path, level="", q=""):
+    """a log's lines for the filtered view: the matches of the file and its older copies, at most LOG_LINES, each run's
+    ===== line above its own -> (lines, the matches, whether there are more)"""
+    got, more = [], False
+    for p in log_copies(path):
+        if len(got) >= LOG_LINES:
+            more = more or bool(log_matches(p, level, q, 0)[1])
+            break
+        rows, cut = log_matches(p, level, q, LOG_LINES - len(got))
+        got, more = rows + got, more or cut
+    out, head = [], ""
+    for h, _a, ln in got:
+        if h and h != head:
+            out.append(h)
+        head = h
+        out.append(ln)
+    return out, len(got), more
+
+
+def log_one_run(path, run):
+    """one run whole, from the file or an older copy (at most LOG_RUN_CAP lines, its last ones) -> [line]"""
+    for p in log_copies(path) if LOG_RUN_ID_RX.match(str(run)) else ():
+        lines = log_file_lines(p)
+        ids = log_run_ids(lines)
+        for k, (i, a) in enumerate(ids):
+            if a == run:
+                rows = lines[i:ids[k + 1][0] if k + 1 < len(ids) else None]
+                while rows and not rows[-1].strip():
+                    rows.pop()
+                rows = rows[:1] + rows[1:][-(LOG_RUN_CAP - 1):]
+                return [SECRET_RX.sub("[redacted]", no_names(x)) for x in rows]
+    return []
+
+
+def log_find_all(d, q):
+    """the Logs list's search: every log and its older copies, the file written last first, at most LOG_LINES matches and
+    LOG_FIND_BYTES read -> ([(log name, run's ===== line, anchor, line)], newest first, whether something was left out)"""
+    files = []
+    for n in log_names():
+        for p in log_copies(os.path.join(d, f"{n}.log")):
+            try:
+                st_ = os.stat(p)
+            except OSError:
+                continue
+            files.append((-st_.st_mtime, n, p, st_.st_size))
+    out, left, more = [], LOG_FIND_BYTES, False
+    for _at, n, p, size in sorted(files):
+        if len(out) >= LOG_LINES or size > left:
+            more = True
+            continue
+        left -= size
+        rows, cut = log_matches(p, q=q, most=LOG_LINES - len(out))
+        more = more or cut
+        out += [(n, h, a, ln) for h, a, ln in rows[::-1]]
+    return out, more
+
+
+def log_find_form(q):
+    """the search box above the Logs list"""
+    return ("<form method=get action='/system/logs' class=filters><label class=sr for=laq>Find in all logs</label>"
+            f"<input type=search id=laq name=q maxlength=100 value='{_e(q)}' placeholder='find in all logs'><button>Find</button>"
+            + (" <a href='/system/logs'>Clear</a>" if q else "") + "</form>")
+
+
+def log_find_html(d, q):
+    """the Logs list's search result: each hit with its log, its run and a link to that run whole"""
+    rows, more = log_find_all(d, q)
+    said = (f"<p class='mut logshow'>{count_words(len(rows), 'line')} in all logs and their older copies "
+            f"{'contain' if len(rows) != 1 else 'contains'} “{_e(q)}”, the newest file first."
+            + (" There may be more: not everything was read. Search inside one log for the rest." if more else "") + "</p>")
+    if not rows:
+        return said + "<section class=empty><h2>No line matches</h2><p>Try fewer or other words.</p></section>"
+    out = []
+    for n, h, a, ln in rows:
+        href = page_url("/system/logs", job=n, run=a or None, q=None if a else q)
+        when = " ".join(h.split()[1:3])[:16] if h else ""
+        out.append(f"<tr><td><a href='{_e(href)}'>{_e(log_label(n))}</a>" + (f"<div class=mut>{_e(when)}</div>" if when else "")
+                   + f"</td><td><code{' class=lerr' if log_line_is_error(ln) else ''}>{_e(ln[:300])}</code></td></tr>")
+    return said + "<section><table class=logfind><tr><th>log</th><th>line</th></tr>" + "".join(out) + "</table></section>"
+
+
 def log_shown_anchors(state_dir, names):
     """{job: the run anchors its log page shows now}: Tasks' dots link only to these"""
     d = os.path.join(state_dir, "logs")
@@ -3766,12 +3883,13 @@ def log_what_to_do(job, lines, j=None):
     ew = error_words(last, app)
     tm = _JOB_LIMIT_RX.search(last) if "TIMED OUT:" in last else None
     if tm:
-        # the time limit stopped it, not an error: where the limit is set (Last result's Config file fold above), and
-        # the log line itself as the last error
+        # the time limit stopped it, not an error: where the limit is set (as job_timeout_fold says it above), and the log
+        # line itself as the last error
         mins = tm.group(1) or tm.group(2)
+        where = (f"on <a href='{_e(job_limit_url(job))}'>Settings → Schedule</a>" if schedule_job_known(job) and job != "sweep"
+                 else f"in the config file (service.jobs.{_e(job)}.timeout_min)")
         what = (f"It was stopped after {_e(mins)} minutes, its time limit: not an error. The lines below show how far "
-                "it got. If it needs longer (a large library can), raise the limit in the config file (the Config "
-                f"file fold under Last result shows the key), then {again}.")
+                f"it got. If it needs longer (a large library can), raise the limit {where}, then {again}.")
         return (f"<section class=warn><p><b>What to do:</b> {what}</p><p class=mut>Last error: "
                 f"<code>{_e(last[:ERR_DETAIL_MAX])}</code></p><p>"
                 + ("<a class='btn small' href='/changes#plan'>Open Changes →</a>" if on_changes else
@@ -3874,13 +3992,21 @@ def log_last_result(job, j):
     return f"<div class=lastres><p class=pans><b>Last result:</b> {pill}{when}</p>{said}</div>"
 
 
-def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
-    """/system/logs: one row per log; ?job=NAME its last lines (redacted, as everywhere; for verify, plan and apply
-    the newest run whole: log_lines_shown), ?level=error and ?q= to narrow them"""
+def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None, run=""):
+    """/system/logs: one row per log, and a search over all of them (?q=); ?job=NAME its last lines (redacted, as
+    everywhere; for verify, plan and apply the newest run whole: log_lines_shown), ?level=error and ?q= to narrow them, over
+    the whole log and its older copies; ?run= one run whole"""
     d = os.path.join(state_dir, "logs")
+    q = q if isinstance(q, str) and LOG_Q_RX.match(q) else ""
+    if job and run and (one := log_one_run(os.path.join(d, f"{job}.log"), run)):
+        name = log_label(job)
+        body = (f"<p class=mut><a href='/system/logs'>All logs</a> · One run of the {_e(name)} log"
+                + (f", its last {count_words(len(one) - 1, 'line')}" if len(one) >= LOG_RUN_CAP else ", whole")
+                + f". <a class=nw href='{_e(page_url('/system/logs', job=job))}'>The newest lines →</a></p>" + log_legend(job)
+                + f"<section><pre class=full>{log_view(one)[0]}</pre></section>")
+        return page(f"Log: {name}", body, h1=f"Logs · {name}")
     if job:
         level = "error" if level == "error" else ""
-        q = q if isinstance(q, str) and LOG_Q_RX.match(q) else ""
         # where the log ends before it is read: the page script's live tail starts there (a line written meanwhile
         # may show twice, never not at all)
         at = log_stream_at(os.path.join(d, f"{job}.log"))
@@ -3910,12 +4036,16 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
             body = (f"<p class=mut><a href='/system/logs'>All logs</a></p><section class=empty><h2>Nothing logged yet"
                     f"</h2><p>{_e(name)} hasn't saved a log yet: {how}</p></section>")
             return page(f"Log: {name}", body, h1=f"Logs · {name}")
-        html_, kept = log_view(lines, level, q)
+        found, kept, more = log_find(os.path.join(d, f"{job}.log"), level, q) if level or q else (lines, 0, False)
+        html_ = log_view(found, level, q)[0]
         # the filter showing now is marked (a filled pill, aria-current) and said in words
         pills = quick_filters([(w, page_url('/system/logs', job=job, level=v or None, q=q or None), v)
                                for v, w in (("", "Every line"), ("error", "Errors only"))], level)
         showing = (f"<p class='mut logshow'>Showing {'errors only' if level else 'every line'}"
-                   + (f" that contains “{_e(q)}”" if q else "") + ".</p>")
+                   + (f" that contains “{_e(q)}”" if q else "")
+                   + "." + ((f" The newest {LOG_LINES} lines" if more else f" {count_words(kept, 'line')}")
+                            + " in the whole log and its older copies" + ("; older ones are left out." if more else ".")
+                            if level or q else "") + "</p>")
         form = (f"<form method=get action='/system/logs' class=filters><input type=hidden name=job value='{_e(job)}'>"
                 + ("<input type=hidden name=level value=error>" if level else "")
                 + f"<label class=sr for=lq>Find in this log</label><input type=search id=lq name=q maxlength=100 "
@@ -3931,7 +4061,6 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                 f"the last {count_words(len(lines), 'line')}")
         cut = (f" {count_words(earlier, 'earlier line')} not shown." if earlier else "")
         # how a line or a run starts is in the "How to read this log" fold below, said once
-        within = "in this run" if run_whole else "in the last " + count_words(len(lines), "line")
         body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines, (jobs or {}).get(job)) +
                 f"<p class=mut><a href='/system/logs'>All logs</a> · {span} of the {_e(name)} log ({_e(job)}.log), "
                 f"newest at the bottom.{cut} <a class=nw href='#log-end'>Newest line ↓</a></p>"
@@ -3943,10 +4072,12 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                    + ("" if level or q else f"<span hidden id=live-log data-job='{_e(job)}' data-at='{_e(at)}'></span>")
                    # 1.1.2 (F1-06): where Newest line ↓ lands (live-log.mjs opens a plain view there)
                    + "<span id=log-end></span></section>" if kept or not (level or q) else
-                   f"<section class=empty><h2>No line matches</h2><p>Nothing {within}"
+                   f"<section class=empty><h2>No line matches</h2><p>Nothing in the whole log and its older copies"
                    + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
         return page(f"Log: {name}", body, h1=f"Logs · {name}")
+    if q:
+        return page("Logs", log_find_form(q) + log_find_html(d, q))
     rows, empty = [], []
     for i, n in enumerate(log_names()):
         p = os.path.join(d, f"{n}.log")
@@ -3971,7 +4102,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                      f"<td>{when_text(when, now)}</td><td>{st_.st_size / 1024:.0f} KB</td></tr>"))
     rows = [r[2] for r in sorted(rows)]
     rows += empty if rows else []
-    body = ("<section><table><tr><th>log</th><th>last result</th><th>last updated</th><th>size</th></tr>"
+    body = (log_find_form("") + "<section><table><tr><th>log</th><th>last result</th><th>last updated</th><th>size</th></tr>"
             + "".join(rows) +
             "</table><p class=mut>Each log keeps about 5 MB and three old copies. Keys and tokens are blanked.</p>"
             "</section>" if rows else "<section class=empty><h2>No logs yet</h2><p>Each job saves one when it "

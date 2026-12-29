@@ -1384,7 +1384,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/system/logs":
             job = q.get("job")
             return self._send(200, render_logs(self.service.state_dir, job if job in log_names() else None,
-                                               level=q.get("level", ""), q=q.get("q", ""),
+                                               level=q.get("level", ""), q=q.get("q", ""), run=q.get("run", ""),
                                                jobs=self.service.mark_counted(self.service.job_runs())),
                               "text/html; charset=utf-8")
         if path == "/system/about":
