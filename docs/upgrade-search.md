@@ -67,6 +67,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   series' episodes when a season goes pack first, below). `sweep --preview` and each
   run say how old the list is, and say plainly when it is more than 7 days old: run `audit` for a fresh one.
 - The skipped titles are listed in `sweep --preview` with the reason, and all of them in `sweep-targets.csv`.
+  That file has every title as the app gives it: a title that starts with `=`, `+`, `-` or `@` can be read as a formula
+  by a spreadsheet program, so import that column as text.
   `why-not` gives the same reason.
 - The list keeps 200 rows per library. When a library had more, the sweep says some flagged titles may not be
   skipped.
