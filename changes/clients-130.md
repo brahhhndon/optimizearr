@@ -1,0 +1,15 @@
+**Queue cleaning**
+
+- **A film called *The.Bell.Jar* isn't malware.** A release whose name only ends like a program's needs a second sign: a file inside, or the warning of Radarr or Sonarr. Without one it is listed as needs you, and nothing is removed.
+- **Titles in a profile you are deleting are left alone.** While a library's `delete_profiles` names a title's profile, or the profile can't be read, its downloads stay and the row says why. Malware still goes, without a new search.
+- **Stalled Lidarr torrents that belong to no title are listed.** They are only shown: no strike, no button and no removal.
+- **More unfinished files count.** A file ending in `.part` under a torrent's name now keeps a torrent that never got a byte, as one ending in `.!qB` did.
+
+**Torrent clients**
+
+- **A lost connection tags nothing as dead.** While no torrent of a client has a peer or any speed, `qbit-signals` counts no stalled torrent there, and its log says why. Before, three such runs tagged them all.
+- **What a client doesn't say is said.** Transmission doesn't tell whether peers have a full copy, so the log counts the stalled torrents left out. A seed goal's reason no longer reads "seeded 0 h" where rTorrent gives no time.
+
+**Indexers**
+
+- **A removal counts only in its own library.** The same torrent in two libraries, removed from one, counted in both. An indexer's share can go up, and suggested Prowlarr priorities can change: in a made-up example 60% became 75%, and two indexers that looked alike got different numbers.
