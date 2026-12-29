@@ -84,7 +84,8 @@ function tickedBoxes(form) {
 
 /**
  * Take a row off the list (hidden: 85-hidden-rows.css) and close its More menu, so Show again brings the row back with
- * the menu shut, and a menu nobody sees never holds back the live updates.
+ * the menu shut, and a menu nobody sees never holds back the live updates. C11-6: its tick goes too, for the same
+ * reason, and the bar counts again.
  * @param {HTMLElement} row
  */
 function takeOff(row) {
@@ -95,6 +96,12 @@ function takeOff(row) {
     }
   }
   row.hidden = true;
+  for (const box of Array.from(row.querySelectorAll("input.bsel"))) {
+    if (box instanceof HTMLInputElement && box.checked) {
+      box.checked = false;
+      box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs
+    }
+  }
 }
 
 /**

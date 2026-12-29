@@ -440,5 +440,29 @@ class Undo(Live):
         self.assertEqual(self.at(), "r-fix-a2")
 
 
+class LeftBehind(Live):
+    """what an in-place press must not leave on the page: it would hold the page's own reload"""
+    HOLD = "import('/ui/js/x/lib/live-pulse.mjs').then((m) => m.holdReason())"
+
+    def test_a_ticked_row_hidden_by_its_own_button_is_ticked_no_more(self):
+        self.open(body=BAR + section("one", [fix_row("a1"), fix_row("a2")], True))
+        PAGE.answers["/fix/ignore"] = {"ok": True, "message": "Hidden for 30 days.", "hidden": True}
+        for n in ("a1", "a2"):
+            self.click(f"#r-fix-{n} input.bsel")
+        self.click("#hide-a1")
+        self.assertTrue(self.until("document.getElementById('r-fix-a1').hidden"))
+        self.assertEqual(self.ev("[...document.querySelectorAll('input.bsel:checked')].map((b) => b.value)"), ["import:a2"])
+        self.assertEqual(self.ev("document.querySelector('.qk-sel').textContent"), "1 selected:")
+
+    def test_a_copy_that_worked_leaves_nothing_selected(self):
+        self.open("/help", body="<p><code class=cmd>optimizearr made-up command</code></p>")
+        # as on plain HTTP: no clipboard API, so the text is selected and copied
+        self.ev("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+        self.click(".qk-copy")
+        self.assertEqual(self.until("document.querySelector('.qk-copy').textContent === 'Copied'"), True)
+        self.assertEqual(self.ev("String(getSelection())"), "")
+        self.assertEqual(self.ev(self.HOLD), "")
+
+
 if __name__ == "__main__":
     unittest.main()
