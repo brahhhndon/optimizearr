@@ -8669,6 +8669,13 @@ class Service(PushRetry):
                        f"the {kind} stopped with an error (exit code {res['rc']})", "low")
         elif res["rc"] == 0 and kind:
             self.recheck_after("page-write", kind, scope=meta.get("instance"))
+        if res["rc"] == 0 and kind == "rename-batch":
+            # 1.3.0 (F7-8): the preview (it only reads) runs again, so step 4 says how many titles are left
+            try:
+                self.queue_page_write("rename-plan", self.naming_args("rename-plan", {}),
+                                      {"after": res.get("summary") or "done"}, req.get("who"))
+            except ValueError as e:
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} the preview after the batch didn't run: {e}\n")
         if res["rc"] == 0 and kind:
             self.page_cut = [x for x in self.page_cut if not cut_over(x, kind, meta.get("instance"))]
             if not self.page_cut:
@@ -8759,6 +8766,27 @@ class Service(PushRetry):
                 "run": self.page_write_state(), "auth_on": self.auth_on(),
                 "sweep_busy": bool(self.sweep_alive() or self.sweep_lock_held())}
 
+    def naming_join(self):
+        """1.3.0 (F7-8): {library: True when it is ticked in} for the Naming fix's step 1: the Radarr and Sonarr libraries
+        that aren't marked as a main one ("primary": in anyway) and aren't Read only (their Renames box, a red confirm, is on
+        Settings → Libraries)"""
+        return {n: c.get("rename") is True for n, c in ((self.cfg or {}).get("instances") or {}).items()
+                if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect"
+                and not c.get("primary") and not c.get("archived")}
+
+    def naming_join_save(self, names):
+        """the ticked libraries join the Naming fix ("rename": true), the others leave it. Only a setting: a joined library
+        is previewed, and nothing of it is renamed before its own format, pilot and tick. -> whether anything changed"""
+        may = self.naming_join()
+
+        def mutate(c):
+            for n in may:
+                if n in names:
+                    c["instances"][n]["rename"] = True
+                else:
+                    c["instances"][n].pop("rename", None)
+        return self.save_config(mutate, "which libraries the naming fix covers")
+
     def ms_search_bases(self):
         """[(name, address)] of the media servers set up under Settings → Integrations (http(s) only), for the pilot's
         search link"""
@@ -8811,7 +8839,7 @@ class Service(PushRetry):
             return None
         if rc != 0 or not isinstance(p, dict):
             return None
-        return [x for x in p.get("files") or [] if isinstance(x, dict)][:50]
+        return [x for x in p.get("files") or [] if isinstance(x, dict)]
 
     def naming_args(self, kind, meta):
         if kind == "rename-plan":

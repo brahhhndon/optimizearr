@@ -1841,7 +1841,12 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   adds no POST route, no gate and no new shape; not in `JS_POSTS`, never a schedule, Run now or webhook. An Apply of
   one library keeps its one Restore… button.
 - **Mis-scored files → Naming fix** (`POST /naming/act`):
-  - `rename-plan` (only reads; no confirm).
+  - `rename-plan` (only reads; no confirm). It also runs by itself after each batch that ended well (1.3.0), so step 4 says
+    how many titles are left.
+  - **Add another library** (1.3.0; `do=join`, needs a login, no arr write): a tick per Radarr or Sonarr library that isn't
+    marked `"primary"`. It saves `"rename": true` for a ticked one and takes it out again. A joined library still needs its own
+    format, pilot and tick. A Read only library is never listed: its Renames box is on Settings → Libraries, behind a red
+    confirm, and a library made Read only loses the tick given here.
   - **Set the format…**: a confirm page with each library's naming change (example names, the tokens folded; folder
     formats apart, "new titles only"), then `rename-apply --set-format --apply`. The PUT is journaled first with the
     old values of the fields it changes; arrtool then keeps the old formats and the naming hash in

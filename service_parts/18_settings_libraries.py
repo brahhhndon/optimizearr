@@ -2094,6 +2094,7 @@ def render_naming(st, err="", note=""):
                           "why each one scores wrong.</p>" if n_named else "") + naming_scope_html(rp) + "".join(
             f"<div class='warn errbox'>{_e(n)} was not read: {error_fix_html(w, None, n)}</div>"
             for n, w in sorted(unread.items())[:10] if isinstance(w, str))
+    b1 += naming_join_html(st.get("join"), wait if st.get("auth_on") else " disabled")
     out.append(step(0, "Preview the renames", b1 + f"<div class=pline>{form('plan', 'Preview again' if rp else 'Preview the renames', cls='' if rp else 'pri', dis=wait)} "
                     "<span class=mut>only reads</span></div>"))
     # 2. the format
@@ -2126,8 +2127,13 @@ def render_naming(st, err="", note=""):
         # the pilot renames with the format the arr has now: until step 2 sets the new one it would use the old names
         b3.append("<p class=mut>After step 2: the pilot uses the new format.</p>")
     elif pick_ok:
-        opts = "".join(f"<option value={i}>{'(suggested) ' if k == 0 else ''}{_e(t.get('title'))} "
-                       f"({_e(t.get('instance'))})</option>" for k, (i, t) in enumerate(pick_ok))
+        # 1.3.0 (F7-8): the smallest title first, as one title is what the owner checks by hand: in a library with no
+        # checked pilot yet, monitored, with the fewest files (a preview from before 1.3.0 has no counts: the first one)
+        best = min(pick_ok, key=lambda x: (x[1].get("instance") in ok, not x[1].get("monitored"),
+                                           _int(x[1].get("files")) or 10 ** 6, x[0]))
+        opts = "".join(f"<option value={i}>{'(suggested) ' if (i, t) == best else ''}{_e(t.get('title'))} "
+                       f"({_e(t.get('instance'))}" + (f", {plural(_int(t['files']), 'file')}" if _int(t.get("files")) else "")
+                       + ")</option>" for i, t in [best] + [x for x in pick_ok if x != best])
         pick = f"<select name=i aria-label='Title to rename first'>{opts}</select> "
         b3.append(f"<div class=pline>{form('pilot', 'Rename this one…', pick, dis=off)}</div>")
         cut = [(n, k) for n, k in sorted(order_n.items()) if k > NAMING_ORDER_MAX]
@@ -2156,8 +2162,13 @@ def render_naming(st, err="", note=""):
     # 4. batches
     if ok:
         sel = "<select name=limit aria-label='Titles in this batch'>" + "".join(f"<option>{b}</option>" for b in NAMING_BATCHES) + "</select> titles "
+        # after a batch the preview ran again by itself (run_page_write): what it found is what is left
+        after = run.get("kind") == "rename-plan" and run.get("rc") == 0 and not busy and (run.get("meta") or {}).get("after")
+        n_left = sum(_int(order_n.get(n)) for n in ok) if order_n else n_order
         b4 = (f"<div class=pline>In {_e(', '.join(sorted(ok)))}: {form('batch', 'Rename the next batch…', sel, 'danger', off)}</div>"
-              + (f"<p class=mut>{plural(n_order, 'title')} in the last preview.</p>" if order else "")
+              + (f"<p class=ok>The last batch is done. {plural(n_left, 'title')} left"
+                 + (f" in {_e(', '.join(sorted(ok)))}" if n_left != n_order else "") + ".</p>" if after else
+                 f"<p class=mut>{plural(n_order, 'title')} in the last preview.</p>" if order else "")
               + "<p class=mut>Each batch renames the next titles that still have files to rename. Press it again "
               "for the next. <a href='/mismatches'>Mis-scored files</a> shows what is left after the next audit.</p>")
     else:
@@ -2238,10 +2249,24 @@ def naming_scope_html(rp):
         out.append("".join(f"<p class=mut>Left out, {_e(NAMING_SKIP_WORDS.get(w, w))}:</p>{sc_chips(ns, cap=40)}"
                            for w, ns in by.items()))
         if "not_primary" in sk.values():
+            out.append("<p class=mut>Tick a library below to add it.</p>")
             out.append("<details class=cmdfold><summary>Config file</summary><p>A library is covered when its block in "
                        "config/instances.json has <code>\"primary\": true</code> (your main Movies and TV pair) or "
                        "<code>\"rename\": true</code>.</p></details>")
     return "".join(out)
+
+
+def naming_join_html(join, dis=""):
+    """1.3.0 (F7-8): step 1's tick per library that isn't in by itself (Service.naming_join). '' with none"""
+    if not join:
+        return ""
+    return ("<details class=hfold" + (" open" if any(join.values()) else "") + "><summary>Add another library</summary>"
+            f"<form method=post action='{NAMING_POST}'><input type=hidden name=do value=join>" + "".join(
+                f"<label class=tick><input type=checkbox name='lib_{_e(n)}' value=1{' checked' if on else ''}> {_e(n)}</label> "
+                for n, on in sorted(join.items())) + f"<button class=small{dis}>Save</button></form>"
+            "<p class=mut>A ticked library is in the next preview. None of its files is renamed before its own format is set "
+            "and its own pilot is checked. For a Read only library: "
+            "<a href='/settings?tab=libraries'>Settings → Libraries</a>, Renames.</p></details>")
 
 
 def naming_undo_html(old, libs, inline=False):
@@ -2294,6 +2319,9 @@ def pilot_find_html(title, bases):
             + f" (if the link doesn't open, open {names} yourself and search for <b>{_e(t)}</b>).")
 
 
+NAMING_FILES_SHOWN = 50          # the pilot's confirm lists this many of the title's files, and says so when there are more
+
+
 def naming_confirm_text(kind, st, meta):
     if kind == "rename-format":
         pend = st["pending_format"]
@@ -2318,7 +2346,9 @@ def naming_confirm_text(kind, st, meta):
         if files:
             table = ("<table class=tfiles><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class=rnow><code>{wrap_name(x.get('old'))}</code></td><td><code>{wrap_name(x.get('new'))}"
-                "</code></td></tr>" for x in files) + "</table>")
+                "</code></td></tr>" for x in files[:NAMING_FILES_SHOWN]) + "</table>")
+            if len(files) > NAMING_FILES_SHOWN:
+                table += f"<p class=mut>{NAMING_FILES_SHOWN} of {len(files):,} files listed; all of them are renamed.</p>"
         elif files == []:
             table = "<p class=mut>Radarr/Sonarr's rename preview lists no file for it: its names already match.</p>"
         return (f"<h2>Rename {_e(t.get('title'))}?</h2><p>In <b>{_e(t.get('instance'))}</b>: its files get the new "

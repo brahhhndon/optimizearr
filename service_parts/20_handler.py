@@ -1663,7 +1663,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(code, h, "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service
-            return self._send(200, render_naming(svc.naming_state(), svc.flash.get(q.get("error", ""), ""),
+            return self._send(200, render_naming(dict(svc.naming_state(), join=svc.naming_join()), svc.flash.get(q.get("error", ""), ""),
                                                  NAMING_DONE.get(q.get("done", ""), "")), "text/html; charset=utf-8")
         if path == "/activity":
             svc = self.service
@@ -5621,6 +5621,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("tick that you checked the pilot in your media server")
                 svc.naming_pilot_checked(inst)
                 return self._send(303, "ok", extra={"Location": "/naming?done=checked"})
+            if do == "join":
+                svc.naming_join_save({k[4:] for k, v in f.items() if k.startswith("lib_") and v == "1"})
+                return self._send(303, "ok", extra={"Location": "/naming?done=join"})
             kind = NAMING_STEP.get(do)
             if not kind:
                 raise ValueError("unknown step")
