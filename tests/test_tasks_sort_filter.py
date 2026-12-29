@@ -133,7 +133,7 @@ class Filters(unittest.TestCase):
         self.assertNotIn("verify", w)
         off = html(show="off")
         self.assertEqual(sorted(order(off, JOBS)), ["backup", "sweep"])
-        self.assertIn("<details open>", off)
+        self.assertIn("<details class=toffs open>", off)
         self.assertNotIn("id='job-verify'", off)
 
     def test_empty_filter_says_so(self):

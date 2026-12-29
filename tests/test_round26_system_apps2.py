@@ -113,7 +113,7 @@ class StrandedTokens(Auth):
         self.assertIn(">schedule only</span>", h)
         self.assertNotIn("runs on its schedule only (it can write)", h)
         # the off table: no off job has run, so no Last run and Took columns
-        off = h.split("<details>", 1)[1]
+        off = h.split("<details class=toffs>", 1)[1]
         self.assertIn("<table class='tasks toff'><tr><th>job</th><th>result</th><th>next</th>", off)
         self.assertNotIn("<th>last run</th>", off)
         self.assertIn("table.tasks.toff th:nth-child(4){width:150px}", CSS)
@@ -122,7 +122,7 @@ class StrandedTokens(Auth):
     def test_off_table_keeps_columns_when_one_ran(self):
         jobs = {"backup": {"enabled": False, "last": "2026-12-14T07:03:00", "rc": 0, "summary": "ok", "duration": 4}}
         h = S.render_jobs(jobs, NOW, log_links=True)
-        self.assertNotIn("toff", h.split("<details>", 1)[1])
+        self.assertNotIn("toff", h.split("<details class=toffs>", 1)[1])
 
     def test_schedule_links_stay_whole(self):
         src = _testenv.service_source()

@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 from _bigdemo import big_demo, get, text  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 
 DEMO = BROKEN = None
 PAGES = {}
@@ -144,7 +145,7 @@ class JobCounts(unittest.TestCase):
         self.assertFalse(S.tasks_filter_ok("writers", x, False, set()))   # waits for its app: Needs an app first
 
     def test_jobs_on_agree(self):
-        on = re.search(r"<p class=mut data-count-on='(\d+)'>(\d+) jobs on</p>", page("/system/tasks"))
+        on = re.search(r"<p class=mut data-count-on='(\d+)'>(\d+) jobs on</p>", sentence(page("/system/tasks")))
         self.assertEqual(on.group(1), on.group(2))
         self.assertIn(f"data-count-on='{on.group(1)}'><span>Tasks</span>", page("/"))
         sched = page("/settings?tab=schedule")

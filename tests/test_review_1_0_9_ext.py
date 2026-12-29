@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_changes as CH  # noqa: E402
 
 TIERS = os.path.join(os.path.dirname(HERE), "data", "tiers.json")
@@ -266,7 +267,7 @@ class SmallFixes(unittest.TestCase):
         import datetime
         import re
         h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))
-        self.assertIn("<li>1 needs setup", h)
+        self.assertIn("<li>1 needs setup", sentence(h))
         self.assertNotIn("1 need setup", re.sub(r"<[^>]+>", " ", h))
 
     def test_l11_changes_names_organize_and_instead_links_point(self):

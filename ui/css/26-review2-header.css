@@ -38,5 +38,23 @@ table.tasks div.jfoot>details.jmore{margin:0}
 table.tasks div.jfoot>details.jmore[open]{order:2;flex:1 1 100%}
 table.tasks div.jfoot>div.jlog{margin:0}
 #jobs div.jtally~details.hmore{margin:10px 0 12px}
+/** 1.2.12: the counts under Tasks. A column of numbers in their state's color, the state's word in bold, the jobs' names
+    smaller. No boxes and no pills: the filters under them are the ones to press */
+b.tcn{color:var(--hi);font-size:var(--fs-card);font-weight:650;line-height:1.3;font-variant-numeric:tabular-nums}
+b.tcn.t-bad{color:var(--bad)}b.tcn.t-warn{color:var(--warn)}b.tcn.t-ok{color:var(--ok)}b.tcn.t-run{color:var(--sky)}
+#jobs div.jtally>p{margin:0;font-size:var(--fs-card);color:var(--hi);font-weight:600}
+#jobs div.jtally>p:first-child>b.tcn{font-size:22px}
+#jobs div.jtally>ul.sc-facts{gap:4px}
+#jobs div.jtally :is(ul.sc-facts>li,p.tood){display:grid;grid-template-columns:minmax(2ch,max-content) minmax(0,1fr);gap:0 10px;align-items:baseline;
+font-size:13px;font-weight:400;color:var(--mut)}
+#jobs div.jtally :is(ul.sc-facts>li,p.tood) b.tcn{text-align:right;min-width:2ch}
+#jobs div.jtally :is(ul.sc-facts>li,p.tood)>span>b{color:var(--hi);font-size:var(--fs-body);font-weight:600}
+#jobs div.jtally>p.tood{margin-top:4px}
+/** ... and the folds at the end of the list: a line and room above the first, its arrow under the rows' More arrow */
+#jobs :is(details.trest,details.toffs)>summary b.tcn{margin-right:1px}
+#jobs table.tasks+:is(details.trest,details.toffs),#jobs p.tneeds+:is(details.trest,details.toffs){margin-top:18px;
+padding-top:14px;border-top:1px solid var(--line)}
+#jobs details.trest+details.toffs{margin-top:8px}
+@media (min-width:761px){#jobs :is(details.trest,details.toffs)>summary{padding-left:27px}}
 #jobs div.jtally~details.hmore>summary{padding-left:0}
 @media (max-width:760px){table.cards.tasks div.jfoot>details.jmore{display:none}}

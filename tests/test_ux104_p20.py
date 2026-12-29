@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_container as C  # noqa: E402
 from _bigdemo import big_demo, get, text  # noqa: E402
 
@@ -367,7 +368,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("nothing compared", row)
         self.assertNotIn("p-ok'>OK", row)
         self.assertIn("1 job on", text(h))
-        self.assertIn("<li>1 with nothing compared: Plex check</li>", h)
+        self.assertIn("<li>1 with nothing compared: Plex check</li>", sentence(h))
 
     def test_jobs_fold_gray_for_an_older_clean_headline(self):
         pc = {"at": "2026-12-10T10:00:00", "counts": {},

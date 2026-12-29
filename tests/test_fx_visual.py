@@ -7,6 +7,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 
 
 class FieldHelpOnPhones(unittest.TestCase):
@@ -65,7 +66,7 @@ class OutOfDate(unittest.TestCase):
                           "stale": True, "last": "2026-12-15T04:00:00"},
                 "audit": {"enabled": True, "rc": 0, "summary": "AUDIT: fine", "last": "2026-12-15T04:00:00"}}
         h = S.render_jobs(jobs, "2026-12-15T10:00:00", old_n=3)
-        self.assertIn("<p class=mut>3 out of date.</p>", h)
+        self.assertIn("<p class='mut tood'>3 out of date.</p>", sentence(h))
         self.assertNotIn("from before the update or the last Apply,", h)
 
 

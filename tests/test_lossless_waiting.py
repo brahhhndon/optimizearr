@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 import test_container as C  # noqa: E402
 import test_file_marker_gate as FM  # noqa: E402
@@ -419,7 +420,7 @@ class TheSearch(LosslessBase):
         tiles = tiles if isinstance(tiles, str) else "".join(tiles)
         self.assertIn("2 movies wait for Apply, removals paused", tiles)
         self.assertRegex(tiles, "<a class='tile warn' href='/changes#plan'[^>]*><span>Config check<")
-        self.assertEqual(S.tasks_tally_lines([(9, 0, "verify", job, kind, pill)], {"ok": 1}), ["1 OK (Config check: 2 movies wait for Apply)"])
+        self.assertEqual([sentence(x) for x in S.tasks_tally_lines([(9, 0, "verify", job, kind, pill)], {"ok": 1})], ["1 OK (Config check: 2 movies wait for Apply)"])
 
 
 class TheApply(LosslessBase):

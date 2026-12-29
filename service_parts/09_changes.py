@@ -2564,11 +2564,14 @@ UNPROVEN_WAITS = "Nothing to apply yet: a library is waiting for your answer (be
 NOTHING_ELSE_TO_APPLY = "Everything else is applied. Some changes are held back until you fix them (below)."
 
 
-def answer_html(text, tone="", extra="", counts=""):
+def answer_html(text, tone="", extra="", counts="", at=None):
     """the one answer at the top of Changes: a sentence for the page's state (tone ok, warn, run or plain), and under
-    it at most one line (extra). counts: data_counts() of the numbers the sentence says"""
+    it at most one line (extra). counts: data_counts() of the numbers the sentence says. The sentence is escaped whole;
+    at: the time that goes where it holds a chr(0) (plan_wait_words), as its own label with the exact time on hover"""
     tick = "<span class=anstick aria-hidden=true>✓</span>" if tone == "ok" else ""
-    return f"<h2 class='answer{' ' + tone if tone else ''}'{counts}>{tick}{_e(text)}</h2>{extra}"
+    # with a label in it the sentence is one box: the heading is a flex row, and the label would be a column of its own
+    said = f"<span>{_e(text).replace(chr(0), when_text(at))}</span>" if at else _e(text)
+    return f"<h2 class='answer{' ' + tone if tone else ''}'{counts}>{tick}{said}</h2>{extra}"
 
 
 FMT_OWN_WORDS = "of your own formats (not made by Optimizearr)"
@@ -2744,11 +2747,12 @@ def changes_plan_wait(svc):
 
 def plan_wait_words(wait):
     """1.1.2 (R20-02): Run plan queued, not running: how many jobs are ahead of it and which one runs now. wait:
-    {"ahead": n, "running": label or None, "since": ISO or None} (the handler reads the queue)"""
+    {"ahead": n, "running": label or None, "since": ISO or None} (the handler reads the queue). Plain text: a chr(0)
+    stands where the time goes, and answer_html puts its label there once the sentence is escaped (1.2.12)"""
     wait = wait if isinstance(wait, dict) else {}
     n = _int(wait.get("ahead"))
     run = str(wait.get("running") or "")
-    since = f" (it started {when_text(wait['since'])})" if run and wait.get("since") else ""
+    since = f" (it started {chr(0)})" if run and wait.get("since") else ""
     if not n and not run:
         return "Run plan is about to start: it only reads Radarr and Sonarr. " + RELOADS_WHEN_DONE[:1].upper() + \
             RELOADS_WHEN_DONE[1:] + "."
@@ -3707,7 +3711,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         tone = "plain" if pnote else tone
         out.append(f"<section class='applysum tone-{'bad' if 'applyfail' in extra and tone != 'run' else tone}' "
                    "id=summary>" + answer_html(text, tone, extra + (fmt_optional_line(f_open, f_total, pd0,
-                                                                                       fmtkeep_state(cs)) if fb else ""))
+                                                                                       fmtkeep_state(cs)) if fb else ""),
+                                               at=(cs.get("plan_wait") or {}).get("since"))
                    + pnote + here("summary") + "</section>")
     elif card:
         out.append(f"<div class=applied id=summary>{here('summary')}{card}</div>")

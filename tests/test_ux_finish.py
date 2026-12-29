@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 
 
 class IntegrationWords(unittest.TestCase):
@@ -36,11 +37,11 @@ class JobsWaitingForAnApp(unittest.TestCase):
 
     def test_folded_with_a_link_and_no_run_now(self):
         html = S.render_jobs(self.JOBS, "2026-12-09T12:00:00", configured=["plex"])
-        on, _, off = html.partition("<details>")
+        on, _, off = html.partition("<details class=toffs>")
         self.assertIn("job-audit", on)
         self.assertIn("job-plex-check", on)                 # Plex is set up
         self.assertNotIn("job-sub-audit", on)
-        self.assertIn("1 waiting for an app", off)
+        self.assertIn("1 waiting for an app", sentence(off))
         row = off[off.index("job-sub-audit"):]
         row = row[:row.index("</tr>")]
         self.assertIn("needs Bazarr:", row)

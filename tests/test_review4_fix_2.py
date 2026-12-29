@@ -17,7 +17,8 @@ ROOT = os.path.dirname(HERE)
 CSS = _testenv.read(os.path.join(ROOT, "ui", "css", "31-review4-phone.css"))
 LIGHT = _testenv.read(os.path.join(ROOT, "ui", "css", "light", "review4.css"))
 MAKE = _testenv.read(os.path.join(ROOT, "docs", "screenshots", "make.py"))
-FOLDS = ":is(details:not([class]),details.hfold,details.hcmd,details.jmore,details.chainmore,details.slog)"
+FOLDS = (":is(details:not([class]),details.trest,details.toffs,details.hfold,details.hcmd,details.jmore,details.chainmore,"
+         "details.slog)")
 
 
 class Served(unittest.TestCase):

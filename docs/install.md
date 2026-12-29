@@ -284,7 +284,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.11`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.12`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -304,7 +304,7 @@ Pull the new image (pin `:v<VERSION>` to update on purpose), restart the contain
 `plan` and read the plan before applying it. Nothing is written until you apply. From 1.2.10 on, each
 version's part of the [changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
 
-- **To 1.2.11 from 1.2.10:** nothing to apply.
+- **To 1.2.12 from 1.2.11, or 1.2.11 from 1.2.10:** nothing to apply.
 - **To 1.2.10 or later from an older version:** run the plan and Apply. Movies then stop upgrading at 4,100 instead of
   3,700 (unless the library sets its own number), and releases named NOGRP or NoGroup are no longer blocked. The plan
   lists the files that can be replaced again under `FILES DEMOTED`; Apply asks for a tick, and `apply` on the command
