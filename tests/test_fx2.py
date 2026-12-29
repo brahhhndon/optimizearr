@@ -223,5 +223,24 @@ class ReadmeRulesOpen(unittest.TestCase):
         self.assertEqual(make.demo_open(body, "/leaving-soon?__open=<x>"), body)
 
 
+class SafetyChecksStayOneLine(unittest.TestCase):
+    """1.3.0 (S2-3): the table opened under "waits while one says no" though every check said OK"""
+    OK = [{"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)", "checked": "12:00:00"}]
+
+    def test_a_wait_that_is_no_check(self):
+        for why in ("quiet hours (01:00-07:00)", S.SWEEP_PLAN_FIRST):
+            h = S.render_safety(self.OK, {"enabled": True, "state": "waiting", "reason": why, "waiting_on": why,
+                                          "waiting_since": "2026-12-20T01:00:00"})
+            self.assertIn("<details><summary><b>Safety checks:</b>", h, why)
+            self.assertNotIn("waits while one says no", h)
+
+    def test_a_check_that_says_no_stays_open(self):
+        h = S.render_safety([dict(self.OK[0], state="wait")], {"enabled": True})
+        self.assertIn("waits while one says no", h)
+        h = S.render_safety(self.OK, {"enabled": True, "state": "waiting", "waiting_since": "2026-12-20T01:00:00",
+                                      "reason": "indexers: 3 of 4 are backed off", "waiting_on": "indexers"})
+        self.assertIn("waits while one says no", h)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4466,7 +4466,10 @@ def render_safety(guards, sw):
         note += (f"<p>A check it can't read keeps the search waiting: <a href='{GUARD_SETUP_HREF}'>set the cache, mover and "
                  "parity checks on Settings → General → Safety checks →</a></p>")
     used = [g for g in guards if g.get("state") != "n/a"]
-    if used and all(g.get("state") == "ok" for g in used) and not sw.get("waiting_on"):
+    # 1.3.0 (S2-3): quiet hours, a limit, making room or the plan first is no check that says no: one line then too
+    calm = not sw.get("waiting_on") or not sweep_wait_list({"sweep": sw}) and sweep_reason_words(
+        "waiting", str(sw.get("reason") or ""))[0] in SWEEP_NORMAL_WAITS
+    if used and all(g.get("state") == "ok" for g in used) and calm:
         brief = " · ".join(f"{str(g['guard'])[:1].upper() + str(g['guard'])[1:]} OK"
                            + (f" ({guard_brief(g)})" if g.get("detail") else "") for g in used)
         na = len(guards) - len(used)
