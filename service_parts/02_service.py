@@ -20321,11 +20321,26 @@ class Service(PushRetry):
         return sorted(x[:100] for x in names if x)[:60]
 
     def client_setup(self):
-        """Queue: the qBittorrent and SABnzbd blocks to paste when no download client is in the config, else "" """
+        """Queue: the blocks to paste when no download client is in the config, else "": those of the clients the apps
+        list (arr-settings' last snapshot). When none is known: qBittorrent and SABnzbd, SABnzbd first when the
+        last queue read held Usenet downloads only"""
         cfg = self.cfg or {}
         if any(cfg.get(k) for k in ("qbit", "sab", "transmission", "deluge", "rtorrent", "nzbget")):
             return ""
-        return setup_snippet("qbit") + setup_snippet("sab")
+        kinds = dict({v: k for k, v in arrtool.ARR_DL_IMPL.items()}, Sabnzbd="sab")
+        listed = []
+        for n in cfg.get("instances") or {}:
+            snap = arrtool.read_json_quiet(os.path.join(self.state_dir, arrtool.ARR_SETTINGS_DIR, f"{n}.json")) \
+                if arrtool.INSTANCE_NAME_RX.match(str(n)) else None
+            sec = snap.get("sections") if isinstance(snap, dict) and isinstance(snap.get("sections"), dict) else {}
+            got = sec.get("download_clients") if isinstance(sec.get("download_clients"), dict) else {}
+            listed += [kinds[str(c.get("implementation"))] for c in got.values() if isinstance(c, dict) and
+                       c.get("enable") is not False and str(c.get("implementation")) in kinds]
+        if not listed:
+            rows = (self.report("queue") or {}).get("rows")
+            proto = {str(r.get("protocol") or "") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else set()
+            listed = ("sab", "qbit") if proto == {"usenet"} else ("qbit", "sab")
+        return "".join(setup_snippet(k) for k in dict.fromkeys(listed))
 
     def off_pages(self):
         """sidebar pages for features that aren't set up: {path: why}. They stay reachable (each says how to turn

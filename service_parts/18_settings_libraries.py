@@ -1589,7 +1589,8 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     if tab not in ("keys", "login"):
         out.append(render_config_tab(tab, view or {}, auth))
         if tab == "integrations" and hooks is not None and auth:
-            out.append(render_webhooks(hooks, auth))
+            out.append(render_webhooks(hooks, auth, list((view or {}).get("blocks"))
+                                       if isinstance((view or {}).get("blocks"), dict) else None))
         return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     if tab == "keys":
         if auth is None:
@@ -4150,7 +4151,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(f"<details class=hfold{' open' if q else ''}><summary>All indexers: speed, queries and Cloudflare"
                    "</summary>" if health
                    else "<section><h2>Prowlarr indexer health</h2>")
-        if ih.get("error"):
+        if str(ih.get("error") or "").startswith("no Prowlarr found"):
+            out.append(PROWLARR_NOT_SET_UP)                 # an optional app: the words Apps has for it
+        elif ih.get("error"):
             out.append(f"<div class='warn errbox'>{error_fix_html(ih['error'], 'prowlarr')}</div>")
         rows_all = [r for r in ih.get("rows") if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
         rows = row_filter(rows_all, q, ("name",))
@@ -5055,6 +5058,12 @@ def fleet_tasks_note(rep, libs):
             + (f" ({_e(tw)})" if tw else "") + "</div>")
 
 
+PROWLARR_NOT_SET_UP = ("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
+                       "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
+                       "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
+                       "here.</p>")
+
+
 def prowlarr_set_up(rep):
     """the fleet report's Prowlarr block, or {} when Prowlarr isn't set up at all (an optional app that isn't
     there is not a thing to look at, nor an error)"""
@@ -5587,10 +5596,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
             # the section is "Prowlarr" whatever its container is called: the container's name is never a label
             if pr.get("error") and str(pr["error"]).startswith("no Prowlarr found"):
                 # an optional app that isn't set up is not an error
-                body.append("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
-                            "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
-                            "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
-                            "here.</p>")
+                body.append(PROWLARR_NOT_SET_UP)
             elif pr.get("error"):
                 body.append(f"<div class='bad errbox'>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</div>")
             prows = prowlarr_display_rows(pr)

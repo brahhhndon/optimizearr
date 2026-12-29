@@ -108,7 +108,46 @@ class ProwlarrOptional(unittest.TestCase):
         self.assertTrue(bad)
 
 
+    def test_indexers_and_webhooks_name_only_what_the_home_has(self):
+        """1.3.0 (U2-7)"""
+        ih = {"days": 30, "rows": [], "error": "no Prowlarr found (set prowlarr.url and prowlarr.api_key_env for a static setup)"}
+        h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "indexer_health": ih})
+        self.assertIn("Prowlarr: not set up (optional)", h)
+        self.assertIn("open=prowlarr#int-prowlarr", h)
+        self.assertNotIn("api_key_env", h)
+        h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "indexer_health": dict(ih, error="HTTP 401")})
+        self.assertNotIn("not set up (optional)", h)
+        for servers, plex, other in ((["jellyfin"], False, True), (["plex", "sab"], True, False), ([], False, False), (None, True, True)):
+            h = S.render_webhooks([], "password", servers)
+            self.assertEqual(("Plex date fix" in h, "Jellyfin / Emby date fix" in h), (plex, other), servers)
+            self.assertIn("Queue cleaning&#x27;s removals" if "&#x27;s removals" in h else "Queue cleaning's removals", h)
+
+
 class ServiceFlows(C.ServiceBase):
+    def test_the_setup_blocks_are_of_the_clients_the_apps_list(self):
+        """1.3.0 (U2-7): a Usenet-only home saw qBittorrent's block first"""
+        for k in ("qbit", "sab", "transmission", "deluge", "rtorrent", "nzbget"):
+            self.cfg.pop(k, None)
+        svc = self.service()
+
+        def kinds():
+            return [k for _, k in sorted((h.index(f'&quot;{k}&quot;'), k) for h in (svc.client_setup(),)
+                                         for k in ("qbit", "sab", "nzbget") if f'&quot;{k}&quot;' in h)]
+        self.assertEqual(kinds(), ["qbit", "sab"])                               # nothing known: as before
+        C.I.wjson(os.path.join(svc.state_dir, "queue-clean.json"), {"at": "x", "rows": [{"protocol": "usenet"}]})
+        self.assertEqual(kinds(), ["sab", "qbit"])
+        d = os.path.join(svc.state_dir, S.arrtool.ARR_SETTINGS_DIR)
+        os.makedirs(d, exist_ok=True)
+        dcs = {"1": {"implementation": "Sabnzbd", "enable": True}, "2": {"implementation": "QBittorrent", "enable": False},
+               "3": {"implementation": "UsenetBlackhole", "enable": True}}
+        C.I.wjson(os.path.join(d, "radarr.json"), {"sections": {"download_clients": dcs}})
+        self.assertEqual(kinds(), ["sab"])
+        dcs["2"]["enable"] = True
+        C.I.wjson(os.path.join(d, "radarr.json"), {"sections": {"download_clients": dcs}})
+        self.assertEqual(kinds(), ["sab", "qbit"])
+        self.cfg["sab"] = {"url": "http://sab.invalid"}
+        self.assertEqual(self.service().client_setup(), "")
+
     def test_apply_failure_is_high_and_resolves(self):
         self.assertEqual(S.ALERT_LEVELS["apply from the page failed"], "high")
         svc = self.service(jobs={})
