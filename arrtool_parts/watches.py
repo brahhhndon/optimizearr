@@ -2560,6 +2560,9 @@ def lq_candidates(model, grp_rows):
 # SLOW (average response over fleet.slow_indexer_ms), ZERO-YIELD (queried but no grab in the window), FAILING (at
 # least fleet.failing_indexer_share of its queries failed) and DISABLED (Prowlarr backs it off until disabledTill).
 # With a cloudflare block, the Cloudflare cache's hosts in bypass or backoff sit next to the indexer they serve.
+# 1.3.0: with fewer queries than this in the window, an indexer isn't called failing or slow (INDEXER_MIN_QUERIES) or
+# without a grab (INDEXER_MIN_NO_GRAB): the row then says "too new to judge" ("few" True), and nothing is advised
+INDEXER_MIN_QUERIES, INDEXER_MIN_NO_GRAB = 20, 100
 INDEXER_HEALTH_DEFAULTS = {"slow_indexer_ms": 3000, "indexer_window_days": 30, "failing_indexer_share": 0.2}
 
 
@@ -2661,12 +2664,14 @@ def indexer_health(pcli, days=30, slow_ms=3000, fail_share=0.2, cf=None, now_ts=
         if row["enable"]:
             if row.get("disabled_till"):
                 row["flags"].append("DISABLED")
-            if row["fail_share"] is not None and row["fail_share"] >= fail_share:
-                row["flags"].append("FAILING")
-            if avg is not None and avg > slow_ms:
-                row["flags"].append("SLOW")
-            if tot > 0 and not row["grabs"]:
-                row["flags"].append("ZERO-YIELD")
+            for flag, on, least in (
+                    ("FAILING", row["fail_share"] is not None and row["fail_share"] >= fail_share, INDEXER_MIN_QUERIES),
+                    ("SLOW", avg is not None and avg > slow_ms, INDEXER_MIN_QUERIES),
+                    ("ZERO-YIELD", tot > 0 and not row["grabs"], INDEXER_MIN_NO_GRAB)):
+                if on and tot >= least:
+                    row["flags"].append(flag)
+                elif on:
+                    row["few"] = True
         out["rows"].append(row)
     out["rows"].sort(key=lambda r: (not r["enable"], -len(r["flags"]), str(r["name"]).lower()))
     out["cloudflare_unmatched"] = [c for c in cf_hosts if (c["host"], c["state"]) not in used]
@@ -2692,8 +2697,8 @@ def indexer_health_findings(ih):
                              "Indexers", ref=ref))
         if "SLOW" in fl:
             F.append(finding("info", "indexer-slow", f"{r['name']} answers in {r['avg_ms']:,.0f} ms on average (over "
-                             f"{ih.get('slow_ms'):,} ms)", "Try it last (a higher priority number) or disable it: every "
-                             "search waits for it", ref=ref))
+                             f"{ih.get('slow_ms'):,} ms)", "Disable it if searches take too long: every search waits "
+                             "for it. A priority only decides ties and makes no search faster", ref=ref))
         if "ZERO-YIELD" in fl:
             F.append(finding("info", "indexer-zero-yield", f"{r['name']}: {tot:,} queries and no grab in {d:g} days",
                              "Consider disabling it: it costs queries and finds nothing that gets taken", ref=ref))
@@ -2709,7 +2714,7 @@ def indexer_health_lines(ih):
          f"  {'indexer':24} {'avg ms':>7} {'queries':>8} {'rss':>6} {'grabs':>6} {'fail%':>6}  flags"]
     for r in ih["rows"]:
         fs, avg = r["fail_share"], r["avg_ms"]
-        fl = " ".join(r["flags"]) if r["enable"] else "off"
+        fl = " ".join(r["flags"] + (["too new to judge"] if r.get("few") and not r["flags"] else [])) if r["enable"] else "off"
         if r.get("disabled_till"):
             fl += f" until {r['disabled_till']}"
         for c in r["cloudflare"]:
@@ -2858,7 +2863,7 @@ def cmd_scorecard(model, args):
               f"{r['x265']:6} {rem[:18]:18} {pr}")
     moves = [r for r in ix if r["suggest"] is not None and r["suggest"] != r["priority"]]
     if moves:
-        print("  Suggested priorities (Prowlarr → Indexers → edit → Priority; lower is tried first). Nothing was "
+        print("  Suggested priorities (Prowlarr → Indexers → edit → Priority; lower wins a tie). Nothing was "
               "changed: " + ", ".join(f"{r['indexer']} {r['suggest']}" for r in moves))
     never = sorted((r for r in ix if r.get("stalls") and r["stalls"]["removed"] + (r["stalls"]["now"] or 0)),
                    key=lambda r: -(r["stalls"]["removed"] + (r["stalls"]["now"] or 0)))

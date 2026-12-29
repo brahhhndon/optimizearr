@@ -130,7 +130,8 @@ CHECK_MEANS = {
                       "search may start a new browser.",
     "prowlarr-failing": "This indexer has failed for hours and Prowlarr is backing off it, so searches miss it.",
     "indexer-failing": "Many of this indexer's searches fail (often its login or the Cloudflare solver).",
-    "indexer-slow": "This indexer answers slowly. Every search waits for it.",
+    "indexer-slow": "This indexer answers slowly. Every search waits for it, whatever its priority: that only decides "
+                    "which of two releases that score the same is taken.",
     "indexer-zero-yield": "This indexer is searched a lot but nothing it finds gets grabbed: it costs queries for "
                           "nothing.",
     "prowlarr-sync": "Prowlarr doesn't push indexer changes to this app automatically.",
@@ -361,11 +362,11 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
             return out
         if key in ("prowlarr-failing", "indexer-failing"):
             out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest…"})
-        if key == "indexer-slow" and ref.get("priority") != arrtool.INDEXER_LOW_PRIORITY:
-            out.append({"do": "indexer-priority", "target": str(ix), "label": "Set priority to 50 (lowest)…"})
         if key in ("prowlarr-failing", "indexer-failing", "indexer-slow", "indexer-zero-yield"):
             if ref.get("enable") is not False:
                 out.append({"do": "indexer-disable", "target": str(ix), "label": "Disable…"})
+        if key == "indexer-slow" and ref.get("priority") != arrtool.INDEXER_LOW_PRIORITY:     # second: it only decides ties
+            out.append({"do": "indexer-priority", "target": str(ix), "label": "Set priority to 50 (lowest)…"})
         if key == "prowlarr-definition":
             # no Disable: Prowlarr answers 404 to reading or saving an indexer whose definition is gone
             out.append({"do": "indexer-delete", "target": str(ix), "label": "Delete…"})
@@ -548,7 +549,7 @@ FIX_WHAT = {   # do -> (what happens, what stays) in words
     "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
                         "The indexer is not deleted. Its settings stay."),
     "indexer-priority": ("When two indexers have the same release, Radarr and Sonarr take it from the other one first.",
-                         "The indexer stays on, with all its other settings."),
+                         "The indexer stays on, with all its other settings. Every search still waits for its answer."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),
     "prowlarr-app-reject": ("Prowlarr tests its connection to the library, saves this one setting, and passes it on to the "
@@ -576,7 +577,7 @@ FIX_UNDO_WHAT = {
     "indexer-disable": ("Prowlarr searches this indexer again and sends it to Radarr and Sonarr again.",
                         "Its other settings, and every other indexer."),
     "indexer-priority": ("Radarr and Sonarr choose between this indexer and the others by its old priority again. A "
-                         "lower number is tried first.", "The indexer stays as it is, with all its other settings."),
+                         "lower number wins a tie.", "The indexer stays as it is, with all its other settings."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr stops checking a torrent against its blocklist before it sends it "
                                    "to the download client. A release you blocked can come back under another name.",
                                    "Everything else in the library's indexer settings, and the blocklist itself."),
@@ -740,7 +741,7 @@ def fix_confirm_text(f, p):
                             detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
     if do == "indexer-suggested":
-        return confirm_text("".join(out), does="Prowlarr gets each indexer's suggested priority (lower is tried first): "
+        return confirm_text("".join(out), does="Prowlarr gets each indexer's suggested priority (lower wins a tie): "
                                                "Radarr and Sonarr take a release from the indexer whose grabs most often import "
                                                "before the others.",
                             keeps="Every other setting of these indexers, and every indexer not listed. One whose "

@@ -3735,6 +3735,7 @@ def indexer_flags_html(flags):
                     for f in flags)
 
 
+IX_FEW_WORDS = "too new to judge"        # a flag that waits for more queries (arrtool INDEXER_MIN_QUERIES)
 IX_FLAG_WORDS = {"SLOW": "slow", "ZERO-YIELD": "nothing grabbed", "FAILING": "failing", "DISABLED": "backed off by Prowlarr"}
 
 
@@ -4045,7 +4046,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                   sort_th("imported OK", "ok", sort, d, href, "num") +
                   "<th class=num>hours to import (typical / slowest 10%)</th>" +
                   sort_th("x265", "x265", sort, d, href, "num") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
-                  + sort_th("priority (lower is tried first)", "priority", sort, d, href) + "</tr>"))
+                  + sort_th("priority (lower wins a tie)", "priority", sort, d, href) + "</tr>"))
     # Prowlarr's own ids, by indexer name, from the same report (never from a request): "Set priority to 50 (lowest)…" is the
     # Apps page's indexer-priority gate (it sets the lowest priority, 50, behind its confirm page)
     ih_ = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
@@ -4067,7 +4068,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         pr = r.get("priority")
         sug = r.get("suggest")
         # the suggestion in the page's neutral accent: a move up (a smaller number) and a move down look alike on
-        # purpose, neither is a problem; the header says lower is tried first
+        # purpose, neither is a problem; the header says lower wins a tie
         lw = left_by.get(str(r.get("indexer")))
         arrow = (f" <span class='mut sugoff' title='{_e(lw)}'>→ {_e(sug)} <span class=nw>(left out)</span></span>"
                  if lw else f" <b class=sugp>→ {_e(sug)}</b>")
@@ -4129,9 +4130,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
               "an indexer that is off in Prowlarr or whose definition is gone." if batch else None),
              ("It shows each change and asks first. Apps → Changed from this page undoes them." if batch
               else "Its button sets 50, the lowest, in Prowlarr (it asks first). Any other number you set yourself: "
-              "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
-              "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
-              "first).")],
+              "Prowlarr → Indexers → edit → Priority (lower wins a tie)." if btn else
+              "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower wins a "
+              "tie).")],
             lead="The suggested priorities run from 10, for the indexer whose grabs most often import, to 40, for "
                  "the one whose grabs most often fail."))
     out.append("</section>")
@@ -4179,7 +4180,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                        + ("<th>Cloudflare cache</th>" if cf_col else "") + "</tr>")
             for r in rows:
                 flags = [str(f) for f in r["flags"]] if isinstance(r.get("flags"), list) else []
-                fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
+                fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else
+                                                   f"<span class=mut>{IX_FEW_WORDS}</span>" if r.get("few") is True else "-")
                 if r.get("disabled_till"):
                     fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
@@ -5986,7 +5988,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                      + (f" <span class=mut>({_int(r['failed_grabs']):,} failed)</span>" if _int(r.get("failed_grabs")) else "")
                      + "</td>",
             "avg": f"<td class=num>{answer_time(r.get('avg_ms'))}</td>",
-            "flags": f"<td>{indexer_flags_html(fl) or '<span class=mut>-</span>'}</td>",
+            "flags": f"<td>{indexer_flags_html(fl) or f'<span class=mut>{IX_FEW_WORDS if r.get("few") is True else "-"}</span>'}</td>",
             "act": f"<td class='act ixact'>{btns}</td>"}
     every = [cells(r) for r in ixs]
     keys, same = same_columns([k for k, _ in cols], [c for _, c in every], keep=("name", "queries"),
@@ -6028,7 +6030,8 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                                   f"{'asks' if len(labels) == 1 else 'ask'} first (the same buttons as on Apps). "
                                   "Anything else: " if labels else "To change an indexer: ")
                + "Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
-               + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit), <b>nothing grabbed</b> "
+               + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit: a priority makes no search faster, "
+                  "only turning it off does), <b>nothing grabbed</b> "
                   "(queried, but no grabs), <b>failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
                   "(Prowlarr has switched it off for a while).</p>" if "flags" in keys else ""))
     return "".join(out)
@@ -6052,7 +6055,7 @@ def indexer_health_acts(r):
             if a.get("target") != "all" and a["do"] not in seen:
                 seen.add(a["do"])
                 out.append(a)
-    order = {"prowlarr-retest": 0, "indexer-priority": 1, "indexer-disable": 2}
+    order = {"prowlarr-retest": 0, "indexer-disable": 1, "indexer-priority": 2}
     return sorted(out, key=lambda a: order.get(a["do"], 9))
 
 

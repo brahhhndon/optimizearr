@@ -1567,8 +1567,9 @@ button at all.
   grabs the arrs recorded, which differ from Prowlarr's count). A removal that isn't the indexer's fault (unmonitored, your own
   rules, a deleted title, files the client lost) shows in the removed column and doesn't lower the share. When the Apps check has no indexer rows (it couldn't
   read Prowlarr), the scorecard's copy keeps its own flags and backoffs, marked as of then. The suggested priority
-  shows in a neutral color beside the current one (lower is tried first). Rows with no result yet sort last either
-  way. In Release groups, a spelling the rank lists file under a group's alias is counted in that group's row (named
+  shows in a neutral color beside the current one (lower wins a tie). Rows with no result yet sort last either
+  way. An indexer with under 20 queries (under 100 for *nothing grabbed*) gets no flag: it is *too new to judge*.
+  In Release groups, a spelling the rank lists file under a group's alias is counted in that group's row (named
   beside it); codec or audio tags, one-letter names and cut-off pieces of a longer name (a short name that starts it
   and has fewer grabs) are left out, never a group the rank lists know: the page says how many and how many grabs, and
   lists them in a fold; the imported OK share has the same colors as the indexer table. A filter says "1 of 13
@@ -2149,7 +2150,7 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Retest…** / **Retest all…** | A failing Prowlarr indexer: Prowlarr's own test (no setting changes) |
 | **Retest indexers…** | The arr's Test All |
 | **Disable…** | A failing, slow or never-grabbing Prowlarr indexer |
-| **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50 |
+| **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50: it loses ties, and no search gets faster |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
 | **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync) |

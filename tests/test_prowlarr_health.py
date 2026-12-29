@@ -101,6 +101,32 @@ class Health(unittest.TestCase):
         r = by_name(T.indexer_health(FakeProwlarr(), 7, 5000, 0.3, None, NOW))
         self.assertEqual((r["Slowpoke"]["flags"], r["Broken"]["flags"]), ([], []))
 
+    def test_a_few_queries_are_too_new_to_judge(self):
+        """1.3.0 (F15-6): one query and no grab said "Consider disabling it", and 1 of 2 failed was "failing" """
+        ix = [pix(1, "One", "https://one.example/"), pix(2, "Two", "https://two.example/"), pix(3, "Mid", "https://mid.example/"),
+              pix(4, "Enough", "https://enough.example/"), pix(5, "Fine", "https://fine.example/")]
+        st = [stat(1, "One", q=1, grabs=0), stat(2, "Two", q=2, fq=1, avg=9000), stat(3, "Mid", q=99, grabs=0),
+              stat(4, "Enough", q=20, fq=10, avg=9000), stat(5, "Fine", q=3)]
+        ih = T.indexer_health(FakeProwlarr(ix, st, []), 30, 3000, 0.2, None, NOW)
+        r = by_name(ih)
+        self.assertEqual({n: (x["flags"], x.get("few")) for n, x in r.items()}, {
+            "One": ([], True), "Two": ([], True), "Mid": ([], True), "Enough": (["FAILING", "SLOW"], None), "Fine": ([], None)})
+        self.assertEqual({f["ref"]["indexer"] for f in T.indexer_health_findings(ih)}, {4})
+        self.assertEqual("\n".join(T.indexer_health_lines(ih)).count("too new to judge"), 3)
+        h = S.render_fleet_indexers({"prowlarr": {"indexer_health": ih}})
+        self.assertEqual(h.count(S.IX_FEW_WORDS), 3)
+
+    def test_a_slow_indexer_is_not_told_to_wait_its_turn(self):
+        """1.3.0 (F15-5): a priority only breaks ties, so it can't make a search faster"""
+        F = T.indexer_health_findings(T.indexer_health(FakeProwlarr(), 30, 3000, 0.2, None, NOW))
+        fix = next(f for f in F if f["check"] == "indexer-slow")
+        self.assertIn("makes no search faster", fix["fix"])
+        self.assertNotIn("Try it last", fix["fix"])
+        self.assertEqual([a["do"] for a in S.fleet_acts("prowlarr", "prowlarr", {"key": "indexer-slow", "ref": fix["ref"]})],
+                         ["indexer-disable", "indexer-priority"])
+        for src in (_testenv.service_source(), ):
+            self.assertNotIn("is tried first)", src)
+
     def test_cloudflare_hosts_next_to_their_indexer(self):
         ih = T.indexer_health(FakeProwlarr(), 30, 3000, 0.2, CF, NOW)
         self.assertEqual(by_name(ih)["EZTV"]["cloudflare"], [{"host": "eztv.wf", "state": "backoff", "left": "7.5 min"}])
