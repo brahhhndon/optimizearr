@@ -2956,25 +2956,42 @@ def restore_saved(d, n):
     return out, bad
 
 
+def apply_log_changed(d, n):
+    """does that Apply's own log say it wrote to library n? None: the folder has no log. A log that can't be read is a yes"""
+    try:
+        with open(os.path.join(d, "apply.log"), encoding="utf-8", errors="replace") as fh:
+            return any(int(k) > 0 for k in re.findall(rf"(?m)^--- applying {re.escape(n)} \((\d+) changes\)", fh.read()))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return True
+
+
 def restore_unmonitored(folder, n):
-    """1.2.3 (F4-1): (titles, series with seasons) that the Apply that took this backup, or a later one, unmonitored in
+    """1.2.3 (F4-1): (titles, series with seasons, Applies nobody can tell it of) that the Apply that took this backup, or a later one, unmonitored in
     library n (Leaving Soon): a backup holds no monitored state, so a restore leaves them. From the Applies' own
     journals, which keep a long list of ids as its length: a count, never whether they are monitored again since.
-    Only Applies without a list of their own (restore_saved): the others' titles are restore_again's"""
-    titles, seasons = 0, set()
+    Only Applies without a list of their own (restore_saved): the others' titles are restore_again's. 1.3.0 (C15-6): an
+    Apply that wrote to n and whose journal is gone, can't be read or has a damaged line is counted as not known"""
+    titles, seasons, unsure = 0, set(), 0
     for d in restore_applies(folder):
         if restore_saved(d, n) is not None:
             continue
         try:
             with open(os.path.join(d, "journal.jsonl"), encoding="utf-8", errors="replace") as fh:
                 lines = fh.readlines()
-        except OSError:
+        except FileNotFoundError:                # made with its first write: none is right for an Apply that wrote nothing
+            unsure += apply_log_changed(d, n) is True
             continue
-        sent = 0
-        for x in lines:
+        except OSError:
+            unsure += apply_log_changed(d, n) is not False
+            continue
+        sent = bad = 0
+        for i, x in enumerate(lines):
             try:
                 r = json.loads(x)
-            except ValueError:                   # a line cut off by a crash
+            except ValueError:                   # the last one may be cut off by a crash: nothing was sent before it was whole
+                bad += bool(x.strip()) and (i < len(lines) - 1 or x.endswith("\n"))
                 continue
             if not isinstance(r, dict) or r.get("instance") != n or r.get("method") != "PUT":
                 continue
@@ -2988,15 +3005,19 @@ def restore_unmonitored(folder, n):
                     titles, sent = titles + (sent if r.get("phase") != "error" else 0), 0
             elif re.match(r"/series/\d+\Z", path) and r.get("phase") in ("ok", "unknown"):
                 seasons.add(path)                # an Apply saves a series' own record only for this
-    return titles, len(seasons)
+        unsure += bool(bad) and apply_log_changed(d, n) is not False
+    return titles, len(seasons), unsure
 
 
 def restore_unmonitored_words(folder, app, n):
     """what a restore says of them, or "" when there are none"""
-    titles, series = restore_unmonitored(folder, n)
+    titles, series, unsure = restore_unmonitored(folder, n)
     what = [plural_n(titles, "title")] * bool(titles) + [f"seasons of {series} series"] * bool(series)
-    return "" if not what else (f"{' and '.join(what)} an Apply unmonitored (Leaving Soon): turn monitoring on again in "
-                                f"{app.capitalize()} where you want it")
+    ap = app.capitalize()
+    return "; ".join(
+        [f"{' and '.join(what)} an Apply unmonitored (Leaving Soon): turn monitoring on again in {ap} where you want it"] * bool(what)
+        + [f"couldn't tell whether {'an Apply' if unsure == 1 else f'{unsure} Applies'} unmonitored titles (Leaving Soon): "
+           f"{'its journal' if unsure == 1 else 'their journals'} can't be read. Look in {ap}"] * bool(unsure))
 
 
 def restore_again(cli, app, folder, n):
