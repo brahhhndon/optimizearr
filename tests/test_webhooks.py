@@ -311,6 +311,13 @@ class Http(D.HttpBase):
         self.clock.advance(seconds=S.WEBHOOK_RATE[1] + 1)
         self.assertEqual(self.hook(path, {"eventType": "Test"})[0], 200)
 
+    def test_a_whole_seasons_imports_in_a_minute_are_taken(self):
+        """F18-8: 48 episodes at once, a Grab and an import each"""
+        self.start()
+        path, _ = self.make(self.login(), "sonarr")
+        codes = {self.hook(path, {"eventType": e})[0] for _ in range(48) for e in ("Grab", "Download")}
+        self.assertEqual(codes, {200})
+
     def test_token_for_all_and_unreadable_store(self):
         self.start(token=D.TOKEN, token_for="all")
         code, body, _ = self.req("POST", S.WEBHOOK_POST, {"Authorization": "Bearer " + D.TOKEN},

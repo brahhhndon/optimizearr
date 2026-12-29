@@ -499,7 +499,7 @@ What each event queues (after 30 s, so a burst queues each job once; Plex jobs w
 ‡ It only reads, but only once its schedule is on (`service.jobs.integrity-scan.enabled`); it waits 2 minutes so the
 import has finished moving the file.
 
-Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 30 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
+Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 200 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
 
 ## Downloads: CSV and JSON
 
