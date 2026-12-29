@@ -77,6 +77,7 @@ key or a Settings field, never a value (an address is only "set" or "not set"). 
 
 | Finding (id) | Says | Kind |
 |---|---|---|
+| `one-address` | Two libraries of the config are one Radarr or Sonarr (1.3.0). Both would write to it | problem |
 | `overlay-variant-unlisted` | `overlay.json` lists titles under Keep, Efficient or Lossless for a library whose `features.variants` leaves that variant out: the plan skips every one of them | problem |
 | `guard-off` | A guard of the upgrade search that is on unless set to false is off (`sweep.respect_handpicked`, `respect_score_drift`, `respect_compact_collections`, `respect_blocked`, `health_guard`, `command_guard`, `indexer_guard`) | problem |
 | `variant-unlisted` | `score_profiles` names a Keep, Efficient or Lossless copy (or the arr has one of a named profile, holding titles) whose variant isn't in `features.variants`. The plan still scores the copy by its name, but never moves a title into or out of it, and the page doesn't offer it | worth a look |
