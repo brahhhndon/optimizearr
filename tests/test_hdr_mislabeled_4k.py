@@ -42,6 +42,40 @@ class Mislabeled(unittest.TestCase):
         self.assertEqual(rows[0]["problems"], ["SDR at 2160p: the file has no HDR"])
 
 
+class WhatTheNameLeavesOut(unittest.TestCase):
+    """1.3.0 (M3-5): the measured bit depth was read nowhere; a note, never a score"""
+    def model(self, **conf):
+        return type("M", (), {"inst": lambda s, n: dict({"app": "radarr", "mode": "tiered"}, **conf),
+                              "rx": lambda s, k: S.tiers_data()["regex"][k]})()
+
+    def notes(self, *files, it=None, **conf):
+        got = T.picture_notes(self.model(**conf), "radarr", [(dict({"id": 1, "title": "Film"}, **(it or {})), x) for x in files])
+        return {k: v["count"] for k, v in got.items()}
+
+    def file(self, name="Film.2011.1080p.BluRay.x264-GRP.mkv", res=1080, codec="x264", bits=10, rng="", **kw):
+        return dict({"id": 5, "relativePath": name, "quality": {"quality": {"resolution": res}},
+                     "mediaInfo": {"videoCodec": codec, "videoBitDepth": bits, "videoDynamicRangeType": rng}}, **kw)
+
+    def test_what_is_noted(self):
+        self.assertEqual(self.notes(self.file(), self.file(rng="HDR10", codec="x265")), {"bits10": 1, "hdr": 1})
+        for x in (self.file(bits=8), self.file(codec="x265"), self.file("Film.Hi10P.x264-GRP.mkv"), self.file("Film.10bit.x264.mkv"),
+                  self.file(res=2160), self.file(bits="10"), dict(self.file(), mediaInfo=None),
+                  self.file("Film.2011.1080p.HDR10.x265.mkv", codec="x265", rng="HDR10"),
+                  self.file(codec="x265", rng="DV", sceneName="Film.2011.1080p.DV.x265-GRP")):
+            self.assertEqual(self.notes(x), {}, x)
+        self.assertEqual(self.notes(self.file(), it={"seriesType": "anime"}), {})
+        for conf in ({"mode": "protect"}, {"mode": "addon", "pack": "anime"}, {"uhd": True}):
+            self.assertEqual(self.notes(self.file(), **conf), {}, conf)
+
+    def test_the_title_page_says_10_bit(self):
+        row = T.title_file_row(self.file())
+        self.assertEqual(row["bits"], 10)
+        page = lambda r: S.title_files_table({"instance": "radarr", "id": 1, "title": "Film"}, [r], "/", {})      # noqa: E731
+        self.assertIn("<div class=mut>10-bit</div>", page(row))
+        self.assertNotIn("10-bit", page(T.title_file_row(self.file(codec="x265"))))
+        self.assertNotIn("10-bit", page(T.title_file_row(self.file(bits=8))))
+
+
 class FourKBySize(unittest.TestCase):
     def test_narrow_and_scope_4k_files_are_4k(self):
         for w, h in ((2880, 2160), (2960, 2160), (3840, 1600)):

@@ -302,7 +302,7 @@ def queue_remove_landing(back, loc):
 # R14-F6: Upgrades as filtered (its text, library, kind, when, show and sort), a row button's way back; the order
 # upgrades_back_base writes them in, percent-encoded values only
 UPGRADES_BACK_RX = re.compile(r"^/upgrades\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
-                              r"(&?kind=(?:real|legacy))?(&?within=(?:24h|7d))?(&?show=(?:down|grew))?"
+                              r"(&?kind=(?:real|legacy))?(&?within=(?:24h|7d))?(&?show=(?:down|grew|sound))?"
                               r"(&?sort=[a-z]{1,20})?(&?dir=(?:asc|desc))?(&?all=1)?\Z")
 
 
@@ -717,8 +717,9 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs),
-           space_bars_html(sf, libs, opened=not (fq or lib or show != "largest"), ro=storage_read_only(libs)),
+    # 1.3.0 (U3-3): the bars come after the files: above them the biggest file was under the first screen
+    bars = space_bars_html(sf, libs, opened=not (fq or lib or show != "largest"), ro=storage_read_only(libs))
+    out = [storage_hogs_summary(sf["files"], libs, bars=bool(bars)),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -759,7 +760,7 @@ def _storage_hogs(d, q):
         else:
             out.append("<p class=mut>No files to list" + (" (the ones in Read only libraries are hidden: see above)"
                                                           if hidden else "") + ".</p>")
-        return "".join(out)
+        return "".join(out) + bars
     page_rows = rows[(p - 1) * per:p * per]
     # each row's buttons, or why it has none; a reason every row of a library shares is said once, above the table
     acts_of, why_of = {}, {}
@@ -800,10 +801,9 @@ def _storage_hogs(d, q):
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
     head_tr = ("<tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
-               "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
-               # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
-               sort_th("hours", "hours", sort, dd, href, "num") +
-               sort_th("GB per hour", "gbh", sort, dd, href, "num") +
+               "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num", "desc") +
+               # 1.3.0 (X3-6): no Hours column. Size over GB per hour gives it; the CSV and a phone's File details have it
+               sort_th("GB per hour", "gbh", sort, dd, href, "num", "desc") +
                sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")
@@ -833,7 +833,7 @@ def _storage_hogs(d, q):
                    f"{hog_phone_lines(r, bits, hrs, by)}"
                    f"{rep}{under}</td><td class='lib sc' title='{_e(r.get('lib'))}'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
                    f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
-                   f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td><td class='num sc'>{hrs}</td>"
+                   f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td>"
                    f"<td class='num sc'>{gbh}</td><td class='num sc'>{score_pill(r.get('score')) if r.get('score') is not None else ''}"
                    + (f"</td><td class=act>{acts}</td></tr>" if with_acts else "</td></tr>"))
     # R2-E (S01-7, S07-07): the first STORAGE_OPEN rows open, the rest of the page behind Show N more (as Upgrades'
@@ -845,7 +845,7 @@ def _storage_hogs(d, q):
     out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
         "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
         pager(lambda n: href(sort, dd, n), p, pages)) + tbl
-               + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
+               + pager(lambda n: href(sort, dd, n), p, pages) + "</section>" + bars)
     return "".join(out)
 
 
@@ -925,13 +925,15 @@ def _storage_per_lib(files):
     return per
 
 
-def storage_hogs_summary(files, libs=None):
+def storage_hogs_summary(files, libs=None, bars=False):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), and where to free space now. 1.2.0: what the
-    replacements saved stands on Upgrades only"""
-    per = kept_with(files, "per", lambda: _storage_per_lib(files))
+    replacements saved stands on Upgrades only. bars: the page has the libraries' bars, under its files"""
+    # 1.3.0 (F8-6): a file that two libraries list is on the disk once
+    per = kept_with(files, "per", lambda: _storage_per_lib(arrtool.files_once(files)))
     if not per:
         return ""
+    twice = kept_with(files, "twice", lambda: len(files or ()) - len(arrtool.files_once(files)))
     count = sum(v[0] for v in per.values())
     total, x264 = sum(v[1] for v in per.values()), sum(v[2] for v in per.values())
     shrink, mine = "", 0
@@ -955,9 +957,10 @@ def storage_hogs_summary(files, libs=None):
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
+    ro += (f". {plural(twice, 'file')} that another library lists too {'counts' if twice == 1 else 'count'} once" if twice else "")
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(count, 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/storage?view=space'>Free up space →</a><br>What upgrades saved so far is on "
-            "<a href='/upgrades'>Upgrades →</a></p>")
+            "<a href='/upgrades'>Upgrades →</a>" + ("<br><a href='#bars'>Space per library ↓</a>" if bars else "") + "</p>")
 
 
 # what Efficient can't do, said wherever a page offers it for space: it stops at Tier 7's score (tiers.json variants)
@@ -1177,7 +1180,13 @@ COPIES_SPLIT_WORDS = "different episodes in each, or file names without a clear 
 def copies_back(g):
     """the space the headline and the 'back' column count: a pair's HD copy (only when the pair is shown), else only
     the copies kept twice at the same resolution (a 1080p beside a 4K in a three-library title doesn't count)"""
-    return copies_reclaim(g) if copies_is_4k_pair(g) else sum(copies_twice_bytes(g, n) for n in copies_same_kind(g))
+    return copies_reclaim(g) if copies_is_4k_pair(g) else copies_goes_bytes(g)
+
+
+def copies_goes_bytes(g):
+    """the bytes of every file of a copies group that can go. 1.3.0 (F8-6): two of its libraries can list one file, which
+    comes back once"""
+    return sum(_int(r.get("size")) for r in arrtool.files_once([r for n, (both, _own) in copies_twice(g).items() for r in both]))
 
 
 def copies_smaller_words(g):
@@ -1186,7 +1195,7 @@ def copies_smaller_words(g):
     the sonarr copy goes (a whole series is deleted in Sonarr)'"""
     twice = copies_twice(g)
     each = copies_same_kind(g)
-    back = sum(copies_twice_bytes(g, n) for n in each)
+    back = copies_goes_bytes(g)
     doubt = arrtool.copies_rule(g.get("app"), g["copies"])["doubt"]
     if doubt and back:
         return f"At least {_gb2(back)} back, but {arrtool.copies_doubt_words(doubt)}"
@@ -1404,8 +1413,8 @@ def _storage_copies(d, q):
     # copy" column would say the same words on every row (the headline says it once), so it is left out
     pairs_only = all(copies_is_4k_pair(g) for g in shown)
     out.append("<section class=cpsumc><table class=cpsum><tr>" + sort_th("title", "title", srt, dd, chref)
-               + sort_th("copies", "size", srt, dd, chref)
-               + ("" if pairs_only else sort_th("what can go", "back", srt, dd, chref))
+               + sort_th("copies", "size", srt, dd, chref, first="desc")
+               + ("" if pairs_only else sort_th("what can go", "back", srt, dd, chref, first="desc"))
                + "</tr>" + "".join(
         f"<tr><td><a href='{_e(copies_fold_href(keep, srt, dd, p, g))}'>{_e(_row_title(dict(g, season=None)))}</a></td>"
         f"<td>{' · '.join(f'{_e(n)} {_gb2(copies_bytes(g, n))}' for n in g['copies'])}</td>"
@@ -1441,18 +1450,9 @@ def _storage_copies(d, q):
                                                            for n in names) + "</tr>"
 
             def act(r):
-                n = str(r.get("lib"))
-                if n not in libs or _int(r.get("item")) <= 0 or _int(r.get("file")) <= 0:
-                    return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
-                if isinstance(r.get("shared"), list) and r["shared"]:
-                    return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
                 # every copy's button has the red outline: each deletes a file (H2). The blue "lower score: N GB back"
                 # pill in the column head alone marks the suggested copy (the same gate and confirm page either way)
-                return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
-                                 "file": str(_int(r["file"])), "after": "unmonitor",
-                                 "title": f"{_row_title(r)} in {n}"[:200],
-                                 "path": short_path(r.get("path"))[:400], "fname": arrtool._base_name(r.get("path")),
-                                 "label": "Delete this copy…"}, back, "small")
+                return delete_copy_form(r, back, libs)
             body = (line("quality", lambda r: _e(r.get("quality") or "-")) +
                     line("codec", lambda r: codec_pill(r.get("codec")) + (f" <span class=mut>{_e(r.get('video'))}</span>"
                                                                      if codec_detail(r.get("codec"), r.get("video"))
@@ -1784,7 +1784,8 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
 
 def storage_disk_strip(disk, libs=None):
     """live review (library-19): Space hogs' disk space as one line, its table in a fold under it, so the first hog
-    is on the first screen. The fold opens by itself when a location is 80% used or more (amber or red)"""
+    is on the first screen. The fold opens by itself when a bar is amber or red: the cache pool from 80% used, a libraries'
+    disk when it is nearly full"""
     card = render_disk(disk, libs)
     if "<section id=disk>" not in card:
         return card                     # no total known: render_disk's own one line
@@ -1793,7 +1794,7 @@ def storage_disk_strip(disk, libs=None):
         pct = r.get("pct")
         bits.append(f"{_gb(r.get('free'))} free <span class=mut>({_e(r.get('location'))}"
                     + (f", {pct}% used" if isinstance(pct, int) else "") + ")</span>")
-    hot = any(isinstance(r.get("pct"), int) and r["pct"] >= 80 for r in disk)
+    hot = any(r["low"] if "low" in r else isinstance(r.get("pct"), int) and r["pct"] >= 80 for r in disk)
     return (f"<details class='hfold diskstrip' id=disk{' open' if hot else ''}><summary><b>Disk space:</b> "
             + " · ".join(bits) + "</summary>" + card.replace("<section id=disk>", "<section>", 1) + "</details>")
 
@@ -3144,9 +3145,12 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 "picked. Each row's Explain puts its releases side by side.</p></details>")
         # F4-05 / A8: To fix's number for the same titles leads (one source: Service.fix_area_tally), then where
         # the others went, then the report's own count
-        lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
+        # 1.3.0 (F5-8): how the numbers fit together is folded: it stood between the count and the first row
+        funnel = upgrade_funnel_html(
             sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
                 if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching, split, leg_live)
+        lead = upgrade_needs_lead(lt, nflag, searching) + (
+            f"<details class=hmore><summary>How these numbers fit together</summary>{funnel}</details>" if funnel else "")
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:
@@ -3178,6 +3182,11 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                    + (f"<span class=ust title='the score gained, averaged over the upgrades'><b>≈ "
                       f"{_e(signed(round(gain / ups)))}</b> points per upgrade</span>" if gain and ups else "") + "</div>")
         sec.append(upgrade_space_html(r, n))
+        by_ = r.get("up_by") if isinstance(r.get("up_by"), dict) else {}
+        said = [f"{_int(by_.get(k)):,} {w}" for k, w in (("rss", "by RSS"), ("search", "by searches"), ("hand", "by hand"),
+                                                         ("other", "not known")) if k != "other" or _int(by_.get(k))]
+        if any(_int(by_.get(k)) for k in ("rss", "search", "hand")):
+            sec.append(f"<p class=mut>Upgrades in {count_words(days, 'day')}: {', '.join(said)}.</p>")
         y = r.get("sweep") if isinstance(r.get("sweep"), dict) else {}
         if _int(y.get("searches")):
             s_, u_ = _int(y.get("searches")), _int(y.get("upgrades"))
@@ -3361,7 +3370,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None, bes
     if filt.get("q"):
         where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""
         n_imp = len(upgrade_title_rows(rep, {"q": filt["q"], "lib": filt.get("lib") or ""}, now)[0])
-        pills = [w for w in ({"down": "replaced with worse", "grew": "files that grew"}.get(filt.get("show"), ""),
+        pills = [w for w in ({"down": "replaced with worse", "grew": "files that grew", "sound": "lossless sound lost"}.get(filt.get("show"), ""),
                              {"24h": "in the last 24 h", "7d": "in the last 7 days"}.get(filt.get("within"), "")) if w]
         if pills:
             n_shown = len(upgrade_title_rows(rep, filt, now)[0])
@@ -3427,9 +3436,12 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None, bes
     head_ = (f"{count_words(t_imp, 'import')}, {t_up:,} of them upgrades" if t_imp > t_up else
              count_words(t_up, "upgrade"))
     lead = (f"<p class=pans><span class=ln><b>Last {days} days{where}: {head_}.</b></span> "
-            + (f"<span class=ln>{saved_w}</span> " + space_beside_html(beside) if saved_w else "")
+            + (f"<span class=ln>{saved_w}</span> " if saved_w else "")
             + f"<span class=ln>{nxt}</span> "
             f"<span class='ln mut'>As of {when_text(rep.get('at'))}.</span></p>")
+    # 1.3.0 (F5-8): the free space and the Recycle Bin beside the space saved are folded: seven lines stood before the first row
+    more = space_beside_html(beside) if saved_w else ""
+    lead += f"<details class=hmore><summary>Free space and the Recycle Bin beside this</summary><p>{more}</p></details>" if more else ""
     table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"
              # review 6 (F1-16): imports that scored lower than the file they replaced (events, as imports and
              # upgrades are); the titles to look at are their own section, Replaced with worse, or back and forth

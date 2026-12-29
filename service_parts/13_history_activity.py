@@ -2637,6 +2637,7 @@ NAMING_BATCHES = arrtool.RENAME_BATCHES        # titles per confirmed batch (the
 NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "rename-pilot", "batch": "rename-batch"}
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",
                "pilot": "The pilot rename is queued", "batch": "The batch rename is queued",
+               "join": "Saved. Preview again to see the renames of these libraries",
                "checked": "Pilot marked as checked: batches may run in that library"}
 LS_DELETE_TIMEOUT = 900
 

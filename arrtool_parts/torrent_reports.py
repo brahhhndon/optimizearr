@@ -682,7 +682,7 @@ def cmd_torrent_audit(model, args):
               f"{SEED_LOW_PER_GB_MONTH:g} GB per GB a month")
         for x in sv["low"][:20]:
             print(f"    {x['size'] / 1e9:6.1f} GB  {x['per_gb_month']:.3f}/GB/month  idle {x['idle_days']:.0f} d  "
-                  f"{x['tracker'] or '-'}  {x['name']}")
+                  f"{x['tracker'] or '-'}  {x['name']}" + (f"  ({seeds_words(x)})" if seeds_words(x) else ""))
     qc = rep.get("qbit_candidates") or {}
     if qc:
         print("  qBittorrent buttons (the page, after a confirm" + ("" if qc.get("enabled") else
@@ -703,10 +703,23 @@ SEED_IDLE_DAYS = 30            # a finished torrent nobody downloaded from for t
 SEED_LOW_PER_GB_MONTH = 0.05   # ... and one uploading under this many GB per GB stored per month
 
 
+def last_seed(r):
+    """a seed_value row nobody else seems to seed: the swarm's count can hold this client itself, so 1 is no other seed"""
+    return _plain_int(r.get("seeds")) and 0 <= r["seeds"] <= 1
+
+
+def seeds_words(r):
+    """", no other seed seen" / ", 250 seeds in the swarm"; "" when the tracker's count isn't known"""
+    if not _plain_int(r.get("seeds")) or r["seeds"] < 0:
+        return ""
+    return "no other seed seen" if last_seed(r) else f"{r['seeds']:,} seeds in the swarm"
+
+
 def seed_value(snap, now_ts=None, limit=100):
     """report only: what each finished qBittorrent torrent earns for the space it holds. -> {"finished", "gb",
     "uploaded_gb", "idle": count idle SEED_IDLE_DAYS+, "low": [rows, least earning first]}. Each row: hash, name,
-    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private."""
+    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private, seeds (in the
+    whole swarm; None: not known). A torrent nobody else seems to seed comes last: removing it may end it (1.3.0)"""
     now_ts = now_ts or time.time()
     out = {"finished": 0, "gb": 0.0, "uploaded_gb": 0.0, "idle": 0, "low": []}
     rows = []
@@ -727,12 +740,13 @@ def seed_value(snap, now_ts=None, limit=100):
         row = {"hash": h, "name": t.get("name"), "category": t.get("category"),
                "tracker": _tracker_host(t.get("tracker")) or "", "size": size, "uploaded": up,
                "per_gb": round(per_gb, 3), "per_gb_month": round(per_gb / months, 3) if months else None,
-               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private")}
+               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private"),
+               "seeds": t["num_complete"] if _plain_int(t.get("num_complete")) and t["num_complete"] >= 0 else None}
         if idle is not None and idle >= SEED_IDLE_DAYS:
             out["idle"] += 1
             if row["per_gb_month"] is not None and row["per_gb_month"] < SEED_LOW_PER_GB_MONTH:
                 rows.append(row)
-    out["low"] = sorted(rows, key=lambda r: (r["per_gb_month"], -r["size"]))[:limit]
+    out["low"] = sorted(rows, key=lambda r: (last_seed(r), r["per_gb_month"], -r["size"]))[:limit]
     out["low_marks"] = cut_marks("seed", rows, limit)
     out["gb"], out["uploaded_gb"] = round(out["gb"], 1), round(out["uploaded_gb"], 1)
     return out
@@ -1240,7 +1254,8 @@ def sweep_yield(rows, hist, window_days=3):
     """which imports the sweep earned: an import of an item the sweep searched (or grabbed) in the window_days
     before it. -> {searches, grabbed, upgrades, new, earned: [row keys], saved, lanes}. A lane's "earned" counts imports
     (a season search's are one an episode), its "worked" the searches that led to at least one: the rate and the
-    suggestion go by those"""
+    suggestion go by those. A row that says what asked for the release (its "source", 1.3.0) counts only when that was
+    such a search: a release the RSS feed brought in those days is none of the search's work"""
     by = collections.defaultdict(list)
     searches = grabbed = 0
     lanes = collections.defaultdict(lambda: {"searches": 0, "grabbed": 0, "earned": 0, "worked": 0})
@@ -1254,7 +1269,8 @@ def sweep_yield(rows, hist, window_days=3):
         ln["searches"] += 1
         ln["grabbed"] += h.get("result") == "grabbed"
         by[(h["instance"], str(h.get("id")), str(h.get("season") if h.get("season") is not None else ""))].append(
-            (str(h.get("at") or "")[:19], str(h.get("lane") or "?"), searches))
+            (str(h.get("at") or "")[:19], str(h.get("lane") or "?"), searches,
+             RESULT_SOURCES["grabbed"] if h.get("result") == "grabbed" else RESULT_SOURCES["searched"]))
     out = {"searches": searches, "grabbed": grabbed, "upgrades": 0, "new": 0, "saved": 0, "earned": []}
     for r in rows:
         if r.get("change") not in ("up", "new"):
@@ -1265,7 +1281,7 @@ def sweep_yield(rows, hist, window_days=3):
         except ValueError:
             continue
         k = (r.get("instance"), str(r.get("item")), str(r.get("season") if r.get("season") is not None else ""))
-        hits = [(ln, i) for t, ln, i in by.get(k, []) if lo <= t <= d]
+        hits = [(ln, i) for t, ln, i, src in by.get(k, []) if lo <= t <= d and r.get("source") in (None, *src)]
         if hits:
             lanes[hits[-1][0]]["earned"] += 1
             if hits[-1][1] not in worked:
@@ -1278,6 +1294,20 @@ def sweep_yield(rows, hist, window_days=3):
     out["saved"] = sum(o - n for o, n in _swaps(sized))
     out["lanes"] = {k: dict(v, rate=round(v["worked"] / v["searches"], 4) if v["searches"] else None,
                             suggest=lane_suggestion(v)) for k, v in sorted(lanes.items())}
+    return out
+
+
+def upgrades_by(rows, earned):
+    """1.3.0 (M3-1): what brought the upgrades in: {"rss", "search", "hand", "other": how many}. earned: sweep_yield's, as
+    a release the upgrade search picks and grabs itself has a hand pick's source in the app's history"""
+    out, mine = {"rss": 0, "search": 0, "hand": 0, "other": 0}, set(earned)
+    for r in rows:
+        if r.get("change") != "up":
+            continue
+        s = r.get("source")
+        out["rss" if s == "Rss" else
+            "search" if s in RESULT_SOURCES["searched"] or f"{r.get('instance')}:{r.get('key')}:{str(r.get('date') or '')[:19]}" in mine
+            else "hand" if s in RESULT_SOURCES["grabbed"] else "other"] += 1
     return out
 
 
@@ -1424,15 +1454,20 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
     """imports in the window, each paired with the file it replaced (the arr's "deleted: upgrade" record), scored
     with this tool's current formats so old and new are compared the same way: both as the files they are (file name
     and size, as audit scores them), never the new one as a bare release name (1.1.2, 70). The grab's own score from
-    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score"""
+    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score, and what asked for the
+    release (Rss, Search, InteractiveSearch …) as source"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true"
     recs = history_since(cli, since, ["grabbed", "downloadFolderImported",
                                       "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"], inc)
-    grabs = {}
+    grabs, sources = {}, {}
     for r in recs:
-        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId") and r.get("customFormatScore") is not None:
-            grabs[str(r["downloadId"])] = r["customFormatScore"]
+        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId"):
+            if r.get("customFormatScore") is not None:
+                grabs[str(r["downloadId"])] = r["customFormatScore"]
+            src = (r.get("data") or {}).get("releaseSource") if isinstance(r.get("data"), dict) else None
+            if isinstance(src, str) and src and src != "Unknown":
+                sources[str(r["downloadId"])] = src[:40]
     recs = [r for r in recs if r.get("eventType") not in ("grabbed", 1)]
     scorer = None
     R = None
@@ -1529,6 +1564,8 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             g_sc = grabs.get(str(e.get("downloadId") or "")) if e.get("downloadId") else None
             if isinstance(g_sc, int) and not isinstance(g_sc, bool):
                 row["grab_score"] = g_sc        # what the arr scored the release when it grabbed it (1.1.2, 70)
+            if e.get("downloadId") and str(e["downloadId"]) in sources:
+                row["source"] = sources[str(e["downloadId"])]
             if ot and old and "old_score" in row and row["score"] < row["old_score"]:
                 _old_from_release(row, evs, e, old, app, k, lambda: own_history(k), ranks, scorer)
             if "old_score" in row:
@@ -1979,6 +2016,7 @@ def cmd_upgrade_report(model, args):
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
+                               "up_by": upgrades_by(rows, yld["earned"]),
                                "results": found.get(n) or {"days": RESULTS_SHOW_DAYS, "since": None, "kinds": {}},
                                "x265_swaps": x265_swaps(rows, args.days),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
@@ -2955,16 +2993,48 @@ def hdr_rows(model, items, files):
     return rows, kinds
 
 
+def picture_notes(model, n, files):
+    """1.3.0 (M3-5): what the video of a Managed library's files under 4K is, where the name doesn't say it, so no format can
+    see it: {"bits10": x264 files that are 10-bit, "hdr": files with HDR}, each {"count", "titles", "ids"}, or {}. Facts,
+    never a score. Anime is left out: 10-bit x264 is usual there"""
+    conf = model.inst(n) or {}
+    if conf.get("mode") != "tiered" or is_4k_conf(n, conf):
+        return {}
+    rx, out = re.compile(model.rx("hdr"), re.I), {}
+    for it, f in files:
+        mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+        res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+        if res >= 2160 or str(it.get("seriesType") or "").lower() == "anime":
+            continue
+        names = " ".join((os.path.basename(str(f.get("relativePath") or f.get("path") or "")), str(f.get("sceneName") or "")))
+        for k, hit in (("bits10", file_codec(f) == "x264" and mi.get("videoBitDepth") == 10 and not re.search(r"10[ ._-]?bit|hi10", names, re.I)),
+                       ("hdr", bool(str(mi.get("videoDynamicRangeType") or "").strip()) and not rx.search(names))):
+            if hit:
+                v = out.setdefault(k, {"count": 0, "titles": [], "ids": []})
+                v["count"] += 1
+                v["ids"] = (v["ids"] + [f.get("id")])[:500]
+                t = str(it.get("title") or "?")[:200]
+                if t not in v["titles"] and len(v["titles"]) < 20:
+                    v["titles"].append(t)
+    return out
+
+
 def cmd_hdr_audit(model, args):
     """read-only, protected libraries included: what the 2160p files are and which look wrong"""
     banner(model, "hdr-audit")
     clients = connect(model, args.only)
     need_an_answer(model, clients)
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
-    total = 0
+    total, notes = 0, {}
     for n, (cli, app, ver) in clients.items():
         items = cli.get("/movie" if app == "radarr" else "/series") or []
-        rows, kinds = hdr_rows(model, items, iter_files(cli, app, items))
+        files = list(iter_files(cli, app, items))
+        rows, kinds = hdr_rows(model, items, files)
+        note = picture_notes(model, n, files)
+        if note:
+            notes[n] = note
+            print(f"\n{n}: {(note.get('bits10') or {}).get('count', 0)} x264 file(s) in 10-bit and "
+                  f"{(note.get('hdr') or {}).get('count', 0)} file(s) with HDR whose name doesn't say so")
         if not sum(kinds.values()) and not rows:          # a 1080p file held as 2160p is a row, not a 4K file
             continue
         out["instances"][n] = {"app": app, "ranges": dict(kinds), "rows": rows[:500]}
@@ -2975,7 +3045,10 @@ def cmd_hdr_audit(model, args):
         for (t, sn, rg, pr), c in list(grouped.items())[:30]:
             print(f"  {t}{' S%02d' % sn if sn is not None else ''} [{rg}]{f' x{c}' if c > 1 else ''} {pr}")
     down = libs_not_read(model)
-    kept = keep_last(model, last_report(model, "hdr-audit.json"), out["instances"], down)
+    last = last_report(model, "hdr-audit.json")
+    kept = keep_last(model, last, out["instances"], down)
+    old = last.get("notes") if isinstance(last, dict) and isinstance(last.get("notes"), dict) else {}
+    out["notes"] = dict({n: old[n] for n in down if n in old}, **notes)
     total += sum(len(v.get("rows") or []) for v in kept.values())
     write_json_atomic(state_path(model, "hdr-audit.json"), out)
     print(f"\nHDR AUDIT: {total} 2160p file(s) to look at" + not_read_words(down, kept))

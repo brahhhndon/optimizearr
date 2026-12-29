@@ -480,7 +480,7 @@ def config_dir_refused(d):
         fix = (f"Set PUID={st.st_uid} and PGID={st.st_gid} on the container, or give the folder to {me} on the host: "
                f"chown -R {me} <the folder mounted there>." if st.st_uid else
                f"Give the folder to {me} on the host: chown -R {me} <the folder mounted there>.")
-        return f"{d} can't be written ({why.strerror}). This program runs as {me} and the folder belongs to {own}. {fix}"
+        return f"Nothing can be saved in {d} ({why.strerror}). This program runs as {me} and the folder belongs to {own}. {fix}"
     except OSError:
         return f"{d} can't be made or read ({why.strerror}). This program runs as {me}. Check the folder mounted there."
 
@@ -547,7 +547,7 @@ def seed_config(config_path, appdata="/host/appdata", probe=None):
         with open(os.path.join(HERE, "config", "overlay.example.json"), encoding="utf-8") as fh:
             arrtool.write_text_atomic(ov, fh.read())
     if os.path.exists(config_path):                    # another container on this folder was quicker
-        raise FileExistsError(errno.EEXIST, "written by something else meanwhile", config_path)
+        raise FileExistsError(errno.EEXIST, "made by something else meanwhile", config_path)
     arrtool.write_json_atomic(config_path, cfg, indent=1)
     # what to do next is the same for every install: the page's setup wizard (the setup code follows in this log)
     con = cfg.get("connection") if isinstance(cfg.get("connection"), dict) else {}

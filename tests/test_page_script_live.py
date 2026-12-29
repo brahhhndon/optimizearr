@@ -172,6 +172,22 @@ class Live(unittest.TestCase):
                 return got
             time.sleep(0.05)
 
+    def test_wanted_shows_the_new_read_when_it_is_in(self):
+        """1.3.0 (F5-8): the page said "open it again" and kept the old list; a page in use gets a link instead"""
+        line = "<p class='mut wfresh' data-reading='radarr sonarr'>Read 9 min ago · reading again… <span>(open it again)</span></p>"
+        PAGE.api["/api/wanted"] = (200, {"reading": True})
+        self.open("/wanted?all=1&fresh=1&msg=x", line + "<input id=q>")
+        n = len(PAGE.gets)
+        self.assertTrue(self.until("document.querySelector('p.wfresh span').textContent === '(it shows here when it is in)'", 5))
+        time.sleep(4)                                                    # the first look: still being read
+        self.assertEqual(len(PAGE.gets), n)
+        PAGE.api["/api/wanted"] = (200, {"at": "2026-12-29T10:00:00"})
+        self.assertTrue(self.until("location.search === '?all=1'", 15))   # never asks for a fresh read, or shows a message twice
+        self.open("/wanted?all=1", line + "<input id=q>")
+        self.ev("document.querySelector('#q').focus()")
+        self.assertTrue(self.until("!!document.querySelector('p.wfresh a')", 15))
+        self.assertEqual(self.ev("document.querySelector('p.wfresh').textContent"), "The new read is in. Show it")
+
     def tabs(self):
         """the addresses of the tabs besides this one, each closed again"""
         out = []

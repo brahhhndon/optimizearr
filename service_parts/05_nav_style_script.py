@@ -1355,13 +1355,14 @@ def page_url(path, **params):
     return path + ("?" + qs if qs else "")
 
 
-def sort_th(label, key, sort, d, href, cls=""):
+def sort_th(label, key, sort, d, href, cls="", first="asc"):
     """a clickable column heading (?sort=key&dir=asc|desc). The current one shows its arrow (CSS ::after, so a phone
-    card's label stays the word) and links to the other direction. href(key, dir) -> the URL"""
+    card's label stays the word) and links to the other direction. href(key, dir) -> the URL. first: the direction of its
+    first press, "desc" where the big or new end is the useful one (1.3.0, X3-3)"""
     # a codec name keeps its lower case ("x265", not "X265")
     label = str(label) if re.match(r"^(x26[45]|h26[45])\b", str(label)) else str(label)[:1].upper() + str(label)[1:]
     cur = key == sort
-    nd = "desc" if cur and d != "desc" else "asc"
+    nd = ("asc" if d == "desc" else "desc") if cur else first
     srt = f" {'desc' if d == 'desc' else 'asc'}" if cur else ""
     aria = f" aria-sort={'descending' if d == 'desc' else 'ascending'}" if cur else ""
     return (f"<th{' class=' + cls if cls else ''}{aria}><a class='srt{srt}' href='{_e(href(key, nd))}' "
@@ -1417,10 +1418,11 @@ def icon_btn_html(label, icon, hint="", what=None):
             f"title='{_e(t)}'><span class=sr>{_e(name)}</span>")
 
 
-def disk_rows(guards, lib_free, pool=""):
+def disk_rows(guards, lib_free, pool="", sizes=None):
     """the Disk Space panel's rows from readings already taken: guard details that say "NN% full" (the cache pool,
     sweep.disk_guards; free space where the guard keeps it) and each library's root-folder free space (libraries
-    reporting the same number share a disk: one row). -> [{location, free, total, pct}], numbers in bytes or None"""
+    reporting the same number share a disk: one row). sizes: {library: (its disk's total or None, is it nearly full)}, from
+    trends(). -> [{location, free, total, pct}], numbers in bytes or None; a libraries' row has "low" too (nearly full)"""
     rows = []
     for g in guards or []:
         if not isinstance(g, dict):
@@ -1442,10 +1444,14 @@ def disk_rows(guards, lib_free, pool=""):
     # same_disk_groups' tolerance are one disk, one row (exact equality made one Unraid share six rows)
     for f, ns in same_disk_groups(lib_free):
         # a few libraries named in the cell; more are counted, their names in a fold (disk_location_html)
+        # 1.3.0 (X7-4): the audit saves the disk's size every night
+        of = [sizes[n] for n in ns if n in (sizes or {})]
+        total = next((t for t, _low in of if isinstance(t, (int, float)) and not isinstance(t, bool) and t >= f > 0), None)
         rows.append({"location": (", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else "")) if len(ns) <= 3
                      # R2-E (S07-08): the words Trends and Weekly use for one disk under many libraries
                      else f"one share for {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
-                     "total": None, "pct": None, "names": list(ns)})
+                     "total": total, "pct": round(100 * (total - f) / total) if total else None, "low": any(low for _t, low in of),
+                     "names": list(ns)})
     return rows
 
 
@@ -1492,7 +1498,8 @@ def _gb(b):
 
 
 def render_disk(rows, libs=None):
-    """Disk Space: Location | Free | Total | a usage bar (green under 80%, amber to 90%, red above). When no row knows
+    """Disk Space: Location | Free | Total | a usage bar (the cache pool: green under 80%, amber to 90%, red above; a
+    libraries' disk: amber when it is nearly full, as Trends and Status say it, whatever its percentage). When no row knows
     its total there is no bar to draw: one line with the free space per location. libs: the config's libraries (a
     library with no reading is named under the table)"""
     if not rows:
@@ -1508,16 +1515,19 @@ def render_disk(rows, libs=None):
     for r in rows:
         pct = r.get("pct")
         if isinstance(pct, int):
-            c = "d-bad" if pct > 90 else "d-warn" if pct >= 80 else "d-ok"
-            bar = (f"<span class=dbar role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
-                   f"</span>{pct}%")
+            c = (("d-warn" if r["low"] else "d-ok") if "low" in r else
+                 "d-bad" if pct > 90 else "d-warn" if pct >= 80 else "d-ok")
+            bar = (f"<span class='dbar{' plain' if 'low' in r else ''}' role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
+                   f"</span>{pct}%" + (" <span class=warn>nearly full</span>" if r.get("low") else ""))
         else:
             bar = "<span class=mut>total unknown (Radarr/Sonarr reports free space only)</span>"
-        approx = "≈ " if r.get("total") is not None else ""
+        approx = "≈ " if r.get("total") is not None and "low" not in r else ""
         out.append(f"<tr><td>{disk_location_html(r)}</td><td class=num>{_gb(r.get('free'))}</td>"
                    f"<td class=num>{approx}{_gb(r.get('total'))}</td><td>{bar}</td></tr>")
-    out.append("</table><p class=mut>Green under 80% used, amber from 80%, red above 90%. A total marked ≈ is "
-               "worked out from the free space and the percentage.</p>"
+    ours, pool = any(isinstance(r.get("pct"), int) and "low" in r for r in rows), any("low" not in r for r in rows)
+    out.append("</table><p class=mut>" + ("Green under 80% used, amber from 80%, red above 90%. " if pool else "")
+               + (f"{'A disk with libraries' if pool else 'A disk'} is amber only when it is nearly full, as on Trends. " if ours else "")
+               + ("A total marked ≈ is worked out from the free space and the percentage." if pool else "") + "</p>"
                # 1.1.2 layout check: the note on where the numbers come from is its own line
                + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</section>")
     return "".join(out)
@@ -1741,7 +1751,7 @@ def filter_upgrades(rep, q):
 
 # Upgrades' per-title table: every import the report kept ("recent", newest 50 per library), filtered and sorted
 UPGRADE_WITHIN = {"24h": 1, "7d": 7}
-UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew"}
+UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew", "sound": "Lost lossless sound"}
 UPGRADE_SORTS = {"date": lambda r: r["date"], "title": lambda r: r["title"].lower(),
                  "score": lambda r: r["score_delta"] or 0, "size": lambda r: r["size_delta_gb"] or 0}
 UPGRADE_SORT_BLANK = {"score": "score_delta", "size": "size_delta_gb"}     # a row without it is last either way
@@ -1753,6 +1763,12 @@ UPGRADE_EXPORT_COLS = (("library", "instance"), ("title", "title"), ("imported_l
 # an import's change as the download says it (the report's own values are up / down / same / ? / new)
 UPGRADE_CHANGE_WORDS = {"up": "upgrade", "down": "downgrade", "same": "same score", "?": "unknown",
                         "new": "first copy"}
+
+
+def lost_lossless(r):
+    """1.3.0 (M3-2): the file that was replaced had lossless sound and the new one hasn't, by the app's own formats (a
+    recent_upgrades_feed row). A fact beside the row, never a To fix row: an x265 file often comes without it"""
+    return "Audio lossless" in (r.get("lost") or ()) and "Audio lossless" not in (r.get("gained") or ())
 
 
 def upgrade_export_rows(rows, rep):
@@ -1794,6 +1810,8 @@ def upgrade_title_rows(rep, q, now=None):
         rows = [r for r in rows if r.get("change") == "down" or (r.get("score_delta") or 0) < 0]
     elif show == "grew":
         rows = [r for r in rows if (r.get("size_delta_gb") or 0) > 0]
+    elif show == "sound":
+        rows = [r for r in rows if lost_lossless(r)]
     rows = [r for r in rows if (not q.get("lib") or r["instance"] == q["lib"]) and
             _match(q.get("q"), r["title"], r["release"])]
     rows.sort(key=UPGRADE_SORTS[sort], reverse=dd == "desc")
@@ -1835,14 +1853,16 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     pills = ("<div class='qf sub' role=navigation aria-label='When'>" + "".join(
         [link("Any time", within=None), link("Last 24 h", within="24h"), link("Last 7 days", within="7d")]) +
         "</div><div class='qf sub' role=navigation aria-label='Kind'>" + "".join(
-        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew")]) + "</div>")
+        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew"),
+         link("Lost lossless sound", show="sound")]) + "</div>")
 
     def href(key, d):
         return page_url("/upgrades", **dict(keep, within=within or None, show=show or None, sort=key, dir=d)) + "#titles"
-    head = {"down": "Replaced with worse", "grew": "Files that grew"}.get(show, "Imports")
+    head = {"down": "Replaced with worse", "grew": "Files that grew", "sound": "Replaced a file with lossless sound"}.get(show, "Imports")
     days = _int(rep.get("days")) if isinstance(rep, dict) else 0
     insts_ = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
     total = sum(_int(r.get("imports")) for r in insts_.values() if isinstance(r, dict))
+    n_held = len(upgrade_title_rows(rep, {"lib": q.get("lib")}, now)[0])
     kept = ""
     # with a library picked, the report is that library's alone (filter_upgrades), so total is its imports
     if head == "Imports" and not (within or q.get("q")) and total > len(rows):
@@ -1852,7 +1872,20 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                 "import is in Radarr or Sonarr, under Activity → History.</p>")
     else:
         h2 = f"<h2>{head} <span class=mut>({len(rows):,})</span></h2>"
+        if total > n_held:
+            # 1.3.0 (F5-3): a filter looks only through the imports kept, so its count is no total
+            n_down = sum(_int((r.get("counts") or {}).get("down")) for r in insts_.values()
+                         if isinstance(r, dict) and isinstance(r.get("counts"), dict))
+            kept = (f"<p class=mut>Found in the newest {n_held:,} of {total:,} imports in {days or 30} days: "
+                    f"Optimizearr keeps each library's newest {arrtool.UPGRADE_RECENT_KEEP}."
+                    + (f" In all {total:,}, {n_down:,} scored lower."
+                       + (f" The titles to look at are under <a href='#needs'>{_e(UPGRADE_LOOP_HEAD)} ↑</a>."
+                          if any(upgrade_flagged(r) for r in insts_.values()) else "")
+                       if show == "down" and n_down > len(rows) else "") + "</p>")
     out = [f"<section id=titles>{h2}{kept}{pills}"]
+    if show == "sound" and rows:
+        out.append("<p class=mut>The old file had lossless sound (TrueHD, DTS-HD MA, FLAC), the new one hasn't. A Radarr library "
+                   "can keep such movies on a Lossless copy: see <a href='/styles/about'>Styles</a>.</p>")
     if not rows:
         out.append("<p class=mut>No import matches these filters.</p></section>")
         return "".join(out)
@@ -1886,14 +1919,15 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
             # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
             f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}"
-            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "") + "</td>"
+            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "")
+            + ("<div class=mut>was lossless sound</div>" if lost_lossless(r) else "") + "</td>"
             "<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
             "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
                                  else "-")
             + "</td></tr>")
-    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
+    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href, first="desc") +
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
     # Show all opens every row it holds (no second Show N more)
@@ -3160,6 +3194,7 @@ JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.
             "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",
             # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
             "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
+            "lib/live-wanted.mjs",
             # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
             "lib/power-calc.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
             "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",

@@ -203,8 +203,8 @@ section.dlg{padding:0}.dlg>h2.dlg-h{text-wrap:wrap}
 td.act div.mrow.inl{flex-wrap:wrap;white-space:normal}table.hogs td:first-child .mut.hp{max-width:22ch}
 table.hogs :is(th,td):first-child{width:auto}
 section[id^=lib-] table td{overflow-wrap:break-word}section[id^=lib-] table th,table.hogs th{white-space:normal}}
-/* below the sidebar's width Space hogs leaves out Hours and GB/h (the phone's cards do the same) */
-@media (min-width:761px) and (max-width:1023px){table.hogs tr>:is(:nth-child(6),:nth-child(7)):not([colspan]){display:none}}
+/* below the sidebar's width Space hogs leaves out GB per hour (the phone's cards do the same) */
+@media (min-width:761px) and (max-width:1023px){table.hogs tr>:nth-child(6):not([colspan]){display:none}}
 /* a touch screen wider than a phone (a tablet, a phone on its side) gets the phone's thumb-sized targets */
 @media (pointer:coarse) and (min-width:761px){:is(button.small,form.small button,td:last-child button,.acts button,
 .ssn-acts button,.revnav button,form.bulk button,td.act button,.ovb button,a.btn,details.hide>summary):not(.ib)

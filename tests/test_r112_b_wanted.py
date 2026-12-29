@@ -94,6 +94,7 @@ class StaleWhileRevalidate(Base):
         self.assertEqual(len(self.ran), 1)
         h = S.render_wanted(None, None, self.libs, self.svc.libs(), every=[(n, dict(v, reading=True)) for n, v in got])
         self.assertIn("reading again…", h)
+        self.assertIn(f" data-reading='{' '.join(n for n, _v in got)}'", h)       # 1.3.0: the page script waits for these
         assert_scripts_ok(self, h)
 
     def test_first_read_waits_and_sort_is_never_a_read(self):

@@ -423,6 +423,41 @@ class Routes(OX.Base):
             self.assertNotIn("no answer yet", end)
             self.assertIn("/fix/review?area=hdr&amp;i=0'>Look at them again", end)
 
+    def test_a_gates_button_comes_back_to_its_card(self):
+        """1.3.0 (X2-4): Set to 1080p… and the title link led out of the review, with no way back"""
+        self.review()
+        real = S.Handler._fix_rows
+        self.enterContext(mock.patch.object(S.Handler, "_fix_rows", lambda h, *a, **k: [
+            dict(r, gate={"action": S.RESLABEL_POST, "fields": {"id": r["id"]}, "label": "Set to 1080p…"}) for r in real(h, *a, **k)]))
+        me = S.review_row_id({"id": "hdr:Bravo"})
+        card = f"/fix/review?area=hdr&i=1&row={me}"
+        rows = [{"title": "Bravo", "name": "b.mkv", "library": "radarr", "video": "1920x1080", "from": "a", "to": "b"}]
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True), mock.patch.object(S.Service, "auth_on", lambda _s: True),                 mock.patch.object(S.Service, "reslabel_argv", lambda _s, ids: []),                 mock.patch.object(S.Service, "reslabel_preview", lambda _s, ids: {"ids": ids, "rows": rows, "files": ["radarr:1:a"]}),                 mock.patch.object(S.Service, "reslabel_rows", lambda _s: []),                 mock.patch.object(S, "files_shown", lambda *a: None),                 mock.patch.object(S.Service, "reslabel_apply", lambda _s, *a: {"ok": True, "message": "label set"}):
+            hd = dict(self.origin, **self.ck, Accept="text/html")
+            page = self.req("GET", "/fix/review?area=hdr&i=1", hd)[1].decode()
+            form = next(f for f in re.findall(r"<form.*?</form>", page, re.S) if S.RESLABEL_POST in f)
+            fields = {k: v.replace("&amp;", "&") for k, v in re.findall(r"name='?(\w+)'? value='([^']*)'", form)}
+            self.assertEqual(fields["back"], card)
+            sure = self.req("POST", S.RESLABEL_POST, hd, fields)[1].decode()
+            self.assertIn(f"href='{card.replace('&', '&amp;')}'", sure)                           # Cancel
+            self.assertRegex(sure, f"name='?back'? value='{re.escape(card.replace('&', '&amp;'))}'")
+            to = self.req("POST", S.RESLABEL_POST, hd, dict(fields, confirmed="1", understood="1"))[2]["Location"]
+            self.assertTrue(to.startswith(f"/fix/review?area=hdr&i=1&did={me}"), to)               # on to the next card
+            for bad in ("https://evil.example/", "/fix/review?area=nope&i=1", "/settings", ""):
+                to = self.req("POST", S.RESLABEL_POST, hd, dict(fields, back=bad, confirmed="1", understood="1"))[2]["Location"]
+                self.assertTrue(to.startswith("/fix?area=hdr&"), (bad, to))
+
+    def test_a_title_opened_from_a_card_goes_back_to_it(self):
+        row = S.review_row_param("hdr", 3, "a" * 12)
+        self.assertEqual(S.title_back("review", None, None, row), ("/fix/review?area=hdr&i=3&row=" + "a" * 12, "Review"))
+        self.assertEqual(S.title_from_q("review", row), f"&from=review&row={row}")
+        for bad in (None, "r-rv-3-zz-hdr", "r-rv-3-" + "a" * 12 + "-nope", "r-fix-x"):
+            self.assertEqual(S.title_back("review", None, None, bad), ("/fix", "To fix"))
+        self.review()
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
+            page = self.req("GET", "/fix/review?area=hdr&i=1", dict(self.origin, **self.ck, Accept="text/html"))[1].decode()
+        self.assertIn(f"&amp;from=review&amp;row={S.review_row_param('hdr', 1, S.review_row_id({'id': 'hdr:Bravo'}))}'", page)
+
     def test_no_card_is_passed_over(self):
         """1.2.8: an answer counts for its row, not for its title: here Alpha and Charlie are two files of one series"""
         get, sent = self.review(ids=(7, 2, 7, 4))

@@ -352,7 +352,8 @@ def cmd_rename_plan(model, args):
                       "won't change their score, so they are left out (audit lists them)")
     order = sorted({(m["instance"], m["item_id"], m["title"], bool(m["monitored"])) for m in report["affected"]},
                    key=lambda x: (not x[3], (model.inst(x[0]) or {}).get("app") != "sonarr", x[2]))
-    report["order"] = [{"instance": a, "id": b2, "title": c, "monitored": d} for a, b2, c, d in order]
+    n_files = collections.Counter((m["instance"], m["item_id"]) for m in report["affected"])     # the smallest is the best pilot
+    report["order"] = [{"instance": a, "id": b2, "title": c, "monitored": d, "files": n_files[(a, b2)]} for a, b2, c, d in order]
     # what the preview covered, so "every library already has the format" is never said of nothing: the libraries it
     # looked at, and each configured one it couldn't read (with why)
     report["libraries"] = sorted(report["naming"])

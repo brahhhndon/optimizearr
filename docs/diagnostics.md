@@ -18,7 +18,7 @@ and none of these delete anything.
 | **Config check "not needed"** (`VERIFY NOT NEEDED`) | No library is Managed, so there is nothing to check | Nothing, if you only want to watch. The upgrade search stays off. For better files, make a library Managed on Settings → Libraries, then plan and Apply |
 | **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Safety checks** |
 | **"Plan is out of date"** (`this plan was made with a different tool (1.0.5 -> 1.0.6)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
-| **`STOP: /config can't be written`** in the container's log, and it restarts | The config folder belongs to another user, is mounted read-only, or its disk is full | The line says who the program runs as, who owns the folder and what to set |
+| **`STOP: Nothing can be saved in /config`** in the container's log, and it restarts | The config folder belongs to another user, is mounted read-only, or its disk is full | The line says who the program runs as, who owns the folder and what to set |
 | **"No folder of yours is mounted at /config"** on Setup and in the log | The container was made without `-v …:/config`, so Docker made a volume without a name | Copy `/config` out first (`docker cp optimizearr:/config ./optimizearr-config`), then make the container again with that folder mounted at `/config` |
 | **"Optimizearr can't save its own state"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
 | The page asks for a password you lost | Only you can set a new one | Five steps in [status-page.md](status-page.md#lost-the-password) |
@@ -186,6 +186,8 @@ titles share with `--pilot TITLE --pilot-id ID --only NAME`. The fix is a naming
 The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
 title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page. Step 1
 lists the libraries the fix covers and the ones it leaves out (Read only, or not marked `"primary"` / `"rename": true`).
+**Add another library** there ticks one in (it saves `"rename": true`). The pilot it suggests is the title with the fewest files,
+and after each batch the preview runs again by itself and says how many titles are left.
 
 On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
 no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed

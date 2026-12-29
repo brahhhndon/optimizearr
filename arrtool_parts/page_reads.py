@@ -888,6 +888,7 @@ def title_file_row(f):
             "size": size, "added": str(f.get("dateAdded") or "")[:25],
             "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
             "codec": file_codec(f), "video": str(mi.get("videoCodec") or "")[:30],
+            "bits": mi["videoBitDepth"] if _plain_int(mi.get("videoBitDepth")) else None,
             "hdr": str(mi.get("videoDynamicRangeType") or "")[:30],
             "audio": (ac + (f" {ch}" if isinstance(ch, (int, float)) and not isinstance(ch, bool) else "")).strip()[:40],
             "audio_langs": _mi_list(mi.get("audioLanguages")), "subs": _mi_list(mi.get("subtitles")),

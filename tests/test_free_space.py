@@ -617,6 +617,20 @@ class KeptTwice(unittest.TestCase):
     def test_one_file_in_both_libraries_adds_nothing(self):
         self.assertEqual(self.twice(kept("films", 1, 1, 10, shared=["b"]), kept("b", 2, 2, 10, shared=["films"])), (0, 0, 0, "empty"))
 
+    def test_one_file_in_two_of_three_libraries_counts_once(self):
+        ep = lambda lib, i, gb, **kw: kept(lib, i, i, gb, app="sonarr", season=1, name="T - S01E01", **kw)       # noqa: E731
+        three = [ep("a", 1, 10, shared=["b"]), ep("b", 2, 10, shared=["a"]), ep("c", 3, 12)]
+        self.assertEqual(self.twice(*three), (10.0, 1, 1, "ok"))
+        w = words(S.storage_hogs_summary(three, {}))
+        self.assertRegex(w, r"22 GB in 2 files ?\. 1 file that another library lists too counts once\.")
+        # two files of their own, the same size: both count
+        two = [ep("a", 1, 10), ep("b", 2, 10), ep("c", 3, 12)]
+        self.assertEqual(self.twice(*two), (20.0, 2, 1, "ok"))
+        self.assertIn("32 GB in 3 files", words(S.storage_hogs_summary(two, {})))
+        # four libraries, two files in pairs
+        four = [ep("a", 1, 10, shared=["b"]), ep("b", 2, 10, shared=["a"]), ep("c", 3, 10, shared=["d"]), ep("d", 4, 10, shared=["c"])]
+        self.assertEqual(len(T.files_once(four)), 2)
+
     def test_a_4k_and_an_hd_copy_are_another_way(self):
         four = kept("films-4k", 1, 1, 60, res="3840x2160")
         self.assertEqual(self.twice(kept("films", 1, 1, 10), four), (0, 0, 0, "empty"))
@@ -741,6 +755,41 @@ class Page(unittest.TestCase):
         self.assertIn("left out: 2 where the other copy isn't sure to be a good HD copy, 3 whose plays couldn't be checked", w)
         t = dict(lib="films-4k", item=11, hd="films", hd_item=511, title="T", files=[[11, GB]], hd_res=720)
         self.assertIn("films, 720p", cell(why="", since="2024-01-01", titles=[t]))
+
+    def uhd_page(self, t=None, files=None, **d):
+        t = dict(dict(app="radarr", lib="films-4k", item=11, hd="films", hd_item=5, title="T", files=[[91, GB]], hd_res=1080), **(t or {}))
+        s = T.space_steps({"watch": {"at": iso(1), "uhd_unplayed": {"why": "", "since": "2024-01-01", "titles": [t]}}},
+                          {"covers": set(), "gone": set()}, NOW)
+        rows = [kept("films-4k", 11, 91, 60, res="3840x2160")] if files is None else files
+        return S.render_storage(dict({"view": "space", "libs": self.LIBS, "space": s, "uhd_files": rows}, **d), {"view": "space"})
+
+    def test_a_4k_movie_has_copies_own_delete_button(self):
+        """1.3.0 (M1-2): the list only sent you to Copies, where the title had to be found again"""
+        self.enterContext(mock.patch.object(S, "PAGE_AUTH_FN", lambda: True))      # no password: every button is off
+        h = self.uhd_page()
+        self.assertIn("href='/storage?view=copies&amp;q=T11&amp;show4k=1&amp;open=cp-radarr-7#cp-radarr-7'>Compare →</a>", h)
+        forms = re.findall(r"<form [^>]*method=post.*?</form>", h[h.index("id=uhd"):], re.S)
+        self.assertEqual(len(forms), 1)
+        r = kept("films-4k", 11, 91, 60, res="3840x2160")
+        self.assertEqual(forms[0], S.delete_copy_form(r, "/storage?view=space", self.LIBS))
+        # the very form of Copies, but for the page it comes back to
+        cp = S._storage_copies({"files": {"at": iso(1), "files": [r, kept("films", 5, 92, 10)]}, "libs": self.LIBS}, {"show4k": "1"})
+        self.assertIn(S.delete_copy_form(r, "/storage?view=copies&show4k=1", self.LIBS), cp)
+        for w in ("name='do' value='delete-file'", "name='after' value='unmonitor'", "name='file' value='91'", "name='fname' value='T.mkv'"):
+            self.assertIn(w, forms[0])
+        self.assertNotIn("understood", forms[0])                 # the first press only opens the confirm page
+        self.assertNotIn("confirmed", forms[0])
+        self.assertNotIn("type=checkbox", h[h.index("id=uhd"):h.index("About these numbers")])
+        self.assertTrue(S.STORAGE_BACK_RX.match("/storage?view=space"))
+
+    def test_no_button_when_anything_is_unsure(self):
+        self.enterContext(mock.patch.object(S, "PAGE_AUTH_FN", lambda: True))      # no password: every button is off
+        self.assertIn("method=post", self.uhd_page().split("id=uhd", 1)[1])
+        r = lambda **k: kept("films-4k", 11, k.pop("fid", 91), 60, **k)                                      # noqa: E731
+        for t, files in (({}, []), ({}, [r(fid=95)]), ({}, [r(), r(fid=92)]), ({}, [r(shared=["films"])]), ({"unchecked": True}, None),
+                         ({"lib": "shows", "app": "sonarr"}, [kept("shows", 11, 91, 60, app="sonarr", season=1)])):
+            h = self.uhd_page(t, files)
+            self.assertNotIn("method=post", h[h.index("id=uhd"):], (t, files))
 
     def test_an_hd_copy_nobody_could_look_for_is_said(self):
         t = dict(app="radarr", lib="films-4k", item=11, hd="films", hd_item=511, title="T", files=[[11, GB]], hd_res=1080)
@@ -923,6 +972,8 @@ class Bars(unittest.TestCase):
         self.assertIn("(Read only)", h)
         self.assertIn("without a bar: down.", h)
         self.assertIn(" id=bars open>", h)
+        self.assertLess(h.index("<section id=files>"), h.index(" id=bars "))        # 1.3.0: the files first
+        self.assertIn("<a href='#bars'>Space per library ↓</a>", h)
         h = S._storage_hogs(d, {"lib": "old", "show": "other"})
         self.assertIn("/storage/export?view=hogs&amp;lib=old&amp;show=other", h)
         self.assertNotIn(" id=bars open>", h)                                        # a filtered list starts higher up

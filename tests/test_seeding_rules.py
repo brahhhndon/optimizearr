@@ -187,6 +187,19 @@ class SeedValue(unittest.TestCase):
         self.assertEqual([r["name"] for r in sv["low"]], ["idle"])
         self.assertEqual(sv["low"][0]["tracker"], "x.example")
 
+    def test_the_last_seed_is_said_and_comes_last(self):
+        """1.3.0 (M3-4): 0 and 250 other seeds gave the same row"""
+        now = time.time()
+        ts = {str(i) * 40: {"name": n, "progress": 1, "size": 10e9, "uploaded": up, "last_activity": now - 60 * 86400,
+                            "completion_on": now - 300 * 86400, **({} if seeds == "absent" else {"num_complete": seeds})}
+              for i, (n, up, seeds) in enumerate((("alone", 0, 0), ("only me", 0, 1), ("many", 4e9, 1250), ("unknown", 1e9, -1),
+                                                  ("odd", 2e9, True), ("old", 3e9, "absent")))}
+        low = T.seed_value({"torrents": ts}, now)["low"]
+        self.assertEqual([r["name"] for r in low], ["unknown", "odd", "old", "many", "alone", "only me"])
+        self.assertEqual([T.seeds_words(r) for r in low], ["", "", "", "1,250 seeds in the swarm"] + ["no other seed seen"] * 2)
+        self.assertIn("num_complete", T.QB_TORRENT_KEYS)
+        self.assertEqual(T.seeds_words({}), "")                                  # a report from before 1.3.0
+
     def test_missing_numbers_skipped(self):
         sv = T.seed_value({"torrents": {"1" * 40: {"progress": 1, "size": None, "uploaded": 5}}})
         self.assertEqual(sv["finished"], 0)

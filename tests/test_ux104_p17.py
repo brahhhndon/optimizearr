@@ -118,6 +118,23 @@ class LatestImports(unittest.TestCase):
         self.assertIn(f"newest {T.UPGRADE_RECENT_KEEP} imports", h)
         self.assertIn("Activity → History", h)
 
+    def test_a_filter_says_it_looks_through_the_kept_imports_only(self):
+        """1.3.0 (F5-3): "Replaced with worse (3)" while the library's count said 18"""
+        rec = [{"title": "Glass Harbor", "date": "2026-12-03T10:00:00", "release": "Glass.Harbor.x265-A", "change": "down"}]
+        rep = report(recent=rec)
+        rep["instances"]["radarr"]["counts"] = {"down": 18}
+        rep["instances"]["radarr"]["flagged"] = [{"title": "Glass Harbor", "flags": ["score went down"]}]
+        t = text(S.render_upgrade_titles(rep, {"show": "down"}, None))
+        self.assertIn("Replaced with worse (1)", t)
+        self.assertIn("Found in the newest 1 of 41 imports in 30 days", t)
+        self.assertIn("In all 41, 18 scored lower. The titles to look at are under", t)
+        for q in ({"within": "7d"}, {"q": "glass"}, {"show": "grew"}):
+            t = text(S.render_upgrade_titles(rep, q, None))
+            self.assertIn("Found in the newest 1 of 41 imports", t, q)
+            self.assertNotIn("scored lower", t, q)
+        rep["instances"]["radarr"]["imports"] = 1                        # nothing left out: nothing to say
+        self.assertNotIn("Found in the newest", S.render_upgrade_titles(rep, {"show": "down"}, None))
+
     def test_download_line_says_it_holds_the_kept_rows(self):
         rec = [{"title": f"T{i}", "date": "2026-12-03T10:00:00", "release": f"R{i}", "change": "up"}
                for i in range(S.ROW_CAP + 3)]

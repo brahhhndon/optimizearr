@@ -2376,7 +2376,7 @@ def _wiz_profiles(draft, ctx):
                  if wizard_host(draft, cfg) == "" else "")
     out.insert(1, host_warn)
     body = []
-    ro = []
+    ro, small = [], wiz_small_libs(draft, cfg)
     for n, app, here in wizard_libraries(draft, cfg):
         v = libs.get(n) or {}
         ci = _wiz_insts(cfg).get(n) or {}
@@ -2435,7 +2435,8 @@ def _wiz_profiles(draft, ctx):
                         f"that already has format scores, {ticked}. Apply sets each one's scores, "
                         + ("minimum, cutoff and language" if lang else "minimum and cutoff") + ". A 4K profile you don't "
                         + ("tick" if profs else "name") + " is left alone.</p>")
-        body.append(wiz_size_suggestion(n, app, mode, ci))
+        if n not in small:
+            body.append(wiz_size_suggestion(n, app, mode, ci))
         body.append("</fieldset>")
     if ro and not body:
         # nothing to pick: no Read the profiles card, a plain notice and the two ways on
@@ -2455,9 +2456,10 @@ def _wiz_profiles(draft, ctx):
 def wiz_size_suggestion(n, app, mode, ci):
     """1.1.0 (backlog 22A): at first setup, the suggested Bluray-1080p preferred size for a Managed Radarr or Sonarr
     library, as a proposal the owner stages himself on Profiles after setup (a link to the filled-in form; the wizard
-    never writes it). '' when the library's config already sets that preferred size: never offered over it"""
+    never writes it). '' when the library's config already sets that preferred size: never offered over it; nor with the
+    Smallest files preset (1.3.0)"""
     v = suggested_preferred()
-    if v is None or mode != "tiered" or app not in ("radarr", "sonarr") or config_sets_preferred(ci):
+    if v is None or small_files_on(dict(ci or {}, app=app)) or mode != "tiered" or app not in ("radarr", "sonarr") or config_sets_preferred(ci):
         return ""
     href = page_url("/profiles", suggest_size=n) + "#qs-" + n
     return ("<p class=help>Suggested after setup: a preferred size for Bluray-1080p of "
