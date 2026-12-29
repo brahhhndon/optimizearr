@@ -5942,6 +5942,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     else:
                         msg = (f"Staged: {describe_edit(mine[-1]) if mine else 'the change'}. " + pw_
                                + (f"\nCareful: {note_}" if note_ else ""))
+                        odd = svc.unknown_group_note(built["group"]) if path == "/changes/move" and \
+                            built["tier"] != arrtool.RANK_SHIPPED else ""
+                        msg += f"\nCareful: {odd}" if odd else ""                                  # F10-4 (1.3.0)
                     if path == "/changes/decision" and f.get("then") == "plan":
                         # Setup's focused card: straight on to the top of Changes, where the step strip shows the plan
                         # (or the Apply it waits for) and its next button (S02-R2-01)

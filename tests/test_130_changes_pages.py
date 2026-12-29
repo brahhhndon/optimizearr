@@ -244,6 +244,35 @@ class StagedGroups(LT.Pages):
         self.assertEqual([k for k in now if k not in (old, "lg-qxr", "lg-lq") and now[k] != was[k]], [])
 
 
+class UnknownGroup(LT.Pages):
+    """F10-4"""
+
+    def flash(self, group, tier="qxr"):
+        _, _, r = self.req("POST", "/changes/move", {"group": group, "tier": tier, "back": "ladder", "lib": "radarr"},
+                           dict(self.origin, **LT.HTML))
+        return self.get(r.getheader("Location")).text
+
+    def test_a_name_nothing_has_is_staged_and_said(self):
+        self.assertIn("Careful: no rank list has a group named NoSuchGrp", self.flash("NoSuchGrp"))
+        self.assertEqual([e["group"] for e in self.svc.pending_edits()], ["NoSuchGrp"])
+
+    def test_the_nearest_name_is_offered(self):
+        self.assertIn("Did you mean Tigole?", self.flash("Tigolle"))
+
+    def test_a_known_name_is_quiet(self):
+        with mock.patch.object(self.svc, "_files_snapshot", return_value={"instances": {
+                "radarr": {"files": [{"group": "OnDisk"}]}}}):
+            for g in ("edge2020", "OnDisk"):
+                self.assertNotIn("Careful: no rank list", self.flash(g, "sev"), g)
+            self.assertIn("no rank list and no file of yours has a group named Neither", self.flash("Neither", "sev"))
+
+    def test_the_field_offers_the_names(self):
+        page = self.get("/ladder?lib=radarr&tab=groups")
+        names = {o.get("value") for o in page.all("datalist", id="lmgroups")[0].all("option")}
+        self.assertIn("Tigole", names)
+        self.assertGreater(len(names), 100)
+
+
 class LadderCounts(RL.AC.Base):
     """1.3.0 (F10-2): the line where upgrades stop in the app isn't the config's yet"""
     config, files_are, fleet, page, ghosts, said = (getattr(RL.RealCounts, k) for k in (

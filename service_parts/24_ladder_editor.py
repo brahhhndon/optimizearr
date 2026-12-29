@@ -2958,7 +2958,8 @@ def _ladder_move(v, flash=""):
     form = ("<form class=frow method=post action='/changes/move'>"
             f"<input type=hidden name=back value='{LADDER_BACK}'><input type=hidden name=lib value='{_e(lib)}'>"
             "<b>Move a group</b><span class=ctl><input name=group required maxlength=40 pattern='[A-Za-z0-9._+\\-]+' "
-            f"placeholder='release group' aria-label='release group' value='{_e(m['group'])}'><label class=lmto>"
+            f"placeholder='release group' aria-label='release group' list=lmgroups value='{_e(m['group'])}'>"
+            f"<datalist id=lmgroups>{''.join(f'<option value={chr(39)}{_e(g)}{chr(39)}>' for g in known_groups())}</datalist><label class=lmto>"
             f"<span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts}</select></label>"
             f"{whatif_lib_select(m['libs'], m['one'], name='library', here=lib)}</span>"
             "<button class=pri aria-label='Stage the group move'>Stage move</button></form>")

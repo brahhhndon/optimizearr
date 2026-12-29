@@ -3535,6 +3535,38 @@ class Service(PushRetry):
                                                   if isinstance(v.get("files"), list) else [])
                                      for k, v in inst.items() if isinstance(v, dict)})
 
+    def unknown_group_note(self, group):
+        """1.3.0 (F10-4): said after a staged move of a release group that no rank list, no file of the last library audit
+        and no recent grab names, with the nearest name that is known; "" for a known one. The move is staged either way"""
+        import difflib                      # only this press needs it
+        g, d, known = str(group or "").lower(), tiers_data(), set()
+        lists = [t.get("names") for t in (d.get("x265_tiers") or {}).values() if isinstance(t, dict)]
+        lists += list((d.get("x264_groups") or {}).values()) + [d.get("lq_groups"), d.get("lq_soft")]
+        for c in ((self.cfg or {}).get("instances") or {}).values():
+            lists += [t.get("groups") for t in (c.get("custom_tiers") if isinstance(c, dict) else None) or ()
+                      if isinstance(t, dict)]
+        for x in (n for lst in lists if isinstance(lst, list) for n in lst if isinstance(n, str)):
+            known.add(x)
+            if not WHATIF_GROUP_RX.match(x):                    # an entry that is a pattern
+                try:
+                    if re.fullmatch(x, g, re.I):
+                        return ""
+                except re.error:
+                    pass
+        if g in {x.lower() for x in known}:
+            return ""
+        snap = self._files_snapshot().get("instances")
+        known |= {str(f["group"]) for v in (snap or {}).values() for f in v["files"] if f.get("group")}
+        known |= {str(r["group"]) for r in (self.groups() or {}).get("groups") or () if r.get("group")}
+        low = {x.lower(): x for x in known if WHATIF_GROUP_RX.match(x)}
+        if g in low:
+            return ""
+        near = difflib.get_close_matches(g, list(low), 1, 0.75)
+        return (f"no rank list{' and no file of yours has' if snap else ' has'} a group named {group}"
+                + ("" if snap else " (no library audit has read your files yet)") + ". "
+                + (f"Did you mean {low[near[0]]}? If so, unstage this and move that one." if near else
+                   "Check the spelling: a move of a name that no release has does nothing."))
+
     def materialize_overlay(self, edits):
         """the live overlay.json with the staged Keep/Efficient edits applied"""
         ov = self.live_overlay()
