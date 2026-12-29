@@ -3635,18 +3635,23 @@ def render_tasks(st, anchors=None, q=None):
 
 
 LOG_RUN_RX = re.compile(r"^===== (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):\d\d ")
-LOG_ERROR_RX = re.compile(r"error|fail|traceback|exception|refused|abort|safety stop|timed out|crashed|held:|"
-                          r"^\s+formats: .*\b(?:missing|unexpected): ", re.I)
+# 1.3.0 (F16-1, F16-2): whole words, so a title such as "The Terror" is no error; KeyError and the like by their capital
+LOG_ERROR_RX = re.compile(r"\berrors?\b|(?-i:\b[A-Z]\w*(?:Error|Exception)\b)|\bfail(?:s|ed|ing|ures?)?\b|\btraceback\b|"
+                          r"\bexceptions?\b|\brefused\b|\babort(?:s|ed)?\b|safety stop|\btimed out\b|\bcrashed\b|\bheld:|"
+                          r"(?-i:\bSTOP: |^Killed\b)|\bnot reachable\b|\bcould(?: not|n't)\b|\bpermission denied\b|"
+                          r"\bHTTP (?:Error )?[45]\d\d\b|^\s+formats: .*\b(?:missing|unexpected): ", re.I)
+# the time in front of a line: a job's (hour:minute:second) or the service's own (month-day hour:minute)
+LOG_STAMP_RX = re.compile(r"^(?:\d\d-\d\d )?\d\d:\d\d(?::\d\d)? ")
 LOG_Q_RX = re.compile(r"^[^\x00-\x1f\x7f]{1,100}\Z")
 # not an error, though the words match: a count of none ("652 parser checks, 0 failures") and a problem that cleared
 # ("RESOLVED apply from the page failed: resolved after 2 h")
-_LOG_ZERO_FAIL_RX = re.compile(r"\b0 fail\w*", re.I)
+_LOG_ZERO_FAIL_RX = re.compile(r"(?<![\d.,])0 (?:health )?(?:fail\w*|errors?\b(?:\(s\))?|not reachable\b)", re.I)
 _LOG_RESOLVED_RX = re.compile(r"(?:^|\s)RESOLVED\s")
 
 
 def log_line_is_error(ln):
     """does a log line read as an error (red, and kept by Errors only)?"""
-    t = str(ln)
+    t = LOG_STAMP_RX.sub("", str(ln))
     return not _LOG_RESOLVED_RX.search(t) and bool(LOG_ERROR_RX.search(_LOG_ZERO_FAIL_RX.sub("", t)))
 
 
@@ -3732,14 +3737,16 @@ def log_view(lines, level="", q=""):
     return "\n".join(out), kept
 
 
-def log_what_to_do(job, lines):
+def log_what_to_do(job, lines, j=None):
     """above a log whose last run went wrong: what to do, in words, from its last error line (a refused key, an app
     that didn't answer, a config check that failed, a bug), with the links to where it is fixed. One "What to do"
     section: it names each app the log says wasn't reachable and where to fix it (log_next_steps), and is
     log_next_steps' own section when the last run has no error line. The service's own log (and the page's writes,
     the cookie cache) aren't runs of a job: nothing is said above them. A RESOLVED line and "0 failures" aren't errors.
-    Plan and apply are Changes' runs: their advice and button point there, not to Tasks"""
-    if job in LOG_NO_RUNS:
+    Plan and apply are Changes' runs: their advice and button point there, not to Tasks. j: the job's view: while it runs,
+    or when its last run neither failed nor needs setup, nothing is said, whatever words its log holds"""
+    if job in LOG_NO_RUNS or isinstance(j, dict) and (j.get("running") or job_pill(
+            job, dict(j, queued=False, waits_setup=False))[0] not in ("failed", "setup", "never")):
         return ""
     run = []
     for ln in lines or []:
@@ -3754,7 +3761,7 @@ def log_what_to_do(job, lines):
     on_changes = job in LOG_CHANGES
     again = ("run plan again on <a href='/changes#plan'>Changes</a>" if on_changes else
              "run it again from <a href='/system/tasks#job-" + _e(job) + "'>Tasks</a>")
-    last = re.sub(r"^\d\d-\d\d \d\d:\d\d(:\d\d)? ", "", errs[-1].strip())
+    last = LOG_STAMP_RX.sub("", errs[-1]).strip()
     app = job_error_app(job, last)
     ew = error_words(last, app)
     tm = _JOB_LIMIT_RX.search(last) if "TIMED OUT:" in last else None
@@ -3769,7 +3776,7 @@ def log_what_to_do(job, lines):
                 f"<code>{_e(last[:ERR_DETAIL_MAX])}</code></p><p>"
                 + ("<a class='btn small' href='/changes#plan'>Open Changes →</a>" if on_changes else
                    f"<a class='btn small' href='/system/tasks#job-{_e(job)}'>Open it on Tasks →</a>") + "</p></section>")
-    if looks_like_bug("\n".join(errs)) or any(x.startswith("Traceback") for x in errs) or ew.kind == "bug":
+    if looks_like_bug("\n".join(errs)) or any(LOG_STAMP_RX.sub("", x).startswith("Traceback") for x in errs) or ew.kind == "bug":
         what = ("It stopped on an error inside Optimizearr itself: a bug, not a setting. <a href='/system/about#support'>"
                 f"Download the support bundle</a> and open an issue. First {again}; it may pass.")
     elif job == "verify" and _NO_TITLE_RX.search(last) and not any(re.search(r"\bFAIL\b", str(x)) for x in run):
@@ -3925,7 +3932,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
         cut = (f" {count_words(earlier, 'earlier line')} not shown." if earlier else "")
         # how a line or a run starts is in the "How to read this log" fold below, said once
         within = "in this run" if run_whole else "in the last " + count_words(len(lines), "line")
-        body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines) +
+        body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines, (jobs or {}).get(job)) +
                 f"<p class=mut><a href='/system/logs'>All logs</a> · {span} of the {_e(name)} log ({_e(job)}.log), "
                 f"newest at the bottom.{cut} <a class=nw href='#log-end'>Newest line ↓</a></p>"
                 + log_legend(job)

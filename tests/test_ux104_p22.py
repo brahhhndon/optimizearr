@@ -110,6 +110,38 @@ class ZeroFailures(unittest.TestCase):
         h, _ = S.log_view([ln], "")
         self.assertNotIn("lerr", h)
 
+    # 1.3.0 (F16-1, F16-2): lines as arrtool prints them (made-up names), and whether each is a failure
+    LINES = (
+        (False, "  radarr: Radarr 5.14, health 0 error(s), 0 warning(s)"),
+        (False, "FLEET: 0 serious, 0 warnings, 0 health errors on 2 apps"),
+        (False, "652 parser checks, 0 failures, 0 inconclusive"), (False, "0 health error(s), 0 not reachable"),
+        (False, "  LEAVING SOON: The Terror (2018) S01, 24 days left"), (False, "  Terrorvision (1986): kept"),
+        (False, "===== radarr (test title: x)"), (False, "  [ok  ] a release that scores 3700"), (False, "VERIFY PASSED"),
+        (False, "  read 1500 titles"), (False, "restore STOP point: none"),
+        (True, "FLEET: 10 health errors on 2 apps"), (True, "  radarr: health 1 error(s), 0 warning(s)"),
+        (True, "STOP: not found / not reachable: radarr (name not found)"), (True, "STOP: nothing to do here"),
+        (True, "not reachable: sonarr-4k (HTTP 401 Unauthorized)"), (True, "STOP: permission denied: /config/x"),
+        (True, "  sonarr: HTTP 503"), (True, "  sonarr: HTTP Error 500: Internal"), (True, "Killed"),
+        (True, "WARNING: could not write fleet.json"), (True, "couldn't read it"), (True, "KeyError: 'qualityProfileId'"),
+        (True, "Traceback (most recent call last):"), (True, "  [FAIL] radarr: x"), (True, "VERIFY FAILED - locked"),
+        (True, "         formats: ['a']  missing: ['b']  unexpected: ['a']"), (True, "SAFETY STOP: 40 titles"),
+        (True, "TIMED OUT: audit ran past its limit"), (True, "ABORT: radarr: connection refused"))
+
+    def test_a_table_of_real_lines(self):
+        for want, ln in self.LINES:
+            for stamp in ("", "03:30:01 ", "12-14 09:00 "):
+                self.assertEqual(S.log_line_is_error(stamp + ln), want, stamp + ln)
+
+    def test_what_to_do_goes_by_the_jobs_result(self):
+        """a run that ended well gets no What to do box, whatever its log says; a failed one does"""
+        d = logs_dir({"fleet": ["===== 2026-12-14 09:00:00 arrtool fleet"] + stamped(
+            ["  sonarr: HTTP 503", "FLEET: 1 health error on 2 apps"])})
+        now = "2026-12-14T09:01:00"
+        for j, box in (({"rc": 0, "last": now, "summary": "FLEET: 1 health error on 2 apps"}, False),
+                       ({"rc": 2, "fails": 1, "last": now, "summary": "ABORT: sonarr: HTTP 503"}, True),
+                       ({"rc": 2, "fails": 1, "last": now, "summary": "ABORT: sonarr: HTTP 503", "running": True}, False), ({}, True)):
+            self.assertEqual("What to do:" in S.render_logs(d, "fleet", jobs={"fleet": j}), box, j)
+
     def test_big_demo_errors_only(self):
         st, page = get(DEMO.port, "/system/logs?job=verify&level=error")
         self.assertEqual(st, 200)
