@@ -414,10 +414,12 @@ Language guards only (the ladder prefers small x265 encodes). Music videos, conc
 ### My library is mostly non-English, or I want dual-audio releases.
 
 Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual audio (extra language)` (-3000),
-`Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. They don't refuse
-a foreign film in its own language: `Not original language` matches only a release that names a language and has audio
+`Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. `Not original language`
+doesn't refuse a foreign film in its own language: it matches only a release that names a language and has audio
 that isn't the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English**
-choice). A name that gives English a sound track of its own beside Japanese, Korean or Chinese
+choice). `Foreign dub (RU/UA)` doesn't ask for the title's language: it refuses a French film's `MULTi` release and a
+Russian film's `RUS` release too.
+A name that gives English a sound track of its own beside Japanese, Korean or Chinese
 (`Japanese.DDP5.1.English.DDP5.1`) is dual audio, not a dub. The anime pack takes it; elsewhere it scores 3000 lower
 (4K: 2000). Any other language beside English still counts as a dub.
 What they refuse is dubs; dual-audio releases are refused or score far lower. Set
