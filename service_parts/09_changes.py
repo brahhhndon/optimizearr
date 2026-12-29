@@ -5222,10 +5222,11 @@ def qb_left_words(x):
     by_page = t.get("by") == "page"
     head = (f"{'Remove… on this page' if by_page else 'Queue cleaning'} took it off the queue "
             f"{short_when(d, local_dt(time.time()))}")
+    where = str(x.get("client") or "the download client")[:60]        # 1.3.0 (M7-4): a report from before names none
     if not t.get("left"):
-        return head + " and asked for the torrent to go too, but qBittorrent still has it"
+        return head + f" and asked for the torrent to go too, but {where} still has it"
     why = keep_in_client_words(t.get("why"))
-    return (head + " and left it in qBittorrent"
+    return (head + f" and left it in {where}"
             + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say"))
 
 
@@ -5233,16 +5234,16 @@ QB_ONLY_DONE = ("Finished, but never imported: Optimizearr took these off an app
                 "Radarr/Sonarr doesn't look at them any more. Check first that you still want it, because your library may "
                 "have a copy by now. Then import it in that app: Wanted → Manual Import, and pick the folder")
 QB_ONLY_FAKE = ("Fakes: taken off the queue as a fake or malware, or finished with no file on disk. Remove them in "
-                "qBittorrent")
-QB_ONLY_UNREAD = ("Finished in qBittorrent, but the app's history couldn't be read, so it isn't known whether they were "
+                "the download client")
+QB_ONLY_UNREAD = ("Finished in the download client, but the app's history couldn't be read, so it isn't known whether they were "
                   "imported. The next check says")
-QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in qBittorrent, unfinished. "
-                "Radarr/Sonarr no longer waits for them. Remove one in qBittorrent if you don't want it")
+QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in the download client, unfinished. "
+                "Radarr/Sonarr no longer waits for them. Remove one there if you don't want it")
 QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr has no record of taking them off: something "
                 "else did, or Radarr/Sonarr lost track. When one finishes, import it from the title's page, or remove "
-                "it in qBittorrent")
+                "it in the download client")
 QB_ONLY_OLD = ("Unfinished, in an app category, but in no app queue. This check is from before Optimizearr noted what took "
-               "each one off, so the next one says. Remove one in qBittorrent if you don't want it")
+               "each one off, so the next one says. Remove one in the download client if you don't want it")
 
 
 def availability_text(v):
@@ -5349,6 +5350,18 @@ def queue_title_cell(r, libs, name=""):
     # unmatched: the release name in the title's place, wrapping only between its parts, then a quiet line saying so
     return (f"<span class=unmatched>{wrap_name(queue_name(r))}</span>"
             "<div class=mut>Radarr/Sonarr couldn't match it to a title</div>")
+
+
+def queue_recheck_act(r, clients, marks=None):
+    """1.3.0 (M1-3): Recheck… of a torrent its client stopped with an error or with files missing, where that client's
+    buttons are on (clients: Service.recheck_clients), or None. The same button, confirm and gate as To fix's"""
+    qb, h = r.get("qb") if isinstance(r.get("qb"), dict) else {}, str(r.get("downloadId") or "").lower()
+    cid = (clients or {}).get(qb.get("client") or arrtool.client_label("qbit"))
+    if not cid or qb.get("state") not in ("error", "missingFiles") or not arrtool._QB_HASH.match(h) or r.get("removed") or \
+            queue_mark(r, marks):
+        return None
+    return dict({"do": "qbit-recheck", "target": h, "label": "Recheck…", "aria": f"Recheck {queue_said_name(r)}…"},
+                **torrent_act_client([{"client": cid}], len(clients) > 1))
 
 
 def queue_act_cell(r, libs, marks, rid, q=None):
@@ -5720,14 +5733,18 @@ def queue_run_words(applied, n, look=False):
     return out
 
 
+QUEUE_OFF_WORDS = "Queue cleaning removes nothing now. Each group says what happens to it when removals are on."
+
+
 def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", err="", q=None, marks=None,
-                 blocked=None, setup="", bulk_off="off", trackers="", extra="", cap=None):
+                 blocked=None, setup="", bulk_off="off", trackers="", extra="", cap=None, recheck=None):
     """hold: None when the service removes downloads, else why it doesn't (queue_apply_hold). import_cmd(instance,
     download id) -> the import-as check for a needs-you row, or None. q: the page's GET parameters (filters kept;
     sort=download|library&dir= sorts the rows within each category). setup: the download-client blocks to paste
     when none is in the config (the arrs' queues still show; the client checks need one). extra: the weekly reports'
     sections at the end (blocklist by reason, removals you might regret), already html. cap: qBittorrent's upload cap
-    in KiB/s while it may be why torrents stall (Service.upload_cap_open)."""
+    in KiB/s while it may be why torrents stall (Service.upload_cap_open). recheck: {a torrent client's name: its id} where
+    its buttons are on (Service.recheck_clients): a torrent in error there gets Recheck…"""
     q = q or {}
     srt = q.get("sort") if q.get("sort") in QUEUE_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
@@ -5923,7 +5940,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         ("q-delayed", "Waiting on a delay profile", "delayed"), ("q-grab-loops", "Titles in a grab loop", "grab_loops"),
         ("q-normal", "Downloading normally", "normal"),
         # live review mobile-8: the client's own lists below have their chip too, so every section has its count up top
-        ("q-tracker_errors", "Tracker errors", "tracker_errors"), ("q-qb_only", "In qBittorrent only", "qb_only"),
+        ("q-tracker_errors", "Tracker errors", "tracker_errors"), ("q-qb_only", "In the download client only", "qb_only"),
         ("q-arr_only", "In a queue only", "arr_only")) if rep.get(k) and (k != "normal" or normal_html)]
     # A15: the Blocklist report (folded, information only) has its chip too
     bl_n = sum(_int(v.get("count")) for v in (blocked.get("instances") or {}).values() if isinstance(v, dict)) \
@@ -5935,6 +5952,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         out.append("<div class=qjump role=navigation aria-label='Groups on this page'>" + "".join(
             f"<a href='{_e(group_href(i, srt, d if srt else None))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
             + "</div>")
+    if not apply_on and any(rs and on.get(c) and not all(r.get("report_only") for r in rs) for c, rs in by.items()):
+        out.append(f"<p class=mut>{QUEUE_OFF_WORDS}</p>")
     biggest = max((c for c, rs in by.items() if rs), key=lambda c: len(by[c]), default=None)
     for cat, rows in by.items():
         if not rows:
@@ -5951,8 +5970,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             "Check the release in {0}. Remove it there if it is a fake".format(" or ".join(a.capitalize() for a in sorted(
                 {str((libs or {}).get(r.get("instance"), {}).get("app") or "") for r in rows} & {"radarr", "sonarr"})
                 or ["radarr", "sonarr"])) if cat == "early" else \
-            ("Open the torrent client to see what is wrong (usually a full disk or a folder it may not change), then "
-             "resume or recheck the torrent there") if cat == "client_error" else \
+            ("Open the torrent client to see what is wrong (usually a full disk or a folder it may not change) and fix that. Then "
+             + ("press Recheck… here, or resume the torrent there" if any(queue_recheck_act(r, recheck, marks) for r in rows) else
+                "resume or recheck the torrent there")) if cat == "client_error" else \
             REPORT_ONLY_WORDS.partition(": ")[2] + ". These downloads are in a Read only library, so none is removed" \
             if all(r.get("report_only") for r in rows) else \
             ("Until then queue cleaning never removes it. After a wait (24 hours by default, in the queue rules) it "
@@ -5963,10 +5983,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
              # review 5 (C8): a strike, what happens at the end and when it happens: three lines, no brackets.
              # Review 6 (F2 11): the condition first, never "it is removed" under a headline that says nothing is
              ("A strike is each check that still finds it wrong.\0" if strikes else "") +
-             ("" if apply_on else "Queue cleaning removes nothing now.\0") +
-             ("" if apply_on else "When removals are on: ") +
-             (("once" if not apply_on else "Once") + " its strikes run out, it is removed" if strikes else
-              ("it is removed" if not apply_on else "It is removed")) +
+             # 1.3.0 (F3-6): that nothing goes now is said once, above the groups (QUEUE_OFF_WORDS)
+             ("Once its strikes run out, it is removed" if strikes else "It is removed") +
              # Radarr/Sonarr search again only for a download they blocklist
              (", blocklisted (torrents only)" if bl else ", not blocklisted, and no new search starts" if search else
               ", not blocklisted") + (" and searched again" if bl and search else "") +
@@ -6036,6 +6054,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # the command line only where the row has no Import… button doing the same job, and never where Import…
             # was withheld as unsafe (a Usenet download whose arr may delete it after import)
             r_acts = queue_acts(r, libs, marks)
+            again = queue_recheck_act(r, recheck, marks)
             no_title = queue_untitled(r, marks)
             no_imp = cat == "needs_you" and (bool(r_acts) or no_title) and \
                 not any(a.get("do") == "import" for a in r_acts)
@@ -6061,7 +6080,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             rid = queue_row_id(r)
             xs.append({"r": r, "rid": rid, "mark": mark, "title": queue_title_cell(r, libs), "whys": why_html,
                        "why": why_html + notes_html + ia_html, "state": str(state), "kept": kept_w,
-                       "tail": "; ".join(tail), "acts": queue_act_cell(r, libs, marks, rid, q)})
+                       "tail": "; ".join(tail), "acts": (act_form(again, row_back(queue_back_base(dict(
+                           q, open=cat if QUEUE_OPEN_RX.match(cat) else None)), rid)) if again else "") + queue_act_cell(r, libs, marks, rid, q)})
         trs = [queue_season_rows(g, libs, bool(applied or apply_on), rep.get("at"), paused,
                                  _int((rep.get("settings") or {}).get("max_removals"))) if len(g) > 1 else
                queue_row_html(g[0]) for g in season_groups(xs, queue_season_key)]
@@ -6163,6 +6183,16 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if n in (libs or {}) and (libs[n] or {}).get("app") == "radarr" and re.match(r"^[1-9]\d{0,8}\Z", item):
                 acts = act_form({"do": "releases", "instance": n, "item": item, "title": str(x.get("title") or "")[:200],
                                  "label": "Interactive Search"}, "/queue#q-grab-loops")
+            elif n in (libs or {}) and (libs[n] or {}).get("app") == "sonarr" and re.match(r"^[1-9]\d{0,8}\Z", item):
+                # 1.3.0 (M7-3): the row's key holds the episodes' ids. One: its own search; several: their season's
+                eps_ = re.findall(r"\d+", str(x.get("key") or "").partition(":")[2])
+                sn_ = re.match(r"S(\d{1,4})", str(x.get("episodes") or ""))
+                if len(eps_) == 1 and re.match(r"^[1-9]\d{0,8}\Z", eps_[0]):
+                    acts = act_form({"do": "episode-releases", "instance": n, "item": item, "episode": eps_[0],
+                                     "title": str(x.get("title") or "")[:200], "label": "Interactive Search"}, "/queue#q-grab-loops")
+                else:
+                    acts = (f"<a href='{_e(title_href(n, item) + (f'&season={int(sn_[1])}#season-{int(sn_[1])}' if sn_ else '#seasons'))}'>"
+                            "Search it on its title page →</a>")
             any_act = any_act or bool(acts)
             # 1.1.2 (R22-05): the Actions cell only when some row has one (filled in below)
             ep = f"{_e(x['episodes'])} · " if x.get("episodes") else ""
@@ -6170,8 +6200,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                         f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
                         f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class='mut glrel'>{rels}</td>",
                         "<td class='act fx'><div class=acts>"
-                        + (acts or "<span class=mut title='Interactive Search is offered for movies only'>a series: "
-                                   "search it on its title page</span>")
+                        + (acts or "<span class=mut>search it in Radarr/Sonarr</span>")
                         + "</div></td>"))
         trs = [a_ + (b_ if any_act else "") + "</tr>" for a_, b_ in trs]
         # the column widths on the header cells (fold_rows may put the header in a tbody, where no colgroup goes)
@@ -6192,9 +6221,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             ("queue", "loops"), loop_head, trs) + more_rows(len(rep["grab_loops"]), 100), count=len(rep["grab_loops"])))
     for k, title, what in (("tracker_errors", "Tracker errors", "Every tracker of the torrent reports an error. If it "
                                                                 "says unregistered, the tracker deleted it: remove it "
-                                                                "in qBittorrent and search again"),
-                           ("qb_only", "In qBittorrent only", ""),
-                           ("arr_only", "In a queue only", "In an app queue, but qBittorrent doesn't have it: remove "
+                                                                "in the download client and search again"),
+                           ("qb_only", "In the download client only", ""),
+                           ("arr_only", "In a queue only", "In an app queue, but the download client doesn't have it: remove "
                                                            "it from Radarr/Sonarr's queue (Remove… on its row above, or "
                                                            "Activity → Queue in Radarr/Sonarr)")):
         if rep.get(k):

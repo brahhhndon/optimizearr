@@ -16835,11 +16835,13 @@ class Service(PushRetry):
                 link=title_href(x.get("instance"), x["seriesId"]) if _int(x.get("seriesId")) > 0 else "/queue")
         if done_:
             names_ = [str(x.get("name") or "")[:200] for x in done_]
-            add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in qBittorrent but "
+            in_ = {str(x.get("client") or "") for x in done_}         # 1.3.0 (M7-4): the client's own name, when it is one
+            dl_ = in_.pop()[:60] if len(in_) == 1 and "" not in in_ else "the download client"
+            add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in {dl_} but "
                 f"{'was' if len(done_) == 1 else 'were'} never imported",
                 ", ".join(names_[:3]) + (f" and {len(names_) - 3} more" if len(names_) > 3 else ""),
-                "Queue lists them with their folders, under In qBittorrent only. Import the ones you want in Radarr/Sonarr "
-                "(Wanted → Manual Import), and remove the others in qBittorrent.",
+                "Queue lists them with their folders, under In the download client only. Import the ones you want in Radarr/Sonarr "
+                f"(Wanted → Manual Import), and remove the others in {dl_}.",
                 link="/queue#q-qb_only")["hide_for"] = hide_set(names_)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
             for r in q.get("rows") or []:
@@ -20374,6 +20376,12 @@ class Service(PushRetry):
                     r.get("protocol") == "torrent":
                 names.add(f"{r['name'].strip()} (Prowlarr)")
         return sorted(x[:100] for x in names if x)[:60]
+
+    def recheck_clients(self):
+        """1.3.0 (M1-3): {name on the page: id} of the torrent clients whose buttons are on (qbit_writes_conf), for Queue's
+        Recheck…; {} when they are off"""
+        qc = arrtool.qbit_writes_conf(self.cfg or {})
+        return {arrtool.client_label(k, qc.get("many_qbit")): k for k in qc["kinds"]} if qc["any"] else {}
 
     def client_setup(self):
         """Queue: the qBittorrent and SABnzbd blocks to paste when no download client is in the config, else "" """

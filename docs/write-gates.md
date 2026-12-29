@@ -2311,6 +2311,8 @@ it wrongly.
     removes the tags it added; a removed torrent can't come back; a torrent whose client didn't take the undo is named,
     the others go on, up to 3 such torrents, and Undo stays offered for the rest). Skip unwanted files changes only files at priority 1, 6 or 7, the values its Undo can
     write back exactly.
+  - Since 1.3.0 **Recheck…** is also on Queue, on a torrent its client stopped with an error or with files missing. The same
+    `qbit-recheck` act, confirm page and gate: one hash a press, and only where that client's buttons are on.
   - At most `qbit_writes.max_per_confirm` torrents a confirm (default 20, hard max 100).
   - The same Remove… and Remove with files… (`qbit-remove-done`, `qbit-remove-done-files`) also show on To fix
     **stored twice** rows (storage-audit's `not_linked`), for the done-seeding torrents (from torrent-audit's report)

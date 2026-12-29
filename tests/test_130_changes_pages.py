@@ -149,5 +149,79 @@ class FailedAndUndo(unittest.TestCase):
         self.assertIn("This Apply changed 14 libraries", h)
 
 
+LIBS = {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}}
+HASH = "ab" * 20
+
+
+def queue(q=None, **rep):
+    import test_ux_fix_queue_wanted as Q
+    more = {k: rep.pop(k) for k in ("recheck", "extra") if k in rep}
+    with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):                     # a page password: the buttons work
+        return S.render_queue(Q.Queue("rep").rep(**rep), "report only", "cmd", libs=LIBS, q=q, **more)
+
+
+def torrent(**kw):
+    return dict({"instance": "radarr", "title": "Harbor Lights", "release": "Harbor.Lights.2001-GRP", "downloadId": HASH.upper(),
+                 "protocol": "torrent", "category": "client_error", "act": False, "detail": "qBittorrent stopped it with an error",
+                 "queue_id": 5, "movieId": 7, "qb": {"state": "error"}}, **kw)
+
+
+class QueueWords(unittest.TestCase):
+    def test_recheck_on_a_torrent_in_error(self):
+        """M1-3: only where that client's buttons are on, and only for the client that has it"""
+        on = {"qBittorrent": "qbit"}
+        h = queue(rows=[torrent()], recheck=on)
+        self.assertIn("name='do' value='qbit-recheck'", h.replace('"', "'"))
+        self.assertIn(HASH, h)
+        self.assertIn("press Recheck… here", h)
+        for row, cl in ((torrent(), {}), (torrent(), None), (torrent(qb={"state": "error", "client": "Deluge"}), on),
+                        (torrent(qb={"state": "stalledDL"}), on), (torrent(downloadId="SABnzbd_nzo_1"), on), (torrent(qb=None), on)):
+            self.assertNotIn("qbit-recheck", queue(rows=[row], recheck=cl), (row, cl))
+        self.assertEqual(S.queue_recheck_act(torrent(category="import_failed", qb={"state": "missingFiles", "client": "Deluge"}),
+                                             {"qBittorrent": "qbit", "Deluge": "deluge"})["client"], "deluge")
+
+    def test_the_clients_whose_buttons_are_on(self):
+        clients = lambda c: S.Service.recheck_clients(type("X", (), {"cfg": c})())                     # noqa: E731
+        box = {"url": "http://qb.example:8080"}
+        self.assertEqual(clients({"qbit": box}), {})
+        self.assertEqual(clients({"qbit": box, "qbit_writes": {"enabled": True}, "deluge": {"url": "http://d.example", "writes": False}}),
+                         {"qBittorrent": "qbit"})
+        self.assertEqual(clients(None), {})
+
+    def test_a_series_in_a_grab_loop_can_be_searched(self):
+        """M7-3"""
+        loop = {"instance": "sonarr", "title": "Quiet Pines", "grabs": 4, "imported": 0, "why": [["failed import", 3]], "releases": []}
+        one = queue(grab_loops=[dict(loop, key="8:41", episodes="S01E02")]).replace('"', "'")
+        self.assertIn("name='do' value='episode-releases'", one)
+        self.assertIn("name='episode' value='41'", one)
+        pack = queue(grab_loops=[dict(loop, key="8:41,42", episodes="S03E01-E02")])
+        self.assertIn("&amp;season=3#season-3'>Search it on its title page →</a>", pack)
+        self.assertNotIn("episode-releases", pack)
+
+    def test_the_client_has_its_own_name(self):
+        """M7-4"""
+        took = {"at": "2026-12-08T03:00:00", "by": "queue-clean", "left": True, "category": "stalled"}
+        row = {"name": "Quiet.Pines-GRP", "category": "tv", "state": "stalledDL", "took_off": took}
+        h = queue(rows=[], qb_only=[dict(row, client="Deluge")], arr_only=[{"name": "A", "instance": "sonarr"}],
+                  tracker_errors=[{"name": "B", "kind": "unregistered"}])
+        self.assertIn("and left it in Deluge", h)
+        self.assertIn("In the download client only", h)
+        self.assertNotIn("qBittorrent", h[h.index("id='q-tracker_errors'"):])
+        self.assertIn("and left it in the download client", S.qb_left_words(row))            # an older report
+
+    def test_that_nothing_goes_now_is_said_once(self):
+        """F3-6"""
+        rows = [torrent(category=c, downloadId=f"{i:040x}", detail="x") for i, c in enumerate(("stalled", "failed", "fake"))]
+        h = queue(rows=rows, settings={"categories": {c: True for c in ("stalled", "failed", "fake")}})
+        self.assertEqual(h.count("removes nothing now"), 1)
+        self.assertNotIn("When removals are on:", h)
+        self.assertIn("Once its strikes run out, it is removed", h)
+
+    def test_the_weekly_reports_are_one_closed_fold(self):
+        h = S.queue_reports_fold("<section id='q-blrep'></section>")
+        self.assertIn("<section class='fold' id='q-reports'><details><summary><h2>Weekly reports</h2>", h)
+        self.assertEqual(S.queue_reports_fold(""), "")
+
+
 if __name__ == "__main__":
     unittest.main()

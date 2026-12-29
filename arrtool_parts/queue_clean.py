@@ -2916,13 +2916,13 @@ def queue_clean_extras(model, ctx, args):
             ours = torrents_we_left(model, alone)
             # took_off: the removal of this tool's that took it off the queue (OPS-4), null when none did
             out["qb_only"] = [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
-                               "progress": t.get("progress"), "added_on": t.get("added_on"),
+                               "progress": t.get("progress"), "added_on": t.get("added_on"), "client": snap_label(snap, tid(t)),
                                "took_off": ours.get(str(h).upper())}
                               for h, t in sorted(alone.items(), key=lambda x: x[1].get("added_on") or 0)]
             # 1.2.6: the ones that finished since: they left this list the moment they needed somebody
             out["qb_only"] += [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
                                 "progress": t.get("progress"), "added_on": t.get("added_on"), "took_off": was,
-                                "left_kind": kind, "library": was.get("instance"),
+                                "client": snap_label(snap, tid(t)), "left_kind": kind, "library": was.get("instance"),
                                 "folder": str(t.get("content_path") or t.get("save_path") or "")[:500]}
                                for t, was, kind in left_finished(model, snap, seen, ctx.get("clients") or {}).values()]
         out["arr_only"] = [dict(v, downloadId=h) for h, v in sorted(seen.items())

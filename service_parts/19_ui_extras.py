@@ -1457,6 +1457,11 @@ def when_date(at):
     return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "the last check"
 
 
+def queue_reports_fold(html):
+    """1.3.0 (F3-6): Queue's two weekly reports in one closed fold at the end: they are history, not what is in the queue"""
+    return fold_section("q-reports", "Weekly reports", html, open_=False) if html else ""
+
+
 def render_blocklist_report(rep, job=None):
     """Queue → Blocklist by reason (the blocklist-report job's last report): each library's blocklist counted by why it
     was blocked (queue cleaning's own reason when it removed it), entries from indexers no longer set up, and good

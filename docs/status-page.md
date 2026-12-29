@@ -764,7 +764,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
-- **In qBittorrent only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
+- **In the download client only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
   and were never imported, with their folder (To fix has one row for them), then the fakes, then the unfinished ones it
   took off, each with when and why it stayed. The rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
@@ -777,7 +777,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   post-processing) get no failed-import strikes for `queue_clean.unpack_wait_hours` (24).
 - **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search** on its confirm page (from
   `blocklist-report`).
-- **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
+- **Weekly reports** (one closed fold since 1.3.0): **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
   jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message) in one table, folded, entries from an indexer the library no longer
   has in their own column (what that means said once above it), and good releases

@@ -1849,10 +1849,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     self.service.queue_bulk_off(), self.service.private_trackers_note(),
                                     cap=self.service.upload_cap_open(),
                                     extra=render_strike_recent(rep, hold_, filt_)
-                                    + ("" if gone_ else render_blocklist_report(
+                                    + ("" if gone_ else queue_reports_fold(render_blocklist_report(
                                         bl_, self.service.job_brief("blocklist-report"))
                                        + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
-                                                               removing=hold_ is None)))
+                                                               removing=hold_ is None))),
+                                    recheck=self.service.recheck_clients())
             elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
                 body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
             elif kind == "upgrades":
