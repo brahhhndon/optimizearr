@@ -312,6 +312,43 @@ class OldestMissing(_Sweep):
         self.assertEqual(self.calls, ["radarr:2000:", "radarr:2001:"])
 
 
+class SameReleaseAgain(_Sweep):
+    """1.3.0 (opt-1002): with a minimum rank, the release a movie's file came from isn't grabbed again"""
+    HAS, NEW = "Fast.Five.2011.1080p.BluRay.x265-Tigole", "Fast.Five.2011.1080p.BluRay.x265.r2-Tigole"
+
+    def test_only_when_the_record_names_exactly_this_file(self):
+        class Cli:
+            def __init__(self, offers):
+                self.sent, self.offers = [], offers
+
+            def get(self, path):
+                return self.offers
+
+            def post(self, path, body):
+                self.sent.append(body["guid"])
+        offer = lambda t, sc: {"title": t, "customFormatScore": sc, "approved": True, "guid": t, "indexerId": 1}  # noqa: E731
+        both = [offer(self.HAS, 3000), offer(self.NEW, 2900)]
+        r = {"instance": "radarr", "id": 1, "season": "", "file_ids": [40]}
+        for row, ids, want in (([1, 5, 9, "Search", 40, "x", 9, self.HAS], [40], self.NEW),
+                               ([1, 5, 9, "Search", 41, "x", 9, self.HAS], [40], self.HAS),          # another file's row
+                               ([1, 5, 9, "Search", None, "x", 9, self.HAS], [40], self.HAS),        # an old row: no file id
+                               ([1, 5, 9, "manual", 40, self.HAS, 9, None], [40], self.HAS),         # not known as grabbed
+                               ([2, 5, 9, "Search", 40, "x", 9, self.HAS], [40], self.HAS),          # another movie's
+                               ([1, 5, 9, "Search", 40, "x", 9, self.HAS], [], self.HAS),            # no file
+                               ([1, 5, 9, "Search", 40, "x", 9, self.HAS], None, self.HAS)):
+            with self.subTest(row=row, ids=ids):
+                T.write_json_atomic(T.state_path(self.model, T.PROV_FILE), {
+                    "schema": 1, "instances": {"radarr": {"app": "radarr", "imports": {"7": row}}}})
+                cli = Cli(both)
+                self.assertEqual(T.search_min_tier(self.model, cli, "radarr", dict(r, file_ids=ids), "tigole"), want)
+                self.assertEqual(cli.sent, [want])
+        for row, want in ((dict(r, lane="missing", season=1), self.HAS), (dict(r, season=1, files=[40], season_files=[40, 41]), self.HAS),
+                          (dict(r, season=1, files=[40], season_files=[40]), self.NEW)):
+            T.write_json_atomic(T.state_path(self.model, T.PROV_FILE), {"schema": 1, "instances": {"radarr": {
+                "app": "radarr", "imports": {"7": [1, 5, 9, "Search", 40, "x", 9, self.HAS]}}}})
+            self.assertEqual(T.search_min_tier(self.model, Cli(both), "radarr", row, "tigole"), want, row)
+
+
 class ClockRanAhead(_Sweep):
     """1.3.0 (S9-6): searches stamped days ahead by a clock that is right again"""
     def day(self, start, hours, stamps, meta=None):

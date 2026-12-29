@@ -3086,6 +3086,16 @@ def note_near_misses(store, key, rels, model, rank_min):
     return near
 
 
+def file_came_from(model, r):
+    """1.3.0 (opt-1002): the release that this target's file (every file of its season) was grabbed as, by the grab history's row
+    for exactly that file's id. "" when a file has no such row, or they came from several: then nothing is known; nor for a
+    missing episode, which that release may still hold"""
+    ids = {i for i in r.get("season_files") or r.get("file_ids") or () if _plain_int(i)} if r.get("lane") != "missing" else ()
+    rows = provenance_index(load_provenance(model).get(r.get("instance"))).get(str(r["id"])) or [] if ids else []
+    names = {e[3]: str(e[6]).strip().casefold() for e in sorted(rows, key=lambda e: e[0] or 0) if e[3] in ids and e[6]}
+    return names[min(ids)] if set(names) == ids and len(set(names.values())) == 1 else ""
+
+
 def search_min_tier(model, cli, app, r, min_tier, near=None):
     """interactive search (read-only) and grab the best approved release only if it reaches min_tier"""
     rank_min = model.d["x265_tiers"][min_tier]["rank"]
@@ -3098,8 +3108,11 @@ def search_min_tier(model, cli, app, r, min_tier, near=None):
     rels = [x for x in allr if x.get("approved") is True]
     # ties: the arr's own order (releaseWeight is the position in its prioritized list; lower is preferred)
     rels.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
+    has = file_came_from(model, r) if rels else ""
     for x in rels:
         if release_rank(model, x.get("title") or "") >= rank_min:
+            if has and str(x.get("title")).strip().casefold() == has:
+                continue                                # the very release its file came from: it would bring the same file
             cli.post("/release", {"guid": x["guid"], "indexerId": x["indexerId"]})
             return x.get("title")
     return None
@@ -3918,6 +3931,7 @@ def search_target(model, cli, app, r, near, recheck=None):
     pack-first season (sweep.skip_file_only, r["pack_first"]) goes to search_pack_first, never a SeasonSearch;
     recheck: its re-check right before each send (pack_first_now when not given)"""
     if r.get("pack_first") and app == "sonarr" and r["lane"] in FILE_ONLY_SKIP_LANES:
+        r["came_from"] = file_came_from(model, r)
         return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_now(model, cli, r)))
     model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
