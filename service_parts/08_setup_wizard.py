@@ -79,7 +79,7 @@ WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|trkn|pk|ptext|pshow
 WIZ_LOGIN_BLOCKS = ("qbit",)
 WIZ_LOGIN_ENVS = {"qbit": {"user_env": "QBIT_USER", "pass_env": "QBIT_PASSWORD"}}
 HOST_HINT_TTL = 600
-WIZARD_MANUAL_MAX = 10
+WIZARD_MANUAL_MAX = WIZARD_LIBS_MAX
 WIZARD_TRACKERS_MAX = 50
 _WIZ_STEP_RX = re.compile(r"[1-7]\Z")
 _WIZ_TEXT_RX = re.compile(r"[^\x00-\x1f\x7f]{1,100}\Z")
@@ -1366,6 +1366,9 @@ def wizard_add_hand(f, draft, cfg):
         raise ValueError(f"{name}: an address such as http://192.168.1.10:7878, with no ? part and a path of at most "
                          "80 characters")
     d = copy.deepcopy(draft or {})
+    if len(d.get("manual") or []) >= WIZARD_MANUAL_MAX:
+        raise ValueError(f"the wizard takes at most {WIZARD_MANUAL_MAX} libraries added by hand: {name} wasn't added. Save "
+                         "this setup, then add the others under Settings → Libraries")
     d.setdefault("manual", []).append({"name": name, "app": app, "url": url, "env": env})
     d["started"] = True
     return wizard_clean({"draft": d})["draft"]

@@ -339,6 +339,18 @@ class HandAddedKey(KeysBase):
         code, _, h = self.go(go="addhand", new_name="radarr_4k", new_app="radarr", new_url=self.HAND)
         self.assertEqual(code, 303, h)
 
+    def test_the_eleventh_stays_and_one_too_many_is_refused(self):
+        """1.3.0 (F14-4): the 11th was dropped while the page said it was in the draft"""
+        for i in range(S.WIZARD_MANUAL_MAX):
+            _, _, h = self.go(go="addhand", new_name=f"lib-{i}", new_app="radarr", new_url=f"http://10.0.0.9:{7900 + i}")
+            self.assertIn("msg=", h["Location"], i)
+        names = [m["name"] for m in self.svc.wizard_current()[1]["manual"]]
+        self.assertEqual(names, [f"lib-{i}" for i in range(40)])
+        _, _, h = self.go(go="addhand", new_name="one-more", new_app="radarr", new_url="http://10.0.0.9:7999")
+        page = self.req("GET", h["Location"], self.ck)[1].decode()
+        self.assertIn(S._e("one-more wasn't added"), page)
+        self.assertEqual(len(self.svc.wizard_current()[1]["manual"]), 40)
+
     def test_its_row_has_a_key_field_at_once(self):
         self.add()
         page = self.req("GET", "/wizard?step=2", self.ck)[1].decode()
