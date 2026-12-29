@@ -4536,7 +4536,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
                 if i == 2:
-                    svc.wizard_read_profiles(draft)
+                    none = svc.wizard_read_profiles(draft)
+                    host = wizard_host(draft, svc.cfg or {})
+                    said_ = f"http://{host}"                # a local connection: said once, as an address above
+                    if none and host and said_ not in (state.get("warned") or []):
+                        svc.wizard_store(dict(state, draft=draft, step=2, typed=None,
+                                              warned=sorted({*(state.get("warned") or []), said_})))
+                        return to(2, here=True, err=(f"None of the {none} libraries" if none > 1 else "The library")
+                                  + f" could {'' if none > 1 else 'not '}be read at {host}: check the server's address ("
+                                  + ("the field above" if draft.get("host") else "Settings → General → Connection")
+                                  + "), and that the apps run. Next again goes on anyway.")
                 if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
                         wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
                     # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too

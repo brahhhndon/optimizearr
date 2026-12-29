@@ -10293,15 +10293,18 @@ class Service(PushRetry):
     def wizard_read_profiles(self, draft):
         """UI-FIRSTRUN-4: the profiles read as the wizard leaves step 2, so step 3 can say which libraries already
         score formats of their own. Reads only, and only a help: step 4's own button reads them again and says what
-        failed, so nothing is raised here"""
+        failed, so nothing is raised here. -> how many libraries were asked when none of them could be read, else 0"""
         cfg = self.cfg or {}
         try:
             names = [n for n, _a, _h in wizard_libraries(draft, cfg)][:arrtool.PROFILE_USAGE_MAX]
             if names and wizard_host(draft, cfg) != "":
-                self.profile_usage(names, fresh=True, draft=wizard_draft_urls(draft, cfg),
-                                   host=wizard_host_arg(draft, cfg))
+                got = self.profile_usage(names, fresh=True, draft=wizard_draft_urls(draft, cfg),
+                                         host=wizard_host_arg(draft, cfg))["libraries"]
+                if all(isinstance(got.get(n), dict) and got[n].get("error") for n in names):
+                    return len(names)
         except (ValueError, BlockingIOError, RuntimeError, OSError, subprocess.SubprocessError):
-            pass
+            pass                             # not known: no word about the address
+        return 0
 
     def profile_usage_cached(self):
         with self.lock:
