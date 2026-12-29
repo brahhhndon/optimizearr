@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -115,6 +116,37 @@ class PlanWords(unittest.TestCase):
         none = S.apply_confirm_profile_lines(libs)
         self.assertNotIn("Also changes", none)                       # nothing staged: nothing to tell apart
         self.assertFalse(S.staged_change_line([{"kind": "decision", "key": "x"}], "lib1", "HD", av1))
+
+
+class FailedAndUndo(unittest.TestCase):
+    AP = {"at": "2026-12-08T03:00:00", "rc": 1, "summary": "APPLY FAILED: radarr: PUT /customformat/3 HTTP 500 boom"}
+    PL = {"at": "2026-12-08T04:00:00", "rc": 0}
+
+    def cs(self, changes=2, **more):
+        return dict({"apply": self.AP, "plan": self.PL, "edits": [], "plan_details": {"libraries": [
+            {"instance": "radarr", "changes": changes}]}}, **more)
+
+    def test_the_failed_line_and_the_plan_agree(self):
+        """U8-5: "run plan again" and "the plan is already current" stood in one box"""
+        said = lambda cs: S.apply_failed_words(self.AP, "x", cs["plan"], cs)[0]                          # noqa: E731
+        self.assertIn("the plan is already current", said(self.cs()))
+        failed = {"last": "2026-12-08T05:00:00", "rc": 1, "passed": "2026-12-01T05:00:00", "diffs": 3}
+        cs = self.cs(changes=0, verify_job=failed)
+        self.assertIsNotNone(S.check_state(cs))
+        self.assertIn("run plan again", said(cs))
+        self.assertNotIn("already current", said(cs) + S.apply_failed_html(self.AP, self.PL, cs))
+        self.assertNotIn("already current", said(self.cs(edits=[{"kind": "score"}])))                    # staged since
+        nothing = said(self.cs(changes=0))
+        self.assertIn("finds nothing left to change, so there is nothing to press", nothing)
+        self.assertNotIn("press Apply", nothing)
+
+    def test_every_library_of_an_apply_can_be_picked(self):
+        """F4-7"""
+        libs, name = [f"lib{i}" for i in range(14)], "pre-apply-20261208-030000"
+        with mock.patch.object(S, "undo_backup_libs", return_value=(libs, True)):
+            code, h = S.render_undo_apply_pick([{"name": name}], name)
+        self.assertEqual((code, h.count("<label class=upick>")), (200, 14))
+        self.assertIn("This Apply changed 14 libraries", h)
 
 
 if __name__ == "__main__":

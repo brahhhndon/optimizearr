@@ -5518,7 +5518,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not html_:
                     raise ValueError(CONFIRM_PAGE_FIRST.replace("nothing was changed", "nothing was applied"))
                 self._readable = True
-                failed = apply_failed_html(cs_.get("apply"), cs_.get("plan"))
+                failed = apply_failed_html(cs_.get("apply"), cs_.get("plan"), cs_)
                 fields = {k: v for k, v in f.items() if k != "demotions"}
                 if dmo:
                     fields["demotions"] = dmo.get("digest") or "none"

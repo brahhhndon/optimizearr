@@ -724,14 +724,15 @@ _APPLY_LOST_RX = re.compile(r"no answer|timed out|timeout|connection (?:reset|ab
                             r"may or may not have been applied|answer is cut short or can't be read", re.I)
 
 
-def apply_failed_words(ap, when=None, pl=None):
+def apply_failed_words(ap, when=None, pl=None, cs=None):
     """the last Apply stopped part way with an error (not a refusal that wrote nothing, not a check after it): ->
     (plain words, the exact line, the error alone in words) to say first on Changes and on the Apply confirm, or
     None. when: the time as said in the words (default: its date and time, plain text). pl: the plan job; one made
     after the failed Apply is already current, so the words say Apply, not run plan again. 1.1.2 (R20-07): the one
     wording of a failed Apply (Changes' answer, step 3 and the confirm; Status and To fix may call it too): a write
     whose answer was lost may or may not have gone through (run plan again shows what is still different); an HTTP
-    5xx is the app's own error (its log says why)"""
+    5xx is the app's own error (its log says why). cs: changes_status, so a plan the page calls out of date is never "already
+    current" here, and one with nothing left asks for no Apply (1.3.0, U8-5)"""
     ap = ap if isinstance(ap, dict) else {}
     if not ap.get("at") or ap.get("running") or ap.get("queued") or ap.get("rc") in (0, None):
         return None
@@ -755,8 +756,11 @@ def apply_failed_words(ap, when=None, pl=None):
     else:
         err = "it was stopped before it was done" if stopped else said_mid(error_words(body).head)
     where = f" in {lib}" if lib else ""
-    now = plan_after_apply(pl, ap)
-    if lost and not code:
+    now = plan_after_apply(pl, ap) and not (cs and (check_state(cs, pl) or plan_out_of_date(cs, pl)))
+    if now and cs and plan_has_nothing(cs.get("plan_details"), pl):
+        todo = (f"The plan made since finds nothing left to change, so there is nothing to press. To put {app} back: "
+                "Restore… on Undo an apply.")
+    elif lost and not code:
         todo = ("The plan made since shows what is still different: read it, then press Apply, or put "
                 f"{app} back with Restore… on Undo an apply." if now else
                 "Run plan again: it shows what is still different. Then Apply, or put "
@@ -776,10 +780,10 @@ def apply_failed_words(ap, when=None, pl=None):
             (f"in {lib}. " if lib else "") + sentence_case(err))
 
 
-def apply_failed_html(ap, pl=None):
+def apply_failed_html(ap, pl=None, cs=None):
     """apply_failed_words as the red line first in Changes' answer card and on the Apply confirm ("" when the last
-    Apply didn't fail part way). pl: the plan job (see apply_failed_words)"""
-    w = apply_failed_words(ap, "\x00", pl)
+    Apply didn't fail part way). pl: the plan job, cs: changes_status (see apply_failed_words)"""
+    w = apply_failed_words(ap, "\x00", pl, cs)
     if not w:
         return ""
     head, _, rest = w[0].partition(": ")
@@ -2962,7 +2966,7 @@ def top_answer(cs, pl, pd, fresh, card):
     when the Apply card says it (or nothing is known yet). 1.1.2 (R20-08): a failed last Apply is said under the
     sentence in every state, not only in step 3"""
     ap = cs.get("apply") or {}
-    failed = apply_failed_html(ap, pl) if not (ap.get("running") or ap.get("queued")) else ""
+    failed = apply_failed_html(ap, pl, cs) if not (ap.get("running") or ap.get("queued")) else ""
     if ap.get("running") or ap.get("queued"):
         return "run", apply_busy_words(ap), ""
     if pl.get("running"):
@@ -3081,7 +3085,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         counts = data_counts(changes=sum(_int(x.get("changes")) for x in ready), libraries=len(ready),
                              staged=n_staged)
     # a last Apply that failed part way is said first, in red: Apply again would meet the same error
-    failed = apply_failed_html(ap, pl) if not (ap.get("running") or ap.get("queued")) else ""
+    failed = apply_failed_html(ap, pl, cs) if not (ap.get("running") or ap.get("queued")) else ""
     edge = "bad" if failed and tone in ("", "warn") else tone or "go"
     out = [f"<section class='applysum tone-{edge}' id=summary>"
            + answer_html(text, tone, failed + (fmt_optional_line(f_open, f_total, pd, fmtkeep_state(cs))
@@ -3680,7 +3684,7 @@ def strip_read_first(cs, pl):
     """S06-07: what step 3 says to read before Apply that the strip counts: a failed last Apply, and each library
     the plan changes that the last Apps check couldn't read"""
     ap = cs.get("apply") or {}
-    n = 1 if apply_failed_html(ap, pl) else 0
+    n = 1 if apply_failed_html(ap, pl, cs) else 0
     health = cs.get("lib_health") if isinstance(cs.get("lib_health"), dict) else {}
     for x in (cs.get("plan_details") or {}).get("libraries") or []:
         if isinstance(x, dict) and _int(x.get("changes")) and \
@@ -6325,7 +6329,7 @@ def render_undo_apply_pick(backups, name, protected=()):
                                  "removed, or it isn't one an Apply or a Restore took first. Nothing was changed. "
                                  f"<a href='{UNDO_LIST_PATH}'>Back to Undo</a></p></section>", h1="Undo this Apply")
     libs, apply_ = got
-    libs = [n for n in libs if arrtool.INSTANCE_NAME_RX.match(n)][:12]
+    libs = [n for n in libs if arrtool.INSTANCE_NAME_RX.match(n)]
     word = "Apply" if apply_ else "Restore"
     open_ = [n for n in libs if n not in protected]
     shut = [n for n in libs if n in protected]
