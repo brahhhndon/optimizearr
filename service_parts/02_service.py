@@ -10492,7 +10492,7 @@ class Service(PushRetry):
                 prev = copy.deepcopy(((self._store().get("keys") or {}).get(env)))
                 live = arrtool.saved_key_state(self.cfg or {}, self._store(), env) == "saved"
             self.save_key(env, value, draft=urls, **({"manual": man} if man else {}))
-        ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}), held=held)
+        ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}), **({"held": True} if held else {}))
         words = key_test_words(lines)
         at = next((x.split(None, 1)[1] for x in lines if re.match(r"ADDRESS http", x)), "") if not ok else ""
         with self.lock:                      # several at once (wizard_key_tests)

@@ -64,11 +64,12 @@ class NothingAnswered(W.Page):
         self.assertIn("/wizard?step=2&error=", h["Location"])
 
     def test_one_that_answers_or_a_read_that_failed_says_nothing(self):
-        for run in (self.usage(("radarr",)), lambda *a, **k: SimpleNamespace(returncode=2, stdout="STOP: x\n", stderr="")):
-            self.start(no_host())
+        self.start(no_host())
+        for i, run in enumerate((self.usage(("radarr",)),
+                                 lambda *a, **k: SimpleNamespace(returncode=2, stdout="STOP: x\n", stderr=""))):
             self.svc.explain_runner = run
             self.post({"step": "1", "go": "start"})
-            _, _, h = self.post({"step": "2", "go": "next", "host": "wronghost.test"})
+            _, _, h = self.post({"step": "2", "go": "next", "host": f"wronghost{i}.test"})
             self.assertEqual(h["Location"], "/wizard?step=3")
 
 
@@ -671,6 +672,7 @@ class EndToEndEveryApp(W.Page):
             if isinstance(i, dict) and i.get("mode") == "tiered":
                 i["mode"] = "protect"
         self.start(cfg)
+        self.libraries_answer()
         self.svc.host_probe = lambda ports: None
         port = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "sab": 8085, "nzbget": 6789, "plex": 32400,
                 "jellyfin": 8096, "emby": 8097, "tautulli": 8181, "seerr": 5055}
