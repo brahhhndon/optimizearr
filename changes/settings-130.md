@@ -12,8 +12,8 @@
   its row on Schedule.
 - **Jobs that belong together are one entry on Schedule.** The date snapshot sits with the date fix it is for, and the two
   tagging jobs are together. Each keeps its own tick and time.
-- **Both other limits for slow downloads are fields.** Queue cleaning has Slow: under (KB/s) and Slow: still downloading after
-  (hours). Slow can't be turned on without a limit, because it would never find one.
+- **Both other limits for slow downloads are fields.** Queue cleaning has Slow: under (KB/s) and Slow: not done after (hours).
+  Slow can't be turned on without a limit, because it would never find one.
 - **More of the notification times are yours.** The weekly report's day and time are fields, and the daily digest can be turned
   off.
 - **The quarantine switch is with its limits.** Its card on Rules turns quarantine on and off. A job that needs two switches

@@ -2176,7 +2176,7 @@ def config_change_words(path, mutate, cap=8):
         if isinstance(x, bool):
             return "on" if x else "off"
         if key == "qbit_writes.category_moves.rules" and isinstance(x, list):
-            return "; ".join(f"{r.get('from')} to {r.get('to')}" + (f" after {r['min_hours']} h" if "min_hours" in r else "")
+            return ", ".join(f"{r.get('from')} to {r.get('to')}" + (f" after {r['min_hours']} h" if "min_hours" in r else "")
                              for r in x if isinstance(r, dict))[:300] or "none"
         if isinstance(x, list):
             return ", ".join(str(i) for i in x)[:80] or "none"

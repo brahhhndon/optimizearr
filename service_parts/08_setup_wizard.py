@@ -1374,7 +1374,7 @@ def wizard_add_hand(f, draft, cfg):
 
 # ------------------------------------------------------------------------------------- the wizard's pages
 # 1.3.0 (X10-4): the wizard's links said that nothing is saved before the last step, but its keys are
-WIZ_SAVED_WORDS = "Settings are saved at the last step; an API key is saved as soon as you test or enter it."
+WIZ_SAVED_WORDS = "Settings are saved at the last step. An API key is saved as soon as you test or enter it."
 WIZARD_OFFER = ("<div class='pline wiz-offer'><p class=mut>New here, or changing the basics? The wizard walks through "
                 "libraries, profiles and apps in seven steps. " + WIZ_SAVED_WORDS + "</p><div class=btnrow>"
                 + post_form(WIZARD_POST, {"step": "1", "go": "start"}, "Run the setup wizard", "small") + "</div></div>")

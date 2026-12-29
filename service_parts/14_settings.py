@@ -5236,7 +5236,7 @@ INTEGRATION_EDITORS = {
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
         # 1.3.0 (F3-5): the other two limits, which only the config file had
         ("slow_min_kbps", "int", "Slow: under (KB/s)", (0, 1000000)),
-        ("slow_max_hours", "int", "Slow: still downloading after (hours)", (0, 8760)),
+        ("slow_max_hours", "int", "Slow: not done after (hours)", (0, 8760)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
         ("never_above_percent", "int", "Leave alone past (% done)", (0, 100)),
@@ -5869,7 +5869,7 @@ def integration_mutation(f, cfg):
             set(changed) & {"categories.slow", *slow_}:
         # 1.3.0 (F3-5): it would be on and never find one (a config that already is so can still save its other rules)
         raise ValueError("Remove: slow needs a limit, or nothing counts as slow: fill in Slow: time left over (days), Slow: under "
-                         "(KB/s) or Slow: still downloading after (hours), or leave slow off")
+                         "(KB/s) or Slow: not done after (hours), or leave slow off")
     # one variable, one consumer: a key saved for it would go to every address that names it
     block_key_env_check(cfg, name, cur, new, changed, filled)
     if any(k == "url" for k, *_ in fields) and not new.get("url"):

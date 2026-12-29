@@ -255,7 +255,7 @@ class WizardWords(unittest.TestCase):
     def test_every_link_to_the_wizard_says_when_a_key_is_saved(self):
         """1.3.0 (X10-4)"""
         for h in (S.WIZARD_OFFER, S.SETUP_WIZARD_LINE, S.WIZARD_OFFER_LEAD, " ".join(S.PAGE_INTRO["Setup wizard"])):
-            self.assertIn("Settings are saved at the last step; an API key is saved as soon as you test or enter it.", h)
+            self.assertIn("Settings are saved at the last step. An API key is saved as soon as you test or enter it.", h)
             self.assertNotIn("Nothing is saved until", h)
 
     def test_dubs_choice_names_every_block_that_stays(self):

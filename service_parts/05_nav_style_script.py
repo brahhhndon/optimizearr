@@ -2129,7 +2129,7 @@ PAGE_INTRO = {
     "Setup": ("The first-run steps, in order.", "Press each step's button. The next one opens when it's done."),
     "Setup wizard": ("Seven short steps from a fresh install to a first plan: your libraries, what you want, "
                      "profiles, apps and reports.",
-                     "Answer each step and press Next. Settings are saved at the last step; an API key is saved as soon as you "
+                     "Answer each step and press Next. Settings are saved at the last step. An API key is saved as soon as you "
                      "test or enter it. Radarr and Sonarr change only when you press Apply on Changes after that."),
     "Jellyfin / Emby": ("Where Jellyfin or Emby, Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
                         "collection there.",
@@ -2279,7 +2279,7 @@ JUMP_SETTINGS = (
     ("Config backups", "/settings?tab=general#config-backups", "backup restore"),
     ("Connection", "/settings?tab=general#connection", "unraid static local"),
     ("Folders", "/settings?tab=general#folders", "path map"),
-    ("Quarantine", "/settings?tab=rules&open=quarantine#int-quarantine", "expire days"),
+    ("Quarantine", "/settings?tab=rules&open=quarantine#int-quarantine", "expire days rules"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
     ("Notification targets", "/settings?tab=notifications#notify-targets",
@@ -2354,6 +2354,8 @@ JUMP_FIELDS = {
     "/settings?tab=general#folders": ("Folder paths",),
     "/settings?tab=rules&open=mover_pause#mover-pause": (
         "Cache map: the torrent client's path = the same folder on the cache pool", "The mover's schedule"),
+    "/settings?tab=rules&open=space_pause#space-pause": (
+        "Stop downloads below this much free space (GB)", "Start them again above (GB)", "Download folder, as this container sees it"),
     "/settings?tab=rules&open=ignored_downloads#ignored-downloads": ("Downloads to leave alone, one a line",),
     "/settings?tab=integrations#cloudflare": ("The solver's address, as this container reaches it",),
 }
