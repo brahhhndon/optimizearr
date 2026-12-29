@@ -1054,6 +1054,63 @@ class ApplyPage(D.HttpBase):
         self.svc.tick()
         self.assertIn("rank-moves.json", self.svc.apply_result["promoted"])
 
+    def cut_stage(self, text=None):
+        """a change staged while the disk fills up between its file and the list"""
+        real = S.Service._write_json
+
+        def cut(path, data):
+            if path.endswith("pending.json"):
+                raise OSError(28, "No space left on device", path)
+            return real(path, data)
+        with mock.patch.object(S.Service, "_write_json", staticmethod(cut)), self.assertRaises(OSError):
+            self.svc.stage({"kind": "decision", "key": "hevc_webdl_untouched", "enabled": True})
+        self.assertEqual((list(self.svc.pending_files()), self.svc.pending_edits()), (["instances.json"], []))
+        if text is not None:
+            with open(os.path.join(self.svc.pending_dir, "pending.json"), "w") as fh:
+                fh.write(text)
+
+    def test_a_staged_file_that_was_never_listed_goes_at_the_next_plan(self):
+        """1.3.0 (S9-1): every plan carried it, Apply was refused and Changes showed nothing to discard"""
+        self.start()
+        self.set_password()
+        for text in (None, '{"edits": ['):
+            with self.subTest(text):
+                self.cut_stage(text)
+                self.make_plan(stage=False)
+                self.assertEqual((self.svc.plan_result["promote"], self.svc.pending_files()), ([], {}))
+                self.assertIsNone(self.svc.apply_refusal())
+                self.assertIn("never listed: instances.json", self.read(self.svc.log("service").path))
+        bad = [f for f in os.listdir(self.svc.state_dir) if f.startswith("pending.json.bad-")]
+        self.assertEqual([self.read(os.path.join(self.svc.state_dir, f)) for f in bad], ['{"edits": ['])
+
+    def test_a_list_that_cant_be_read_now_drops_nothing(self):
+        self.start()
+        self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
+        real = S.Service._read_json
+
+        def broken(p):
+            if p.endswith("pending.json"):
+                raise PermissionError(13, "Permission denied", p)
+            return real(p)
+        with mock.patch.object(S.Service, "_read_json", staticmethod(broken)):
+            self.svc._refresh_pending(self.svc.pending_edits())
+        self.assertEqual([e["group"] for e in self.svc.pending_edits()], ["ZZNEW"])
+        self.assertIn("rank-moves.json", self.svc.pending_files())
+
+    def test_no_command_that_puts_an_old_file_back(self):
+        """1.3.0 (S9-1): with or without a login, the printed command isn't shown once a live file changed"""
+        self.start()
+        self.make_plan()
+        self.assertIn("Or run it on the server", self.req("GET", "/changes")[1].decode())       # no login: only the command
+        with open(self.svc.moves_path, "w") as fh:
+            json.dump({"schema": 1, "moves": {}, "_note": "edited by hand after the plan"}, fh)
+        self.assertIn("needs a login", self.svc.apply_refusal())
+        for login in (lambda: {}, self.set_password):
+            ck = login()
+            body = self.req("GET", "/changes", ck)[1].decode()
+            self.assertNotIn("Or run it on the server", body)
+            self.assertIn("The command for the server waits for a new plan too", body)
+
     def test_running_the_plan_again_clears_a_changed_file(self):
         self.start()
         self.set_password()

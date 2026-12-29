@@ -1426,12 +1426,15 @@ def job_every_hours(spec):
 
 def job_overdue(n, j, now=None):
     """R2 S05-16: a job that is on and whose last finished run is older than twice its schedule (every_h, set by
-    Service.status): its result is old and a run or more was missed (the container was stopped, say). Not while it
+    Service.status; a cron line's: than the due time before its last one, due_before): its result is old and a run or more was missed (the container was stopped, say). Not while it
     runs or waits in the queue, nor one that never ran (that is "not run yet")"""
     if not isinstance(j, dict) or not j.get("enabled") or j.get("running") or j.get("queued"):
         return False
     every = j.get("every_h")
     last, now_ = local_dt(j.get("last")), local_dt(now) if now else None
+    before = local_dt(j.get("due_before"))
+    if before and last:
+        return last < before
     if not isinstance(every, (int, float)) or every <= 0 or not last:
         return False
     now_ = now_ or datetime.datetime.now(last.tzinfo)
@@ -1447,7 +1450,7 @@ MISSED_RUN_H = 48              # an hourly check after a night's restart has mis
 def job_missed(n, j, configured=None, now=None):
     """1.2.10 (X1-1): job_overdue, and its last run is over MISSED_RUN_H old. Counted from its new schedule when that was
     changed since (sched_at: a job just turned back on missed nothing). Not one due again in a moment, nor one whose app
-    isn't set up. A cron line's job is never counted: how often it runs isn't known"""
+    isn't set up"""
     if not job_overdue(n, j, now) or j.get("due_again") or job_missing_app(n, configured):
         return False
     last, sched = local_dt(j.get("last")), local_dt(j.get("sched_at"))
@@ -5084,6 +5087,33 @@ SETUP_NA_PILL = "not needed here"
 SETUP_NA_FOLD = "Not needed here"
 
 
+UNNAMED_VOLUME_RX = re.compile(r"/volumes/[0-9a-f]{64}/_data\Z")
+
+
+def config_volume_unnamed(d, mountinfo="/proc/self/mountinfo"):
+    """1.3.0 (S16-6): is the folder d on a volume Docker made by itself, with 64 hex digits for a name, because no folder
+    was mounted there? A new container gets a new, empty one. False when the mount table can't be read (not Linux)"""
+    d, best = os.path.abspath(d), ("", "")
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                a = ln.partition(" - ")[0].split()
+                if len(a) < 5:
+                    continue
+                root, mnt = (x.replace("\\040", " ") for x in a[3:5])
+                if (d == mnt or d.startswith(mnt.rstrip("/") + "/")) and len(mnt) >= len(best[0]):
+                    best = (mnt, root)                  # the mount d is really on: the longest, the last one made
+    except OSError:
+        return False
+    return bool(UNNAMED_VOLUME_RX.search(best[1]))
+
+
+CONFIG_UNNAMED = ("No folder of yours is mounted at /config. The settings, the history and the Undo backups are in a volume "
+                  "without a name, and an update that makes a new container can start empty.")
+CONFIG_UNNAMED_DO = ("Before you update: copy /config out of the container (docker cp), then make the container again with a "
+                     "folder mounted at /config (-v /your/folder:/config).")
+
+
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
@@ -5178,6 +5208,8 @@ def render_setup(st):
     # early on the wizard is the page's lead; later a quiet line
     # J18: later, a line that names the Setup wizard tab above (no second button to the same place)
     offer = (WIZARD_OFFER_LEAD if done <= 2 and not all_done else SETUP_WIZARD_LINE)
+    if st.get("config_unnamed"):
+        warn = f"<section class=warn id=setup-volume><p><b>{CONFIG_UNNAMED}</b></p><p>{CONFIG_UNNAMED_DO}</p></section>" + warn
     vs_ = ((st.get("jobs") or {}).get("verify") or {}).get("summary")
     if update_waiting_words(vs_):
         # 1.1.6 (S3-4): setup stays done: only this version's own changes are left to apply

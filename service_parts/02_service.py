@@ -443,6 +443,7 @@ class Service(PushRetry):
         self._rechecks = {}              # Broken now's Check again answers (1.1.2, 72): in memory only
         self.config_write_lock = threading.Lock()
         self.proxy_seen = None
+        self.login_wrong = {}                # {address: [wrong answers since its last log line, when that was]} (S6-4)
         self.proxy_untrusted = None          # (proxy address, when): in memory only, for the status page
         st, self.state_damaged = self._state_read()
         self.runner = runner or Runner([sys.executable, ARRTOOL])
@@ -468,7 +469,10 @@ class Service(PushRetry):
         self.pw_req = None                       # the one waiting in the queue: {kind, args, meta, who}
         self.notifier = notifier or self._ntfy
         self.lock = threading.RLock()
-        self.pending_lock = threading.RLock()    # stage/unstage/discard/plan snapshot: one at a time
+        # stage/unstage/discard/plan snapshot: one at a time. LOCK_ORDER (1.3.0, C10-4): a thread that needs several of the
+        # locks takes them in this order, or two threads can wait on each other for good: pending_lock,
+        # config_write_lock, lock (this service's state), then a log's or STATE_WRITE_LOCK. A test reads the code for it
+        self.pending_lock = threading.RLock()
         self.wizard_key_errs = {}               # step 5: {variable: why its key was refused}, never a value
         self.flash = collections.OrderedDict()  # error id -> message, so /changes?error= shows only our own text
         self.typed = collections.OrderedDict()  # id -> (block, {field: text}): a refused card's typed values
@@ -671,6 +675,11 @@ class Service(PushRetry):
             self.alert("state file damaged", f"{what}. Optimizearr started without it: the jobs' last results and "
                        "the hidden rows on To fix are forgotten. The upgrade search waits until the next nightly "
                        "config check passes.", "high")
+        what, self.mutes_damaged = getattr(self, "mutes_damaged", None), None
+        if what:                                         # the list of muted alerts (_read_mutes)
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} {what}. Alerts muted there are sent\n")
+            self.alert("state file damaged", f"{what}. The alerts you had muted are sent until you mute them again on "
+                       "Settings → Notifications.", "high")
 
     def _open_write(self, which, phase, **more):
         """save where the Apply ("apply") or the restore or rename ("page-write") is, before it goes on. Ids and names
@@ -832,7 +841,8 @@ class Service(PushRetry):
         """for every page's banner: None, or {why, path, restarting}"""
         if not self.safe_mode:
             return None
-        return {"why": self.safe_mode, "path": self.config_path, "restarting": bool(self.restart_wanted)}
+        return {"why": self.safe_mode, "path": self.config_path, "restarting": bool(self.restart_wanted),
+                "backups": bool(self.config_backups())}
 
     def _safe_mode_act(self, args, timeout, stdin=None):
         raise RuntimeError(said_with(SAFE_MODE_REFUSAL, f"safe mode: no command runs ({self.safe_mode})"))
@@ -1636,8 +1646,10 @@ class Service(PushRetry):
         if old and news and isinstance(old.get("news"), dict):
             by = collections.Counter(old["news"].get("by") or {})
             by.update(news["by"])
-            news = {"by": dict(by), "first": (list(old["news"].get("first") or []) + news["first"])[:3]}
-            msg = arrtool.redact(new_to_fix_words(by, news["first"]))
+            more = str(news.get("more") or old["news"].get("more") or "")
+            news = dict({"by": dict(by), "first": (list(old["news"].get("first") or []) + news["first"])[:3]},
+                        **({"more": more} if more else {}))
+            msg = arrtool.redact(new_to_fix_words(by, news["first"]) + more)
         elif old:
             msg = "\n".join(dict.fromkeys(str(old.get("msg") or "").split("\n") + msg.split("\n")))
         self.digest = [d for d in self.digest if d.get("key") != key] + [
@@ -2173,7 +2185,9 @@ class Service(PushRetry):
         it said}}: one that left the alert and is back within DISK_TOLD_DAYS, no worse than it was told (disk_worse), is
         no news (RCC-2). "back" are those: news once they are worse, or when the week is over. When only nearly full
         disks are left to say, the push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the
-        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news. 1.2.7
+        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news. 1.3.0
+        (1001d): a library alerted for its forecast stays in it until that is clearly over the days (DISK_CLEAR), so a
+        forecast that goes back and forth over the limit is no "fixed" and new alert each time. 1.2.7
         (M5-1): a forecast under the days of a disk that regular clean-ups keep steady (disk_steady) is no alert but a low
         notice, once in DISK_STEADY_DAYS a library. Nearly full is never quiet"""
         key, days, now = DISK_ALERT, self.disk_soon(), self.clock()
@@ -2188,7 +2202,7 @@ class Service(PushRetry):
         held, full = set(), set((p or {}).get("full") or ())
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
-        low, calm = [], []
+        low, calm, close = [], [], set()
         away = set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) - held
         for n, v in libs.items():
             v = forecast_shown(v)
@@ -2201,6 +2215,9 @@ class Service(PushRetry):
                     low.append((v["days_left"], n, dict(v, steady=None)))
             elif v.get("low"):
                 low.append((0, n, dict(v, days_left=None)))
+            elif n in held - full and v.get("days_left") is not None and v["days_left"] < days * DISK_CLEAR and \
+                    not v.get("steady"):
+                close.add(n)                     # over the limit, not clearly: the open alert stays, and says nothing new
         named = {n for _d, n, _v in low}
         near = {n for _d, n, v in low if v.get("days_left") is None}
         told = {n: t for n, t in ((p or {}).get("told") or {}).items() if isinstance(t, dict) and parse_iso(t.get("at")) and
@@ -2220,7 +2237,7 @@ class Service(PushRetry):
             if "free_now" in v and v["free_now"] is None:            # RCB-4: tonight's reading has no free space
                 return False
             return n in full or bool(v.get("judged", v.get("days_left") is not None or bool(v.get("pace"))))
-        wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))}
+        wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))} | close
         if low:
             def words(rows):
                 """the alert's text about these. 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends
@@ -2281,6 +2298,33 @@ class Service(PushRetry):
                 if n not in ro and (not lib or n == lib)}
         return {"free": {str(d): free_change(self.state_dir, d, end, only) for d in days},
                 "bins": recycle_bins_total(self.report("storage"), lib), "lib": lib or None}
+
+    def note_wrong_login(self, addr):
+        """1.3.0 (S6-4): a wrong password on /login, for the service log: how many and from which address, never what was
+        typed. The first is said at once, more from the same address once an hour (_wrong_logins_tick), at most
+        LOGIN_WRONG_MAX addresses by name"""
+        addr = addr if re.match(r"^[0-9A-Fa-f:.]{2,64}\Z", str(addr or "")) else "an unknown address"
+        with self.lock:
+            if addr not in self.login_wrong and len(self.login_wrong) >= LOGIN_WRONG_MAX:
+                addr = "other addresses"
+            self.login_wrong.setdefault(addr, [0, None])[0] += 1
+        self._wrong_logins_tick(self.clock())
+
+    def _wrong_logins_tick(self, now):
+        """one line an address that has wrong passwords to say and wasn't named in the last hour; one with nothing more
+        in that hour is forgotten"""
+        said = []
+        with self.lock:
+            for a, (n, at) in list(self.login_wrong.items()):
+                if at is not None and 0 <= (now - at).total_seconds() < 3600:
+                    continue
+                if n:
+                    said.append((a, n))
+                    self.login_wrong[a] = [0, now]
+                else:
+                    del self.login_wrong[a]
+        for a, n in said:
+            self.log("service").write(f"{now:%m-%d %H:%M} {plural(n, 'wrong password')} from {a}\n")
 
     def proxy_untrusted_warning(self):
         """the address of a reverse proxy the page is reached through while it has a login but the proxy isn't a
@@ -2428,7 +2472,7 @@ class Service(PushRetry):
     # -- the upgrade search
     def sweep_alive(self):
         p = self.sweep["proc"]
-        return p is not None and p.poll() is None
+        return p is not None and proc_ended(p) is None
 
     def on_sweep_line(self, line):
         now = self.clock()
@@ -2486,7 +2530,7 @@ class Service(PushRetry):
         sw = self.sweep
         p = sw["proc"]
         if p is not None:
-            rc = p.poll()
+            rc = proc_ended(p)                 # under the lock its reader needs: never waited for here (C10-3)
             if rc is None:
                 # not while Report only is on: the search is being stopped for that, not held by the check
                 if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on():
@@ -2800,7 +2844,7 @@ class Service(PushRetry):
         elif name == "keep-fixed" and rc == 0:
             self.keep_fixed_after(lines, end)
         elif name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:"):
-            self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day per key
+            pass                                        # said by fix_scan below, which names the change (F18-5)
         elif name == "fleet" and (rc == 0 or rc == 1 and summ.startswith("FLEET:")):
             self.fleet_after(rc, summ, lines, end)
             self._apps_back(end)
@@ -2880,7 +2924,18 @@ class Service(PushRetry):
             if name in FIX_SOURCES or name == "upgrade-report":
                 try:
                     if name in FIX_SOURCES:
-                        self.fix_scan(name)
+                        # 1.3.0 (F18-5): one push for a changed setting. fix_scan's names it; when that one says nothing (the
+                        # first check after an update, or a scan that failed), the count is said as before
+                        told = name == "arr-settings" and self._fix_based("settings", name)
+                        settings = name == "arr-settings" and rc == 1 and summ.startswith("ARR SETTINGS:")
+                        try:
+                            told = bool(self.fix_scan(name)) and told
+                        except Exception:
+                            told = False
+                            raise
+                        finally:
+                            if settings and not told:
+                                self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day
                     self.fix_check_imports()
                 except Exception as e:       # a malformed report must not stop the scheduler
                     self.log("service").write(f"{self.clock():%m-%d %H:%M} to-fix scan failed: {arrtool.redact(e)}\n")
@@ -3016,11 +3071,13 @@ class Service(PushRetry):
         """the clock went back (NTP after a start with a wrong clock, the owner setting it): times worked out
         against the old clock would wait for it to come round again, with nothing running and nothing said. Every
         job is rescheduled from now, and stamps in the future (run-now and webhook limits, the upgrade search's restart, the
-        last digest and weekly report) are brought back to now."""
+        last digest and weekly report) are brought back to now. When only the clocks changed for winter (1.3.0, C12-4), a
+        job with a time of day keeps its next one: the hour that comes twice has had its run. That isn't said as a jump"""
         back = prev - now
+        zone = clocks_changed_back(prev, now)
         with self.lock:
             for n in JOB_ORDER:
-                if self.next.get(n) is not None:
+                if self.next.get(n) is not None and not (zone and job_by_the_clock(self.job_spec(n))):
                     self.next[n] = next_run(self.job_spec(n), now, min(parse_iso((self.jobs.get(n) or {}).get("last"))
                                                                        or now, now))
             ra = self.sweep.get("restart_at")
@@ -3032,6 +3089,9 @@ class Service(PushRetry):
             for k, t in list(getattr(self, "webhook_due", {}).items()):
                 if t > now:
                     self.webhook_due[k] = max(now, t - back)
+            # 1.3.0 (S9-2): the page's buttons too, or each press is "too soon" until the old time comes round
+            self.act_at.update({k: now for k, t in self.act_at.items() if t > now})
+            self.act_times = collections.deque(min(t, now) for t in self.act_times)
             for k, dq in list(getattr(self, "webhook_calls", {}).items()):
                 self.webhook_calls[k] = collections.deque((min(t, now) for t in dq), maxlen=dq.maxlen)
             for attr in ("last_digest", "last_weekly"):
@@ -3042,6 +3102,8 @@ class Service(PushRetry):
             self.disk_steady_told = {n: iso(now) if (parse_iso(t) or now) > now else t for n, t in self.disk_steady_told.items()}
             self.side_retry.clear()
         self._update_stamps_back(now, back)
+        if zone:
+            return
         self.log("service").write(f"{now:%m-%d %H:%M} the clock went back {back} (it read {prev:%Y-%m-%d %H:%M}): "
                                   "every job rescheduled from now\n")
 
@@ -3089,6 +3151,7 @@ class Service(PushRetry):
             self._update_stamps_back(now, datetime.timedelta(0))
         if self.shutdown_at is None:
             self._side("waiting pushes", self._push_tick, now)       # before the lock: a send can take 20 s
+        self._side("pending_promoted", self.pending_promoted, now)      # before it too: it takes pending_lock (LOCK_ORDER)
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
             self._state_damage_said()
@@ -3098,8 +3161,8 @@ class Service(PushRetry):
                 self.check_live_config()
             self._settle_problems()
             self._side("saved keys", self._note_store, now)
-            self._side("pending_promoted", self.pending_promoted, now)
             self._sweep_poll(now)
+            self._side("wrong passwords", self._wrong_logins_tick, now)
             self._side("digest", self._maybe_digest, now)
             self._side("weekly report", self._maybe_weekly, now)
             self._side("update check", self._maybe_update_check, now)
@@ -3413,7 +3476,7 @@ class Service(PushRetry):
         return collections.OrderedDict([("title", t), ("year", y), (idk, eid)])
 
     def _files_snapshot(self):
-        """the last audit's file list ({} when missing, unreadable or another shape): each library a dict whose
+        """the last audit's file list ({} when it can't be read or has another shape): each library a dict whose
         "files" is a list of dicts"""
         try:
             snap = arrtool.read_snapshot(self.state_dir, "snapshot-files.json.gz") or {}
@@ -6539,20 +6602,48 @@ class Service(PushRetry):
                            | ({"again": True} if r.get("again") is True else {}))
         return out
 
-    def _read_mutes(self):
-        try:
-            with open(self.mutes_path, encoding="utf-8") as fh:
-                d = json.load(fh)
-        except (OSError, ValueError):
+    def _read_mutes(self, write=False):
+        """1.3.0 (C15-5): a damaged file is moved aside as notify-mutes.json.bad-<time>, never written over, and said once
+        (_state_damage_said). One that can't be read just now is left where it is, and a press that would write a new one
+        (write) is refused: the mutes in it would be gone"""
+        with self.__dict__.setdefault("_mutes_lock", threading.RLock()):
+            try:
+                with open(self.mutes_path, encoding="utf-8") as fh:
+                    d = json.load(fh)
+                m = d.get("mutes") if isinstance(d, dict) else None
+                if isinstance(m, dict):
+                    self.mutes_unread = False
+                    return {k: v for k, v in m.items() if isinstance(k, str) and isinstance(v, dict)}
+                why = "it doesn't hold what this service saves"
+            except FileNotFoundError:
+                return {}
+            except OSError as e:
+                why = f"it can't be read: {e.strerror or type(e).__name__}"
+                if not getattr(self, "mutes_unread", False):       # once, until it can be read again
+                    self.mutes_unread, self.mutes_damaged = True, f"{self.mutes_path}: {why}"
+                if write:
+                    raise ValueError(f"The list of muted alerts can't be changed now: {why}. Nothing was saved") from None
+                return {}
+            except ValueError as e:
+                why = f"it is not valid JSON: {e}"
+            what = f"{self.mutes_path} was damaged ({why})"
+            if not self.safe_mode:                                 # safe mode changes nothing in the state folder
+                bad = f"{self.mutes_path}.bad-{self.clock():%Y%m%d-%H%M%S}"
+                try:
+                    os.replace(self.mutes_path, bad)
+                    what += f"; it is kept as {os.path.basename(bad)}"
+                except OSError as e:
+                    if write:
+                        raise ValueError(f"The list of muted alerts is damaged and can't be moved aside: "
+                                         f"{e.strerror or type(e).__name__}. Nothing was saved") from None
+            self.mutes_damaged = what
             return {}
-        m = d.get("mutes") if isinstance(d, dict) else None
-        return {k: v for k, v in m.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(m, dict) else {}
 
-    def mutes(self):
+    def mutes(self, write=False):
         """{key: {"until": iso or None (until unmuted), "at": iso}} for the mutes still in force"""
         now = self.clock()
         out = {}
-        for k, v in self._read_mutes().items():
+        for k, v in self._read_mutes(write).items():
             until = v.get("until")
             if until is None or (parse_iso(until) is not None and parse_iso(until) > now):
                 out[k] = {"until": until, "at": v.get("at")}
@@ -6596,9 +6687,9 @@ class Service(PushRetry):
             raise ValueError("mute for 1, 7 or 30 days, or until unmuted")
         now = self.clock()
         n = MUTE_DAYS[days]
-        lock = self.__dict__.setdefault("_mutes_lock", threading.Lock())
+        lock = self.__dict__.setdefault("_mutes_lock", threading.RLock())
         with lock:
-            m = self.mutes()
+            m = self.mutes(write=True)
             m[key] = {"until": iso(now + datetime.timedelta(days=n)) if n else None, "at": iso(now)}
             self._save_mutes(m)
         self.log("service").write(f"{now:%m-%d %H:%M} notifications for {arrtool.redact(key)} muted "
@@ -6608,9 +6699,9 @@ class Service(PushRetry):
 
     def unmute(self, key):
         key, _ = self.mute_check(key)
-        lock = self.__dict__.setdefault("_mutes_lock", threading.Lock())
+        lock = self.__dict__.setdefault("_mutes_lock", threading.RLock())
         with lock:
-            m = self.mutes()
+            m = self.mutes(write=True)
             if key not in m:
                 raise ValueError(f"\"{key}\" is not muted")
             del m[key]
@@ -8045,13 +8136,47 @@ class Service(PushRetry):
                 return n
         return None
 
+    def _drop_unlisted(self):
+        """1.3.0 (S9-1): staged files with nothing listed: a save cut off (a full disk, a kill) between them and the list.
+        Changes shows and discards nothing then, while every plan carried them and Apply was refused. They go; a list
+        that is damaged is kept in the state folder first. One that can't be read just now changes nothing"""
+        files, lst = sorted(self.pending_files()), os.path.join(self.pending_dir, "pending.json")
+        if not files:
+            return
+        kept = ""
+        try:
+            d = self._read_json(lst)
+            if not isinstance(d, dict) or d.get("edits") != []:
+                raise ValueError
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return
+        except ValueError:
+            bad = os.path.join(self.state_dir, f"pending.json.bad-{self.clock():%Y%m%d-%H%M%S}")
+            try:
+                shutil.copyfile(lst, bad)
+            except OSError:
+                return
+            kept = f" (the damaged list is kept as {os.path.basename(bad)})"
+        self._drop_pending()
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} dropped a staged change that was never listed: "
+                                  f"{', '.join(files)} written, the list not{kept}. Stage it again if you still want it\n")
+
+    def command_behind(self, block):
+        """1.3.0 (S9-1): would the printed command copy staged files over a settings file that changed since the plan?
+        block: apply_refusal()'s answer, which says so only when nothing else is in the way first"""
+        return PLAN_FILE_MOVED in str(block or "") or bool(block and self._promote_stale(self.plan_result or {}))
+
     def _refresh_pending(self, edits):
         """1.1.3: before a plan: a live file changed since the staged files were written (a hand edit, a restore), so
         they are made again from the same staged edits and the live files as they are now. The plan copied the old ones
         before, and "run plan again" could never clear the refusal it was the answer to. The plan then shows what
         Apply would do. When they can't be made again they stay as they are, and Apply refuses as before"""
+        if not edits:
+            return self._drop_unlisted()
         try:
-            if edits and self._staged_file_behind(edits, self.pending_files()):
+            if self._staged_file_behind(edits, self.pending_files()):
                 self._write_pending(edits)
         except Exception as e:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the staged files couldn't be made again before the "
@@ -8206,6 +8331,8 @@ class Service(PushRetry):
         tmp = f"{dst}.tmp-apply"
         try:
             shutil.copyfile(src, tmp)
+            with open(tmp, "rb+") as fh:
+                os.fsync(fh.fileno())          # 1.3.0 (S9-7): on the disk before the rename, or a power cut can leave it empty
             if os.path.exists(dst):
                 shutil.copymode(dst, tmp)
             os.replace(tmp, dst)
@@ -8865,6 +8992,7 @@ class Service(PushRetry):
             vjob = self._job_view("verify")
         if vjob.get("rc") not in (0, None):
             vjob["diffs"] = self.verify_diffs()     # S05-06: Changes says how many differences the check found
+        block = self.apply_refusal() if pr else None
         return {"edits": edits, "files": sorted(self.pending_files()), "import_on": import_writers_on(self.cfg),
                 "describe": [describe_edit(e) for e in edits],
                 "plan": dict(pr, tool_moved=moved,
@@ -8876,7 +9004,7 @@ class Service(PushRetry):
                       "started": self.plan_started_at()},
                 "apply_command": None if apply_spent(self.apply_result, pr) else self.apply_command(), "sweep_running": self.sweep_alive(),
                 "after": self.after_activity(),
-                "apply_block": self.apply_refusal() if pr else None, "auth_on": self.auth_on(),
+                "apply_block": block, "command_behind": self.command_behind(block), "auth_on": self.auth_on(),
                 "apply": dict(self.apply_result or {}, queued="apply" in self.queue, running=self.running == "apply",
                               waits_search=self.apply_waits_search(),
                               backup=self.apply_backup_name(),
@@ -9507,6 +9635,10 @@ class Service(PushRetry):
         kind = arrtool.poster_kind(data)
         return (data, kind) if kind and len(data) <= arrtool.POSTER_MAX else None
 
+    def find_list_unread(self):
+        """1.3.0: did the last read of the audit's list for Find fail?"""
+        return getattr(self, "find_unread", None) is not None
+
     def find_index(self):
         """every title of the last audit's file list: [{lib, item, title, year, app, files, size, codec, tvdbId,
         tmdbId}], one entry per title (so it is bounded by the library's titles, not its files), cached by the
@@ -9524,10 +9656,19 @@ class Service(PushRetry):
         dbkey = f"{key[0]}:{key[1]}"
         got = statedb.titles(self.state_dir, dbkey)
         if got is not None:
+            self.find_unread = None
             with self.find_lock:
                 self.find_cache = (key, got)
             return got
+        # 1.3.0 (C13-5): a list that couldn't be read is no empty library: nothing is kept or saved of it, and it is read
+        # again a minute later (the file can be 200 MB: not on every key typed in Find)
+        bad = getattr(self, "find_unread", None)
+        if bad and bad[0] == key and time.monotonic() - bad[1] < FIND_READ_AGAIN:
+            return []
         snap = self._files_snapshot()
+        self.find_unread = None if snap else (key, time.monotonic())
+        if not snap:
+            return []
         idx = collections.OrderedDict()
         for lib, d in sorted(((snap or {}).get("instances") or {}).items()):
             if not isinstance(d, dict):
@@ -9575,6 +9716,13 @@ class Service(PushRetry):
             cand = statedb.search_titles(self.state_dir, f"{st.st_mtime_ns}:{st.st_size}", words) if index else None
         except OSError:
             cand = None
+        if cand is None and index:
+            # 1.3.0 (C13-4): without the database the same narrowing over each title's text, kept with the cached list
+            kept = getattr(self, "find_flats", None)
+            if kept is None or kept[0] is not index:
+                kept = self.find_flats = (index, [find_flat(t) for t in index])
+            low = [w.casefold() for w in words]
+            cand = [t for t, flat in zip(index, kept[1]) if all(w in flat for w in low)]
         hits = [t for t in (index if cand is None else cand)
                 if find_match(words, f"{t['title']} {t['year'] or ''}") is not None]
         low = " ".join(words)
@@ -9591,7 +9739,7 @@ class Service(PushRetry):
 
     def find_other_titles(self, q, skip=(), limit=None, items=None):
         """titles matching q that the audit's list doesn't hold (no file yet, or added since): from the queue, the
-        upgrade report, To fix and the Wanted lists already read (no arr is asked). skip: {(lib, item)} already
+        upgrade report, To fix, the storage report and the Wanted lists already read (no arr is asked). skip: {(lib, item)} already
         shown. items: To fix's list when the caller has it already (R2, S08-11: built once a search).
         -> [{lib, item, title, where: [page names]}], by title"""
         words = find_words(q)
@@ -9628,8 +9776,16 @@ class Service(PushRetry):
             ref = fix_ref(i)
             if ref and not i.get("ignored"):
                 add(ref[0], ref[1], i.get("what"), "To fix")
+        st = self.report("storage")
+        for g in [g for k in ("duplicates", "copies_4k") for g in ((st.get(k) or []) if isinstance(st, dict) else [])]:
+            for c in (g.get("copies") or []) if isinstance(g, dict) else []:
+                if isinstance(c, dict):
+                    add(c.get("instance"), c.get("item"), c.get("title") or g.get("title"), "Storage")
         with self.lock:
             cached = [v[1] for v in self.wanted_cache.values()]
+            # 1.3.0 (M1-5): and the whole lists its find box read: a title with no file yet is most often in one
+            cached += [{"instance": lib, which: v[1].get("rows")} for (lib, which), v in
+                       (getattr(self, "_wanted_whole_cache", None) or {}).items() if isinstance(v[1], dict)]
         for res in cached:
             for which in ("missing", "cutoff", "calendar"):
                 part = res.get(which)
@@ -10363,24 +10519,26 @@ class Service(PushRetry):
             self.host_hint = (time.monotonic(), h)
         return h
 
-    def wizard_current(self):
+    def wizard_current(self, keep=True):
         """(state, draft): the saved draft once the wizard was started, else one that says what the config says now. A
         draft whose config changed since is dropped, so Save never puts old settings back, and so is one from before
         1.1.4, which doesn't say what config it was started over; "restarted" in the state (True, or "update") then
-        says so until the wizard's page or button has said it (wiz_restarted_words)"""
+        says so until the wizard's page or button has said it (wiz_restarted_words).
+        1.3.0 (C3-2): keep False (a login that can only look) stores nothing, so the owner still gets that message"""
         st = self.wizard_load()
         d = st.get("draft") or {}
         if d.get("started") and st.get("cfgfp") != wizard_config_fp(self.cfg or {}):
             why = True if st.get("cfgfp") else "update"
             st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned", "bases")}
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
-            st = self.wizard_store(dict(st, draft=d, restarted=why))
+            st = dict(st, draft=d, restarted=why)
+            st = self.wizard_store(st) if keep else st
         elif not d.get("started"):
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
         return st, d
 
-    def wizard_context(self):
-        """what the wizard's pages read besides the draft: the config, the last Find libraries / Look for apps /
+    def wizard_context(self, keep=True):
+        """what the wizard's pages read besides the draft (keep: wizard_current's): the config, the last Find libraries / Look for apps /
         profile lookups (only what was already read; nothing is read here), the indexer names and the login state"""
         cfg = self.cfg or {}
         return {"cfg": cfg, "found": self.discover_cached(), "detected": self.detect_cached(),
@@ -10397,7 +10555,7 @@ class Service(PushRetry):
                 if self.auth_on() else [],
                 "app_slots_unpicked": self.wizard_app_slots_unpicked((self.wizard_load() or {}).get("draft") or {})
                 if self.auth_on() else [],
-                "lib_keys": self.wizard_lib_keys() if self.auth_on() else {},
+                "lib_keys": self.wizard_lib_keys(keep) if self.auth_on() else {},
                 "key_errs": dict(getattr(self, "wizard_key_errs", None) or {}),
                 "public_indexers": self.public_indexer_names(),
                 # 1.0.7: the Folders a blank card could have (shown on step 5 with a link to the card)
@@ -10428,11 +10586,11 @@ class Service(PushRetry):
         kinds = sorted({k for r in rows for k in r["dl_kinds"] if k in arrtool.ARR_DL_IMPL})
         return {"arr_dl_kinds": kinds, "arr_dl_read": bool(rows)}
 
-    def wizard_lib_keys(self):
+    def wizard_lib_keys(self, keep=True):
         """step 2's key column: per library in the config, its key variable, the key's state for the address
         the draft has for it ("saved" when a key is saved for exactly that address) and its last test there"""
         try:
-            state, draft = self.wizard_current()
+            state, draft = self.wizard_current(keep)
             urls = wizard_draft_urls(draft, self.cfg or {})
             wcfg = wizard_cfg(self.cfg or {}, urls)
             store = self._store()
@@ -15878,7 +16036,8 @@ class Service(PushRetry):
             return {}
 
     def summary(self):
-        """flat numbers for Homepage, Uptime Kuma and the like: files this service already wrote, no arr call"""
+        """flat numbers for Homepage, Uptime Kuma and the like: files this service already wrote, no arr call. 1.3.0 (M4-1):
+        None, never 0, for what no report or audit has said yet; queue_at, upgrades_at and audit_at are their times"""
         now = self.clock()
         ver = self.read_verified()
         va = parse_iso(ver.get("at"))
@@ -15887,7 +16046,9 @@ class Service(PushRetry):
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
         up = self.report("upgrades") or {}
-        ups = sum(upgrades_in_week(v) for v in (up.get("instances") or {}).values())
+        known = [v for v in (up.get("instances") or {}).values() if isinstance(v, dict) and (
+            isinstance(v.get("counts_7d"), dict) or isinstance(v.get("space"), dict))]       # else no 7 days are in it
+        ups = sum(upgrades_in_week(v) for v in known) if known else None
         saved = [_int(v["space"]["30"].get("saved")) for v in (up.get("instances") or {}).values()
                  if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
         # G1 S2: the x265 share, mis-scored and cutoff counts over the scored libraries only, by the same function
@@ -15906,16 +16067,21 @@ class Service(PushRetry):
         not_checked = list(read_only_libs(self.cfg)[0])
         tf = self._safe_fix_counts()
         old_ = old_fix_areas(tf, JOB_INFO_FN)
-        return {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
+
+        def total(k):
+            vals = [v[k] for v in scored.values() if v[k] is not None]
+            return sum(vals) if vals else None
+        looked = bool(tf) or any(isinstance(j, dict) and j.get("last") for n, j in self.jobs.items() if n in FIX_SOURCES)
+        out = {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
-                "misscored": sum(v["misscored_now"] or 0 for v in scored.values()),
-                "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you"),
+                "misscored": total("misscored_now"),
+                "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you") if q else None,
                 "upgrades_7d": ups, "x265_pct": libs_x265_share(scored),
                 "saved_gb_30d": round(sum(saved) / 1e9, 1) if saved else None,
                 # 1.1.8: beside it, null when not known
                 "free_change_gb_30d": round(free30 / 1e9, 1) if free30 is not None else None,
                 "recycle_bins_gb": round(bins / 1e9, 1) if bins is not None else None,
-                "cutoff_unmet": sum(v["cutoff_now"] or 0 for v in scored.values()), "open_alerts": open_alerts,
+                "cutoff_unmet": total("cutoff_now"), "open_alerts": open_alerts,
                 # R2 S05-15: a job's alert only while the job fails as Status says it (a job that exits non-zero to
                 # mean findings is Findings there, not Broken now)
                 "failing_jobs": failing, "open_problems": (probs := sorted(
@@ -15925,7 +16091,7 @@ class Service(PushRetry):
                 "failing_jobs_text": [job_label(n)[0] for n in failing],
                 "open_problems_text": [alert_title(k) for k in probs],
                 # 1.1.2 (R04-11): the lists from before the update are left out, as Status and the badge leave them
-                "to_fix": sum(_int(n) for a, n in tf.items() if a not in old_),
+                "to_fix": sum(_int(n) for a, n in tf.items() if a not in old_) if looked else None,
                 "to_fix_old": sum(_int(tf.get(a)) for a in old_), "to_fix_by_area": tf,
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
@@ -15935,7 +16101,41 @@ class Service(PushRetry):
                                "days_left_pace": v.get("pace"),
                                # 1.1.8: the early estimate the pages and the alert say while it is the shorter one
                                "days_left_early": (v.get("early") or {}).get("days")} for n, v in libs.items()],
-                "not_checked": not_checked}
+                "not_checked": not_checked, "queue_at": q.get("at"), "upgrades_at": up.get("at"),
+                "audit_at": max((str(v["at"]) for v in scored.values() if v.get("at")), default=None)}
+        return dict(out, say=self._say(out, now))
+
+    def _say(self, s, now):
+        """1.3.0 (M4-2): the summary in one or a few plain sentences, for a voice, a widget or a tile: problems first, then
+        what needs the owner, then the week. From its own numbers, no titles. Never "all fine" over something it
+        doesn't know: a check that never ran, or a queue last read over 2 days ago"""
+        bad = list(dict.fromkeys(s["open_problems_text"] + [f"{x} failed" for x in s["failing_jobs_text"]]))
+        n_q, q_at = s["queue_needs_you"], parse_iso(s["queue_at"])
+        q_old = q_at is not None and (now - q_at).total_seconds() > 2 * 86400
+        tf, old_ = s["to_fix_by_area"], old_fix_areas(s["to_fix_by_area"], JOB_INFO_FN)
+        rows = tab_counts({a: n for a, n in tf.items() if a not in old_ and a not in ("problem", "queue")})["problems"]
+        out = []
+        if bad:
+            out.append(f"{plural(len(bad), 'problem')}: {', '.join(bad[:3])}{f' and {len(bad) - 3} more' if len(bad) > 3 else ''}.")
+        elif s["verify_age_h"] is None:
+            out.append("No config check has passed yet.")
+        elif not s["ok"]:
+            out.append("No config check has passed in the last 2 days.")
+        elif None in (n_q, s["upgrades_7d"], s["audit_at"], s["to_fix"]):
+            out.append("No problems found, but not every check has run yet.")
+        elif not rows and not n_q and not q_old:
+            out.append("All fine.")
+        else:
+            out.append("No open problems.")
+        if q_old:
+            out.append(f"The queue was last read on {day_label(q_at.isoformat(), now)}.")
+        elif n_q:
+            out.append(f"{plural(n_q, 'download')} {'needs' if n_q == 1 else 'need'} you.")
+        if rows:
+            out.append(f"{plural(rows, 'more row')} under Problems on To fix.")
+        if s["upgrades_7d"] is not None:
+            out.append(f"{plural(s['upgrades_7d'], 'upgrade')} in 7 days.")
+        return " ".join(out)
 
     def metrics(self):
         """Prometheus text format, optimizearr_ prefix, library and job labels only (no titles or groups)"""
@@ -15966,7 +16166,7 @@ class Service(PushRetry):
         m("open_alerts", "alerts sent in the last 24 h", "gauge", [({}, s["open_alerts"])])
         m("open_problems", "high alerts not resolved yet", "gauge", [({}, len(s["open_problems"]))])
         m("to_fix", "items on the To fix page (ignored ones left out)", "gauge",
-          [({"area": a}, n) for a, n in s["to_fix_by_area"].items()] or [({"area": "none"}, 0)])
+          [({"area": a}, n) for a, n in s["to_fix_by_area"].items()] or [({"area": "none"}, s["to_fix"])])
         libs = s["libraries"]
         m("files", "files per library", "gauge", [({"library": x["name"]}, x["files"]) for x in libs])
         m("x265_ratio", "share of files that are x265", "gauge",
@@ -15996,27 +16196,49 @@ class Service(PushRetry):
         return "\n".join(L) + "\n"
 
     def weekly_past(self, weeks_ago, now=None):
-        """an earlier week of the weekly report: only its library numbers, from the audit history (the rest of the
-        report is today's reports and isn't kept per week), as they stood at the end of that week (Sunday 23:59:59):
+        """an earlier week of the weekly report: its library numbers, from the audit history, and what the report of that week
+        said besides, when it was kept (1.3.0, F1-6: _weekly_kept, "kept_at"). The numbers are as they stood at the end of that week (Sunday 23:59:59):
         the same Monday-to-Sunday weeks history_weeks_back counts, so "‹" never leads to a week with no history"""
         cur = now or self.clock()
-        then = cur - datetime.timedelta(weeks=weeks_ago)
-        sunday = then.date() + datetime.timedelta(days=6 - then.weekday())
-        now = min(cur, datetime.datetime.combine(sunday, datetime.time(23, 59, 59)))
+        now = min(cur, week_end(cur - datetime.timedelta(weeks=weeks_ago)))
         every = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         # the current week's rule: a Read only library isn't checked, so it is never in a share (the weeks compare)
         ro, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in every.items() if n not in set(ro)}
-        y, w, _ = now.isocalendar()
-        return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": "", "libraries": libs, "past": True,
-                "not_checked": [n for n in ro if n not in libs],
+        return {**self._weekly_kept(week_name(now)), "week": week_name(now), "at": iso(now), "headline": "", "libraries": libs,
+                "past": True, "not_checked": [n for n in ro if n not in libs],
                 # the audit ran that week, on Read only libraries alone: not an empty week
                 "only_read_only": bool(every) and not libs,
                 "weeks_back": history_weeks_back(self.state_dir, cur, skip=ro, only=self.history_libs())}
 
-    def weekly_data(self, now=None):
-        """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline"""
-        now = now or self.clock()
+    def _weekly_kept(self, week):
+        """what weekly_report kept of a week beside the library numbers (state/reports/<week>.json): what needed the owner and
+        what the jobs did, with "kept_at"; {} when it wasn't kept or can't be read. Only the fields the page shows, each
+        in its own shape: it is a file someone can edit"""
+        if not re.match(r"^\d{4}-W\d{2}\Z", str(week)):
+            return {}
+        try:
+            with open(os.path.join(self.state_dir, "reports", f"{week}.json"), encoding="utf-8") as fh:
+                raw = json.loads(fh.read(WEEKLY_KEPT_MAX))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        if not isinstance(raw, dict) or raw.get("week") != week or parse_iso(raw.get("at")) is None or \
+                not isinstance(raw.get("needs_you"), list) or not isinstance(raw.get("robots"), list):
+            return {}
+        out = {"kept_at": str(raw["at"])}
+        for k in ("needs_you", "robots", "old_decide_areas", "old_problem_areas"):
+            out[k] = [str(x)[:400] for x in _strs(raw.get(k))][:100]
+        for k in ("to_fix", "needs_split", "upgrades", "upgrades_7d"):
+            out[k] = {str(a)[:40]: _int(n) for a, n in list(raw[k].items())[:100]} if isinstance(raw.get(k), dict) else None
+        out["upgrades_days"] = _int(raw.get("upgrades_days")) or 30
+        out["saved_7d"] = _int(raw["saved_7d"]) if raw.get("saved_7d") is not None else None
+        return out
+
+    def weekly_data(self, now=None, covers=None):
+        """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline. covers: a moment of
+        the week it is about when that isn't this one (1.3.0, C12-2): its library numbers are that week's"""
+        cur = now or self.clock()
+        now = min(cur, week_end(covers)) if covers is not None else cur
         libs = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         for n, v in self.trends(30, now)[0].items():             # nearly full on the same days as every page (trends)
             if n in libs:
@@ -16030,6 +16252,11 @@ class Service(PushRetry):
             c = v.get("counts") if isinstance(v, dict) else None
             for k, x in (c.items() if isinstance(c, dict) else []):
                 cnt[k] += _int(x)
+        # 1.3.0 (F1-5): the week's own upgrades, when every library's report counts them (one from before 1.1.3 doesn't)
+        week7 = [v.get("counts_7d") for v in (up.get("instances") or {}).values() if isinstance(v, dict)] \
+            if isinstance(up.get("instances"), dict) else []
+        cnt7 = collections.Counter({k: sum(_int(c.get(k)) for c in week7) for k, _w in UPGRADE_KIND_WORDS}) \
+            if week7 and all(isinstance(c, dict) for c in week7) else None
         try:
             with open(os.path.join(self.state_dir, "sweep-state.json")) as fh:
                 ss = json.load(fh)
@@ -16079,9 +16306,12 @@ class Service(PushRetry):
                   if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("7"), dict)]
         # the upgrade report counts its own window (30 days by default): its numbers say so, never "this week"
         up_days = _int(up.get("days")) if _int(up.get("days")) > 0 else 30
+
+        def kinds(c):
+            return ", ".join(f"{c[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS if c.get(k)) or "nothing imported"
         robots = [f"titles searched by the upgrade search in 7 days: {searched:,}",
-                  f"upgrades imported in {up_days} days: " + (", ".join(f"{cnt[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS
-                                                                     if cnt.get(k)) or "nothing imported")]
+                  f"upgrades imported in {up_days} days: {kinds(cnt)}" if cnt7 is None else
+                  f"upgrades imported in 7 days: {kinds(cnt7)} (in {up_days} days {kinds(cnt)})"]
         links = ["/search", "/upgrades"]
         if removals:
             robots.append(f"queue clean-up, last run ({'removed' if q.get('applied') else 'report only, would remove'}): "
@@ -16168,7 +16398,6 @@ class Service(PushRetry):
             links.append("/indexers")
         fresh = read_lately(libs)               # 1.2.7 (F1-3): never an old audit's number as this week's
         share, (then, moved) = libs_x265_share(fresh), x265_share_change(fresh)
-        y, w, _ = now.isocalendar()
         ro, managed = read_only_libs(self.cfg)
         ro = [n for n in ro if n not in libs]
         # Read only libraries aren't audited: "not checked", never a 0 or "no history yet" that reads as pending
@@ -16178,18 +16407,19 @@ class Service(PushRetry):
                 "no library read this week" if libs else "no audit history yet")
         if fresh and len(fresh) < len(libs):
             head += f" · {plural(len(libs) - len(fresh), 'library', 'libraries')} not read lately"     # no name: a push's headline
-        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
-                 + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
+        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days" if cnt7 is None else
+                 f" · {plural(cnt7['up'], 'upgrade')} in 7 days") + (
+                 (f" · {split_words((broken, more))}" if broken or more else " · no problems")
                  + f" · {decide_words(decide)}")
-        return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
+        return {"week": week_name(now), "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},
                 "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
                 "old_problem_areas": sorted(old_prob),
                 "robots": robots,
-                "upgrades": dict(cnt),
+                "upgrades": dict(cnt), "upgrades_7d": None if cnt7 is None else dict(cnt7),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
-                "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now, only=self.history_libs())}
+                "weeks_back": history_weeks_back(self.state_dir, cur, skip=_ro_now, only=self.history_libs())}
 
     def weekly_message(self, d):
         """the weekly push's (title, body) from weekly_data()"""
@@ -16206,7 +16436,7 @@ class Service(PushRetry):
             (f"\n… and {len(needs) - 8} more on To fix" if len(needs) > 8 else "")
         base = arrtool.link_base((self.cfg.get("notify") or {}).get("base_url"))
         if base:
-            body += f"\n{base}/report/weekly"
+            body += f"\n{base}/report/weekly?week={d['week']}"
         return f"Optimizearr: weekly report {d['week']}", body[:4000]
 
     def notify_preview(self):
@@ -16234,13 +16464,15 @@ class Service(PushRetry):
             out["weekly"] = {"title": "", "body": "", "error": SECRET_RX.sub("[redacted]", str(e))[:200]}
         return out
 
-    def weekly_report(self, now):
-        """write state/reports/<year>-W<nn>.html and push the headline (one low push, with a link if base_url)"""
-        d = self.weekly_data(now)
+    def weekly_report(self, now, due=None):
+        """keep the week in state/reports/<year>-W<nn>.json, for its page once it is past, and push the headline (one low push, with a link if base_url). It is about
+        the week that holds the moment WEEKLY_ABOUT before it was due (1.3.0, C12-2): sent on a Monday, or on a Sunday and
+        late, that is the week that ended, not the one just begun"""
+        d = self.weekly_data(now, (due or now) - WEEKLY_ABOUT)
         os.makedirs(os.path.join(self.state_dir, "reports"), exist_ok=True)
-        path = os.path.join(self.state_dir, "reports", f"{d['week']}.html")
+        path = os.path.join(self.state_dir, "reports", f"{d['week']}.json")
         with open(path + ".tmp", "w", encoding="utf-8") as fh:
-            fh.write(render_weekly(d))
+            json.dump(d, fh, indent=1)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(path + ".tmp", path)
@@ -16265,7 +16497,7 @@ class Service(PushRetry):
             self.last_weekly = iso(now)
             return
         if last < due <= now:
-            self.weekly_report(now)
+            self.weekly_report(now, due)
 
     def fix_items(self):
         """every open thing to fix (_fix_items_build), once per change of what it reads when the page cache is on; each
@@ -19093,8 +19325,9 @@ class Service(PushRetry):
             {i["was_dirs"]["folder"] for i in items if (i.get("was_dirs") or {}).get("whole")})}
         if news:
             by = collections.Counter(FIX_AREAS[i["area"]] for i in news)
-            self.alert(f"new to fix: {job or 'scan'}", new_to_fix_words(by, [i["what"] for i in news]), "low",
-                       news={"by": dict(by), "first": [str(i["what"]) for i in news[:3]]})
+            more = self.settings_safety_words() if job == "arr-settings" else ""
+            self.alert(f"new to fix: {job or 'scan'}", new_to_fix_words(by, [i["what"] for i in news]) + more, "low",
+                       news=dict({"by": dict(by), "first": [str(i["what"]) for i in news[:3]]}, **({"more": more} if more else {})))
         self.save()
         return new
 
@@ -20028,7 +20261,10 @@ class Service(PushRetry):
             for n in JOB_ORDER:
                 j = self._job_view(n)
                 j["log"] = logs[n]
-                j["every_h"] = job_every_hours(self.job_spec(n))     # R2 S05-16: for job_overdue
+                spec = self.job_spec(n)
+                j["every_h"] = job_every_hours(spec)                 # R2 S05-16: for job_overdue
+                if spec.get("cron"):
+                    j["due_before"] = iso(cron_missed_before(spec["cron"], self.clock()))
                 jobs[n] = j
             sweep = {"enabled": sw["enabled"], "state": sw["state"], "reason": SECRET_RX.sub("[redacted]", sw["reason"]),
                      "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]), "held_since": iso(sw["held_since"]),

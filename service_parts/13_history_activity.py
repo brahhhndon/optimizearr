@@ -527,13 +527,13 @@ def fold_night_runs(night):
     return out, start, end
 
 
-def activity_all_events(ev, night):
+def activity_all_events(ev, night, failed=()):
     """R19-10: the All entries list holds last night's job runs, searches and imports too (the Last night list's
-    rows that aren't Activity log entries), so All can never count less than Last night"""
+    rows that aren't Activity log entries), so All can never count less than Last night. failed: failed_runs_beside's"""
     rows = night[0] if isinstance(night, tuple) and night else []
     have = {id(e) for e in ev or ()}
     extra = [e for e in rows if isinstance(e, dict) and id(e) not in have and e.get("kind") in
-             ("job", "import", "upgrade search")]
+             ("job", "import", "upgrade search")] + list(failed)
     if not extra:
         return ev
     every = list(ev or ()) + extra
@@ -584,6 +584,7 @@ def weekly_numbers(state_dir, now, only=None, soon=DISK_SOON):
         eta = (tr.get("burn") or {}).get("eta_days") if isinstance(closing, int) and isinstance(cut_now, int) \
             and closing > cut_now else None
         out[n] = {"at": last.get("at"), "x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
+                  "files_4w": w4.get("files") if w4 is not None and w4 is not last else None,
                   "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
                   "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"), "kind": tr.get("kind"),
@@ -613,6 +614,29 @@ def history_weeks_back(state_dir, now=None, skip=(), only=None):
     first = min(ats).date()
     mon = lambda d: d - datetime.timedelta(days=d.weekday())        # noqa: E731
     return max(0, (mon(now.date()) - mon(first)).days // 7)
+def week_name(t):
+    """"2026-W50": the Monday-to-Sunday week of a moment"""
+    y, w, _ = t.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def week_end(t):
+    """the last second (Sunday 23:59:59) of a moment's Monday-to-Sunday week"""
+    return datetime.datetime.combine(t.date() + datetime.timedelta(days=6 - t.weekday()), datetime.time(23, 59, 59))
+
+
+def weeks_since(week, now):
+    """how many weeks before now's the week "2026-W50" is; 0 when it is this one, can't be read, or the report has no page
+    for it (over WEEKS_AGO_MAX)"""
+    m = re.match(r"^(\d{4})-W(\d{2})\Z", str(week or ""))
+    try:
+        mon = datetime.date.fromisocalendar(int(m.group(1)), int(m.group(2)), 1) if m else now.date()
+    except ValueError:
+        return 0
+    n = (now.date() - datetime.timedelta(days=now.weekday()) - mon).days // 7
+    return n if 0 < n <= WEEKS_AGO_MAX else 0
+
+
 WEEKS_AGO_RX = re.compile(r"^(?:[1-9]|1[0-2])\Z")       # 1..WEEKS_AGO_MAX
 
 
@@ -693,7 +717,11 @@ def render_weekly(d, ago=0):
     back = ((d["weeks_back"] if d["weeks_back"] is not None else 0) if "weeks_back" in d else None)
     # one heading (the page's own: "Week of …"); the headline line only where the tiles don't already say it
     out = [weekly_pager(ago, d.get("week"), back), zone_note("The week and its days")]
-    if d.get("past"):
+    kept = d.get("past") and parse_iso(d.get("kept_at"))          # 1.3.0 (F1-6): what that week's own report said besides
+    if kept:
+        out.append(f"<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said "
+                   f"on {_e(when_plain(d['kept_at']))}.</p>")
+    elif d.get("past"):
         out.append("<p class=mut>An earlier week shows the library numbers from the audit history only: what needed "
                    "you and what the jobs did are kept for the current week.</p>")
     elif d.get("headline") and not d["libraries"]:
@@ -712,13 +740,15 @@ def render_weekly(d, ago=0):
                  "no 4-week point yet" if fresh else "no library read this week")
         tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
                   else "titles to upgrade") if fresh else ("Below your quality", "-", "no library read this week")]
-        if not d.get("past"):
+        if not d.get("past") or kept:
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
             oldp = set(d.get("old_problem_areas") or ())             # from before the update: not counted
             ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in oldp}
                              if isinstance(d.get("to_fix"), dict) else {})
             ups = _int((d.get("upgrades") or {}).get("up")) if isinstance(d.get("upgrades"), dict) else 0
-            # the one tile that isn't this week: its label says its span
+            # 1.3.0 (F1-5): the last 7 days, with the report's own 30 days as the small print; a report from before 1.1.3
+            # has no week's count: then the one tile that isn't this week, and its label says its span
+            ups7 = d.get("upgrades_7d") if isinstance(d.get("upgrades_7d"), dict) else None
             # I22: short enough for one line on a phone tile ("Upgrades, last 30 days" left "days" alone)
             # R19-04: Status' own split (broken now, more problems, to decide), so both pages say one number
             sp = d.get("needs_split") if isinstance(d.get("needs_split"), dict) else None
@@ -735,8 +765,10 @@ def render_weekly(d, ago=0):
                 dec_ = decide_count(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {}, old_)
                 need_n = ftc["problems"] + dec_
                 sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
-            tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),
-                      ("Needs you", f"{need_n:,}", sub)]
+            span = _int(d.get("upgrades_days")) or 30
+            tiles += [(f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
+                      ("Upgrades, 7 days", f"{_int(ups7.get('up')):,}", f"better copies imported; {ups:,} in {span} days"),
+                      ("Needed you" if kept else "Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
                                                   cls="share", under=under)
                    + "<div class=wtiles>" + "".join(
@@ -750,7 +782,9 @@ def render_weekly(d, ago=0):
         same_as = {n_: ns[0] for _f, ns in disks for n_ in ns[1:]} if not one_share else {}
         first = next(iter((fresh or lv).values()))
         # the shared forecast is the Libraries card's own first line, not a line floating between the cards
-        disk1 = (f"<p class=mut>Disk full in <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
+        # "Disk full in" only before a time: "Disk full in not enough history yet" is no sentence (F1-8)
+        full_in = "Disk full in" if forecast_shown(first).get("days_left") is not None and not disk_low_shown(first) else "Disk:"
+        disk1 = (f"<p class=mut>{full_in} <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
                  if one_share else "")
         out.append(f"<section><h2>Libraries</h2>{disk1}<table><tr><th>library</th><th>x265 share</th><th>vs 4 weeks ago</th>"
                    "<th>below your quality</th><th>vs last week</th>" + ("" if one_share else "<th>Disk full in</th>")
@@ -780,6 +814,9 @@ def render_weekly(d, ago=0):
         out.append("<section><h2>Libraries</h2><p class=mut>Not checked: "
                    f"{_e(', '.join(str(n) for n in d['not_checked'][:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>"
                    "</section>")
+    if kept:                                   # no links: they lead to what stands there today
+        out += [f"<section><h2>{t}</h2><ul>" + ("".join(f"<li>{_e(sentence_case(x))}</li>" for x in d[k]) or "<li class=ok>nothing</li>")
+                + "</ul></section>" for t, k in (("Needed you", "needs_you"), ("What the jobs did", "robots"))]
     if not d.get("past"):
         areas = d.get("needs_areas") or []
 
@@ -1153,10 +1190,13 @@ def libs_x265_share(libs):
 
 def x265_share_change(libs):
     """(the x265 share four weeks ago, how many points it moved since) over the libraries with a point back then, on both
-    sides: a library added since is no drop. (None, None) with none"""
+    sides: a library added since is no drop. Then is weighed by the files of then (1.3.0, F1-8), so a library that grew
+    moves the share as it did. (None, None) with none"""
     lv = {n: v for n, v in (libs or {}).items() if isinstance(v, dict) and isinstance(v.get("x265_4w"), (int, float))
           and isinstance(v.get("x265_now"), (int, float))}
-    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"]) for n, v in lv.items()})
+    by_then = all(isinstance(v.get("files_4w"), int) and v["files_4w"] > 0 for v in lv.values())
+    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"], files=v["files_4w"] if by_then else v.get("files"))
+                            for n, v in lv.items()})
     return (then, round(libs_x265_share(lv) - then, 1)) if then is not None else (None, None)
 
 

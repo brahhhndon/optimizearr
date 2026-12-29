@@ -4022,7 +4022,11 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 cs.get("plan_details")) else "" if nothing else render_apply_form(cs, pl))
         # opened only when the page can't apply for a reason of the page's own (login, deletes to read), never for
         # an out-of-date plan: then the command would be the old plan's
-        if not nothing and not ap_busy:
+        if not nothing and not ap_busy and cs.get("command_behind"):
+            # 1.3.0 (S9-1): it would copy the plan's files over what changed since
+            out.append("<p class=mut>The command for the server waits for a new plan too: a settings file changed after "
+                       "this one, and the command would put the old one back.</p>")
+        elif not nothing and not ap_busy:
             out.append("<details" + (" open" if cs.get("apply_block") and fresh[0] != "stale" else "")
                        + "><summary>Or run it on the server</summary>")
             if cs["sweep_running"]:

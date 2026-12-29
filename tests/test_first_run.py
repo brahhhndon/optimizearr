@@ -1,7 +1,7 @@
 """A new owner's first run: the shipped examples load as the docs say to edit them, a missing overlay is an empty
 one (titles held in Keep or Efficient stay put without it), a fresh arr's "name the profiles to
 score" hint, and the error messages a first run meets."""
-import contextlib, copy, io, json, os, re, shutil, socket, sys, tempfile, time, unittest
+import contextlib, copy, errno, io, json, os, re, shutil, socket, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -115,6 +115,21 @@ class Seeded(Tmp):
         m = T.Model(config_path=p, overlay_path=os.path.join(os.path.dirname(p), "overlay.json"))
         self.assertEqual(m.inst("binhex-radarr")["mode"], "protect")
         self.assertEqual(T.leaving_soon_conf(m)["libraries"], {})
+
+    def test_a_full_disk_leaves_no_half_config(self):
+        """1.3.0 (S9-4): half a config was left, and every later start was safe mode"""
+        real = T.write_json_atomic
+
+        def full(path, obj, **kw):
+            with mock.patch.object(T.os, "fsync", side_effect=OSError(28, "No space left on device")):
+                real(path, obj, **kw)
+        with mock.patch.object(S.arrtool, "write_json_atomic", full), self.assertRaises(OSError):
+            self.seed(os.path.join(self.tmp, "no-appdata"))
+        d = os.path.join(self.tmp, "config")
+        self.assertEqual(sorted(os.listdir(d)), ["overlay.json"])
+        p = self.seed(os.path.join(self.tmp, "no-appdata"))                  # the next start has room
+        with open(p) as fh:
+            self.assertEqual(sorted(json.load(fh)["instances"]), ["radarr", "sonarr"])
 
     def test_the_generic_seed_loads(self):
         p = self.seed(os.path.join(self.tmp, "no-appdata"))
@@ -452,6 +467,51 @@ class Intro(unittest.TestCase):
     def test_lead_sentence_once(self):
         h = S.intro_html("Setup")
         self.assertEqual(h.count("The first-run steps, in order."), 1)
+
+
+class ConfigFolder(unittest.TestCase):
+    """S16-3, S16-6: a /config nobody can write, and one that goes with the container"""
+    def folder(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def test_a_folder_it_cant_write_stops_with_who_and_what(self):
+        d = self.folder()
+        self.assertEqual(S.config_dir_refused(d), "")
+        self.assertEqual(os.listdir(d), [])                       # its test file is gone again
+        err = PermissionError(errno.EACCES, "Permission denied")
+        with mock.patch.object(S.tempfile, "mkstemp", side_effect=err), mock.patch.object(S.os, "geteuid", lambda: 99), \
+                mock.patch.object(S.os, "getegid", lambda: 100), \
+                mock.patch.object(S.os, "stat", lambda p, **k: os.stat_result((0o40755, 1, 1, 1, 1000, 1001, 0, 0, 0, 0))):
+            said = S.config_dir_refused(d)
+        self.assertIn("runs as 99:100 and the folder belongs to 1000:1001. Set PUID=1000 and PGID=1001", said)
+        with mock.patch.object(S.tempfile, "mkstemp", side_effect=OSError(errno.EROFS, "Read-only file system")):
+            self.assertIn("mounted read-only", S.config_dir_refused(d))
+        out = io.StringIO()
+        with mock.patch.object(S.tempfile, "mkstemp", side_effect=err), mock.patch.object(S, "seed_config") as seed, \
+                mock.patch.object(S.signal, "signal"), mock.patch.object(S, "hold_stop_signals"), contextlib.redirect_stderr(out):
+            self.assertEqual(S.main(["--config", os.path.join(d, "instances.json")]), 2)
+        seed.assert_not_called()
+        self.assertTrue(out.getvalue().startswith("STOP: "), out.getvalue())
+
+    def test_a_volume_without_a_name_is_said(self):
+        mi, hexa = os.path.join(self.folder(), "mountinfo"), "0123456789abcdef" * 4
+
+        def on(root, *more, d="/config"):
+            with open(mi, "w") as fh:
+                fh.write("\n".join(["21 1 0:30 / / rw - overlay overlay rw", f"30 21 8:1 {root} /config rw - ext4 /dev/sda1 rw", "odd", *more]))
+            return S.config_volume_unnamed(d, mi)
+        self.assertTrue(on(f"/var/lib/docker/volumes/{hexa}/_data"))
+        self.assertTrue(on(f"/volumes/{hexa}/_data"))                          # Docker's folder on a disk of its own
+        self.assertFalse(on("/var/lib/docker/volumes/optimizearr/_data"))      # a volume with a name
+        self.assertFalse(on("/mnt/user/appdata/optimizearr"))
+        self.assertFalse(on(f"/volumes/{hexa}/_data", d="/data"))
+        self.assertFalse(on(f"/volumes/{hexa}/_data", "31 30 8:1 /srv/arr /config/arr rw - ext4 /dev/sda1 rw", d="/config/arr"))
+        self.assertFalse(S.config_volume_unnamed("/config", mi + "-none"))
+        st = {"checklist": [], "setup_na": {}, "jobs": {}}
+        self.assertIn(S.CONFIG_UNNAMED, S.render_setup(dict(st, config_unnamed=True)))
+        self.assertNotIn("setup-volume", S.render_setup(st))
 
 
 if __name__ == "__main__":

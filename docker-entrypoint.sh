@@ -48,6 +48,12 @@ if [ "$(id -u)" = "0" ] || [ -n "${_OPTIMIZEARR_ENTRYPOINT_TEST:-}" ]; then
   for f in "$C/instances.json" "$C/overlay.json" "$C/tiers.json"; do
     [ -f "$f" ] && own "$f"
   done
+  # a chown the host refuses (a network share, a user namespace) is no error by itself: the folder may be writable all
+  # the same. Said once, so a later "can't be written" has its cause above it
+  if owner_differs "$C"; then
+    echo "Note: $C belongs to $(stat -c %u:%g "$C") and could not be given to $U (PUID:PGID)." \
+         "If it can't be written, set PUID and PGID to its owner." >&2
+  fi
   [ -n "${_OPTIMIZEARR_ENTRYPOINT_TEST:-}" ] && exit 0
   exec su-exec "$U" python3 /app/service.py "$@"
 fi

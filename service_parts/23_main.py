@@ -54,7 +54,13 @@ def main(argv=None):
     ap.add_argument("--port", type=int)
     a = ap.parse_args(argv)
     if not os.path.exists(a.config):
+        no = config_dir_refused(os.path.dirname(os.path.abspath(a.config)))
+        if no:
+            print(f"STOP: {no}", file=sys.stderr, flush=True)
+            return 2
         seed_config(a.config)          # then carry on: the page shows what fails until the config is edited
+    if config_volume_unnamed(os.path.dirname(os.path.abspath(a.config))):
+        print(f"WARNING: {CONFIG_UNNAMED} {CONFIG_UNNAMED_DO}", file=sys.stderr, flush=True)
     # the lock first: building a Service changes state (it removes a sweep.stop left over), and a second
     # container must not do that to the first one's running sweep before it finds out it can't run
     one, sd = None, config_state_dir(a.config)
@@ -79,9 +85,13 @@ def main(argv=None):
     stop.watch(svc)
     if isinstance(svc.safe_mode, str):
         print(f"SAFE MODE: the config was refused at start: {svc.safe_mode}. The page is up with every job, webhook "
-              "and button that changes something off: put a good config back on Settings → General → Roll back… "
-              f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
-              "restarts on it once it loads.", file=sys.stderr, flush=True)
+              "and button that changes something off: " + (
+                  "put a good config back on Settings → General → Roll back… "
+                  f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
+                  "restarts on it once it loads." if svc.config_backups() else
+                  f"there is no backup to roll back to. On a new install, delete {svc.config_path} and restart the container: "
+                  "the setup starts again. Else fix the file; the service restarts on it once it loads."),
+              file=sys.stderr, flush=True)
     if not isinstance(svc.safe_mode, str):
         svc.page_cache = True          # To fix, the sidebar and early ETags once per change (PAGE_CACHE_MAX_AGE)
     if sd != svc.state_dir:            # the file changed in between: lock the folder it names now

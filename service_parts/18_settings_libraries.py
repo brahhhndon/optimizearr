@@ -2630,6 +2630,29 @@ def night_job_rows(n, j, rec):
     return out
 
 
+def job_run_row(n, j, r):
+    """one of a job's kept runs (the ones Tasks' dots show) as an Activity log row"""
+    kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
+    # live re-check system-14/15: a run's result is the pill every row has; its last run says what it
+    # found in its own words under the name, not "found something"
+    said = (summary_text((j or {}).get("summary") or "")
+            if kind == "findings" and str(r.get("at")) == str((j or {}).get("last") or "") else "")
+    return {"at": str(r["at"]), "kind": "job", "what": f"{job_label(n)[0]} ran", "bad": kind == "failed",
+            "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
+            "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
+            "pill_whole": True,
+            "change": run_why_words(n, r) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]}
+
+
+def failed_runs_beside(jobs, night):
+    """1.3.0 (F16-5): the failed runs outside last night's hours that Tasks still shows as dots, for All entries: a job that
+    fails by day showed on no list. Last night's own are in its rows"""
+    start, end = night[1], night[2]
+    return [job_run_row(n, j, r) for n, j in (jobs or {}).items() for r in (j or {}).get("runs") or []
+            if isinstance(r, dict) and r.get("kind") == "failed" and (t := local_dt(r.get("at"))) is not None
+            and not start <= t <= end]
+
+
 def overnight_events(ev, jobs, upgrades, now, searches=None):
     """Overnight: the Activity log's entries in the last night, merged with each job's runs (Tasks' history), the
     imports the upgrade report saw and the upgrade search's night (searches: recent_searches, newest first: one
@@ -2664,16 +2687,7 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
         # no record of that night (its runs are from before 1.1.3 kept one): the runs Tasks' dots hold
         for r in (j or {}).get("runs") or []:
             if isinstance(r, dict) and inside(r.get("at")):
-                kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
-                # live re-check system-14/15: a run's result is the pill every row has; its last run says what it
-                # found in its own words under the name, not "found something"
-                said = (summary_text((j or {}).get("summary") or "")
-                        if kind == "findings" and str(r.get("at")) == str((j or {}).get("last") or "") else "")
-                out.append({"at": str(r["at"]), "kind": "job", "what": f"{job_label(n)[0]} ran", "bad": kind == "failed",
-                            "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
-                            "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
-                            "pill_whole": True,
-                            "change": run_why_words(n, r) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]})
+                out.append(job_run_row(n, j, r))
     for u in upgrades or []:
         if inside(u.get("date")):
             word = {"up": "upgraded", "down": "downgraded"}.get(u.get("change"), "imported")
@@ -3352,7 +3366,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                    f"{(' ' + _e(z)) if z else ''}: what this list holds</summary><p class=mut><span class=ln>This tool's own entries, plus each job's runs, "
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
                    "<span class=ln>A job's runs that worked are one row each night. All entries holds these rows "
-                   "too.</span></p></details>")
+                   "too, and the runs that failed at other hours.</span></p></details>")
         out.append(zone_note("These hours"))
     if kind == "write":
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
@@ -3467,10 +3481,10 @@ def render_find_pages(rows):
         f"<li><a href='{_e(u)}'>{_e(t)} →</a></li>" for t, u in rows) + "</ul></section>")
 
 
-def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=()):
+def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=(), unread=False):
     """/find: one title across the reports. counts: {page: (label, href, n)} from the pages' own filters; titles:
     (hits, total) from every library the audit read; others: titles the audit doesn't hold that the queue, upgrades,
-    To fix or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
+    To fix, Storage or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
     q = (q or "").strip()[:FIND_Q_MAX]
     out = [render_find_pages(pages_)]
     if not q:
@@ -3481,9 +3495,9 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
                             "<p>Type a page, a setting, a movie or a series. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "
                             "upgrades, Wanted and mismatches, and offers Why not. Paste a release name to have it "
-                            "explained.</p></section>")
+                            "explained, or a title's address from Radarr or Sonarr.</p></section>")
     if titles is not None:
-        out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others)))
+        out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others), unread=unread))
     if others:
         out.append(render_find_others(others, libs))
     # every query word somewhere in the row: its title, details or library ("dune pixel" finds Dune grabbed from
@@ -3506,7 +3520,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
               ("Open", f"<a href='{_e(href)}'>Open →</a>", "act")] for lbl, href, n in found]) + "</section>")
     if none:
         # read: an audit has written its file list (find_titles answers ([], 0) without one, so titles can't tell)
-        read = bool(audit_at or (titles and titles[0]))
+        read = bool(audit_at or (titles and titles[0])) and not unread
         out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read, known=bool(others or (titles and titles[0])))}</p>")
 
     def why(i):

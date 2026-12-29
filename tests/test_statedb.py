@@ -546,6 +546,19 @@ class Find(Base):
         self.assertEqual(want["the"][1], 1)             # The Thing, not Brotherhood
         self.assertTrue(D.get(self.sd).fts)
 
+    def test_without_the_database_only_the_titles_that_can_match_are_looked_at(self):
+        """1.3.0 (C13-4): the same hits, from each title's text kept in memory"""
+        os.environ[D.ENV] = "0"
+        st, looked = self.stub(), []
+        real = S.find_match
+        with mock.patch.object(S, "find_match", lambda q, text: looked.append(text) or real(q, text)):
+            hits, n = S.Service.find_titles(st, "heat 1995")
+        self.assertEqual((n, hits[0]["title"]), (1, "Heat"))
+        self.assertEqual(looked, ["Heat 1995"])
+        first = st.find_flats
+        S.Service.find_titles(st, "spider")
+        self.assertIs(st.find_flats, first)                                  # made once for a list
+
     def test_like_fallback_without_fts5(self):
         os.environ[D.ENV] = "0"
         want = self.results()
@@ -561,6 +574,23 @@ class Find(Base):
         st = self.stub()
         st._files_snapshot = mock.Mock(side_effect=AssertionError("read the snapshot"))
         self.assertEqual(len(S.Service.find_index(st)), len(TITLES))
+
+    def test_one_failed_read_empties_nothing(self):
+        """1.3.0 (C13-5): the empty list was saved under the good list's key, so Find stayed empty until the next audit"""
+        for on in ("0", "1"):
+            with self.subTest(database=on):
+                os.environ[D.ENV] = on
+                st = self.stub()
+                with mock.patch.object(S.arrtool, "read_snapshot", side_effect=OSError(5, "Input/output error")) as rd:
+                    self.assertEqual(S.Service.find_index(st), [])
+                    self.assertEqual(S.Service.find_index(st), [])
+                    self.assertEqual(rd.call_count, 1)                   # not on every key typed
+                    self.assertTrue(S.Service.find_list_unread(st))
+                    self.assertIn("couldn't be read", S.render_find("heat", [], [], {}, ([], 0), unread=True))
+                self.assertEqual(len(S.Service.find_index(self.stub())), len(TITLES))      # after a restart
+                with mock.patch.object(S.time, "monotonic", return_value=S.time.monotonic() + S.FIND_READ_AGAIN + 1):
+                    self.assertEqual(len(S.Service.find_index(st)), len(TITLES))           # and by itself
+                self.assertFalse(S.Service.find_list_unread(st))
 
     def test_a_new_snapshot_is_indexed_again(self):
         self.stub().find_index()

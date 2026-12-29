@@ -1302,7 +1302,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
         if path == "/setup":
-            return self._send(200, render_setup(self.service.status()), "text/html; charset=utf-8")
+            return self._send(200, render_setup(dict(
+                self.service.status(), config_unnamed=config_volume_unnamed(os.path.dirname(os.path.abspath(self.service.config_path))))), "text/html; charset=utf-8")
         if path == RECOMMEND_PATH:
             svc = self.service
             led, _ = decisions_read(svc.state_dir)
@@ -1313,7 +1314,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/wizard":
             svc = self.service
             svc.reload_if_changed()                     # its rows and key slots read the file as it is now
-            state, draft = svc.wizard_current()
+            state, draft = svc.wizard_current(keep=not self._viewer)
             if q.get("map") == "1":
                 pr = svc.plan_result if isinstance(svc.plan_result, dict) else {}
                 pbusy = "plan" in svc.queue or svc.running == "plan"
@@ -1348,7 +1349,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # a viewer login starts no read: it sees what the owner's visits have read
             step = wizard_open_step(svc, draft, read=not self._viewer) if opening else \
                 int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state["step"]
-            ctx = svc.wizard_context()
+            ctx = svc.wizard_context(keep=not self._viewer)
             ctx["facts"] = wiz_facts(ctx.get("usage"))
             if opening:
                 ctx["opening"] = wizard_opening(step, draft, ctx)
@@ -1357,7 +1358,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             msg_ = svc.flash.get(q.get("msg", ""), "")
             restarted = state.pop("restarted", False)
             if restarted:
-                svc.wizard_store(dict(state, draft=draft))
+                if not self._viewer:                    # said to the owner, not to someone who only looks
+                    svc.wizard_store(dict(state, draft=draft))
                 msg_ = wiz_restarted_words(restarted)
             ty = state.get("typed") or {}
             if ty.get("step") == step and q.get("error"):
@@ -1470,7 +1472,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                        self.service.safe_overlay_choices(), q),
                               "text/html; charset=utf-8")
         if path == "/report/weekly":
-            ago = _int(q.get("weeks_ago")) if WEEKS_AGO_RX.match(q.get("weeks_ago") or "") else 0
+            ago = _int(q.get("weeks_ago")) if WEEKS_AGO_RX.match(q.get("weeks_ago") or "") else \
+                weeks_since(q.get("week"), self.service.clock())           # the push's link names its week (C12-2)
             d = self.service.weekly_data() if not ago else self.service.weekly_past(ago)
             return self._send(200, render_weekly(d, ago), "text/html; charset=utf-8")
         if path == "/api/weekly":
@@ -1640,7 +1643,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path == SEARCH_UNDO_PATH:
             # Undo → Undo this search run… (the owner's approval of 2026-12-21): the run's dry run behind Working…,
-            # then its red confirm. Reads only; the confirm's form is the one POST, with the tick box
+            # then its red confirm. Reads only; the confirm's form is the one POST, with the tick box. 1.3.0: a login
+            # that can only look starts no dry run: that asks Radarr and Sonarr about every title of the run
+            if self._viewer:
+                return self._send(403, "viewer login: this login can only look, not change anything\n")
             return self._search_undo_get(q)
         if path == UNDO_APPLY_PICK_PATH:
             # core-19 (the owner's approval of 2026-12-21): one Apply's libraries, to pick one; reads only. Its form is
@@ -1670,11 +1676,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          search=svc.nav_foot_state().get("sweep"))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
-            runs_ = [e for e in night[0] if e.get("log")]
+            failed_ = failed_runs_beside(jobs, night)
+            runs_ = [e for e in night[0] if e.get("log")] + failed_
             shown_ = log_shown_anchors(svc.state_dir, sorted({e["log"] for e in runs_}))
             for e in runs_:
                 e["log_shown"] = shown_[e["log"]]      # the same rows: All entries tells them apart by which row it is
-            ev = activity_all_events(ev, night)
+            ev = activity_all_events(ev, night, failed_)
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
@@ -1686,7 +1693,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps(find_api(self.service, q.get("q", ""))), "application/json",
                               cache="no-store")
         if path == "/find":
-            svc, text = self.service, q.get("q", "").strip()[:FIND_Q_MAX]
+            svc, text = self.service, find_typed(self.service, q.get("q", "").strip()[:FIND_Q_MAX])
             if release_like(text):
                 # a pasted release name: Explain says how it scores (a title search would find nothing), in the
                 # libraries of its own app only (a movie in Radarr's), when the config has both kinds and the name
@@ -1715,7 +1722,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
             hit = find_page_match(text)
             body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at(),
-                               [x for x in jump_match(text) if not hit or x[1] != hit[0]])
+                               [x for x in jump_match(text) if not hit or x[1] != hit[0]], svc.find_list_unread())
             if hit:
                 body = body.replace("<div class=content>", "<div class=content><p class='pans findpage'>Did you mean: "
                                     f"<a href='{_e(hit[0])}'>{_e(hit[1])} →</a></p>", 1)
@@ -2255,12 +2262,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         again = (title_href(lib, int(item)) + (came[2] if came and len(came) > 2 else "&why=1" if why else "")
                  + (f"&season={season}" if season is not None else "")) if ok_id else ""
 
-        def fail(code, msg, links=""):
+        def fail(code, msg, links="", again_in=0):
             bk = f"<a class=btn href='{_e(came[0])}'>Back to {_e(came[1])}</a> " if came else ""
             body = msg if isinstance(msg, Html) else error_fix_html(msg, lib=lib if lib in svc.libs() else None)
             return self._send(code, page("Title", f"<section class=warn><h2>Can't show this title</h2><div class=errbox>"
                                                   f"{body}</div>"
-                                                  f"<p>{links}{bk}<a class=btn href='/find'>Find a title →</a></p></section>"),
+                                                  f"{'<p>This page tries again by itself.</p>' if again_in else ''}"
+                                                  f"<p>{links}{bk}<a class=btn href='/find'>Find a title →</a></p></section>",
+                                         refresh=again_in, script=not again_in),
                               "text/html; charset=utf-8")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")) or not lib:
             return fail(400, "This link doesn't say which title to show (it needs a library and a title number). "
@@ -2277,8 +2286,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f"<a class='btn nav' href='/apps#unreachable'>Check apps again →</a> "
                         f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try anyway</a> ")
         except BlockingIOError as e:
-            # R15-5: another lookup held the one slot past the wait: why, and the same address again
-            return fail(429, arrtool.redact(e), f"<a class='btn nav' href='{_e(again)}'>Try again</a> ")
+            # R15-5: another lookup held the one slot past the wait: why, and the same address again. 1.3.0 (P3-2): by
+            # itself too, as the Working… page does (a plain reload, so without the script; Stop auto-refresh ends it)
+            return fail(429, arrtool.redact(e), f"<a class='btn nav' href='{_e(again)}'>Try again</a> ",
+                        again_in=0 if q.get("norefresh") == "1" else TITLE_BUSY_AGAIN)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             if why and not isinstance(e, BlockingIOError):         # the page without Why not, and why it failed
                 try:
@@ -2745,6 +2756,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(429, "too many login attempts at once; wait a few seconds\n",
                                   extra={"Retry-After": "5"})
             if not ok:
+                svc.note_wrong_login(self._peer())
                 return self._login_page(
                     ("That isn't the token. " if svc.token else "That password isn't right. ") +
                     "Check Caps Lock and try again; if it's lost, the steps are below.", nxt=nxt, lost_open=True)

@@ -740,6 +740,27 @@ def release_like(text):
     return bool(RELEASE_WORD_RX.search(t) or RELEASE_GROUP_END_RX.search(t))
 
 
+# a title's page in Radarr or Sonarr, on TMDb or TVDb, pasted: its kind and its last part (M1-5)
+FIND_ADDRESS_RX = re.compile(r"(?i)^(?:https?://)?[^\s/?#]+(?:/[^\s/?#]+)*?/(movies?|series|tv)/([^\s/?#]+)/?(?:[?#]\S*)?\Z")
+
+
+def find_typed(svc, text):
+    """1.3.0 (M1-5): what to look for when a title's address is pasted in Find: its last part as words ("heat-1995"), or
+    the movie the audit knows by the number in it (Radarr's and TMDb's addresses). Anything else: the text as typed"""
+    m = FIND_ADDRESS_RX.match(text)
+    if not m:
+        return text
+    last = urllib.parse.unquote(m[2])
+    num = re.match(r"([1-9]\d{0,8})(?:-(.+))?\Z", last)
+    if num and m[1].lower().startswith("movie"):
+        for t in svc.find_index():
+            if t.get("app") == "radarr" and str(t.get("tmdbId")) == num[1]:
+                return str(t.get("title") or "")
+    if num and num[2] and m[1].lower() != "series":        # "603-the-matrix"; Sonarr's own "24-legacy" is a name
+        last = num[2]
+    return " ".join(re.sub(r"[-_+]+", " ", last).split()) or text
+
+
 def find_release_href(svc, text):
     """Explain for a release name pasted in Find: in the libraries of its own app only (a movie in Radarr's) when the
     config has both kinds and the name is clearly one (release_app None: every library)"""
@@ -757,7 +778,7 @@ FIND_API_MIN = 2
 def find_api(svc, q):
     """the jump-to box's answer for what is typed: {"q", "release": the Explain link when it is a release name (as
     /find sends it there), "titles": [{"title", "year", "lib", "href"}] (the first FIND_API_MAX), "total"}"""
-    text = str(q or "").strip()[:FIND_Q_MAX]
+    text = find_typed(svc, str(q or "").strip()[:FIND_Q_MAX])
     out = {"q": text[:100], "release": None, "titles": [], "total": 0}
     if release_like(text):
         out["release"] = find_release_href(svc, text)
@@ -783,7 +804,7 @@ def render_find_others(rows, libs=None):
     trs = [f"<tr><td>{title_link(t['title'], t['lib'], t.get('item'), libs)}</td><td>{_e(t['lib'] or '-')}</td>"
            f"<td class=mut>{_e(', '.join(t['where']))}</td></tr>" for t in rows]
     return (f"<section><h2>Titles not in the audit <span class=mut>({len(rows)})</span></h2><p class=mut>Titles the queue, "
-            "upgrades, To fix or Wanted name that the last audit's list doesn't hold (no file yet, or added "
+            "upgrades, To fix, Storage or Wanted name that the last audit's list doesn't hold (no file yet, or added "
             "since).</p><table><tr><th>title</th><th>library</th><th>seen on</th></tr>" + "".join(trs) +
             "</table></section>")
 
@@ -811,12 +832,19 @@ def find_page_match(q):
     return None
 
 
-def render_find_titles(q, hits, total, audit_at=None, others=False):
+FIND_READ_AGAIN = 60                # seconds before Find reads an audit list again that couldn't be read
+
+
+def render_find_titles(q, hits, total, audit_at=None, others=False, unread=False):
     """Find: every title in the libraries the audit read whose name matches"""
     if isinstance(audit_at, datetime.datetime):
         audit_at = audit_at.isoformat(timespec="seconds")
     if not hits:
         when = f" ({when_text(audit_at)})" if audit_at else ""
+        if unread:
+            return ("<section><h2>Titles <span class=mut>(not read)</span></h2><p class=warn>The last audit's list "
+                    "couldn't be read just now, so Find can't say whether a title is in it. Try again in a minute. If it "
+                    "stays, run the audit from <a href='/system/tasks#job-audit'>Tasks</a>.</p></section>")
         if not audit_at:
             return ("<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
                     "Find has no list of every title. "
@@ -4285,6 +4313,9 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
                    + (": its line says why" if lines else "") + ".</p><p class=mut>"
                    + update_when_words(total, len(au.get("due") or [])) + " Or now"
                    + (", one after another" if total > 1 else "") + f":</p>{lines}<div class=btnrow>{btn}</div>")
+    acts = acts_differently_html(au.get("version")) if updated else ""
+    if acts:                                    # 1.3.0 (U3-6): in the closed line as it is, in the amber card folded
+        out.append(acts if closed else f"<details class=hmore><summary>What acts differently</summary>{acts}</details>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         # review 6 (F2 2): never a to-do. These run on their own schedule, the button leaves them out

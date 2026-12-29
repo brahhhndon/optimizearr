@@ -270,7 +270,7 @@ A few things work the same on every page:
   open the same tab, Settings → Libraries (Keys is empty on an Unraid connection, where the keys are found on their
   own), and so does a bare `/settings` link (Help, an old bookmark; a refusal about a key still opens Keys, at its
   row). The header names any job running now.
-- **Find a title** (the header search, `/find`) searches every title the audit read, plus the matching rows on To
+- **Find a title** (the header search, `/find`; a title's pasted Radarr, Sonarr, TMDb or TVDb address works too) searches every title the audit read, plus the matching rows on To
   fix, Queue, Upgrades, Mis-scored files and Wanted. Each word you type must start a word of the title: "the" finds
   *The Thing* but not *Brotherhood*; accents and punctuation don't count ("butthead" finds *Butt-Head*, "amelie"
   finds *Amélie*). A To fix row found by its details says what matched (*matched “PixelForge” in its details*). It
@@ -327,7 +327,7 @@ A few things work the same on every page:
   *All good* isn't said (1.2.10) while jobs missed their runs, or while the upgrade search is on, something has
   held it for over 24 hours and there was no search in that time. The verdict is then an amber *Nothing is broken, but 5 jobs missed their runs*,
   with a link to those. A job counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
-  on or moved counts from that moment, and one that never ran, or is on a cron line, doesn't. Tasks'
+  on or moved counts from that moment, and one that never ran doesn't. Tasks'
   *Overdue* also lists the ones past twice their schedule for less than 48 hours. It sends no alert.
 - On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
@@ -374,6 +374,8 @@ A few things work the same on every page:
   Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
+- **What acts differently** (1.3.0): the notice after an update has up to three lines on what the new version does
+  otherwise by itself, each with a link. System → Tasks and logs → About keeps them.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
   formats reach your arrs*, with a link to Changes to apply. With nothing to press
   (checks that run again, or a plan that comes by itself) it is one closed line instead: *Updated to 1.0.7 · 3 checks run
@@ -1169,8 +1171,8 @@ backups, where Optimizearr's own settings are kept.
   shows free space, the cache pool by name (Apps links to it). The guide:
   [storage.md](storage.md).
 - **Trends:** x265 share with the codec mix, mis-scored files, cutoff-unmet titles with a burn-down ("412 → 371 in
-  14 days, about 19 weeks at this pace"), free space per library over 7/30/90 days with a disk forecast, and an
-  upgrade search section (searches per library, titles left, and the days a safety check held it). **Weekly report**
+  14 days, about 19 weeks at this pace"), free space per library over up to 90 days with a disk forecast, and a
+  link to the upgrade search's own numbers on Upgrade search. **Weekly report**
   is the week on one page (x265 share against 4 weeks ago, the backlog against the end of last week, what needs you, what the jobs
   did), with ‹ the week before / the week after › links; it is also pushed on Sundays. The guide: [trends.md](trends.md).
 
@@ -1626,7 +1628,8 @@ button at all.
   and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
-  (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
+  (20:00–08:00, with job runs and imports, which All entries holds too). A run that failed at another hour is in All
+  entries, with its reason, for as long as Tasks shows its dot (1.3.0). It keeps its own record of the last two
   nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time.
   Above its list four lines say what the night brought: the files that came in (upgraded, imported, downgraded), what the
   upgrade search looked for and grabbed, the jobs that failed, need a setting or found something, and the buttons and
@@ -1736,7 +1739,7 @@ The jobs in detail:
   storage-audit, watch-audit, torrent-audit, lidarr-report, load-report, blocklist-report and
   removal-regret run once when the container starts again if their time passed while it was down.
   - The weekly ones start a minute apart. storage-audit and torrent-audit walk your folders, so sleeping disks may wake.
-  - A job on a cron line waits for its next time, and so do a backup, detect-deletions and profile-templates.
+  - A backup, detect-deletions and profile-templates wait for their next time. A check on a cron line is caught up too (1.3.0).
   - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
     the start, whichever it is. It counts as no failure and sends no alert.
   - Writers never catch up on their own: one the stop cut short waits for its next time.

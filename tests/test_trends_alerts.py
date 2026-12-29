@@ -395,9 +395,30 @@ class Weekly(C.ServiceBase):
         svc.notifier = lambda t, m, level=None, key=None: got.append((t, m, level))
         svc.cfg["notify"] = {"base_url": "http://tower:8484/"}
         svc.weekly_report(now)
-        self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.html")))
+        self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.json")))
         self.assertEqual(got[0][2], "low")
-        self.assertIn("http://tower:8484/report/weekly", got[0][1])
+        self.assertIn(f"http://tower:8484/report/weekly?week={w['week']}", got[0][1])
+        self.kept(svc, w)
+
+    def kept(self, svc, w):
+        """F1-6: once the week is past, its page still says what needed the owner and what the jobs did, as it was then"""
+        os.remove(os.path.join(self.state, "queue-clean.json"))
+        self.clock.advance(days=7)
+        past = svc.weekly_past(1)
+        self.assertEqual((past["week"], past["needs_you"], past["robots"]), (w["week"], w["needs_you"], w["robots"]))
+        html = S.render_weekly(past, 1)
+        self.assertIn("<h2>Needed you</h2><ul>", html)
+        self.assertIn("<li>Downloads that need you: 2</li>", html)            # no link: it leads to today's list
+        self.assertIn("The rest is what this week&#x27;s report said".replace("&#x27;", "'"), html)
+        self.assertNotIn("Downloads that need you", S.render_weekly(svc.weekly_data()))
+        path = os.path.join(self.state, "reports", f"{w['week']}.json")
+        for bad in ("", "[" * 100000, "[]", '{"week": "2026-W01"}', json.dumps(dict(w, needs_you="x")), json.dumps(dict(w, at=5))):
+            with open(path, "w") as fh:
+                fh.write(bad)
+            self.assertIn("are kept for the current week", S.render_weekly(svc.weekly_past(1), 1), bad[:40])
+        with open(path, "w") as fh:
+            json.dump(dict(w, needs_you=["<b>x", 5], to_fix={"a": "b"}, needs_split=[], upgrades=3, saved_7d="x"), fh)
+        self.assertIn("&lt;b&gt;x", S.render_weekly(svc.weekly_past(1), 1))
 
     def write(self, now, rows):
         """rows: (library, days ago, x265 files, x264 files, free bytes)"""
@@ -407,6 +428,34 @@ class Weekly(C.ServiceBase):
             at = now - datetime.timedelta(days=back)
             with open(os.path.join(d, f"{at:%Y-%m}.jsonl"), "a") as fh:
                 fh.write(json.dumps(hist_line(n, at.isoformat(timespec="seconds"), x265, x264, 4, 1, free)) + "\n")
+
+    def test_a_report_sent_on_monday_is_about_the_week_that_ended(self):
+        """1.3.0 (C12-2): it compared one night with the week just ended, under the new week's name"""
+        self.clock.t = datetime.datetime(2026, 12, 7, 8, 30)                        # a Monday
+        svc = self.service(jobs={})
+        d = os.path.join(self.state, "history")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "2026-12.jsonl"), "w") as fh:
+            for day, cut in ((29, 590), (6, 520), (7, 510)):
+                at = f"2026-{'11' if day == 29 else '12'}-{day:02d}T05:00:00"
+                fh.write(json.dumps(hist_line("radarr", at, 50, 50, 0, cut, 5e12)) + "\n")
+        got = []
+        svc.notifier = lambda t, m, level=None, key=None: got.append(m)
+        for due, now, week, cuts in (("Mon 08:30", (7, 8, 30), "2026-W49", (520, 590)), ("Sun 09:00", (7, 8, 30), "2026-W49", (520, 590)),
+                                     ("Sun 09:00", (6, 9, 0), "2026-W49", (520, 590)), ("Thu 09:00", (10, 9, 0), "2026-W50", (510, 520))):
+            with self.subTest(due=due, now=now):
+                self.clock.t = datetime.datetime(2026, 12, *now)
+                svc.cfg["notify"] = {"base_url": "http://tower:8484", "weekly_at": due}
+                svc.last_weekly = "2026-11-30T09:00:00"
+                svc._maybe_weekly(self.clock.t)
+                with open(os.path.join(self.state, "reports", f"{week}.json")) as fh:
+                    v = json.load(fh)["libraries"]["radarr"]
+                os.remove(fh.name)
+                self.assertEqual((v["cutoff_now"], v["cutoff_7d"]), cuts)
+                self.assertIn(f"/report/weekly?week={week}", got[-1])
+        now = datetime.datetime(2026, 12, 7, 8, 30)
+        self.assertEqual([S.weeks_since(w, now) for w in ("2026-W49", "2026-W50", "2026-W51", "2026-W48", "2025-W01", "2026-W99", "x", None)],
+                         [1, 0, 0, 2, 0, 0, 0, 0])
 
     def test_a_library_added_since_is_no_drop(self):
         svc = self.service(jobs={})
@@ -441,7 +490,7 @@ class Weekly(C.ServiceBase):
     def test_schedule_fires_once_a_week(self):
         svc = self.service(jobs={})
         calls = []
-        svc.weekly_report = lambda now: calls.append(now)
+        svc.weekly_report = lambda now, due: calls.append(now)
         sun = datetime.datetime(2026, 12, 6, 8, 0)               # a Sunday
         svc.last_weekly = None
         svc._maybe_weekly(sun)                                     # fresh install: no report at once

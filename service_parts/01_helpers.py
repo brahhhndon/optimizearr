@@ -896,7 +896,7 @@ REPORTS["load"] = "load-report.json"
 REPORTS["regret"] = "removal-regret.json"
 LOG_MAX = 5 * 1024 * 1024
 LOG_KEEP = 3
-ALERT_EVERY = 86400
+ALERT_EVERY = 20 * 3600               # once a day, with room: a daily check that ends a little earlier than the day before is a new day
 APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 # the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
@@ -1452,21 +1452,53 @@ def cron_words(line):
     return f"cron {re.sub(chr(92) + 's+', ' ', str(line).strip())}"
 
 
+def clocks_changed_back(prev, now):
+    """did local time go back from prev to now only because the clocks changed for winter? now is then the second time
+    this hour comes (fold, which the system's clock sets), and the step is no bigger than the change itself"""
+    if not now.fold or prev.fold:
+        return False
+    first, second = now.replace(fold=0).astimezone().utcoffset(), now.astimezone().utcoffset()
+    return prev - now <= first - second
+
+
+def job_by_the_clock(spec):
+    """does the job run at a time of day ("at", or a cron line that names hours), not every so many minutes or hours?"""
+    f = arrtool.cron_fields(str(spec.get("cron")).strip()) if spec.get("cron") else None
+    return len(f[1]) < 24 if f else "at" in spec
+
+
+WEEKLY_ABOUT = datetime.timedelta(days=3)       # the weekly report is about the week this long before it is due
+
+
+CRON_BACK_DAYS = 32                 # how far back a cron line's last due time is looked for: a monthly one is found
+
+
+def cron_missed_before(line, now):
+    """1.3.0 (C12-3): the due time before a cron line's last one, or None: a job whose last run is older missed a whole
+    run, which is what "older than twice its schedule" says of the others (job_overdue)"""
+    f = arrtool.cron_fields(str(line or "").strip())
+    last = arrtool.cron_prev(f, now, CRON_BACK_DAYS) if f else None
+    return arrtool.cron_prev(f, last - datetime.timedelta(minutes=1), CRON_BACK_DAYS) if last else None
+
+
 def next_run(spec, now, last=None, catch_up=False, first=None):
     """when a job runs next (naive local datetimes, TZ applies), or None if it is off.
     "at": "HH:MM" -> the next time the clock shows HH:MM after now. With catch_up (the service starting, for the
     read-only jobs in CATCH_UP_JOBS): now, once, when the last run is older than the latest time it was due (the
     container was down then, as for a nightly backup or an update). A job that never ran counts from first, this
-    install's first start, so one missed every week since then runs too. "every_hours": N -> N hours after the last run,
+    install's first start, so one missed every week since then runs too; a "cron" line's too (1.3.0). "every_hours": N -> N hours after the last run,
     or now if it never ran (or is overdue). A last run stamped in the future (the clock was wrong, then corrected)
     counts as now, so the job waits N hours, not until that date."""
     if not spec or spec.get("enabled") is False:
         return None
     if spec.get("cron"):
         try:
-            return cron_next(spec["cron"], now)
+            cand = cron_next(spec["cron"], now)
         except ValueError:
             return None
+        last = first if last is None else last
+        prev = arrtool.cron_prev(arrtool.cron_fields(spec["cron"].strip()), now, CRON_BACK_DAYS) if catch_up and last is not None else None
+        return now if prev is not None and last < prev else cand
     if "at" in spec:
         h, m = (int(x) for x in str(spec["at"]).split(":"))
         cand = now.replace(hour=h, minute=m, second=0, microsecond=0)
@@ -1689,6 +1721,7 @@ DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
 # 1.2.7 (M5-1): the low notice in its place while regular clean-ups keep a disk steady (disk_steady). The same rule for ":"
 DISK_STEADY_ALERT = "disk running out: steady"
 DISK_STEADY_DAYS = 30               # said again for a library after this long
+DISK_CLEAR = 1.25                   # an open forecast alert ends at this many times notify.disk_days, not at the limit itself
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
@@ -3735,6 +3768,14 @@ def end_child(p, wait):
             continue
 
 
+PROC_READ_END = 60                  # seconds an ended child's output may still be read before its exit counts anyway
+
+
+def proc_ended(p):
+    """a Proc's exit code without waiting for it (Proc.ended), or None while it runs"""
+    return p.ended() if hasattr(p, "ended") else p.poll()
+
+
 class Proc:
     """a running arrtool subprocess whose output goes to a RotatingLog (and to on_line)"""
 
@@ -3801,6 +3842,15 @@ class Proc:
         if rc is not None:
             self.t.join(5)
         return rc
+
+    def ended(self):
+        """1.3.0 (C10-3): poll() for a caller that holds a lock: never waits. The exit counts once the reader has the
+        last lines (it may need that lock for them), or PROC_READ_END seconds later if something keeps the pipe open"""
+        rc = self.p.poll()
+        if rc is None or not self.t.is_alive():
+            return rc
+        self.exit_at = getattr(self, "exit_at", None) or time.monotonic()
+        return rc if time.monotonic() - self.exit_at > PROC_READ_END else None
 
 
 # how often Runner.run asks should_abort while an arrtool run is going (the wait itself ends when the child exits)
@@ -4148,10 +4198,15 @@ def safe_mode_html():
                  "and leaves safe mode. Restarting the container does the same.</p>")
     words = safe_mode_why_words(why)
     exact = f"{info.get('path')}: {why}" if info.get("path") else why
+    easy = ("Easiest fix: <a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last "
+            "working settings back.")
+    if info.get("backups") is False:
+        # 1.3.0 (S9-4): a first start cut off halfway: there is nothing to roll back to
+        easy = ("There is no backup of the settings to go back to. Is this a new install? Then delete the file and restart "
+                "the container: the setup starts again. If you have set it up before, fix the file by hand instead: "
+                "deleting it loses what you set.")
     return (f"<section class=bad id=safe-mode role=alert><h2>Safe mode: the settings file can't be read</h2>"
-            "<p><span class=errp>Everything is paused, and nothing is lost. Easiest fix: "
-            "<a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last working "
-            f"settings back.</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
+            f"<p><span class=errp>Everything is paused, and nothing is lost. {easy}</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
             "<p class=mut>Until it loads, nothing runs: every scheduled job, the upgrade search, webhooks, Run now and "
             "every button that changes something are off, and nothing is changed in Radarr or Sonarr. The Cloudflare cache is not "
             "started. Pages show a stand-in config with no libraries.</p></section>")
@@ -4631,7 +4686,11 @@ PAGE_BUILD_WAIT = 10              # seconds a request waits for another one that
 PAGE_CACHE_MAX_AGE = 30           # seconds a cached value is trusted at most, even when nothing it reads changed
 PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value reads (the poster cache changes often)
 # limits and names the service's own jobs and lookups use (kept in this part, so no part needs a later one for them)
-WEBHOOK_RATE = (30, 60)              # at most 30 calls per source per 60 s; more get 429 and queue nothing
+WEBHOOK_RATE = (200, 60)             # at most 200 calls per source per 60 s (a season's import is one an episode, often two);
+                                     # more get 429 and queue nothing. However many come, WEBHOOK_JOB_EVERY holds the jobs
+WEEKLY_KEPT_MAX = 2_000_000           # bytes read of a kept week's file (state/reports/<week>.json)
+TITLE_BUSY_AGAIN = 5                 # seconds until a title page refused by another lookup tries again by itself
+LOGIN_WRONG_MAX = 50                 # addresses the service log names for wrong passwords; more are "other addresses"
 WEBHOOK_SETTLE = 30                  # seconds a queued job waits, so a burst of events queues it once
 WEBHOOK_JOB_EVERY = 300              # at least this long between two webhook runs of one job
 RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)

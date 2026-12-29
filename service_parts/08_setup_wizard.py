@@ -4031,6 +4031,24 @@ def state_health_html(h):
     return f" <span class=sfh>· {_e(free_w)} · {can}</span>"
 
 
+# 1.3.0 (U3-6): what acts differently since a version, for someone who changed nothing: at most ACTS_MAX lines, each
+# (what, the page that shows it, its name). Set with the version that ships it; the changelog has everything else
+ACTS_MAX = 3
+ACTS_DIFFERENTLY = {
+    "1.3.0": (("News that comes back daily is a push every day, no longer in the digest on some days.",
+               "/settings?tab=notifications", "Notifications"),
+              ("Monday's weekly report is about the week that ended, not the new one.", "/report/weekly?weeks_ago=1", "Last week"),
+              ("All entries on Activity also lists the runs that failed by day, with the reason.", "/activity", "Activity")),
+}
+
+
+def acts_differently_html(version):
+    """the lines for this version as a list, or """""
+    rows = ACTS_DIFFERENTLY.get(str(version), ())[:ACTS_MAX]
+    return ("<p>Acts differently now:</p><ul>" + "".join(
+        f"<li>{_e(what)} <a class=nw href='{_e(href)}'>{_e(name)} →</a></li>" for what, href, name in rows) + "</ul>") if rows else ""
+
+
 def render_about(st, info):
     """System → About. Review 5 (A7): this page loads no script on purpose. It holds the support bundle's form
     (BUNDLE_POST), and the owner's decision 6 (1.1.0) keeps script off any page with it (NO_SCRIPT_RX). So its search
@@ -4069,6 +4087,7 @@ def render_about(st, info):
             ("Python", info.get("python")),
             ("Server time", f"{about_time(st.get('now'))} {zone_name()}".strip()
              + (" (no zone set, or TZ is not a zone name)" if zone_is_utc() else "")))
+    acts = acts_differently_html(v.get("tool"))
     get_help = ("<section id=help><h2>Get help</h2><p>Found a bug or have a question? " + ext_link(ISSUES_URL, "Open an issue on GitHub") +
                 ". The <a href='#support'>Support "
                 "bundle</a> below builds a redacted .zip to attach. Read it before you share it.</p>"
@@ -4082,7 +4101,9 @@ def render_about(st, info):
                 "".join(f"<tr><th>{_e(k)}</th><td>{x if isinstance(x, Html) else _e(x)}</td></tr>" for k, x in rows) +
                 upd + "</table>" + zone_note() + "<details class=hmore><summary>Checksums (for a bug report)</summary><ul class=cksum>"
                 f"<li>Optimizearr: {_e(v.get('tool_sha'))}</li><li>Release-group data: {_e(v.get('data_sha'))}</li>"
-                f"<li>Config: {_e(v.get('config_sha'))}</li></ul></details></section>" + get_help
+                f"<li>Config: {_e(v.get('config_sha'))}</li></ul></details>"
+                + (f"<details class=hmore><summary>New in {_e(v.get('tool'))}</summary>{acts}</details>" if acts else "")
+                + "</section>" + get_help
                 + support_bundle_html(info.get("bundle")) + support,
                 h1="About and support", doc_title="About and support")
 

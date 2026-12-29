@@ -390,6 +390,7 @@ class AuditFixes(CacheBase):
         _testenv.serve(srv)
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
+        self.cache_srv = srv
         return srv.server_address[1]
 
     def raw(self, port, data):
@@ -492,6 +493,52 @@ class AuditFixes(CacheBase):
         head = b"POST /v1 HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: "
         for length, code in ((b"-1", b" 400 "), (b"abc", b" 400 "), (b"999999999", b" 413 ")):
             self.assertIn(code, self.raw(port, head + length + b"\r\n\r\n").split(b"\r\n")[0])
+
+    def test_connections_are_capped_and_a_solve_is_not(self):
+        """S8-1: idle connections on this port used every open file and thread the page needs"""
+        with mock.patch.object(CF, "PER_ADDRESS", 3), mock.patch.object(CF, "HEADER_DEADLINE", 30):
+            port = self.served()
+
+            def comes(n):
+                end = time.time() + 5
+                while sum(self.cache_srv.open_by.values()) != n and time.time() < end:
+                    time.sleep(0.02)
+                self.assertEqual(sum(self.cache_srv.open_by.values()), n)
+            idle = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(3)]
+            try:
+                comes(3)
+                self.assertIn(b" 503 ", self.raw(port, b""))
+            finally:
+                for s in idle:
+                    s.close()
+            comes(0)                                     # each place comes back
+            self.assertIn(b" 200 ", self.raw(port, b"GET /health HTTP/1.0\r\n\r\n"))
+        self.assertGreaterEqual(CF.PER_ADDRESS, 100)                  # Prowlarr: one address, every indexer at once
+        self.assertLess(CF.MAX_CONNECTIONS, 512)
+        body = CF._BUSY_REPLY.partition(b"\r\n\r\n")[2]
+        self.assertIn(b"Content-Length: %d\r\n" % len(body), CF._BUSY_REPLY)
+
+    def test_a_dripped_request_is_cut_off_and_a_long_solve_is_not(self):
+        def drip(port, head, part):
+            t0 = time.time()
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+                s.sendall(head)
+                try:
+                    while time.time() - t0 < 4:
+                        s.sendall(part)
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+            return time.time() - t0
+        with mock.patch.object(CF, "HEADER_DEADLINE", 0.4), mock.patch.object(CF, "BODY_DEADLINE", 0.4):
+            port = self.served()
+            self.assertLess(drip(port, b"GET /health HTTP/1.0\r\n", b"X: y\r\n"), 2)
+            self.assertLess(drip(port, b"POST /v1 HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                                       b"Content-Length: 9000\r\n\r\n", b" "), 2)
+            with mock.patch.object(CF.Service, "handle_v1", lambda s, b: (time.sleep(1), (200, {"status": "ok"}))[1]):
+                got = self.raw(port, b"POST /v1 HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                                     b"Content-Length: 2\r\n\r\n{}")
+            self.assertIn(b" 200 ", got.split(b"\r\n")[0])
 
     def test_idle_client_is_disconnected(self):
         old = CF.CLIENT_TIMEOUT

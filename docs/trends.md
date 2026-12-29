@@ -55,8 +55,9 @@ them for every library; it opens on the x265 share:
     kind of search is off, or it isn't in the search's list yet. *Left alone* then also has what you skipped or picked by hand.
   - A file that Radarr or Sonarr want in a better quality isn't done, whatever it scores. An audit from before 1.2.11 doesn't know
     these; the page says so.
-- **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
-- **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.
+- **Free space,** over up to 90 days, with the [disk forecast](#disk-forecast).
+
+The upgrade search's searches and grabs per library are on its own page, **Upgrade search**; Trends links to it.
 
 With the page script on, the chart adds more:
 
@@ -108,7 +109,8 @@ disk, so its size isn't known: then the line is 10 GB, or 5% of the most free sp
 days is pushed only with under 7 days left, or clearly worse than its last push said: a quarter of the time less, or
 days left after only "nearly full" or the other way round. Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
 The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
-because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
+because a reading is missing. One about days left ends only when they are clearly over the limit (a quarter more:
+17.5 days for 14), so a forecast that swings around the limit doesn't alert and end again and again. Until then every page says "nearly full" too, with the time left when that is two weeks
 or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
 **Clean-ups that keep a disk steady.** The forecast starts again after each clean-up, so it sees what is used and not what
 comes back. When the last 30 days show at least two clean-ups, and the free space before each one is no lower than
@@ -148,8 +150,8 @@ Recycle Bin and stops seeding, and new downloads fill the disk too.
 ## Weekly report
 
 **Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago (one
-number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades the
-upgrade report counted (its own window, 30 days by default, and said so), what needs you on To fix (and how much is
+number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades of
+the last 7 days (with the upgrade report's own window, 30 days by default, in small print), what needs you on To fix (and how much is
 new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved by replacements in 7 days (the
 upgrades and the other replacements apart, with the change in free space and the Recycle Bins),
 the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported (one
@@ -161,14 +163,17 @@ history yet", "not filling up" or "no free-space reading" (no root folder report
 The week runs Monday to Sunday in the container's time zone (with no `TZ` set that is UTC, and the page says so).
 
 The tabs at the top go to the week before and the week after, back to the first week with audit history and no
-further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
+further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), and what
+needed you and what the jobs did as that week's report said it (weeks reported since 1.3.0), Read
 only libraries left out as this week (a week where the audit saw only Read only libraries says so instead), or "No
-audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`.
+audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`,
+as a small JSON file since 1.3.0 (a web page before, which nothing opened).
 
 A library that wasn't read in the shown week says when it was last read. It has no "vs last week" and is left out of the
 totals, the x265 share and the push's headline, which says how many weren't read lately (1.2.7).
 
-It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
+It is also pushed at `notify.weekly_at` (`"Sun 09:00"`; one sent from Monday to Wednesday is about the week before,
+which its link opens): the headline and what needs you, with a link when
 `notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.
 
 ## Indexers

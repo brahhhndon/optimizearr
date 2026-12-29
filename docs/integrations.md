@@ -299,7 +299,7 @@ names get a 421.
 |---|---|
 | `/healthz` | 200 while the scheduler is alive and the config reads; 503 with the reason otherwise (safe mode included: [diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)) |
 | `/healthz?live=1` | liveness only: 200 while the scheduler ticks, even if a config edit can't be read (the reason is in the body); Kubernetes' liveness probe uses it, so a bad edit doesn't restart the pod |
-| `/api/summary` | flat JSON: `ok`, `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems` (ids) and `open_problems_text` (the same in words), `to_fix`, `to_fix_old`, `to_fix_by_area`, `failing_jobs` and `failing_jobs_text`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
+| `/api/summary` | flat JSON: `ok`, `say` (the numbers in a sentence), `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems` (ids) and `open_problems_text` (the same in words), `to_fix`, `to_fix_old`, `to_fix_by_area`, `failing_jobs` and `failing_jobs_text`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
 | `/metrics` | Prometheus text format, `optimizearr_` prefix |
 | `/api/metrics` | the audit history as JSON lines (one line per library per audit) |
 | `/api/status` | everything the status page shows |
@@ -384,6 +384,8 @@ Metrics:
 - per job (the label is `job`; Prometheus stores it as `exported_job`, because the scrape job's own `job` label wins):
   `job_last_rc`, `job_fails` (1 when its last run failed, as the page counts it), `job_last_run_timestamp_seconds`;
 - `optimizearr_info{version}`: always 1, the version in its label.
+- A number whose check has never run has no line (since 1.3.0; it was 0 before). `optimizearr_job_last_run_timestamp_seconds{job}`
+  says how old a number is.
 
 Labels never carry titles or group names.
 
@@ -499,7 +501,7 @@ What each event queues (after 30 s, so a burst queues each job once; Plex jobs w
 ‡ It only reads, but only once its schedule is on (`service.jobs.integrity-scan.enabled`); it waits 2 minutes so the
 import has finished moving the file.
 
-Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 30 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
+Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 200 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
 
 ## Downloads: CSV and JSON
 

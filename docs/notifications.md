@@ -216,7 +216,8 @@ Pushover: the user key); 429, rate-limited for a while; 5xx, an error on the ser
 
 Each row has **Mute…** for its alert key: 1 day, 7 days, 30 days or until unmuted, after a confirm page. A muted key's
 pushes (its reminders and its "fixed" push included) are written to the log as `muted` and not sent; other keys are
-not affected, and the status page still shows the problem. Mutes are kept in `state/notify-mutes.json`; **Unmute…**
+not affected, and the status page still shows the problem. Mutes are kept in `state/notify-mutes.json` (a damaged one is kept
+beside it as `.bad-<time>` and said on Status, and the alerts muted in it are sent again); **Unmute…**
 under Muted alerts ends one. The config check failing (`verify failed`), the queue-cleaning safety stop, config
 unreadable and state not writable always push and can't be muted.
 

@@ -107,6 +107,39 @@ class EveryPage(Base):
         self.assertNotEqual(self.req("POST", "/jobs/run", self.origin | ck, {"job": "audit"})[0], 401)
 
 
+class WrongPasswords(Base):
+    def lines(self):
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
+            return [x.split(" ", 2)[2].strip() for x in fh if "wrong password" in x]
+
+    def test_the_log_counts_them_by_address_once_an_hour(self):
+        """S6-4: and never holds what was typed"""
+        self.start()
+        self.set_password()
+        for i in range(5):
+            self.assertEqual(self.req("POST", "/login", self.html(), {"token": f"guess-number-{i}"})[0], 401)
+        self.assertEqual(self.lines(), ["1 wrong password from 127.0.0.1"])
+        self.svc._wrong_logins_tick(self.clock())
+        self.clock.advance(hours=1)
+        self.svc._wrong_logins_tick(self.clock())
+        self.assertEqual(self.lines()[1:], ["4 wrong passwords from 127.0.0.1"])
+        self.clock.advance(hours=1)
+        self.svc._wrong_logins_tick(self.clock())
+        self.assertEqual((len(self.lines()), self.svc.login_wrong), (2, {}))
+        self.assertEqual(self.req("POST", "/login", self.html(), {"token": PW})[0], 303)
+        self.assertEqual(len(self.lines()), 2)
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
+            self.assertNotIn("guess-number", fh.read())
+
+    def test_a_crowd_of_addresses_is_one_line(self):
+        self.start()
+        for i in range(S.LOGIN_WRONG_MAX + 20):
+            self.svc.note_wrong_login(f"10.0.0.{i}")
+        self.svc.note_wrong_login("not an address\nforged line")
+        self.assertEqual(len(self.svc.login_wrong), S.LOGIN_WRONG_MAX + 1)
+        self.assertNotIn("forged", "".join(self.lines()))
+
+
 class SourceGate(Base):
     def test_a_flood_from_one_source_never_blocks_another(self):
         self.start()
