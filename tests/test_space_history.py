@@ -377,6 +377,20 @@ class Scorecard(unittest.TestCase):
                          {"knaben": (40, 40, 75), "eztv": (0, 0, 58)})              # was 80 removed, 0 pending, 60 %
         self.assertEqual(T.suggest_priorities(t), {"knaben": 10, "eztv": 40})       # was none: 60 % and 58 % are alike
 
+    def test_a_removal_that_is_not_the_indexers_fault_leaves_its_share(self):
+        """1.3.0 (F15-2): 30 grabs removed as unmonitored made 70 of 70 into 70 of 100, with priority 40 suggested"""
+        def rows(ix, ok, why):
+            return [{"instance": "r", "indexer": ix, "group": ix, "codec": "x265", "result": "imported"} for _ in range(ok)] + \
+                [{"instance": "r", "indexer": ix, "group": ix, "codec": "x265", "result": "removed", "removed": why} for _ in range(100 - ok)]
+        for why in ("unmonitored", "policy", "orphan", "missing_files"):
+            t = {x["indexer"]: x for x in T.scorecard_table(rows("Mine", 70, why) + rows("Other", 90, "fake"), "indexer")}
+            self.assertEqual((t["Mine"]["success"], t["Mine"]["resolved"], t["Other"]["success"]), (100, 70, 90), why)
+            self.assertEqual((t["Mine"]["removed"], t["Mine"]["removed_by"]), (30, {why: 30}))      # still shown
+            self.assertNotEqual(T.suggest_priorities(list(t.values())).get("Mine"), 40)
+        # a group is still judged by every finished grab: leaving some out may not make it a candidate
+        grp = [{"group": "Spam", "resolved": 4, "removed_by": {"fake": 4, "unmonitored": 5}, "instances": ["r"]}]
+        self.assertEqual(T.lq_candidates(self.model, grp), [])
+
     def test_priorities_and_lq_candidates(self):
         ix = [{"indexer": n, "resolved": res, "success": ok, "median_h": 1.0}
               for n, res, ok in (("A", 150, 85), ("B", 150, 60), ("C", 150, 30), ("D", 3, 99))]

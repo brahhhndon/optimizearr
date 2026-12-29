@@ -2445,15 +2445,22 @@ def score_grabs(model, app, inst, recs, removed):
     return out
 
 
+# 1.3.0: removals that say nothing about the indexer or the group: the owner's own rules, or files the download client
+# lost. They stay in the removed column and out of the share
+REMOVED_NOT_THEIRS = frozenset(("unmonitored", "policy", "orphan", "missing_files"))
+
+
 def scorecard_table(rows, key):
-    """per indexer or group: grabs, imported, failed, removed by category, success %, hours to import, x265 share"""
+    """per indexer or group: grabs, imported, failed, removed by category, success %, hours to import, x265 share.
+    resolved: the grabs the share counts (REMOVED_NOT_THEIRS left out)"""
     by = collections.defaultdict(list)
     for r in rows:
         by[r[key]].append(r)
     out = []
     for k, rs in by.items():
         c = collections.Counter(r["result"] for r in rs)
-        done = c["imported"] + c["failed"] + c["removed"]
+        done = c["imported"] + c["failed"] + sum(r["result"] == "removed" and r.get("removed") not in REMOVED_NOT_THEIRS
+                                                 for r in rs)
         hrs = [r["hours"] for r in rs if r.get("hours") is not None]
         out.append({key: k, "grabs": len(rs), "imported": c["imported"], "failed": c["failed"],
                     "removed": c["removed"], "pending": c["pending"],
@@ -2519,10 +2526,12 @@ def lq_candidates(model, grp_rows):
     for r in grp_rows:
         g = str(r["group"])
         bad = sum(v for k, v in r["removed_by"].items() if k in BAD_RELEASE)
+        # of every finished grab, also the removals the share leaves out: no group is a candidate for having fewer
+        done = r["resolved"] + sum(v for k, v in r["removed_by"].items() if k in REMOVED_NOT_THEIRS)
         if g == "?" or not_a_group(g) or g.lower() in lq or tier_rank_of_group(model, g) or bad < 3:
             continue
-        if bad / max(1, r["resolved"]) >= 0.5:
-            out.append(dict(r, bad=bad, why=f"{bad} of {r['resolved']} finished grabs removed as fake, malware or "
+        if bad / max(1, done) >= 0.5:
+            out.append(dict(r, bad=bad, why=f"{bad} of {done} finished grabs removed as fake, malware or "
                                             "unimportable"))
     return out
 

@@ -1564,7 +1564,8 @@ button at all.
   numbers come from and when: the health table is the Apps check's (failed queries as a count and a share, queries
   including RSS, the grabs Prowlarr counted and how many of them failed; its flags and backoffs are the page's only ones, a backoff on an indexer
   that is turned off gray), the Grab results by indexer table and the **All indexers** fold are the scorecard's (the
-  grabs the arrs recorded, which differ from Prowlarr's count). When the Apps check has no indexer rows (it couldn't
+  grabs the arrs recorded, which differ from Prowlarr's count). A removal that isn't the indexer's fault (unmonitored, your own
+  rules, a deleted title, files the client lost) shows in the removed column and doesn't lower the share. When the Apps check has no indexer rows (it couldn't
   read Prowlarr), the scorecard's copy keeps its own flags and backoffs, marked as of then. The suggested priority
   shows in a neutral color beside the current one (lower is tried first). Rows with no result yet sort last either
   way. In Release groups, a spelling the rank lists file under a group's alias is counted in that group's row (named

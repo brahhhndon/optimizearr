@@ -4013,7 +4013,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     grabs_p = (f"<p class=mut>From the last Indexers report, counted {_when(rep.get('at'))}: "
                f"{plural(rep.get('grabs'), 'grab')} Radarr and Sonarr recorded in the last "
                f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported. "
-               "Failed and removed ones count against it. Ones still downloading don't count yet. Prowlarr's own grab "
+               "Failed and removed ones count against it. A removal that isn't the indexer's fault doesn't: an unmonitored "
+               "title, your own rules, a deleted title, or files the download client lost. Ones still downloading don't count yet. Prowlarr's own grab "
                "count, in its indexer health table, also holds grabs Radarr and Sonarr didn't record, so the two differ.</p>")
     out = []
     ix = [r for r in rep["indexers"] if isinstance(r, dict)]
