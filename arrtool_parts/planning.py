@@ -2419,6 +2419,15 @@ def plan_instance(model, name, app, live, rollout_check=None):
                     row["x265"] = off
                     ops["notes"].append("!! " + x265_blocked_words(row, app))
         ops["foreign_scored"].append(row)
+        # 1.3.0 (S5-5): the record's number of a format of ours whose name is gone, with our conditions still in it
+        was = next((o for o, r in ((own["block"] or {}).get("formats") or {}).items() if by_name.get(n) and o not in by_name and o in R["cfs"]
+                    and isinstance(r, dict) and r.get("id") == by_name[n]["id"]
+                    and norm(dict(by_name[n], specifications=R["cfs"][o]["specifications"])) == norm(by_name[n])), None)
+        if was:
+            row["renamed_from"] = was
+            ops["notes"].append(f"!! You renamed ours: '{n}' was Optimizearr's '{was}'. This plan makes a new '{was}', and a file both match "
+                                f"gets the points twice. Give '{n}' its old name back in {APP_LABEL.get(app, app)} and plan again, or stop "
+                                "scoring it on Changes")
     # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
     if R["mode"] == "tiered":
         ops["own_room"] = own_format_room(model, name, ops["foreign_scored"])
