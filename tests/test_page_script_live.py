@@ -599,5 +599,45 @@ class Unsaved(Live):
         self.assertEqual(self.marks(), [])
 
 
+class OwnReload(Live):
+    """the page's own reload, once the pulse says something changed"""
+
+    def moved(self):
+        """the server's state moves, the page loads itself again; its new self has started"""
+        self.ev("window.oldPage = true")
+        PAGE.pulse = dict(PULSE, state="s1", gen="g1")
+        self.assertTrue(self.until("!window.oldPage && document.readyState === 'complete' && "
+                                   "document.documentElement.classList.contains('js')", 25))
+        time.sleep(0.2)
+
+    def test_the_keyboard_stands_where_it_stood(self):
+        rows = [fix_row("a1"), fix_row("a2", more="<a class=x href='/title?id=2'>why (3)</a>")]
+        self.open(body=BAR + section("one", rows, True))
+        self.ev("document.querySelector('#r-fix-a2 a.x').focus()")
+        self.key("Tab")
+        self.key("Tab", SHIFT)
+        self.assertEqual(self.ev("document.activeElement.className"), "x")
+        PAGE.body = PAGE.body.replace("why (3)", "why (4)")
+        self.moved()
+        self.assertEqual(self.ev("document.activeElement.textContent"), "why (4)")
+
+    def test_and_so_do_the_rows_keys(self):
+        self.open(body=BAR + section("one", [fix_row("a1"), fix_row("a2"), fix_row("a3")], True))
+        self.key("j")
+        self.key("j")
+        self.assertEqual(self.at(), "r-fix-a2")
+        self.moved()
+        self.assertEqual(self.at(), "r-fix-a2")
+        self.key("j")
+        self.assertEqual(self.at(), "r-fix-a3")
+
+    def test_a_row_that_went_leaves_the_focus_alone(self):
+        self.open(body=BAR + section("one", [fix_row("a1"), fix_row("a2")], True))
+        self.key("j")
+        PAGE.body = BAR + section("one", [fix_row("a2")], True)
+        self.moved()
+        self.assertEqual(self.at(), "BODY")
+
+
 if __name__ == "__main__":
     unittest.main()
