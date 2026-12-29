@@ -895,14 +895,24 @@ def ladder_ties_said(svc, before):
     return "".join("\nCareful: " + ladder_tie_words(t) for t in new[:3])
 
 
-def ladder_drop_words(x, files=None, of=None, cut=False, elsewhere=False):
+def ladder_stay_words(n, least=""):
+    """1.3.0 (F10-2): files a change takes under the config's line that the app replaces today already, as its own line is
+    higher until the next Apply: they were upgrade targets, and they stay so"""
+    one = n == 1
+    return (f"{least}{plural(n, 'file')} {'stays an upgrade target' if one else 'stay upgrade targets'}: the line in the app "
+            f"today is over {'it' if one else 'them'} already.")
+
+
+def ladder_drop_words(x, files=None, of=None, cut=False, elsewhere=False, stay=0):
     """one ladder_drops row in plain words. files: how many files on that rank fall under their line, when they are
     counted. of: every file on the rank (1.1.8: the others are in a copy with another line, or that never upgrades).
-    cut: the count stopped at LADDER_FILES_MAX files; elsewhere: another warning counts files of this rank that fall"""
+    cut: the count stopped at LADDER_FILES_MAX files; elsewhere: another warning counts files of this rank that fall;
+    stay: files that were upgrade targets already (ladder_stay_words)"""
     who = ", ".join(p if p.startswith("every profile") else f"“{p}”" for p in x["profiles"][:3]) + (f" and {len(x['profiles']) - 3} more"
                                                             if len(x["profiles"]) > 3 else "")
     has = isinstance(files, int) and not isinstance(files, bool)
-    what = ("Its files that fall under the line are counted in another Careful line here." if files == 0 and has and elsewhere else
+    what = (sentence(ladder_stay_words(stay, "at least " if cut else "")) if files == 0 and has and stay else
+            "Its files that fall under the line are counted in another Careful line here." if files == 0 and has and elsewhere else
             f"None of its {plural(of, 'counted file')} becomes an upgrade target after Apply, but not every file is counted."
             if files == 0 and has and of and cut else
             "No counted file stands on it now, but not every file is counted." if files == 0 and has and cut else
@@ -920,7 +930,7 @@ def ladder_drop_words(x, files=None, of=None, cut=False, elsewhere=False):
             f"stop ({fmt_n(x['until'])} in {who})." if x.get("raised") is None else
             f"In {x['lib']} the line where upgrades stop goes up from {fmt_n(x['raised'])} to {fmt_n(x['until'])} in "
             f"{who}, over {x['name']} ({fmt_n(x['now'])}).")
-    return (f"{said} {what}"
+    return (f"{said} {what}" + (f" {sentence(ladder_stay_words(stay, 'at least ' if cut else ''))}" if stay and files else "")
             + (" Files in a profile that never upgrades stay." if x.get("keeps") and files != 0 else "")
             + (f" To avoid it, unstage this move and pick “same level as {x['name']}” in {x['tie'][1]}'s move to… list: "
                "both then have the same score, and neither replaces the other." if x.get("tie") else ""))
@@ -1007,6 +1017,9 @@ def _ladder_compute(svc, model, lib):
             "copies": _ladder_copy_cols(Rs, bs, bs.cfg, rows, profs),
             "ends": _ladder_ends(_ladder_profiles(Rs, bs, d, bs.cfg, live_p, most=None)),
             "ends_was": _ladder_ends(_ladder_profiles(R, b, d, b.cfg, live_p, most=None)),
+            # F10-2 (1.3.0): the lines the app has now, which can differ from the config's until the next Apply
+            "ends_app": {p["name"]: p["until_score"] for p in live_p or () if p.get("upgrades") is not False
+                         and isinstance(p.get("until_score"), int)},
             "own_add": own_add, "add_badges": ladder_add_badges(d, own_add),
             "staged": staged is not None, "stage_error": stage_err,
             "drops": ladder_staged_drops(svc, model, svc.pending_edits()) if staged is not None else [],
@@ -1528,7 +1541,8 @@ def _ladder_in(v, prof, names):
 
 def _ladder_effect(v):
     """1.1.9 (P3-1): what the staged changes do to the files, by arrtool.change_row: {(rank now, rank after, profile,
-    row): files}. None while that isn't counted or nothing is staged"""
+    row): files}. None while that isn't counted or nothing is staged. 1.3.0 (F10-2): "stay" for a file that falls under
+    the config's line while the app's own line, higher until the next Apply, is over it already"""
     ch = (v.get("files") or {}).get("change")
     if ch is None or _ladder_counted(v) is None:
         return None
@@ -1539,7 +1553,8 @@ def _ladder_effect(v):
     for (l0, s0, l1, s1, prof), n in ch.items():
         e0, e1 = _ladder_end(v.get("ends_was"), prof), _ladder_end(v.get("ends"), prof)
         if e0 and e1:
-            out[l0, l1, prof, arrtool.change_row((e0[0], s0, e0[1]), (e1[0], s1, e1[1]))] += n
+            row = arrtool.change_row((e0[0], s0, e0[1]), (e1[0], s1, e1[1]))
+            out[l0, l1, prof, "stay" if row == "start" and s0 < (v.get("ends_app") or {}).get(prof, s0) else row] += n
     v["_effect"] = (ch, v.get("ends"), v.get("ends_was"), out)
     return out
 
@@ -1755,12 +1770,15 @@ def _ladder_line_row(c, v, main=False):
     if fl and not c.get("ghost"):
         n, a = _ladder_cut_counts(c, fl)
         starts = stops = 0
+        # F10-2 (1.3.0): the app's line isn't the config's yet: one count from today to after Apply, and no "more" or "no
+        # longer", which are counted from the config's line
+        apart = bool(c.get("read") and c.get("differs") and not c.get("staged"))
         if fl.get("staged") and fl.get("change") is not None:
             # 1.1.9: who crosses the line, not only how many stand under it: as many can start as stop
             for (_, _, prof, row), k in (_ladder_effect(v) or {}).items():
-                if prof in (c.get("profiles") or (prof,)):
+                if prof in (c.get("profiles") or (prof,)) and not apart:
                     starts, stops = starts + k * (row == "start"), stops + k * (row == "stop")
-            if c.get("staged") and c.get("profiles"):       # a line that moves: against where it goes, and per profile
+            if (c.get("staged") or apart) and c.get("profiles"):       # a line that moves: against where it goes, and per profile
                 n = sum(k for (_, s0, _, _, prof), k in fl["change"].items() if prof in c["profiles"] and s0 < c["arr"])
                 a = sum(k for (_, _, _, s1, prof), k in fl["change"].items() if prof in c["profiles"] and s1 < c["apply"])
         if fl.get("now_counting") and not fl.get("now_stale"):
@@ -1783,7 +1801,7 @@ def _ladder_line_row(c, v, main=False):
             elif fl.get("staged") and isinstance(a, int) and (a != n or starts or stops):
                 turn = _ladder_least_words(v) + " and ".join([f"{fmt_n(starts)} more can be replaced"] * bool(starts)
                                     + [f"{fmt_n(stops)} no longer"] * bool(stops))
-                below += f" · with the staged changes: {_e(fmt_n(a))}{_e(f' ({turn})' if starts or stops else '')}"
+                below += f" · {'after Apply' if apart else 'with the staged changes'}: {_e(fmt_n(a))}{_e(f' ({turn})' if starts or stops else '')}"
             if under != n:
                 more = (f"<p class=mut>The Files column adds up to {_e(fmt_n(under))} under the line: it counts every profile, "
                         "by rank. The line counts its own profiles, by a file's whole score (the rank plus your "
@@ -2279,7 +2297,7 @@ def _ladder_drop_html(x, v, move=False):
     the ladder shown, once they are. 1.1.8: only those in the profiles it names, by their whole score. move: not staged
     yet (the preview), so each file's score is still the one before it"""
     n = of = None
-    beside = False
+    beside, stay = False, 0
     if x["lib"] == v.get("library") and not (v.get("files") or {}).get("now_counting"):
         if move:
             by = {x["cf"]: x["now"] - x["was"]}
@@ -2291,10 +2309,11 @@ def _ladder_drop_html(x, v, move=False):
             got = _ladder_effect(v)
             n = None if got is None else sum(k for (l0, _, prof, row), k in got.items() if row == "start" and _ladder_by_drop(
                 v, x, l0, prof))
+            stay = sum(k for (l0, _, prof, row), k in (got or {}).items() if row == "stay" and _ladder_by_drop(v, x, l0, prof))
             of = None if got is None else sum(k for (l0, _, _, _, _), k in v["files"]["change"].items() if l0 == x["cf"])
             beside = any(l0 == x["cf"] and row == "start" for l0, _, _, row in got or ())
     return (f"<p class='warn ldrop'{_ladder_hook(starts=n)}><b>Careful:</b> "
-            f"{_e(ladder_drop_words(x, n, of, _ladder_least_words(v) != '', beside))}</p>")
+            f"{_e(ladder_drop_words(x, n, of, _ladder_least_words(v) != '', beside, stay))}</p>")
 
 
 def _ladder_cut_said(v):
@@ -2332,10 +2351,10 @@ def _ladder_by_drop(v, x, label, prof):
 def _ladder_shares(v, got):
     """1.1.9: which warning counts each file that falls, one warning a file: a rank's own first, then the group move that
     leads to the same rank, then a group move to no rank, else the rest. got: _ladder_effect's answer -> ([{"starts",
-    "moved"}] for each row of group_drops, {(rank now, rank after): files that no other warning counts})"""
+    "stays", "moved"}] for each row of group_drops, {(rank now, rank after): files that no other warning counts})"""
     drops, ways = [x for x in v.get("drops") or () if x["lib"] == v.get("library")], v.get("group_drops") or ()
     order = sorted((i for i, x in enumerate(ways) if x.get("lib") == v.get("library")), key=lambda i: not ways[i]["to"])
-    shares, rest = [{"starts": 0, "moved": 0} for _ in ways], collections.Counter()
+    shares, rest = [{"starts": 0, "stays": 0, "moved": 0} for _ in ways], collections.Counter()
     for (l0, l1, prof, row), k in got.items():
         if any(_ladder_by_drop(v, x, l0, prof) for x in drops):
             continue
@@ -2344,6 +2363,7 @@ def _ladder_shares(v, got):
         if i is not None:
             shares[i]["moved"] += k
             shares[i]["starts"] += k * (row == "start")
+            shares[i]["stays"] += k * (row == "stay")
         elif row == "start":
             rest[l0, l1] += k
     return shares, rest
@@ -2353,6 +2373,7 @@ def _ladder_group_drop_html(x, v, share=None, more=False):
     """1.1.9 (P3-5): one ladder_group_drops row: a group that a staged move takes under the line where upgrades stop.
     share: its part of _ladder_shares, None while it isn't counted (or in another library); more: other files fall too"""
     n, of = (share["starts"], share["moved"]) if share else (None, None)
+    stay = (share or {}).get("stays", 0)
     short = (lambda w: re.sub(PAREN_END, "", w) or w)
     one, least = len(x["groups"]) == 1, _ladder_least_words(v)
     said = (f"{names_words(x['groups'][:5])}{' and ' + str(len(x['groups']) - 5) + ' more' if len(x['groups']) > 5 else ''} "
@@ -2361,12 +2382,14 @@ def _ladder_group_drop_html(x, v, share=None, more=False):
             f"{quoted_names(x['profiles'], 3)}).")
     what = (f"After Apply {'its' if one else 'their'} files there are upgrade targets: they can be searched for and "
             "downloaded again." if n is None else
+            sentence(ladder_stay_words(stay, least)) if not n and stay else
             "The files that fall under the line are counted in another Careful line here." if not n and more else
             "No counted file falls under it now, but not every file is counted." if not n and least else
             "No file on disk falls under it now, but one that comes later is an upgrade target." if not n else
             f"After Apply {least}{plural(n, 'file')}{f' of the {fmt_n(of)} that move' if of > n and not least else ''} "
             f"{'becomes an upgrade target: it' if n == 1 else 'become upgrade targets: they'} can be searched for and "
             "downloaded again." + (" Other files that fall are counted in another Careful line here." if more else ""))
+    what += " " + sentence(ladder_stay_words(stay, least)) if n and stay else ""
     return f"<p class='warn ldrop'{_ladder_hook(starts=n)}><b>Careful:</b> {_e(said)} {_e(what)}</p>"
 
 

@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_ladder_tabs as LT  # noqa: E402
+import test_r3_ladder_review as RL  # noqa: E402
 
 
 class OrderNotes(LT.Pages):
@@ -221,6 +222,41 @@ class QueueWords(unittest.TestCase):
         h = S.queue_reports_fold("<section id='q-blrep'></section>")
         self.assertIn("<section class='fold' id='q-reports'><details><summary><h2>Weekly reports</h2>", h)
         self.assertEqual(S.queue_reports_fold(""), "")
+
+
+class LadderCounts(RL.AC.Base):
+    """1.3.0 (F10-2): the line where upgrades stop in the app isn't the config's yet"""
+    config, files_are, fleet, page, ghosts, said = (getattr(RL.RealCounts, k) for k in (
+        "config", "files_are", "fleet", "page", "ghosts", "said"))
+    film, careful = staticmethod(RL.RealCounts.film), staticmethod(RL.RealCounts.careful)
+
+    def app_line(self, until):
+        self.config(score_profiles=["1080p"], thresholds={"cutoffFormatScore": 3700})
+        p = "1080p"
+        self.files_are([self.film(i, "Ghost" if i % 2 else "edge2020", p) for i in range(6)])
+        self.fleet([{"name": p, "upgrades": True, "until_score": until}])
+        self.svc.stage({"kind": "move", "group": "Ghost", "tier": "compact", "instance": "radarr"})
+        self.svc.stage({"kind": "move", "group": "edge2020", "tier": "qxr", "instance": "radarr"})
+        return self.page()[1]
+
+    def test_the_line_of_the_app_has_one_count_and_no_bracket(self):
+        L = self.app_line(5600)
+        line = next(n for n in L.all(data_below=True) if n.get("data-cut") == "5600")
+        self.assertIsNone(line.get("data-starts"))
+        self.assertNotIn("more can be replaced", line.text)
+        self.assertIn("6 files in this profile score below it today · after Apply: 3", line.text)
+
+    def test_files_the_app_replaces_today_stay_targets(self):
+        L = self.app_line(5600)
+        self.assertEqual(self.careful(L), [0])
+        self.assertIn("3 files stay upgrade targets", self.said(L)[0])
+        self.assertNotIn("become upgrade targets", self.said(L)[0])
+
+    def test_at_the_same_line_they_become_targets(self):
+        L = self.app_line(3700)
+        self.assertEqual(self.careful(L), [3])
+        self.assertIn("After Apply 3 files", self.said(L)[0])
+        self.assertIn("3 more can be replaced and 3 no longer", L.main.text)
 
 
 if __name__ == "__main__":
