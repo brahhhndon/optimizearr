@@ -4036,7 +4036,7 @@ def state_health_html(h):
 ACTS_MAX = 3
 ACTS_DIFFERENTLY = {
     "1.3.0": (("News that comes back daily is a push every day, no longer in the digest on some days.",
-               "/settings?tab=alerts", "Alerts"),
+               "/settings?tab=notifications", "Notifications"),
               ("Monday's weekly report is about the week that ended, not the new one.", "/report/weekly?weeks_ago=1", "Last week"),
               ("All entries on Activity also lists the runs that failed by day, with the reason.", "/activity", "Activity")),
 }
