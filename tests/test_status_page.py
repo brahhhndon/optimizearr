@@ -639,6 +639,28 @@ class RerunAfterARulesChange(R.Base):
         self.assertIn("It runs again by itself. Or now:", text(S.after_update_html(
             {"version": "1.1.3", "old": 1, "old_jobs": [["audit", "update"]], "due": ["audit"]})))
 
+    def test_the_update_notice_says_what_acts_differently(self):
+        """U3-6: at most three lines, each with its page, in the closed line; none for a version without any, nor when the
+        checks run again for another reason"""
+        lines = {"9.9.9": tuple((f"Made up {i}.", f"/activity?page={i}", "Activity") for i in range(1, 6))}
+        old = [[n, "update"] for n in ("audit", "fleet", "scorecard")]
+        au = {"version": "9.9.9", "plan": False, "old": 3, "new": [], "old_jobs": old, "due": []}
+        with mock.patch.dict(S.ACTS_DIFFERENTLY, lines):
+            h = S.after_update_html(au, jobs={})
+            self.assertTrue(h.startswith("<details "))
+            self.assertNotIn("Made up", h[:h.index("</summary>")])
+            self.assertEqual(h.count("Made up"), 3)
+            self.assertIn("<li>Made up 1. <a class=nw href='/activity?page=1'>Activity →</a></li>", h)
+            self.assertIn("<summary>What acts differently</summary>", S.after_update_html(dict(au, plan=True), jobs={}))
+            self.assertNotIn("Made up", S.after_update_html(dict(au, old_jobs=[[n, "settings"] for n, _ in old]), jobs={}))
+            self.assertNotIn("Made up", S.after_update_html(dict(au, version="9.9.8"), jobs={}))
+            self.assertIn("<summary>New in 9.9.9</summary>", S.render_about({"versions": {"tool": "9.9.9"}}, {}))
+        for v, rows in S.ACTS_DIFFERENTLY.items():
+            self.assertRegex(v, r"^\d+\.\d+\.\d+\Z")
+            self.assertLessEqual(len(rows), S.ACTS_MAX)
+            for what, href, _name in rows:
+                self.assertTrue(href.startswith("/") and len(what) <= 110, what)
+
     def test_the_update_notice_is_closed_with_nothing_to_press(self):
         """1.2.10 (backlog 115): an open amber card pushed the news down after every update, asking for nothing"""
         names = ["audit", "fleet", "scorecard"]

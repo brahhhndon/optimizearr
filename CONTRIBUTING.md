@@ -367,6 +367,8 @@ the first public release:
   decides when that is; a PR never bumps the major version on its own.
 
 Bump the version in the PR that should ship it. `tools/release.py` then heads its part of `CHANGELOG.md`.
+When something acts differently for someone who changed nothing, add up to three lines for the version to
+`ACTS_DIFFERENTLY` (`service_parts/08_setup_wizard.py`): Status shows them after the update, and About keeps them.
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.

@@ -374,6 +374,8 @@ A few things work the same on every page:
   Settings → General → Safety checks. A Cloudflare cache that is down says that instead (*The upgrade search is
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
+- **What acts differently (1.3.0):** the notice after an update has up to three lines on what the new version does
+  otherwise by itself, each with a link. System → About keeps them.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
   formats reach your arrs*, with a link to Changes to apply. With nothing to press
   (checks that run again, or a plan that comes by itself) it is one closed line instead: *Updated to 1.0.7 · 3 checks run

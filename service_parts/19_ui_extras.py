@@ -4313,6 +4313,9 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
                    + (": its line says why" if lines else "") + ".</p><p class=mut>"
                    + update_when_words(total, len(au.get("due") or [])) + " Or now"
                    + (", one after another" if total > 1 else "") + f":</p>{lines}<div class=btnrow>{btn}</div>")
+    acts = acts_differently_html(au.get("version")) if updated else ""
+    if acts:                                    # 1.3.0 (U3-6): in the closed line as it is, in the amber card folded
+        out.append(acts if closed else f"<details class=hmore><summary>What acts differently</summary>{acts}</details>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         # review 6 (F2 2): never a to-do. These run on their own schedule, the button leaves them out
