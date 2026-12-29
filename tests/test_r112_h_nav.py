@@ -113,6 +113,13 @@ class JumpIndex(unittest.TestCase):
             t = json.load(fh)
         for q, href in t["first"]:
             self.assertEqual((S.jump_match(q) or [("", "")])[0][1], href, q)
+        # 1.3.0 (U3-1): ordinary phrases, and titles no page may answer for
+        for q, href in t["everyday"]:
+            self.assertIn(href, [h for _l, h in S.jump_match(q)], q)
+        for q in t["no_page"]:
+            self.assertEqual(S.jump_match(q), [], q)
+        small = re.search(r'SMALL_WORDS = Object\.freeze\(\s*"([a-z ]+)"', _src("ui/js/lib/power-jump.mjs")).group(1)
+        self.assertEqual(set(small.split()), set(S.JUMP_SMALL))
         ix = S.jump_index()
         for part, whole in ((t["p"], ix["p"]), (t["j"], ix["j"]), (t["fields"], S.jump_fields())):
             self.assertEqual([x for x in part if x not in whole], [], "jump_words.json has an old copy of these")

@@ -2238,28 +2238,32 @@ SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
 # Settings tab, the Settings places pages already link to, each job's Schedule row, and the release groups and ranks
 # of the ladder (each opens the Ladder's Groups tab with it typed in). The words after a page are what an owner may type for it
 JUMP_WORDS = {
-    "/": "home overview dashboard", "/fix": "problems broken issues errors duplicates files hidden rows wrong language", "/queue": "downloads stuck stalled manual interactive import failed",
-    "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
-    "/undo": "undo revert put back every undo run torrent quarantine",
-    "/upgrades": "imports grabbed worse downgraded better replaced", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked",
+    "/": "home overview dashboard is everything ok all well", "/fix": "problems broken issues errors warnings duplicates files hide hidden rows wrong language",
+    "/queue": "downloads stuck stalled slow torrents manual interactive import failed remove blocklist",
+    # 1.3.0 (U3-1): the words the pages' own headings and tabs use
+    "/wanted": "missing episodes movies calendar upcoming below unmet monitored search now",
+    "/changes": "apply plan staged review pending waiting", "/backups": "undo revert roll back restore apply",
+    "/undo": "undo revert put back last every undo run torrent quarantine",
+    "/upgrades": "imports grabbed worse downgraded better replaced how much space saved", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked near misses titles not upgrading",
     "/language": "audio dub dubbed german french spanish missing my language",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
-    "/storage": "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
+    "/storage": "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big biggest large largest files size x264 codec hardlinks "
+                "untracked orphans not in any app", "/trends": "disk forecast graph chart stats statistics",
     "/report/weekly": "week summary",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",
-    "/ladder?tab=groups": "ranks tiers release groups move a group suggested ranks in use",
+    "/ladder?tab=groups": "ranks tiers release groups move block ban avoid a group suggested ranks in use",
     "/ladder?tab=own": "own rank custom formats legacy labels prefer legacy files",
     "/styles/about": "preferences prefer taste keep efficient lossless style lists guards",
     "/styles": "titles by style keep efficient",
-    "/profiles": "quality profiles cutoff delay release", "/templates": "templates custom formats",
+    "/profiles": "quality profiles cutoff score delay release", "/templates": "templates custom formats",
     "/profiles/lidarr": "music lidarr", "/media?server=plex": "plex", "/media?server=jellyfin": "jellyfin",
     "/media?server=emby": "emby", "/leaving-soon": "delete collection grace",
     "/setup": "steps checklist", "/wizard": "first run guided", "/setup/recommended": "recommended settings",
-    "/apps": "radarr sonarr prowlarr health fleet", "/indexers": "indexers scorecard fakes",
-    "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output errors",
+    "/apps": "radarr sonarr prowlarr health fleet", "/indexers": "indexers scorecard fakes failing",
+    "/system/tasks": "jobs run now tasks failed reports backup time", "/system/logs": "logs log output errors",
     "/system/about": "about support bundle version updates changelog release notes new", "/queue/strikes": "strikes stalled",
-    "/activity": "history activity log what changed", "/help": "help keys docs",
+    "/activity": "history activity log what changed yesterday today imported new files", "/help": "help keys docs",
     "/settings?tab=schedule": "time limit minutes between runs", "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
@@ -2267,7 +2271,7 @@ JUMP_SETTINGS = (
     ("Upgrade search: searches a day", schedule_url("sweep") + "-pace",                 # its pace row's anchor
      "pace cap limit daily batch quiet hours"),
     ("Hold files with HDR or lossless sound", schedule_url("sweep").split("#")[0] + "#hold-files",
-     "keep protect dolby vision dv truehd dts-hd flac audio replace better quality cutoff unmet"),
+     "keep protect dolby vision dv atmos truehd dts-hd flac audio replace better quality cutoff unmet"),
     ("Report only", "/settings?tab=general#report-only",
      "dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
     ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),
@@ -2281,7 +2285,7 @@ JUMP_SETTINGS = (
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
     ("Notification targets", "/settings?tab=notifications#notify-targets",
-     "add a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
+     "add test a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
     ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
     ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Password for me, home can look", "/settings?tab=login#home-look", "family look without a password no login at home"),
@@ -2326,9 +2330,9 @@ JUMP_CARD_WORDS = {
     "qbit": "torrent", "transmission": "torrent", "deluge": "torrent", "rtorrent": "torrent rutorrent",
     "sab": "usenet sab", "nzbget": "usenet", "plex": "token recently added dates", "jellyfin": "api key",
     "emby": "api key", "tautulli": "watch history", "seerr": "requests", "bazarr": "subtitles",
-    "prowlarr": "indexers", "queue_clean": "strikes stalled remove stuck", "leaving_soon": "grace delete collection",
-    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe", "detect_deletions": "missing refresh",
-    "fleet": "drop in files", "watch_audit": "unwatched rewatched", "sub_audit": "languages",
+    "prowlarr": "indexers", "queue_clean": "strikes stalled slow speed limit remove stuck", "leaving_soon": "grace delete collection",
+    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe wont play", "detect_deletions": "missing refresh",
+    "fleet": "drop in files", "watch_audit": "unwatched never watched rewatched", "sub_audit": "languages",
 }
 
 
@@ -2415,6 +2419,7 @@ def jump_index():
         add(f"Settings › {t}", u, w)
     # 1.2.10: after the settings, so "stop" alone still opens Report only first
     add("Ladder › Upgrade until score", LADDER_PATH + "?th=1#lband", "when upgrades stop upgrading cutoff minimum step profiles threshold")
+    add("Settings › Upgrade search on or off", schedule_url("sweep"), "pause stop stopped turn off searching")
     d = tiers_data()
     ranks = []
     for blk in ("x265_tiers", "streaming_tiers"):
@@ -2438,11 +2443,18 @@ def jump_words(s):
     return re.findall(r"[^\W_]+", t)
 
 
+# 1.3.0 (U3-1): small words an owner types around the ones that count; dropped when no page has every word (the page
+# script's SMALL_WORDS, power-jump.mjs: a test compares them)
+JUMP_SMALL = frozenset("a an the my is are was were to of in for it this that what where how do does did i me s and on any not".split())
+
+
 def jump_match(q, most=6):
     """APPS-4: the pages, Settings places and Schedule rows that match what was typed, best first -> [(name, href)].
     Find lists them as the jump box does (matchEntries): the name starts with it, then each typed word starts one of
     the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word. 1.2.10 (X4-1): last
-    a card with a setting of that name, and it opens there. One row a card, and a card found by its own name stays as it is"""
+    a card with a setting of that name, and it opens there. One row a card, and a card found by its own name stays as it is.
+    1.3.0 (U3-1): when nothing has every word, the same without the small ones (JUMP_SMALL), then the places that have
+    the most of the words left, and more than half of them ("the big short" isn't Storage's "big files")"""
     w = jump_words(q)
     if not w or len(str(q)) > 60:
         return []
@@ -2452,10 +2464,18 @@ def jump_match(q, most=6):
         return []
     rows = [tuple(x) for x in ix["p"]] + [(f"Settings › Schedule › {t}", schedule_url(j), f"{j} job when runs")
                                           for j, t in ix["j"]]
+    big = [x for x in w if x not in JUMP_SMALL]
+    return (_jump_full(w, rows) or (_jump_full(big, rows) if big and big != w else []) or _jump_most(big, rows))[:most]
 
-    def hit(x, names):
-        return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
-    joined, got, fields, seen = " ".join(w), [], dict(jump_fields()), set()
+
+def _jump_hit(x, names):
+    """a typed word starts one of these words (under 3 letters: is one of them)"""
+    return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
+
+
+def _jump_full(w, rows):
+    """jump_match: the rows with every word of w, best first"""
+    joined, got, fields, seen, hit = " ".join(w), [], dict(jump_fields()), set(), _jump_hit
     for i, (label, href, more) in enumerate(rows):
         name, tail = jump_words(label), " ".join(jump_words(label.split("›")[-1]))
         starts = " ".join(name).startswith(joined) or tail.startswith(joined)
@@ -2468,7 +2488,14 @@ def jump_match(q, most=6):
                 break
         if rank is not None:
             got.append((rank, i, label, href))
-    return [(label, href) for _r, _i, label, href in sorted(got) if not (href in seen or seen.add(href))][:most]
+    return [(label, href) for _r, _i, label, href in sorted(got) if not (href in seen or seen.add(href))]
+
+
+def _jump_most(w, rows):
+    """jump_match: the rows whose name and keywords have the most words of w, when that is more than half of them"""
+    n = [sum(_jump_hit(x, names) for x in w) for names in (jump_words(f"{label} {more}") for label, _h, more in rows)]
+    top = max(n, default=0)
+    return list(dict.fromkeys((r[0], r[1]) for r, k in zip(rows, n) if k == top)) if top * 2 > len(w) else []
 
 
 JUMP_PATH = "/ui/api/jump"
