@@ -1989,6 +1989,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   the client…** is one plain save and keeps a removed torrent's files; **Turn removing from the client on…** is a red
   confirm, since removed torrents' files are deleted from then on. **Blocklisting slow torrents and searching again** (on
   by default, `queue_clean.slow_blocklist`) matters only with **Remove: slow** on; it has the same two buttons.
+  **Removing imported fake episodes** (off, `queue_clean.remove_imported_fakes`, 1.3.0) is a red confirm to turn on
+  ([Fake episodes](queue-cleaning.md#fake-episodes)). To fix lists each imported fake with **Remove this fake…**.
   Under **Files and checks** (1.0.5), cards with the
   limits that were config file keys before, each blank field showing its default, a **Defaults** pill until one is
   saved: **Quarantine rules** (most files a press, `quarantine.max_per_confirm`; how long files wait,

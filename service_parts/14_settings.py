@@ -189,6 +189,9 @@ PAGE_SWITCHES = {
                                    "Turn blocklist and search on…",
                                    "I understand Radarr and Sonarr then blocklist each slow torrent it removes and search "
                                    "again"),
+    "queue_clean.remove_imported_fakes": ("queue_clean", "Removing imported fake episodes", "Turn removing imported fakes on…",
+                                          "I understand it then deletes episode files from my library by itself, at most "
+                                          f"{arrtool.EARLY_FAKES_DAY_MAX} a day"),
     # 1.0.5 (D105): two buttons that had only a config file key, on their Settings → Rules cards
     "quarantine.cleanup_enabled": ("quarantine", "Empty expired…", "Turn Empty expired… on…",
                                    "I understand Empty expired… deletes quarantined files for good, each time after "
@@ -273,6 +276,11 @@ RULE_SWITCH_WORDS = {
         f"counted over {arrtool.SLOW_LOOP_DAYS} days or more). A Usenet download is never blocklisted.",
         "off: a slow torrent only leaves the queue. Nothing is blocklisted and no new search starts, so the same release "
         "may come back."),
+    "queue_clean.remove_imported_fakes": (
+        "on: an episode that was imported over a day before it airs, and is a fake by its size, is deleted into Sonarr's Recycle "
+        f"Bin by itself and its release blocklisted. At most {arrtool.EARLY_FAKES_DAY_MAX} a day, with a notification each time. "
+        "Without a Recycle Bin in Sonarr, nothing is removed.",
+        "off: such an episode is listed on To fix with a Remove this fake… button, and nothing is removed by itself."),
     "leaving_soon.enabled": (
         "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
         "the collection in your media server. After the grace period the next plan on Changes lists them to be "
@@ -1197,6 +1205,25 @@ def rule_switch_confirm_text(sw, want, cfg):
                 + ("<p class=bad>Remove: slow and queue cleaning's removals are on, so this starts at its next run.</p>"
                    if live else "<p>Nothing happens until both Remove: slow (in these rules) and queue cleaning's removals "
                    "(Settings → Schedule → Queue cleaning) are on.</p>"))
+    if sw == "queue_clean.remove_imported_fakes":
+        if want != "on":
+            return ("<h2>Stop removing imported fakes?</h2>" + confirm_lines(
+                does="An imported episode that is a fake is only listed on To fix.",
+                keeps="Files already removed stay in Sonarr's Recycle Bin until it empties it. Queue cleaning still stops a fake "
+                      "before its import.",
+                undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+        return ("<h2>Remove imported fakes by itself?</h2><p>Sometimes a fake of an episode that hasn't aired is imported. The fake "
+                "episode check then <b>deletes that file from your library without asking</b> and blocklists its release.</p>"
+                + confirm_lines(
+                    does=f"At most {arrtool.EARLY_FAKES_DAY_MAX} files a day in all libraries together, each with its own notification. "
+                         "Only an episode that airs over a day after the import, and whose file is much smaller than the indexer "
+                         "said or has exactly the size of another episode. It must be so in two looks, half an hour apart.",
+                    keeps="Movies, Read only libraries, titles on your Keep list, Usenet downloads and files another library has. "
+                          "Nothing goes while anything can't be read, when more than "
+                          f"{arrtool.EARLY_FAKES_DAY_MAX} look like fakes at once, or when Sonarr has no Recycle Bin.",
+                    risk="with Redownload Failed on in Sonarr, it searches for the episode again at once and may grab another fake.",
+                    undo="move the file back from Sonarr's Recycle Bin while it is there. Turn this off here at any time.",
+                    detail="<code>queue_clean.remove_imported_fakes</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":
         exp = _int(arrtool.quarantine_conf(cfg or {}).get("expire_days")) or 30
         if want != "on":
@@ -2767,6 +2794,8 @@ JOB_NOTES = {"sweep": "the upgrade search: runs continuously while on, paced by 
 JOB_NOTES["detect-deletions"] = "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run). It never deletes"
 JOB_NOTES["indexer-retest"] = ("asks Radarr/Sonarr to test a library's indexers again when their failures hold up the "
                                "upgrade search. Only with service.jobs.indexer-retest.apply. Otherwise a report")
+JOB_NOTES["early-fakes"] = ("removes a proven fake from the queue while 'remove downloads' is ticked, and an imported one only with "
+                            "queue_clean.remove_imported_fakes. Otherwise a report")
 JOB_NOTES["qbit-tag"] = ("changes the torrent clients: adds missing tracker tags. Only with service.jobs.qbit-tag.apply "
                          "and a client's buttons on (Settings → Integrations, on its card). Only in that client, and "
                          "never in Deluge or rTorrent, which have no tags. Otherwise a report")
@@ -4276,7 +4305,7 @@ def schedule_group(n, missing=None):
     """the Schedule fold a job sits in"""
     if missing:
         return "Needs an app first"
-    if n in SCHEDULE_WRITERS or n in ("queue-clean", "keep-fixed"):
+    if n in SCHEDULE_WRITERS or n in ("queue-clean", "keep-fixed", "early-fakes"):
         return SCHEDULE_WRITERS_GROUP
     if n in SCHEDULE_CORE:
         return "Core checks"
@@ -5290,7 +5319,7 @@ WRITER_SWITCH_KEYS = {("qbit_writes", "enabled"), ("qbit_writes", "mover_pause.e
                       ("queue_clean", "change_category"), ("qbit_writes", "remove_files_to_quarantine"),
                       ("cross_seed", "trigger_after_upgrade"), ("integrity_scan", "replace_corrupt"),
                       ("queue_clean", "remove_from_client"), ("queue_clean", "slow_blocklist"),
-                      ("transmission", "writes"), ("deluge", "writes"),
+                      ("queue_clean", "remove_imported_fakes"), ("transmission", "writes"), ("deluge", "writes"),
                       ("rtorrent", "writes"), arrtool.REALLOW_SWITCH} | \
     {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
 # the writer switches that are on when the config leaves them out (their default is on): off -> on is false -> unset

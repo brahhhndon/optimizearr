@@ -39,6 +39,8 @@ def act_cases():
              ({"do": "import", "instance": "radarr", "title": "Heat"},
               "IMPORT /d/a.mkv (3.0 GB, x) Heat (1995) -> Heat (1995)"),
              ({"do": "replace-corrupt", "instance": "radarr", "title": "Heat"}, {"file": "a.mkv", "recycle": "/bin"}),
+             ({"do": "remove-fake", "instance": "sonarr", "title": "Quiet Pines S02E05"},
+              {"fname": "a.mkv", "size": 3e8, "verdict": "certain", "why": "it is small", "recycle": "/bin", "blocks": True}),
              ({"do": "add-title", "instance": "radarr"}, {"app": "radarr", "arr_path": "/m/x", "root": "/m",
                                                             "files": 2, "gb": 3, "term": "x"}),
              ({"do": "unblock", "instance": "radarr", "title": "Heat"}, {"release": "r", "date": "2026-12-01"}),

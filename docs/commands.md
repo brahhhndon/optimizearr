@@ -79,6 +79,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads | Command line only |
 | **Queue and download clients** | | |
 | `queue-clean` | Queue cleaning: stuck, fake and failed downloads | Removes downloads | Queue |
+| `early-fakes` | Fake episodes, in the queue and imported before they air | Removes downloads (`--apply-queue`), deletes files (`--apply`) and searches (`--search`) | To fix |
 | `undo-search-run` | The downloads one upgrade search run started that are still in the queue | Removes downloads | Undo → Undo this search run… |
 | `queue-review` | Queue downloads not worth keeping | Removes downloads | Queue |
 | `import-as` | Imports a stuck download as the title you name | Imports | Queue → **Import…** |

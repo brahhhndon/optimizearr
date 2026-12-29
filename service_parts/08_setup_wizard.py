@@ -1594,7 +1594,8 @@ def _wiz_welcome(ctx):
     out = [help_list(
         ["It reads your Radarr and Sonarr and scores releases by encoder quality, x265 first.",
          "It changes Radarr and Sonarr only when you review a plan and press Apply on Changes: this wizard never does.",
-         "It never deletes media on its own. Every delete is a button you press, on a confirm page."],
+         "It never deletes media on its own, unless you later let it remove imported fake episodes. Every other delete is a "
+         "button you press, on a confirm page."],
         lead="This wizard sets up the basics in seven short steps, then reads your libraries once to show what "
              "it would change.")]
     if not ctx.get("auth"):

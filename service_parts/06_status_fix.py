@@ -16,6 +16,8 @@ ALERT_FIX = {
     "page restore or rename failed": ("A restore or rename failed", "/activity", "Activity log"),
     PAGE_WRITE_CUT: ("A restore or rename was cut off", "/backups", "Undo an apply"),
     "grab loops": ("Grab loops", "/queue", "Queue"),
+    "fake removed": ("Fake episode removed", "/activity", "Activity log"),
+    "fakes held": ("Several fake episodes at once", "/fix?area=queue", "To fix"),
     "upgrade loops": (LOOPS_NAME, "/upgrades", "Upgrades"),
     UPDATE_ALERT: ("This version has changes to apply", "/changes", "Changes"),
     "drift found": ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
@@ -53,6 +55,8 @@ ALERT_DO = {
     "fleet problems": "Open Apps.",
     "upgrade loops": "Open Upgrades to see which titles keep coming back.",
     "grab loops": "Open Queue to see which downloads keep coming back.",
+    "fake removed": "Nothing to do. If it was no fake, move the file back from Sonarr's Recycle Bin.",
+    "fakes held": "Open To fix to look at them.",
     "arr settings changed": "Nothing to do if you made these changes. If not, see To fix.",
     "keep fixed": "Each change has its Undo on the Activity log (Apps → Changed from this page for app settings).",
     "keep fixed stood down": "Something keeps changing its fixes back: check which app does, then turn the switch off "
@@ -1853,7 +1857,7 @@ CLIENT_UNDERSTOOD = {"qbit-remove-done-files": REMOVE_FILES_DELETED,
                      "qbit-remove-unreg-files": REMOVE_FILES_DELETED,
                      "quarantine": "I understand these files move out of the library folders into the quarantine",
                      "quarantine-expire": arrtool.QUARANTINE_EXPIRE_UNDERSTOOD,
-                     "replace-corrupt": arrtool.REPLACE_CORRUPT_UNDERSTOOD}
+                     "replace-corrupt": arrtool.REPLACE_CORRUPT_UNDERSTOOD, "remove-fake": arrtool.REMOVE_FAKE_UNDERSTOOD}
 # the fallback words; client_button_label adds the count and the object
 CLIENT_CONFIRM_LABEL = {"qbit-remove-done": "Remove the torrents", "qbit-remove-done-files": "Delete the torrents and files",
                         "qbit-remove-unreg": "Remove the torrents", "qbit-remove-unreg-files": "Delete the torrents and files",
@@ -1963,6 +1967,49 @@ def replace_corrupt_confirm_text(f, p):
         undo=undo,
         detail=f"Found: {_e(kind or 'failing to decode')}" + (f": <code>{_e(p.get('error'))}</code>"
                                                               if p.get("error") else ""))
+
+
+def _days_early(x):
+    """1.3.0: "5 days", how long before it airs an early-fakes row was imported"""
+    return plural(max(1, _int(x.get("days"))), "day")
+
+
+def fake_size_words(x):
+    """1.3.0: "300 MB (the indexer said 1,000 MB)" of an early-fakes row: in MB, as its proof says it"""
+    mb = lambda v: f"{_int(v) / 1e6:,.0f} MB"  # noqa: E731
+    return mb(x.get("size")) + (f" (the indexer said {mb(x['said'])})" if _int(x.get("said")) > 0 else "")
+
+
+def remove_fake_confirm_text(f, p):
+    """Remove this fake…'s danger confirm: the file, why it is one (or only may be), where it goes, what is blocklisted, and
+    whether Sonarr searches again at once"""
+    lib, label = _e(f.get("instance") or ""), _e(f"{p.get('title') or f.get('title') or ''} {p.get('code') or ''}".strip())
+    rb, days = str(p.get("recycle") or ""), _int(p.get("recycle_days"))
+    sure = p.get("verdict") == "certain"
+    if rb:
+        gone = ("<div class='banner bad' role=alert><b>The file is deleted from your library</b> into Sonarr's Recycle Bin (<code>"
+                f"{_e(rb)}</code>" + (f"; Sonarr empties it after {plural(days, 'day')}" if days else "") + ").</div>")
+        undo = "move the file back from Sonarr's Recycle Bin, then Refresh the show in Sonarr."
+    else:
+        gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> Sonarr has no Recycle Bin (Settings → Media "
+                "Management).</div>")
+        undo = "none: without a Recycle Bin the file can't be brought back."
+    again = {True: "Sonarr searches for the episode again at once (its Redownload Failed is on), and may grab another early copy.",
+             False: "Sonarr doesn't search now. Optimizearr has it searched for once, 3 hours after it airs."}.get(
+        p.get("redownload"), "Sonarr may search for the episode again at once (its Redownload Failed setting couldn't be read).")
+    does = "Sonarr deletes this one file" + (f", then blocklists its release. {again}" if p.get("blocks") else
+                                             f". Its release isn't blocklisted: {_e(p.get('not_blocked') or 'its grab is not known')}.")
+    freed = p.get("freed_words")
+    return confirm_text(
+        f"<h2>Remove {'this fake' if sure else 'this file'} of {label}?</h2><p class=dlg-lead>In <b>{lib}</b>: "
+        f"<code>{_e(p.get('fname') or f.get('fname') or '')}</code> <span class=mut>{_e(fake_size_words(p))}"
+        + (f", {_e(p['media'])}" if p.get("media") else "") + "</span></p>"
+        + (f"<p>It is a fake: it was imported {_e(_days_early(p))} before the episode airs, and {_e(p.get('why') or '')}.</p>" if sure else
+           f"<p><b>It may be a fake, but that isn't certain.</b> It was imported {_e(_days_early(p))} before the episode airs, from a "
+           "file whose name doesn't fit. Play it first.</p>")
+        + f"<p class=mut>Release: {_e(p.get('release') or 'not known')}</p>" + gone
+        + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else ""),
+        does=does, keeps="The show and its other files. The file is checked again right before the delete.", undo=undo)
 
 
 def import_first_words(gone):
@@ -2120,6 +2167,7 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
                           "client",
             "delete-file": "Asks first", "import": "Shows what would be imported, then asks",
             "replace-corrupt": "Shows what is deleted and searched for, then asks (a red confirm)",
+            "remove-fake": "Shows the file and why it is a fake, then asks (a red confirm)",
             "force-import": "Shows each file and its title, then asks",
             "add-title": "Shows Radarr/Sonarr's matches for the folder's name, then asks (nothing is searched)",
             "episode-search": "Radarr/Sonarr searches for this one episode now",
@@ -3001,7 +3049,7 @@ SEASON_ALL_ON_WORDS = "Sonarr turns on every episode of the season, also ones yo
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
                     "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
-                    "replace-corrupt": "Delete the file and search",
+                    "replace-corrupt": "Delete the file and search", "remove-fake": "Delete this file",
                     "sweep-allow": "Let the upgrade search replace it"}
 
 
@@ -3499,6 +3547,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
     p = preview if isinstance(preview, dict) else {}
     if do in arrtool.REPLACE_ACTIONS:
         return replace_corrupt_confirm_text(f, p)
+    if do in arrtool.REMOVE_FAKE_ACTIONS:
+        return remove_fake_confirm_text(f, p)
     if do in arrtool.CLIENT_ACTIONS:
         return client_confirm_text(f, p)
     if do in arrtool.FIX_ACTIONS:

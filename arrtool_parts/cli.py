@@ -88,6 +88,13 @@ def cli_parser():
                                   "and the Cloudflare cache are ready (prints what it would do without --apply, "
                                   "which is refused while its switches are off)")
     sp.add_argument("--apply", action="store_true")
+    sp = p("early-fakes", help="find fake episodes, in the queue and just imported, by their size and air date (reads only; the "
+                               "flags are the service's)")
+    sp.add_argument("--apply", action="store_true", help="remove a proven imported one (refused while "
+                                                         "queue_clean.remove_imported_fakes is off)")
+    sp.add_argument("--apply-queue", action="store_true", dest="apply_queue",
+                    help="remove a proven one from the queue, as queue-clean --apply does")
+    sp.add_argument("--search", action="store_true", help="search for a removed episode once it has aired")
     sp = p("space-pause", help="stop downloading torrents while free space is below a floor and start them again "
                                "above it (qbit_writes.space_pause; prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")
@@ -159,7 +166,7 @@ def cli_parser():
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
     sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
-                                                              "replace-corrupt, sweep-allow: you "
+                                                              "replace-corrupt, remove-fake, sweep-allow: you "
                                                               "ticked the danger confirm's box; with --bulk: "
                                                               "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")
@@ -417,7 +424,7 @@ def run_parsed(a):
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
-              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
               "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,

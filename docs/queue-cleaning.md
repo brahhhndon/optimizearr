@@ -46,7 +46,8 @@ list that can't be read. Such a download is listed as early and stays, also afte
 without seeders then waits until you press **Remove…**. The names are checked only while `queue_clean.content_blocker` is on.
 
 An episode already imported more than two days before it airs isn't in the queue any more. When the file's name fits
-neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed.
+neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed
+for its name alone. [Fake episodes](#fake-episodes) says what is.
 
 "After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6). For a stalled
 download, progress starts the count again: any progress, unless **Progress to reset strikes (%)**
@@ -224,6 +225,37 @@ no restart):
 - `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count). Your own buttons still work.
 - `extra_malware_patterns`: your own file-name patterns. A download already checked and found clean isn't read again for a
   new pattern; one flagged as malware is, when the patterns change.
+
+## Fake episodes
+
+A fake is often imported two or three minutes after its grab, long before three strikes. So since 1.3.0 there is one proof
+that needs no strikes. All of this must be true:
+
+- One episode in Sonarr that airs over a day from now, from one torrent whose grab is in Sonarr's history.
+- And one of two size signs. Either its file is under 85% of the size the indexer said (48% to 52% doesn't count: a file at
+  half its size can be real). Or it has exactly the same number of bytes as an episode from another download of the last 90 days.
+
+Movies, season packs, Usenet downloads and anything that can't be read are never proven this way.
+
+**Before the import.** While queue cleaning removes downloads, a proven fake leaves the queue at the first look, is blocklisted
+and isn't searched again. The **Fake episode check** (`early-fakes`) looks every half hour. To make it look 40 and 100 seconds
+after each grab, add [Sonarr's webhook](integrations.md) with **On Grab** ticked. One job runs at a time, so a look can wait for
+a long report, and a fake can still get in.
+
+**After the import, by hand.** To fix lists each one with both sizes and what is in the file. **Remove this fake…** shows the
+file and asks (a red confirm). Sonarr deletes that one file, into its Recycle Bin when it has one, and blocklists its release.
+
+**After the import, by itself.** This is off. **Settings → Rules → Queue cleaning rules → Turn removing imported fakes on…**
+turns it on (`queue_clean.remove_imported_fakes`). Then the check removes a proven one by itself:
+
+- after two looks at least 25 minutes apart that say the same;
+- at most one a library a run, and two in 24 hours over all libraries, with a notification each time;
+- never without a Recycle Bin in Sonarr, during queue cleaning's quiet hours, on a Read only library, or for a file another
+  library has;
+- nothing at all when more than two look like fakes at once. You get a notification instead.
+
+With **Redownload Failed** on in Sonarr, blocklisting makes Sonarr search again at once, and it may grab another early copy. With
+it off, Optimizearr searches once for the episode, 3 hours to 7 days after it airs, when it is monitored and still has no file.
 
 ## Grab loops
 

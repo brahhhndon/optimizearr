@@ -1982,8 +1982,9 @@ def footer_changes_html():
     names = ", ".join(on[:4]) + (f" and {len(on) - 4} more" if len(on) > 4 else "")
     return ("Jobs that change things are off until you turn them on"
             + (f" (<a href='/system/tasks'>on now</a>: {_e(names)})" if on else "")
-            + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
-            "its own. An upgrade replaces the old file.")
+            + ". <a href='/help#buttons'>A button ending in … asks first</a>. "
+            + ("By itself Optimizearr deletes only imported fake episodes, as you turned on" if "Removing imported fakes" in on else
+               "Optimizearr never deletes from your library on its own") + ". An upgrade replaces the old file.")
 
 
 def access_note():
