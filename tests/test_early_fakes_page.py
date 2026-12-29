@@ -59,6 +59,14 @@ class Job(Base):
         svc.svc["jobs"]["queue-clean"]["enabled"] = False
         self.assertNotIn("--apply-queue", svc.early_fakes_args())
 
+    def test_the_job_runs_with_those_flags(self):
+        svc, got = self.svc(), []
+        self.ready(svc, remove_imported_fakes=True)
+        svc.runner.run = lambda name, args, *a, **k: got.append(list(args)) or (0, ["EARLY FAKES: 0"])
+        svc.run_job(J)
+        self.assertEqual({x for x in got[0] if x.startswith("--")} & {"--search", "--apply", "--apply-queue"},
+                         {"--search", "--apply", "--apply-queue"})
+
     def test_report_only_and_an_unreadable_config_pass_nothing(self):
         svc = self.svc()
         self.ready(svc, remove_imported_fakes=True)

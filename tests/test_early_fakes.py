@@ -491,6 +491,7 @@ class Removes(Base):
         self.cfg["report_only"] = {"enabled": True}
         self.twice()
         self.assertEqual((self.sent(), self.read(T.EARLY_FAKES_STATE)["removed"]), ([], []))
+        self.assertIs(self.read(T.EARLY_FAKES_REPORT)["applied"], False)              # the look itself still ran to its end
         fid = self.fid
         self.main("act", "--do", "remove-fake", "--instance", "tv", "--item", str(self.tv["files"][fid]["seriesId"]), "--file",
                   str(fid), "--fname", self.tv["files"][fid]["relativePath"], "--understood")
