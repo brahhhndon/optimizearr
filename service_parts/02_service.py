@@ -8088,13 +8088,47 @@ class Service(PushRetry):
                 return n
         return None
 
+    def _drop_unlisted(self):
+        """1.3.0 (S9-1): staged files with nothing listed: a save cut off (a full disk, a kill) between them and the list.
+        Changes shows and discards nothing then, while every plan carried them and Apply was refused. They go; a list
+        that is damaged is kept in the state folder first. One that can't be read just now changes nothing"""
+        files, lst = sorted(self.pending_files()), os.path.join(self.pending_dir, "pending.json")
+        if not files:
+            return
+        kept = ""
+        try:
+            d = self._read_json(lst)
+            if not isinstance(d, dict) or d.get("edits") != []:
+                raise ValueError
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return
+        except ValueError:
+            bad = os.path.join(self.state_dir, f"pending.json.bad-{self.clock():%Y%m%d-%H%M%S}")
+            try:
+                shutil.copyfile(lst, bad)
+            except OSError:
+                return
+            kept = f" (the damaged list is kept as {os.path.basename(bad)})"
+        self._drop_pending()
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} dropped a staged change that was never listed: "
+                                  f"{', '.join(files)} written, the list not{kept}. Stage it again if you still want it\n")
+
+    def command_behind(self, block):
+        """1.3.0 (S9-1): would the printed command copy staged files over a settings file that changed since the plan?
+        block: apply_refusal()'s answer, which says so only when nothing else is in the way first"""
+        return PLAN_FILE_MOVED in str(block or "") or bool(block and self._promote_stale(self.plan_result or {}))
+
     def _refresh_pending(self, edits):
         """1.1.3: before a plan: a live file changed since the staged files were written (a hand edit, a restore), so
         they are made again from the same staged edits and the live files as they are now. The plan copied the old ones
         before, and "run plan again" could never clear the refusal it was the answer to. The plan then shows what
         Apply would do. When they can't be made again they stay as they are, and Apply refuses as before"""
+        if not edits:
+            return self._drop_unlisted()
         try:
-            if edits and self._staged_file_behind(edits, self.pending_files()):
+            if self._staged_file_behind(edits, self.pending_files()):
                 self._write_pending(edits)
         except Exception as e:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the staged files couldn't be made again before the "
@@ -8908,6 +8942,7 @@ class Service(PushRetry):
             vjob = self._job_view("verify")
         if vjob.get("rc") not in (0, None):
             vjob["diffs"] = self.verify_diffs()     # S05-06: Changes says how many differences the check found
+        block = self.apply_refusal() if pr else None
         return {"edits": edits, "files": sorted(self.pending_files()), "import_on": import_writers_on(self.cfg),
                 "describe": [describe_edit(e) for e in edits],
                 "plan": dict(pr, tool_moved=moved,
@@ -8919,7 +8954,7 @@ class Service(PushRetry):
                       "started": self.plan_started_at()},
                 "apply_command": None if apply_spent(self.apply_result, pr) else self.apply_command(), "sweep_running": self.sweep_alive(),
                 "after": self.after_activity(),
-                "apply_block": self.apply_refusal() if pr else None, "auth_on": self.auth_on(),
+                "apply_block": block, "command_behind": self.command_behind(block), "auth_on": self.auth_on(),
                 "apply": dict(self.apply_result or {}, queued="apply" in self.queue, running=self.running == "apply",
                               waits_search=self.apply_waits_search(),
                               backup=self.apply_backup_name(),
