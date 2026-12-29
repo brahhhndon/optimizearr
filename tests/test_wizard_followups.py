@@ -509,6 +509,24 @@ class ConfigChangedUnderTheDraft(W.Page):
         self.assertEqual(S.wizard_forms(self.state()["draft"], self.svc.cfg), [])
         self.assertEqual(self.live(), ("protect", ["Another Profile"]))
 
+    def test_someone_who_only_looks_leaves_the_message_for_the_owner(self):
+        """C3-2: a viewer's GET shows the message and stores nothing, so the owner's Next is still refused with it"""
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.post({"step": "3", "go": "back"})
+        self.change()
+        with open(self.svc.wizard_path(), "rb") as fh:
+            before = fh.read()
+        with mock.patch.object(S.Handler, "_role", lambda s: "viewer"):
+            for step in ("", "?step=2", "?step=3"):
+                self.assertIn("Your settings changed after you started this setup",
+                              self.req("GET", "/wizard" + step, self.h)[1].decode(), step)
+        with open(self.svc.wizard_path(), "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        _, _, h = self.post({"step": "3", "go": "next"})
+        self.assertIn("/wizard?step=3&error=", h["Location"])
+        self.assertEqual(self.said(h), S.WIZ_RESTARTED)
+
     def test_a_draft_from_before_the_update_is_dropped_and_says_why(self):
         """1.1.3's draft doesn't say what config it was started over: dropped, but nobody changed the settings"""
         self.start(W.local())

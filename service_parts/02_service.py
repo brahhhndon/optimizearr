@@ -10464,24 +10464,26 @@ class Service(PushRetry):
             self.host_hint = (time.monotonic(), h)
         return h
 
-    def wizard_current(self):
+    def wizard_current(self, keep=True):
         """(state, draft): the saved draft once the wizard was started, else one that says what the config says now. A
         draft whose config changed since is dropped, so Save never puts old settings back, and so is one from before
         1.1.4, which doesn't say what config it was started over; "restarted" in the state (True, or "update") then
-        says so until the wizard's page or button has said it (wiz_restarted_words)"""
+        says so until the wizard's page or button has said it (wiz_restarted_words).
+        1.3.0 (C3-2): keep False (a login that can only look) stores nothing, so the owner still gets that message"""
         st = self.wizard_load()
         d = st.get("draft") or {}
         if d.get("started") and st.get("cfgfp") != wizard_config_fp(self.cfg or {}):
             why = True if st.get("cfgfp") else "update"
             st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned", "bases")}
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
-            st = self.wizard_store(dict(st, draft=d, restarted=why))
+            st = dict(st, draft=d, restarted=why)
+            st = self.wizard_store(st) if keep else st
         elif not d.get("started"):
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
         return st, d
 
-    def wizard_context(self):
-        """what the wizard's pages read besides the draft: the config, the last Find libraries / Look for apps /
+    def wizard_context(self, keep=True):
+        """what the wizard's pages read besides the draft (keep: wizard_current's): the config, the last Find libraries / Look for apps /
         profile lookups (only what was already read; nothing is read here), the indexer names and the login state"""
         cfg = self.cfg or {}
         return {"cfg": cfg, "found": self.discover_cached(), "detected": self.detect_cached(),
@@ -10498,7 +10500,7 @@ class Service(PushRetry):
                 if self.auth_on() else [],
                 "app_slots_unpicked": self.wizard_app_slots_unpicked((self.wizard_load() or {}).get("draft") or {})
                 if self.auth_on() else [],
-                "lib_keys": self.wizard_lib_keys() if self.auth_on() else {},
+                "lib_keys": self.wizard_lib_keys(keep) if self.auth_on() else {},
                 "key_errs": dict(getattr(self, "wizard_key_errs", None) or {}),
                 "public_indexers": self.public_indexer_names(),
                 # 1.0.7: the Folders a blank card could have (shown on step 5 with a link to the card)
@@ -10529,11 +10531,11 @@ class Service(PushRetry):
         kinds = sorted({k for r in rows for k in r["dl_kinds"] if k in arrtool.ARR_DL_IMPL})
         return {"arr_dl_kinds": kinds, "arr_dl_read": bool(rows)}
 
-    def wizard_lib_keys(self):
+    def wizard_lib_keys(self, keep=True):
         """step 2's key column: per library in the config, its key variable, the key's state for the address
         the draft has for it ("saved" when a key is saved for exactly that address) and its last test there"""
         try:
-            state, draft = self.wizard_current()
+            state, draft = self.wizard_current(keep)
             urls = wizard_draft_urls(draft, self.cfg or {})
             wcfg = wizard_cfg(self.cfg or {}, urls)
             store = self._store()

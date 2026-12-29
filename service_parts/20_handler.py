@@ -1313,7 +1313,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/wizard":
             svc = self.service
             svc.reload_if_changed()                     # its rows and key slots read the file as it is now
-            state, draft = svc.wizard_current()
+            state, draft = svc.wizard_current(keep=not self._viewer)
             if q.get("map") == "1":
                 pr = svc.plan_result if isinstance(svc.plan_result, dict) else {}
                 pbusy = "plan" in svc.queue or svc.running == "plan"
@@ -1348,7 +1348,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # a viewer login starts no read: it sees what the owner's visits have read
             step = wizard_open_step(svc, draft, read=not self._viewer) if opening else \
                 int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state["step"]
-            ctx = svc.wizard_context()
+            ctx = svc.wizard_context(keep=not self._viewer)
             ctx["facts"] = wiz_facts(ctx.get("usage"))
             if opening:
                 ctx["opening"] = wizard_opening(step, draft, ctx)
@@ -1357,7 +1357,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             msg_ = svc.flash.get(q.get("msg", ""), "")
             restarted = state.pop("restarted", False)
             if restarted:
-                svc.wizard_store(dict(state, draft=draft))
+                if not self._viewer:                    # said to the owner, not to someone who only looks
+                    svc.wizard_store(dict(state, draft=draft))
                 msg_ = wiz_restarted_words(restarted)
             ty = state.get("typed") or {}
             if ty.get("step") == step and q.get("error"):
