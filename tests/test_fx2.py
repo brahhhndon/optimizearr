@@ -242,5 +242,15 @@ class SafetyChecksStayOneLine(unittest.TestCase):
         self.assertIn("waits while one says no", h)
 
 
+class RisksAreNotRuledOut(unittest.TestCase):
+    """1.3.0 (U6-4)"""
+
+    def test_a_ban_and_lost_watch_history(self):
+        src = "".join(d for _n, d in S.GLOSSARY)
+        self.assertNotIn("don't ban you", src)
+        self.assertIn("lower the risk of an indexer limit or ban", src)
+        self.assertIn("usually keeps watch history: check it on the pilot", S.render_naming({"auth_on": True}))
+
+
 if __name__ == "__main__":
     unittest.main()

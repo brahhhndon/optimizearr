@@ -308,7 +308,7 @@ A popular community set of custom formats and scores. TRaSH compare (Ladder → 
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced to lower the risk of an indexer limit or ban. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 

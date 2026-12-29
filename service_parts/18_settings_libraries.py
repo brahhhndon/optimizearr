@@ -1983,7 +1983,7 @@ def render_naming(st, err="", note=""):
     if run.get("kind") == "rename-plan" and run.get("rc") == 0 and not busy:
         pw = ""
     out = [flash_html(note, err), f"<p class=pans>{lead} This renames them so Radarr/Sonarr score them right. Your "
-           "media server keeps watch history (the pilot in step 3 checks it). Every step after the first asks "
+           "media server usually keeps watch history: check it on the pilot (step 3). Every step after the first asks "
            "first, and nothing is renamed in bulk before you tick that you checked the pilot.</p>", pw]
     if not st.get("auth_on"):
         out.append("<section class=warn><p>These steps need a login: set a page password on <a href='/settings?tab=login'>"
