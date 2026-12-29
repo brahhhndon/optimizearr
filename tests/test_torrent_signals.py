@@ -389,7 +389,9 @@ class EveryClient(unittest.TestCase):
 
     def test_transmissions_own_idle_limit_is_its_time_goal(self):
         """1.3.0 (F19-4, the owner's yes of 2026-12-29): the arrs write a seeding time into it"""
-        def why(limit, fallback=None, conf=None, **kw):
+        none_set = {self.DONE: (None, None, "Ix")}                              # its indexer was read, and has no goal
+
+        def why(limit, fallback=none_set, conf=None, **kw):
             t = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=limit)
             return T.qbit_seed_done(dict(t, **kw), None, conf, fallback)
         self.assertEqual(why(72 * 60), "")
@@ -399,6 +401,11 @@ class EveryClient(unittest.TestCase):
             self.assertIn("isn't known (the goal is 72 h)", why(72 * 60, seeding_time=unknown))
         self.assertIn("seeded 2 h of 72 h", why(30, {self.DONE: (None, 72 * 60, "Ix")}, seeding_time=7200))     # the indexer's is longer
         self.assertIn("seeded 2 h of 72 h", why(72 * 60, {self.DONE: (1, 30, "Ix")}, seeding_time=7200))
+        for unread in (None, {}, {"b" * 40: (None, 30, "Ix")}):                 # the indexer's goal isn't known: it stays
+            self.assertIn("its limit of 30 idle minutes isn't read as one", why(30, unread, seeding_time=31 * 60))
+        self.assertIn("ratio 0.10 of 1,", why(30, {self.DONE: (1, None, "Ix")}, ratio=0.1, seeding_time=31 * 60))
+        self.assertIn("ratio 0.10 of 3,", why(30, {self.DONE: (1, None, "Ix")}, ratio=0.1, ratio_limit=3, seeding_time=31 * 60))
+        self.assertEqual(why(30, {self.DONE: (1, 30, "Ix")}, ratio=0.1, seeding_time=31 * 60), "")
         both = {"seed_goal_and": ["tracker.example.org"]}
         self.assertIn("only one is set", why(72 * 60, conf=both))
         self.assertIn("of 3", why(72 * 60, conf=both, ratio_limit=3))
