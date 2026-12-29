@@ -225,7 +225,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   - Add-on libraries (`mode: "addon"`, such as 4K or anime) get the missing and cutoff lanes, and `own_score` where you set a number, under every guard, once verify has covered them. They have no x264 or cf_score lane: there are no tier formats to upgrade towards.
   - `upgrade-report` and the Upgrades page give each lane's searches and the imports that followed them, with a hint for `sweep.lanes` once a lane has 50 searches.
 - **What each search ended with** (1.1.8) is written to `state/search-results.jsonl`, one row a search.
-  `result` is `nothing`, `coming` (grabbed, not in yet), `better`, `other` (a file came, but no better), `lost`
+  `result` is `nothing`, `coming` (grabbed, not in yet), `better`, `other` (a file came, but no better; with `up: true` a better one that is still x264, 1.3.0), `lost`
   (failed, or not in after 4 days) or `unknown` (Radarr/Sonarr didn't answer, or it can't be told; `why` says which).
   - A download belongs to the search whose command was running when it was grabbed (`tie: command`), or whose release was
     held back and grabbed within 4 days (`later`). One download counts for one search: another that ran at the same time and
@@ -243,7 +243,7 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
     `lost`, `nothing`). Beside it, `x265_swaps`: the x264 files x265 replaced in 30 days, with their sizes before and after
     (`unsized`: those left out because a size isn't known).
   - `why-not --json` and `title-info --why-not` give it beside each search of a title's `history` as `ended` (`result`, and
-    `why`, `release`, `files`, `gb`, `gb_was`, `failed`, `old` where known), and `/api/status` in `recent_searches` (1.2.4). No `ended`: no
+    `why`, `release`, `files`, `gb`, `gb_was`, `failed`, `old`, `up` where known), and `/api/status` in `recent_searches` (1.2.4). No `ended`: no
     row for that search.
   - The newest row of a search counts (`at`, `instance`, `id` and `season` name it). Rows are kept 400 days, at most
     100,000. Searches from before 1.1.8 have none.

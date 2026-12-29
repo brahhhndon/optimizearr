@@ -362,7 +362,8 @@ searches say how each search ended:
 
 - *better copy, 6.1 GB became 2.4 GB*, or *a better or first copy came in, 2.4 GB* when no old size is known. A season's
   sizes are all its files that came and all they replaced: *better copies came in: 10 files, 20 GB; they replaced 3 GB*.
-- *a copy came in, but no better*.
+- *a copy came in, but no better*. The *x264 files* lane looks for x265, so an x264 copy that scores higher is counted here
+  too. It says *a better copy came in, still x264* (1.3.0).
 - *grabbed, but the download failed*, or *grabbed, but nothing came in for 4 days*.
 - *grabbed, still on its way*. After 9 days: *grabbed, not known if it came in*, because nothing looked since.
 - *nothing grabbed*: Radarr or Sonarr took nothing. It doesn't mean that no better release exists.

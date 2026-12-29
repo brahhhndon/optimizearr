@@ -2622,13 +2622,13 @@ def per_search_words(imports, searches):
     return f"{imports / searches:,.1f}".rstrip("0").rstrip(".") + " per search"
 
 
-FOUND_WORDS = (("better", "brought a better copy or a first one"), ("other", "brought a copy that is no better"),
+FOUND_WORDS = (("better", "brought a better copy or a first one"), ("other", "brought a copy that is no better, or still x264"),
                ("lost", "grabbed, but it never came in"), ("nothing", "nothing grabbed"), ("coming", "grabbed, not known yet if it came in"),
                ("unknown", "with no known result"))
 
 
 FOUND_PAGE_ROWS = 50
-FOUND_HEADS = {"better": "Searches that brought a better copy or a first one", "other": "Searches that brought a copy that is no better",
+FOUND_HEADS = {"better": "Searches that brought a better copy or a first one", "other": "Searches that brought a copy that is no better, or still x264",
                "lost": "Grabbed, but it never came in", "nothing": "Searches that grabbed nothing",
                "coming": "Grabbed, not known yet if it came in", "unknown": "Searches with no known result"}
 

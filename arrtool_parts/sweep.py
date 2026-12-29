@@ -4133,6 +4133,8 @@ def search_end(r):
     sent = _iso_ts(r.get("at"))
     if r["result"] == "coming" and sent and utcnow().timestamp() - sent > COMING_DAYS * 86400:
         out["old"] = True
+    if r["result"] == "other" and r.get("up") is True:
+        out["up"] = True
     return out
 
 
@@ -4312,6 +4314,10 @@ def search_result(model, h, win, recs, now_ts, taken, until):
     top = [s for s in (_hist_int(r["data"].get("customFormatScore")) for _t, r in came.values()) if s is not None]
     if h.get("lane") == "x264":
         ok = x265 > 0
+        # 1.3.0 (C1-4): the count stays strict, this lane looks for x265. But a copy that scores higher is no "no better"
+        if not ok and was and top and _cf_int(h.get("was")) and max(top) > h["was"] and all(
+                _codec_of(str(r.get("sourceTitle") or row["release"]), model) == "x264" for _t, r in came.values()):
+            row["up"] = True
     elif h.get("lane") == "missing":
         ok = True
     else:                                               # scores first; without them, whether the arr replaced a file

@@ -1006,6 +1006,7 @@ class HowEachSearchEnded(D.HttpBase):
         (dict(result="better", files=9, gb=20), "better or first copies came in: 9 files, 20 GB"),
         (dict(result="better", files=9), "better or first copies came in: 9 files"),
         (dict(result="other", gb=2.4), "a copy came in, but no better"),
+        (dict(result="other", gb=2.4, gb_was=9.1, up=True), "a better copy came in, still x264: 9.1 GB became 2.4 GB"),
         (dict(result="lost", failed=1), "grabbed, but the download failed"),
         (dict(result="lost"), "grabbed, but nothing came in for 4 days"),
         (dict(result="coming"), "grabbed, still on its way"),
@@ -1284,6 +1285,23 @@ class SearchResults(RV.Base):
                          (["00000001"], 5.0, 4.0, 4700, "command"))
         self.assertEqual((r[6, ""]["tie"], r[4, ""]["failed"]), ("later", 1))
         self.assertEqual((r[20, 1]["files"], r[20, 1]["x265"], r[20, 1]["gb_was"], r[20, 1]["grabs"]), (10, 10, 20.0, 1))
+
+    def test_a_better_x264_copy_is_not_called_no_better(self):
+        """1.3.0 (C1-4): the x264 lane looks for x265, so the count stays "other"; the row says that the copy is better"""
+        ra, x264 = self.ra, "Example.1080p.WEB-DL.H.264-GRP"
+        cases = ((1, 25, 30, x264, True, True), (2, 30, 30, x264, True, False), (3, 40, 30, x264, True, False),
+                 (4, None, 30, x264, True, False), (5, 25, 30, x264, False, False),
+                 (6, 25, 30, "Example.1080p.AV1-GRP", True, False))
+        for i, was, score, rel, replaced, _up in cases:
+            t = self.search("radarr", i, was=was, at=i * 200)
+            ra.ev("grabbed", t, i, f"d{i}", rel, score, 6)
+            if replaced:
+                ra.ev("movieFileDeleted", t + H, i, None, "/movies/old.mkv", 25, 4, reason="Upgrade")
+            ra.ev("downloadFolderImported", t + H + 1, i, f"d{i}", rel, score, 6, importedPath=f"/m/{i}")
+        _n, r = self.settle(5 * 86400)
+        for i, _w, _s, _r, _d, up in cases:
+            with self.subTest(i):
+                self.assertEqual((r[i, ""]["result"], T.search_end(r[i, ""]).get("up", False)), ("other", up))
 
     def test_a_result_changes_as_its_download_does(self):
         t = self.search("radarr", 1)
