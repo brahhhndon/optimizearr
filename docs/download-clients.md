@@ -315,7 +315,8 @@ a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and
 
 On the page (1.3.0): **Settings → Rules → Torrent jobs → Category moves** has a row for each rule: from, to, and the hours to
 wait. The names offered are the categories the last torrent check saw. A rule's `trackers` has no field: it stays as it is in
-the config file. The red confirm to turn it on shows the dry run: what would move now, and why each other torrent stays.
+the config file. Without a rule there is no button to turn
+category moves on, for it would move nothing. The red confirm to turn it on shows the dry run: what would move now, and why each other torrent stays.
 
 ### Pause torrents when space is low (space-pause)
 

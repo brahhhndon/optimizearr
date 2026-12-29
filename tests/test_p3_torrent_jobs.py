@@ -97,6 +97,19 @@ class Switches(unittest.TestCase):
         self.assertTrue(S.writer_setup_state(c)["qbit-category"])
         self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["qbit-category"]], [True, True])
 
+    def test_category_moves_have_no_switch_without_a_rule(self):
+        """1.3.0 (I6-3): on, it would do nothing; turned on earlier, it can still be turned off"""
+        sw = {"switch": "qbit_writes.category_moves.enabled", "enabled": "on"}
+        with self.assertRaises(ValueError) as e:
+            S.writer_switch_mutation(sw, {"qbit": {"url": "u"}, "qbit_writes": {"enabled": True}})
+        self.assertIn("there is no rule yet", str(e.exception))
+        S.writer_switch_mutation(dict(sw, enabled="off"), {"qbit_writes": {"category_moves": {"enabled": True}}})
+        rule = {"qbit_writes": {"category_moves": {"rules": [{"from": "a", "to": "b"}]}}}
+        S.writer_switch_mutation(sw, rule)
+        self.assertNotIn("Turn category moves on…", S.render_torrent_jobs({"switches": {}}))
+        self.assertIn("Turn category moves on…", S.render_torrent_jobs(dict(rule, switches={})))
+        self.assertIn("Turn off…", S.render_torrent_jobs({"switches": {sw["switch"]: True}}))
+
     def test_category_moves_dont_count_transmission(self):
         """1.3.0 (F19-6): it has no categories, so a config with it alone isn't ready"""
         c = {"transmission": {"url": "http://t:9091", "writes": True},
@@ -149,7 +162,8 @@ class Page(VR.Base):
         self.assertIn("placeholder='20 (default)'", tab)
         self.assertIn("Turn mover pause on…", tab)
         self.assertIn("Turn space pause on…", tab)
-        self.assertIn("Turn category moves on…", tab)
+        self.assertNotIn("Turn category moves on…", tab)                    # 1.3.0 (I6-3): no rule yet
+        self.assertIn("Add a rule first: <a href='/settings?tab=rules&amp;open=category_moves#category-moves'>", tab)
         self.assertNotIn("name=mp_enabled", tab)
         form = {"section": "writer_switch", "switch": "qbit_writes.mover_pause.enabled", "enabled": "on"}
         with mock.patch.object(S.Service, "mover_pause_preview", return_value={"lines": ["mover-pause: off; x"]}):

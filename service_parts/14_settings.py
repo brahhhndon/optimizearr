@@ -355,6 +355,9 @@ def writer_switch_mutation(f, cfg):
     if sub and isinstance((cfg or {}).get(blk), dict) and cfg[blk].get(sub) is not None and \
             not isinstance(cfg[blk].get(sub), dict):
         raise ValueError(f"{blk}.{sub} is not a block in the config: edit it in instances.json")
+    if sub == "category_moves" and want == "on" and not arrtool.category_moves_conf(cfg or {})["rules"]:
+        raise ValueError("category moves stay off: there is no rule yet, so nothing would move. Add one first (Settings → Rules → "
+                         "Torrent jobs → Category moves)")
     circle = category_circle_words(cfg) if sub == "category_moves" and want == "on" else ""
     if circle:
         raise ValueError(f"category moves stay off: {circle}")
@@ -902,7 +905,8 @@ def render_torrent_jobs(v):
             + help_line(Html("Five cron fields, e.g. <code class=nw>40 3 * * *</code>. Blank reads Unraid's own mover "
                              "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
-    switches = torrent_switch_list(sw, jobs=v.get("jobs"))
+    cm = qw.get("category_moves") if isinstance(qw.get("category_moves"), dict) else {}
+    switches = torrent_switch_list(sw, jobs=v.get("jobs"), rules=len(cm["rules"]) if isinstance(cm.get("rules"), list) else 0)
     mp_on = bool(sw.get("qbit_writes.mover_pause.enabled"))
     mp_pill = on_off_pill(mp_on) + (
         "" if cmap else " <span class='pill p-find'>no cache map yet</span>")
@@ -940,8 +944,9 @@ def split_state_line(on, job, jobs, what="Switch"):
             + (". It changes things only with both on." if on != (jon and not half) else "") + "</span>")
 
 
-def torrent_switch_list(sw, auth=True, jobs=None):
-    """C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
+def torrent_switch_list(sw, auth=True, jobs=None, rules=None):
+    """rules: how many category rules are saved (None: not known). 1.3.0 (I6-3): with none, category moves has no button to turn
+    it on, only the words that say why. C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
     that means, and the one button (on is the red confirm, as before; the form is render_writer_switch's)"""
     rows = []
     for s_ in TORRENT_JOB_SWITCHES:
@@ -952,6 +957,9 @@ def torrent_switch_list(sw, auth=True, jobs=None):
                                                            "enabled": "off" if on else "on"},
                                              "Turn off…" if on else word, "small" if on else WRITER_ON_BTN))
         pill = "<span class='pill p-ok'>On</span>" if on else "<span class='pill p-mut'>Off</span>"
+        if auth and rules == 0 and not on and s_ == "qbit_writes.category_moves.enabled":
+            btn = ("<span class=mut>Add a rule first: <a href='/settings?tab=rules&amp;open=category_moves#category-moves'>Category "
+                   "moves</a></span>")
         both = split_state_line(on, TORRENT_JOB_SWITCH_WORDS[s_][0], jobs)
         rows.append(f"<tr class=wswitch id='sw-{_e(s_.replace('.', '-'))}'><td class=nw><b>{_e(lbl)}</b></td>"
                     f"<td>{pill}</td><td>{_e(what[:1].upper() + what[1:])}"
