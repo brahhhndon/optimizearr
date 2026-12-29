@@ -354,6 +354,15 @@ class WhyNot(unittest.TestCase):
             self.assertNotIn("(" + verdict[:10], h)
             self.assertIn("Nothing to do", h)                               # 1.3.0: each ends with its step
 
+    def test_near_misses_that_were_not_kept(self):
+        """1.3.0 (F5-5): not "none", which reads as nothing was refused"""
+        t = {"title": "X", "instance": "radarr", "id": 1, "monitored": True, "targets": [self.target()]}
+        self.assertIn(">not recorded</span>", S.why_not_card(t, {}, {}, "/why-not"))
+        t["targets"][0]["near_miss"] = {"at": "2026-12-05T02:05:00", "top": [{"title": "A", "score": 1}], "reasons": []}
+        h = S.why_not_card(t, {}, {}, "/why-not")
+        self.assertNotIn("not recorded", h)
+        self.assertIn("1 rejected", h)
+
     def test_the_reason_is_said_once(self):
         """1.3.0 (F9-8)"""
         why, more = "its file isn't x264, and Radarr gave no score for it", "the hdr lane won't search it: x"

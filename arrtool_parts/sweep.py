@@ -2973,8 +2973,18 @@ def cloudflare_guard(model, sw):
 
 
 # ---------------------------------------------------------------- near misses
+_REASON_NUMBER_RX = re.compile(r"(?<![\w.-])[-+]?\d(?:[\d.,:/]*\d)?(?=\W|\Z|[KMGT]i?B\b)")
+
+
+def rejection_kind(reason):
+    """1.3.0 (F5-5): an app's rejection without its numbers, so "Custom Format score: 3000" and "...: 3001" count as one reason.
+    A number that is part of a word stays (1080p, x265)"""
+    return _REASON_NUMBER_RX.sub("…", str(reason))
+
+
 def note_near_misses(store, key, rels, model, rank_min):
-    """keep the best releases at or above the minimum rank that the arr rejected, and why"""
+    """keep the best releases at or above the minimum rank that the arr rejected, and why. None this time: an older search's
+    are taken out"""
     near = []
     for x in rels:
         if x.get("approved") is True or release_rank(model, x.get("title") or "") < rank_min:
@@ -2983,8 +2993,10 @@ def note_near_misses(store, key, rels, model, rank_min):
                      "rejections": [str(r)[:120] for r in x.get("rejections") or []][:4]})
     near.sort(key=lambda x: -(x["score"] or 0))
     if near:
-        c = collections.Counter(r for x in near for r in x["rejections"])
+        c = collections.Counter(k for x in near for k in dict.fromkeys(rejection_kind(r) for r in x["rejections"]))
         store[key] = {"at": now().isoformat(timespec="seconds"), "top": near[:5], "reasons": c.most_common(8)}
+    else:
+        store.pop(key, None)
     return near
 
 

@@ -124,7 +124,7 @@ def cmd_search_report(model, args):
     reasons = collections.Counter()
     for v in near.values():
         for r, c in v.get("reasons") or []:
-            reasons[r] += c
+            reasons[rejection_kind(r)] += c             # one kept before 1.3.0 still has its numbers
     out = {"at": now().isoformat(timespec="seconds"),
            "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
            "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],

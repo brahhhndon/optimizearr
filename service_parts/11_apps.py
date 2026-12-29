@@ -2280,7 +2280,8 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
                     f"{search_result_html(h)}</li>" for h in hist[:20]) + \
                     "</ul></details>"
             nm = x.get("near_miss") if isinstance(x.get("near_miss"), dict) else None
-            near = "<span class=mut>none</span>"
+            near = ("<span class=mut title='Radarr/Sonarr ran its searches and keeps no list of what it refused. Optimizearr has one only from a "
+                    "search whose releases it read itself'>not recorded</span>")
             if nm:
                 top = [r for r in nm.get("top") or [] if isinstance(r, dict)] if isinstance(nm.get("top"), list) \
                     else []
