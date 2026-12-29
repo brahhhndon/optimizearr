@@ -277,6 +277,23 @@ class Page(unittest.TestCase):
         self.assertEqual(undos["cutoff-score"], {"do": "cutoff-score", "target": "2", "value": "10000",
                                                  "label": "Undo…", "instance": "rad"})
 
+    def test_every_way_back_of_a_button_is_taken(self):
+        """1.3.0 (X8-5): Point Prowlarr's proxy here… named a way back act_back refuses, and ended on To fix"""
+        import ast, glob
+        backs = set()
+        for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(S.__file__)), "service_parts", "*.py")):
+            with open(p, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            for c in ast.walk(tree):
+                if isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("act_form", "proxy_point_html") and len(c.args) > 1:
+                    # a string alone, or either side of "a if b else c"
+                    backs |= {x.value for x in ast.walk(c.args[1]) if isinstance(x, ast.Constant) and
+                              isinstance(x.value, str) and x.value.startswith("/") and x.value[-1:] not in "#="}
+        self.assertLessEqual({"/indexers#health", "/apps#other-apps", "/queue#q-grab-loops"}, backs)
+        self.assertEqual([b for b in sorted(backs) if S.act_back(b) != b], [])
+        for b in ("/indexers#health\n", "/indexers#x", "//evil#other-apps"):
+            self.assertEqual(S.act_back(b), "/fix")
+
     def test_proxy_point_html(self):
         fleet = {"prowlarr": {"findings": [T.finding("info", "prowlarr-proxy", "Prowlarr's FlareSolverr proxy X sends "
                                                      "to http://byparr:8191/, not here", "x", ref={"proxy": 1})]}}
