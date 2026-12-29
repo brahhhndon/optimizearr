@@ -2184,7 +2184,9 @@ class Service(PushRetry):
         it said}}: one that left the alert and is back within DISK_TOLD_DAYS, no worse than it was told (disk_worse), is
         no news (RCC-2). "back" are those: news once they are worse, or when the week is over. When only nearly full
         disks are left to say, the push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the
-        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news. 1.2.7
+        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news. 1.3.0
+        (1001d): a library alerted for its forecast stays in it until that is clearly over the days (DISK_CLEAR), so a
+        forecast that goes back and forth over the limit is no "fixed" and new alert each time. 1.2.7
         (M5-1): a forecast under the days of a disk that regular clean-ups keep steady (disk_steady) is no alert but a low
         notice, once in DISK_STEADY_DAYS a library. Nearly full is never quiet"""
         key, days, now = DISK_ALERT, self.disk_soon(), self.clock()
@@ -2199,7 +2201,7 @@ class Service(PushRetry):
         held, full = set(), set((p or {}).get("full") or ())
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
-        low, calm = [], []
+        low, calm, close = [], [], set()
         away = set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) - held
         for n, v in libs.items():
             v = forecast_shown(v)
@@ -2212,6 +2214,9 @@ class Service(PushRetry):
                     low.append((v["days_left"], n, dict(v, steady=None)))
             elif v.get("low"):
                 low.append((0, n, dict(v, days_left=None)))
+            elif n in held - full and v.get("days_left") is not None and v["days_left"] < days * DISK_CLEAR and \
+                    not v.get("steady"):
+                close.add(n)                     # over the limit, not clearly: the open alert stays, and says nothing new
         named = {n for _d, n, _v in low}
         near = {n for _d, n, v in low if v.get("days_left") is None}
         told = {n: t for n, t in ((p or {}).get("told") or {}).items() if isinstance(t, dict) and parse_iso(t.get("at")) and
@@ -2231,7 +2236,7 @@ class Service(PushRetry):
             if "free_now" in v and v["free_now"] is None:            # RCB-4: tonight's reading has no free space
                 return False
             return n in full or bool(v.get("judged", v.get("days_left") is not None or bool(v.get("pace"))))
-        wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))}
+        wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))} | close
         if low:
             def words(rows):
                 """the alert's text about these. 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends

@@ -1721,6 +1721,7 @@ DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
 # 1.2.7 (M5-1): the low notice in its place while regular clean-ups keep a disk steady (disk_steady). The same rule for ":"
 DISK_STEADY_ALERT = "disk running out: steady"
 DISK_STEADY_DAYS = 30               # said again for a library after this long
+DISK_CLEAR = 1.25                   # an open forecast alert ends at this many times notify.disk_days, not at the limit itself
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these

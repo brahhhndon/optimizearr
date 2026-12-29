@@ -108,7 +108,8 @@ disk, so its size isn't known: then the line is 10 GB, or 5% of the most free sp
 days is pushed only with under 7 days left, or clearly worse than its last push said: a quarter of the time less, or
 days left after only "nearly full" or the other way round. Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
 The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
-because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
+because a reading is missing. One about days left ends only when they are clearly over the limit (a quarter more:
+17.5 days for 14), so a forecast that swings around the limit doesn't alert and end again and again. Until then every page says "nearly full" too, with the time left when that is two weeks
 or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
 **Clean-ups that keep a disk steady.** The forecast starts again after each clean-up, so it sees what is used and not what
 comes back. When the last 30 days show at least two clean-ups, and the free space before each one is no lower than
