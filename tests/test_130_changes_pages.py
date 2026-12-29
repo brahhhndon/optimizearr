@@ -224,6 +224,26 @@ class QueueWords(unittest.TestCase):
         self.assertEqual(S.queue_reports_fold(""), "")
 
 
+class StagedGroups(LT.Pages):
+    """F10-3"""
+
+    def lists(self):
+        box = self.get("/ladder?lib=radarr&tab=groups&groups=1").all(id="lgroups")[0]
+        return {n.get("id"): n.text for n in box.all("li") if str(n.get("id")).startswith("lg-")}
+
+    def test_a_staged_move_shows_in_both_ranks(self):
+        was = self.lists()
+        self.assertNotIn("staged", " ".join(was.values()))
+        self.svc.stage({"kind": "move", "group": "edge2020", "tier": "qxr"})
+        self.svc.stage({"kind": "move", "group": "MadeUpGrp", "tier": "lq"})
+        now = self.lists()
+        old = next(k for k, t in was.items() if "edge2020" in t.lower())
+        self.assertRegex(now[old], r"(?i)-1 group after Apply.*edge2020 to x265 QxR, staged")
+        self.assertRegex(now["lg-qxr"], r"(?i)\+1 group after Apply.*edge2020 staged")
+        self.assertIn("MadeUpGrp staged", now["lg-lq"])
+        self.assertEqual([k for k in now if k not in (old, "lg-qxr", "lg-lq") and now[k] != was[k]], [])
+
+
 class LadderCounts(RL.AC.Base):
     """1.3.0 (F10-2): the line where upgrades stop in the app isn't the config's yet"""
     config, files_are, fleet, page, ghosts, said = (getattr(RL.RealCounts, k) for k in (

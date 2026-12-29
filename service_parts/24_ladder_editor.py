@@ -2898,6 +2898,24 @@ def ladder_move_view(svc, q, lib, rows=None):
             "samples": tier_samples(app) if app else {}, "q": str(q.get("q") or "").strip()[:60]}
 
 
+def ladder_staged_groups(svc, lib):
+    """1.3.0 (F10-3): the groups a staged move takes to another list of library lib: {the group in small letters: (the
+    group, {lists it is on today}, {lists it goes to})}, each list by its tier_ladder_rows key; {} when none, or when the
+    staged changes don't load"""
+    moves = [str(e["group"]) for e in svc.pending_edits() if isinstance(e, dict) and e.get("kind") == "move"
+             and e.get("group") and e.get("instance") in (None, "", lib)]
+    if not moves:
+        return {}
+    try:
+        after = svc._organizer_staged()[0]
+        lists = [{r["tier"]: {str(g).lower() for g in r["groups"]} for r in rows} for rows in (
+            tier_ladder_rows(svc.load_model(), lib), tier_ladder_rows(after, lib))] if after is not None else [{}, {}]
+    except (arrtool.Abort, OSError, KeyError, TypeError, ValueError, AttributeError):
+        return {}
+    got = {g.lower(): (g, *({t for t, gs in side.items() if g.lower() in gs} for side in lists)) for g in moves}
+    return {k: x for k, x in got.items() if x[1] != x[2]}
+
+
 def ladder_tab_view(svc, q, v):
     """what only one tab shows, read only when it is the one shown (1.1.5, Ranks and its pieces): Groups: What if's form
     (the page script answers it in place) and an old full copy's differences; Your ranks and formats: the legacy labels;
@@ -2909,7 +2927,8 @@ def ladder_tab_view(svc, q, v):
             wi = whatif_preview_html(rank_order(svc.whatif_tiers()), None, lib, m["libs"], group=m["group"],
                                      tier=m["tier"], one=m["one"]) if m["ladder"].get("rows") else ""
             out = {"whatif": whatif_stage_into(wi, lib, m["libs"]), "copy_diff": svc.tiers_diff(),
-                   "copy_cmds": svc.upstream_commands() if svc.tiers_legacy() else None, "copy_conv": svc.conversion_view()}
+                   "copy_cmds": svc.upstream_commands() if svc.tiers_legacy() else None, "copy_conv": svc.conversion_view(),
+                   "staged_groups": ladder_staged_groups(svc, lib)}
         elif v["tab"] == "own":
             out = {"legacy": svc.legacy_view(lib)}
         elif q.get("scores") == "1":
@@ -2960,16 +2979,26 @@ def _ladder_by_rank(v):
     """Release groups by rank (1.1.5: Ranks' own list): every group of every rank this library uses, best first, none cut
     off, with a search over groups, ranks and formats (q=, a GET). A group fills in Move a release group; an entry that is
     a pattern only shows; the only group of a rank goes to that rank's row, since it can't be moved. Folded until a
-    search, groups=1 or the owner opens it"""
+    search, groups=1 or the owner opens it. 1.3.0 (F10-3): a group a staged move takes away says so in its old rank, and
+    shows in its new one too"""
     m, lib = v.get("move"), v.get("library")
     d = (m or {}).get("ladder") or {}
     rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
     if not lib or not rows:
         return ""
     q, sole = m.get("q") or "", d.get("sole") or {}
-    low = q.lower()
+    low, going = q.lower(), v.get("staged_groups") or {}
+    short = {str(r.get("tier") or ""): LQ_ROW_WORDS.get(str(r.get("tier") or "")) or re.sub(
+        PAREN_END, "", str(r.get("cf") or r.get("tier") or "")) for r in rows}
 
     def chip(g, tier):
+        x = going.get(g.lower())
+        if x and tier in x[1] - x[2]:
+            to = names_words([short.get(t, t) for t in sorted(x[2])]) or "no rank"
+            return f"<span class=nw>{plain(g, tier)} <span class=mut>to {_e(to)}, staged</span></span>"
+        return plain(g, tier)
+
+    def plain(g, tier):
         on = " on" if low and low in g.lower() else ""
         if not WHATIF_GROUP_RX.match(g):
             return f"<span class='chip{on}' title='Matched by a pattern, not a group name: only a name can be moved'>{_e(g)}</span>"
@@ -2985,12 +3014,17 @@ def _ladder_by_rank(v):
     for r in rows:
         tier, cf, gs = str(r.get("tier") or ""), str(r.get("cf") or r.get("tier") or ""), [str(g) for g in r.get("groups") or ()]
         total += len(gs)
+        out_ = [x for x in going.values() if tier in x[1] - x[2]]
+        new = [x[0] for x in going.values() if tier in x[2] - x[1]]
+        turn = " · ".join([f"-{plural(len(out_), 'group')}"] * bool(out_) + [f"+{plural(len(new), 'group')}"] * bool(new))
+        gs += new
         hit = [g for g in gs if low and low in g.lower()]
         if low and not hit and low not in tier.lower() and low not in cf.lower():
             continue
         name = LQ_ROW_WORDS.get(tier)
         name = f"<b title='format: {_e(cf)}'>{_e(name)}</b>" if name else f"<b>{_e(cf)}</b>"
-        chips = "".join(chip(g, tier) for g in hit + [g for g in gs if g not in hit]) or "<span class=mut>no groups</span>"
+        name += f" <span class=mut>{_e(turn)} after Apply</span>" if turn else ""
+        chips = "".join(chip(g, tier) + (" <span class=mut>staged</span>" if g in new else "") for g in hit + [g for g in gs if g not in hit]) or "<span class=mut>no groups</span>"
         items.append(f"<li id='{_e(ladder_groups_id(tier))}'>{name} {chips}{_ladder_explain(v, cf, ' ')}</li>")
     find = ("<form class=filters method=get action='/ladder'>"
             f"<input type=hidden name=lib value='{_e(lib)}'><input type=hidden name=tab value=groups>"
