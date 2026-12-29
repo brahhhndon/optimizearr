@@ -937,6 +937,8 @@ class Bars(unittest.TestCase):
         self.assertIn("(Read only)", h)
         self.assertIn("without a bar: down.", h)
         self.assertIn(" id=bars open>", h)
+        self.assertLess(h.index("<section id=files>"), h.index(" id=bars "))        # 1.3.0: the files first
+        self.assertIn("<a href='#bars'>Space per library ↓</a>", h)
         h = S._storage_hogs(d, {"lib": "old", "show": "other"})
         self.assertIn("/storage/export?view=hogs&amp;lib=old&amp;show=other", h)
         self.assertNotIn(" id=bars open>", h)                                        # a filtered list starts higher up

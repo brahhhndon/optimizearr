@@ -41,7 +41,7 @@ already makes.
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
   yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
   (Managed ones) and how much is in libraries it doesn't search. What upgrades saved is on **Upgrades**.
-  **Space per library** has one bar per library, the biggest first, all on one scale: x265, x264, and other or unknown
+  **Space per library**, under the files, has one bar per library, the biggest first, all on one scale: x265, x264, and other or unknown
   codecs. Each number opens exactly those files (**Show:** x265 only, x264 only, Other or unknown codec). **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score

@@ -712,8 +712,9 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs),
-           space_bars_html(sf, libs, opened=not (fq or lib or show != "largest"), ro=storage_read_only(libs)),
+    # 1.3.0 (U3-3): the bars come after the files: above them the biggest file was under the first screen
+    bars = space_bars_html(sf, libs, opened=not (fq or lib or show != "largest"), ro=storage_read_only(libs))
+    out = [storage_hogs_summary(sf["files"], libs, bars=bool(bars)),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -754,7 +755,7 @@ def _storage_hogs(d, q):
         else:
             out.append("<p class=mut>No files to list" + (" (the ones in Read only libraries are hidden: see above)"
                                                           if hidden else "") + ".</p>")
-        return "".join(out)
+        return "".join(out) + bars
     page_rows = rows[(p - 1) * per:p * per]
     # each row's buttons, or why it has none; a reason every row of a library shares is said once, above the table
     acts_of, why_of = {}, {}
@@ -839,7 +840,7 @@ def _storage_hogs(d, q):
     out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
         "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
         pager(lambda n: href(sort, dd, n), p, pages)) + tbl
-               + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
+               + pager(lambda n: href(sort, dd, n), p, pages) + "</section>" + bars)
     return "".join(out)
 
 
@@ -919,10 +920,10 @@ def _storage_per_lib(files):
     return per
 
 
-def storage_hogs_summary(files, libs=None):
+def storage_hogs_summary(files, libs=None, bars=False):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), and where to free space now. 1.2.0: what the
-    replacements saved stands on Upgrades only"""
+    replacements saved stands on Upgrades only. bars: the page has the libraries' bars, under its files"""
     # 1.3.0 (F8-6): a file that two libraries list is on the disk once
     per = kept_with(files, "per", lambda: _storage_per_lib(arrtool.files_once(files)))
     if not per:
@@ -954,7 +955,7 @@ def storage_hogs_summary(files, libs=None):
     ro += (f". {plural(twice, 'file')} that another library lists too {'counts' if twice == 1 else 'count'} once" if twice else "")
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(count, 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/storage?view=space'>Free up space →</a><br>What upgrades saved so far is on "
-            "<a href='/upgrades'>Upgrades →</a></p>")
+            "<a href='/upgrades'>Upgrades →</a>" + ("<br><a href='#bars'>Space per library ↓</a>" if bars else "") + "</p>")
 
 
 # what Efficient can't do, said wherever a page offers it for space: it stops at Tier 7's score (tiers.json variants)
