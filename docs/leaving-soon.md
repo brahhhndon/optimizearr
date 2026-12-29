@@ -51,7 +51,9 @@ below are the same settings in the config file.
    has still count, but only when the title has the same name in Plex as in Radarr or Sonarr, and the sync still stops when
    Tautulli can't be read. Plays from before you set up Tautulli are known only to Plex, so they no longer count. Right before
    each delete Plex is still asked what is playing: a title playing there at that moment is not deleted. A Plex that doesn't
-   answer within 5 seconds, or answers with an error, stops nothing. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
+   answer within 5 seconds, or answers with an error, stops nothing. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library, or one
+   movie or TV library there that lists no title, stops them too, since its disk may be away: the message names the library. Add a
+   title to a library you never filled, or take it out there. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
    episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.

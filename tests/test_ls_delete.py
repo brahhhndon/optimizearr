@@ -749,6 +749,7 @@ class SecondServer(F.LsBase):
         for x in self.ids + self.eps:
             self.ms.play(x, NOW - 800 * DAY)
         if self.OWN != "plex":
+            self.plex.movie("31", "Zulu", 199, last=NOW - 800 * DAY, section="3")       # no library there is empty
             for i, x in enumerate(self.ids, 1):
                 self.entry("radarr", f"tmdb:{100 + i}", i, x)
             self.entry("sonarr", "tvdb:501", 1, self.show)
@@ -868,7 +869,7 @@ class SecondServer(F.LsBase):
 
         def no_library(m, p, *a):
             return none if p.removeprefix("/emby") == at else real(m, p, *a)
-        for case, why in (("no library", "it lists no movie or TV library"), ("empty", "it lists no title it knows by id in its movie libraries")):
+        for case, why in (("no library", "it lists no movie or TV library"), ("empty", "its library Movies lists no title (its disk may be away)")):
             if case == "no library":
                 fake.handle = no_library
             else:
@@ -1106,16 +1107,21 @@ class KeepsNothing(F.LsBase):
 
 
 class SecondServerJellyfin(NoListOfLibraries, SecondServer):
-    def test_one_empty_library_beside_a_full_one_is_named(self):
-        """1.2.8 (L1-2): its disk may be away. Said in the run and on the confirm page; the other library still counts"""
+    def test_one_empty_library_beside_a_full_one_stops_it(self):
+        """1.3.0 (deletes-2): its disk may be away, so its plays aren't known. Until 1.2.12 it was only named"""
         self.ms.libs.append({"Name": "More movies", "CollectionType": "movies", "ItemId": "d" * 32, "Locations": ["/n"]})
-        words = "Jellyfin's library More movies lists no title (its disk may be away), so no play there can keep a title here."
-        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
-        self.assertEqual((rc, res["preview"]["uncounted"]), (0, [words]))
-        self.assertIn(S._e(words), S.render_ls_delete_confirm("delete", res["preview"], ["radarr:tmdb:101"], False))
+        words = "its library More movies lists no title (its disk may be away)"
+        for how in ({"preview": True}, {"understood": True}):
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", **how)
+            self.assertEqual((rc, self.deletes(self.radarr)), (2, []), res)
+            self.assertIn(words, res)
+            self.assertIn("To leave Jellyfin out, turn its Read watch history off", res)
         rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(rc, 1, out)
         self.assertIn(words, out)
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["status"], "in")
+        self.ms.libs.pop()
+        self.assertEqual(self.ls_delete("radarr:tmdb:101", understood=True)[0], 0)
 
     def test_what_is_not_read_there_is_said(self):
         """1.2.8 (L1-2): a library of movies and TV in one, and movies without an id"""

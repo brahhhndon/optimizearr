@@ -2017,7 +2017,7 @@ def ls_other_plays(model, conf, names):
     """1.2.8: what the media servers that aren't a library's own say of its titles -> ({server: {state key: [each item's row, as
     ls_plex_section gives it]}}, notes [(server, "movie", "show" or None for both, words,
     True when a play there can be missed: the Delete confirm says those too)]). Every movie or TV library there is
-    read. One that can't be read raises, and so does a server that lists nothing (its disk can be away): its plays aren't known,
+    read. One that can't be read raises, and so does one that lists nothing (its disk can be away): its plays aren't known,
     and not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so)"""
     out, notes = {}, []
     plex = model.c.get("plex")
@@ -2049,9 +2049,8 @@ def ls_other_plays(model, conf, names):
                         notes.append((srv, kind, ls_loose_words(srv, loose), True))
                     if nid and nid[2]:
                         notes.append((srv, kind, f"{nid[2]} {nid[1]} in {LS_LABEL[srv]}: a play of one there can't keep a title here.", True))
-                    elif not rows:
-                        notes.append((srv, kind, f"{LS_LABEL[srv]}'s library {sec.get('title')} lists no title (its disk may be away), "
-                                      "so no play there can keep a title here.", True))
+                    elif not rows:                      # 1.3.0: not only a server where every library is empty
+                        raise RuntimeError(f"its library {str(sec.get('title'))[:60]} lists no title (its disk may be away)")
                 if not found:
                     raise RuntimeError(f"it lists no title it knows by id in its {word} libraries")
             for name in getattr(pc, "mixed_libs", None) or ():
