@@ -1532,7 +1532,9 @@ def ms_check_table(instances, sv, kind):
     """the check's libraries: its files and how many are not in the server. A library no server library covers was
     never compared: "–" (not checked), never a 0 that reads as "all there"; when most rows share that, it is said
     once above the table instead of on every row"""
-    rows = [(n, v) for n, v in (instances or {}).items() if isinstance(v, dict)]
+    # 1.3.0 (F12-8): the libraries with something missing first, those not compared last, each group in its own order
+    rows = sorted(((n, v) for n, v in (instances or {}).items() if isinstance(v, dict)),
+                  key=lambda x: (not x[1].get("in_plex_roots", True), -_int(x[1].get("missing"))))
     if not rows:
         return ""
     unc = [n for n, v in rows if not v.get("in_plex_roots", True)]
@@ -1542,11 +1544,14 @@ def ms_check_table(instances, sv, kind):
     where = (f"set Folders on <a href='{_e(card)}'>{_e(sv)}&#x27;s card</a> ({_e(sv)}&#x27;s path = this machine&#x27;s "
              f"path). A library {_e(sv)} doesn&#x27;t hold needs nothing")
     once = len(unc) >= 2 and len(unc) * 2 >= len(rows)
+    none = once and len(unc) == len(rows)
     out = []
-    if once:
+    if none:                                           # a table of dashes says nothing: it waits in a fold
+        out.append(f"<p><span class=warn>{len(rows)} libraries, none compared. No {_e(sv)} library covers these libraries&#x27; "
+                   f"folders:</span> {where}.</p><details class=hfold><summary>The {len(rows)} libraries</summary>")
+    elif once:
         # H6: the warning in amber, its link in the page's own link style (p.warn would turn it amber, underlined)
-        out.append(f"<p><span class=warn>{'No' if len(unc) == len(rows) else plural(len(unc), 'library', 'libraries') + ': no'} "
-                   f"{_e(sv)} library covers {'these libraries&#x27;' if len(unc) == len(rows) else 'their'} folders, "
+        out.append(f"<p><span class=warn>{plural(len(unc), 'library', 'libraries')}: no {_e(sv)} library covers their folders, "
                    f"so they were not checked (–):</span> {where}.</p>")
     out.append(f"<table><tr><th>library</th><th class=num>files</th><th class=num>not in {_e(sv)}</th></tr>")
     for n, v in rows:
@@ -1556,7 +1561,7 @@ def ms_check_table(instances, sv, kind):
                 f"<span class=mut title='Not checked: no {_e(sv)} library covers its folders'>–"
                 "<span class=sr> not checked</span></span>")
         out.append(f"<tr><td>{_e(n)}{note}</td><td class=num>{_int(v.get('files')):,}</td><td class=num>{miss}</td></tr>")
-    out.append("</table>")
+    out.append("</table>" + "</details>" * none)
     return "".join(out)
 
 
