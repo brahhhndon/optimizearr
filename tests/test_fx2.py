@@ -257,7 +257,7 @@ class ASearchCanReplaceAFile(unittest.TestCase):
 
     def test_help_and_read_only_say_so(self):
         self.assertIn("may download a better copy that replaces your file", dict(S.GLOSSARY)["Buttons (… asks first)"])
-        self.assertIn("a better copy that replaces your file", S.render_help({}))
+        self.assertIn("a better copy that replaces your file", S.render_help())
         self.assertIn("a better copy that replaces a file", S.KIND_DOES["protect"])
 
 

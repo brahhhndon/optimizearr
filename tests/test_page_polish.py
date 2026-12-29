@@ -98,7 +98,7 @@ class DangerConfirms(unittest.TestCase):
     def test_delete_file_has_the_red_banner_and_says_the_undo(self):
         t = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "title": "Heat", "instance": "radarr", "path": "/m/h.mkv"}))
         self.assertIn("<div class='banner bad' role=alert><b>Couldn't read radarr's Recycle Bin setting just now.</b>", t)
-        self.assertIn("the file may be gone for good", t)
+        self.assertIn("the file is gone for good", t)
 
     def test_seerr_clear_has_the_red_banner(self):
         page = S.render_ls_delete_confirm("seerr", {"title": "Alpha", "requests": 1, "media": 1}, ["r:k"], True)

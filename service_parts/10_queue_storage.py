@@ -2856,7 +2856,7 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
                 if _int(lt.get(k))]
         said = [f"{_int(lt.get('todo')):,} to do"] + rest
         left = nflag - _int(lt.get("todo")) - sum(_int(lt.get(k)) for k in ("filed", "hidden", "resolved", "staged"))
-        if not n_leg and len(parts) == 2 and not left and _int((split or {}).get("worse")) == _int(lt.get("todo")):
+        if not n_leg and len(parts) == 2 and not left and not _int(lt.get("filed")) and _int((split or {}).get("worse")) == _int(lt.get("todo")):
             parts = []                   # the split would say the same two numbers again
     # the split on a line of its own: one line with it all was a wall of text
     return "<p class='mut ufunnel'>" + head + (": " + ", ".join(said) if said else "") + "." + more + (
