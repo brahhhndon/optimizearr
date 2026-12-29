@@ -1,7 +1,8 @@
 // @ts-check
 // Keys. On every page: "/" goes to the Find box, "?" shows the keys. On To fix: j and k move from row to row, o (or
 // Enter) opens the row's title, e its Explain, and s and h put the focus on the row's Search or Hide 30 days button.
-// x ticks or unticks the row's tick box (a tick is no write: the bar's button still has to be pressed), and u goes to
+// x ticks or unticks the row's tick box, Shift+x a run of rows from the last one ticked (a tick is no write: the bar's
+// button still has to be pressed), and u goes to
 // the newest message's button (an Undo). After a confirm page, ?row= names the row the button was on: the keys go on
 // from there (1.1.2, R18-05).
 // A key never presses a button: the owner presses Enter (or clicks) on the button the key went to, so every write is
@@ -10,7 +11,7 @@
 import { onList, setText } from "./dom.mjs";
 import { markLeaving } from "./live-pulse.mjs";
 import { keyIsOurs, keyRow } from "./power-calc.mjs";
-import { TICKS_CHANGED } from "./quick-bulk.mjs";
+import { TICK_RUN, TICKS_CHANGED } from "./quick-bulk.mjs";
 
 const SAME_SITE = /^\/(?!\/)[^\s\\]*$/;
 
@@ -27,7 +28,7 @@ const TO_FIX = [
   ["e", "Explain (where the row has it)"],
   ["s", "Go to the row's Search button"],
   ["h", "Go to the row's Hide 30 days button"],
-  ["x", "Tick or untick the row (Shift-click ticks a run of rows)"],
+  ["x", "Tick or untick the row (Shift+x or Shift-click: every row from the last one)"],
   ["u", "Go to the newest message's button (Undo)"],
   ["Escape", "Back to the row from its buttons or menu"],
 ];
@@ -194,6 +195,16 @@ function offer(el, what) {
   setText(say, `${what}: press Enter to press it, Escape to leave it.`);
 }
 
+/**
+ * how many rows of the box's bar are ticked
+ * @param {HTMLInputElement} box
+ */
+function ticks(box) {
+  return Array.from(box.form?.elements ?? []).filter(
+    (el) => el instanceof HTMLInputElement && el.classList.contains("bsel") && el.checked,
+  ).length;
+}
+
 document.body.append(say);
 const rowsHere = fixRows().length > 0;
 
@@ -337,15 +348,23 @@ document.addEventListener("keydown", (ev) => {
       }
       return;
     }
-    case "x": {
+    case "x":
+    case "X": {
       // a tick is no write: the bar's own button still sends nothing until it is pressed (R18-02)
       const box = cur?.querySelector("input.bsel");
       if (box instanceof HTMLInputElement && !box.disabled) {
         ev.preventDefault();
+        const had = ticks(box);
         box.checked = !box.checked; // a tick box is no button: nothing is sent
+        if (ev.shiftKey) {
+          box.dispatchEvent(new Event(TICK_RUN)); // Shift: every row from the last one ticked (quick-bulk.mjs)
+        } else {
+          box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs counts it, pauses a button past its cap
+        }
         box.dispatchEvent(new Event("change", { bubbles: true }));
-        box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs counts it and pauses a button past its cap
-        setText(say, `${box.checked ? "Ticked" : "Unticked"}: ${cur ? rowName(cur) : ""}`);
+        const n = Math.abs(ticks(box) - had);
+        const what = `${box.checked ? "Ticked" : "Unticked"}${n > 1 ? ` ${n} rows, to` : ""}`;
+        setText(say, `${what}: ${cur ? rowName(cur) : ""}`);
       } else if (cur) {
         setText(say, "This row has no tick box.");
       }

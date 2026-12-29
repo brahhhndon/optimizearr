@@ -253,5 +253,48 @@ class NewTab(Live):
         self.assertTrue(self.until("location.pathname === '/queue/strikes'"))
 
 
+class TickRun(Live):
+    def ticked(self):
+        return self.ev("[...document.querySelectorAll('input.bsel:checked')].map((b) => b.value.slice(7))")
+
+    def rows(self, n=6, hide=()):
+        self.open(body=BAR + section("one", [fix_row(f"a{i}") for i in range(1, n + 1)], True))
+        for i in hide:
+            self.ev(f"document.getElementById('r-fix-a{i}').hidden = true")
+
+    def test_shift_x_ticks_the_run_from_the_last_tick(self):
+        self.rows(hide=(3,))
+        self.key("j")
+        self.key("x")
+        self.key("j")
+        self.key("j")                            # a3 is off the list: this is a4
+        self.key("X", SHIFT)
+        self.assertEqual(self.ticked(), ["a1", "a2", "a4"])
+        self.assertIn("3 selected", self.ev("document.querySelector('.qk-sel').textContent"))
+        self.assertIn("Ticked 2 rows, to: ", self.ev("document.querySelector('p.sr').textContent"))
+        # pressed again on the first row it unticks the run
+        self.key("k")
+        self.key("k")
+        self.key("X", SHIFT)
+        self.assertEqual(self.ticked(), [])
+
+    def test_shift_x_stops_at_the_bars_cap(self):
+        self.rows()
+        self.key("j")
+        self.key("x")
+        for _ in range(5):
+            self.key("j")
+        self.key("X", SHIFT)
+        self.assertEqual(self.ticked(), ["a1", "a2", "a3", "a6"])
+        self.assertIn("At most 4 a press.", self.ev("document.querySelector('.qk-over').textContent"))
+
+    def test_a_key_tick_is_where_a_shift_click_run_starts(self):
+        self.rows(4)
+        self.key("j")
+        self.key("x")
+        self.click("#r-fix-a3 input.bsel", SHIFT)
+        self.assertEqual(self.ticked(), ["a1", "a2", "a3"])
+
+
 if __name__ == "__main__":
     unittest.main()
