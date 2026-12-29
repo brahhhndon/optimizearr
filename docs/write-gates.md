@@ -2687,7 +2687,8 @@ it wrongly.
   job says "ffprobe not installed" and exits 0. It is in `WEBHOOK_JOBS` (an arr Download queues it) only once
   the owner has turned it on. Only `zero_duration` and `decode_errors` show in To fix ("Files that
   won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
-  button, not cached, tried again.
+  button, not cached, tried again. After two nights of "not a video" for a file that can be read, the row says to look at
+  it yourself, still with no delete button.
 - **Replace file…** as one confirmed action (off until
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`

@@ -3421,7 +3421,7 @@ INTEGRITY_HARMLESS = (r"dovi|dolby vision|side data|rpu", r"could not find codec
 _INTEGRITY_HARMLESS_RX = re.compile("|".join(f"(?:{x})" for x in INTEGRITY_HARMLESS), re.I)
 IMAGE_SUB_CODECS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 # only these kinds are "fails to decode" (To fix, with Delete the file): a timeout or an ffprobe that could not open the
-# file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again next run
+# file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again
 INTEGRITY_FAIL_KINDS = ("zero_duration", "decode_errors")
 
 
@@ -3458,6 +3458,13 @@ def integrity_not_scanned(cache, path):
 INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"
+# 1.3.0: files that couldn't be checked, by path ("tries"), and when each library's files were all last looked at ("full")
+INTEGRITY_STATE = "integrity-scan-state.json"
+INTEGRITY_STEP = "integrity-scan-step.json"        # a run's own new results until it ends; a killed run's are taken in by the next
+INTEGRITY_FULL_DAYS = 7                # in between, a file whose record in the app is unchanged isn't asked for on the disk
+INTEGRITY_NIGHT = 12 * 3600            # two tries this far apart are two nights
+# ffprobe's answers that say the data isn't a video it can read; a refused, missing or failing disk answers otherwise
+_INTEGRITY_WONT_OPEN_RX = re.compile(r"moov atom not found|invalid data found when processing input|ebml header parsing failed", re.I)
 
 
 def integrity_conf_errors(c):
@@ -3611,12 +3618,48 @@ def ffprobe_file(exe, path, timeout, count_packets=False, run=subprocess.run):
     return {"ok": True, "kind": "", "error": "", "duration": dur, "tracks": tracks}
 
 
+def _integrity_arr_key(f):
+    """the app's own record of a file (its number, size and the date it was added), or None when one is missing"""
+    got = [f.get(k) for k in ("id", "size", "dateAdded")]
+    return "|".join(map(str, got)) if all(got) else None
+
+
+def _integrity_mounted(files, pm):
+    """is there something in every folder of the map that these files are in? An empty or missing one may not be mounted"""
+    for d in {pm[k] for k in pm if any(_map_path(p, {k: pm[k]}) for p in files)}:
+        try:
+            with os.scandir(d) as it:
+                if next(it, None) is None:
+                    return False
+        except OSError:
+            return False
+    return True
+
+
+def _integrity_try(old, key, res, path, now_ts):
+    """the record of a file that couldn't be checked: how often it was tried, and on how many nights in a row (nights) this app
+    could read it from the disk while ffprobe said that it isn't a video"""
+    old = old if isinstance(old, dict) and old.get("key") == key else {}
+    out = {"key": key, "n": int(old.get("n") or 0) + 1, "kind": res["kind"], "error": res["error"], "at": int(now_ts)}
+    if res["kind"] == "probe_failed" and _INTEGRITY_WONT_OPEN_RX.search(str(res["error"] or "")):
+        try:
+            with open(path, "rb") as fh:
+                readable = bool(fh.read(1 << 16))
+        except OSError:
+            readable = False
+        if readable:
+            far = now_ts - (old.get("night") or 0) >= INTEGRITY_NIGHT
+            out.update(nights=int(old.get("nights") or 0) + far, night=int(now_ts) if far else old["night"])
+    return out
+
+
 def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now_ts=None, save=None, deadline=None,
-                   clock=time.monotonic, followups=None, index=None):
+                   clock=time.monotonic, followups=None, index=None, state=None):
     """per: {instance: {"app", "files": [(item, file)]}}. Probes at most files_per_run files not in the cache (keyed
     by local path; a changed size or mtime probes again). Only INTEGRITY_FAIL_KINDS are failures (cached); a timeout
-    or probe_failed is "unchecked" (not cached, tried again). save(cache): called every INTEGRITY_SAVE_SECS;
-    deadline (clock() value): the run stops before it. -> (report, new cache)"""
+    or probe_failed is "unchecked" (not cached, tried again after the files never tried). save(results): called every
+    INTEGRITY_SAVE_SECS with this run's own new entries; deadline (clock() value): the run stops before it. state:
+    INTEGRITY_STATE's content, brought up to date in place. -> (report, new cache)"""
     now_ts = now_ts or time.time()
     new_cache, todo, failures, notes, unchecked = {}, [], [], [], []
     budget = conf["files_per_run"]
@@ -3625,7 +3668,14 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     # coverage per library: its files this run could see, and how many of them have a cached result
     lib_cov = {n: {"files": 0, "checked": 0} for n in sorted(per)}
     lost = collections.Counter()              # files the library lists that aren't on this disk now
+    state = {} if state is None else state
+    for k in ("tries", "full"):
+        state[k] = state[k] if isinstance(state.get(k), dict) else {}
+    tries, fresh, tried, away = state["tries"], {}, {}, set()
     for n, d in sorted(per.items()):
+        # every file is asked for on the disk once a week; in between only new or changed ones, and those not read yet
+        week = 0 <= now_ts - (state["full"].get(n) or 0) < INTEGRITY_FULL_DAYS * 86400
+        light = week and _integrity_mounted([p for p in (_arr_file_path(it, f) for it, f in d["files"]) if p], pm)
         for it, f in d["files"]:
             ap = _arr_file_path(it, f)
             lp = _map_path(ap, pm) if ap else None
@@ -3642,11 +3692,21 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
             if index is not None:
                 index[lp] = (_integrity_follow_key(ref), _iso_ts(f.get("dateAdded")))
             c = cache.get(lp)
+            ak = _integrity_arr_key(f)
+            if light and ak and isinstance(c, dict) and c.get("arr") == ak and (
+                    c.get("kind") in INTEGRITY_FAIL_KINDS and not c.get("ok") or c.get("ok") and not (
+                        conf.get("decode_seconds") and conf.get("_ffmpeg") and (c.get("decoded") or 0) < conf["decode_seconds"])):
+                new_cache[lp] = c if c.get("ok") else dict(c, ref=_integrity_ref(ref))
+                lib_cov[n]["checked"] += 1
+                if not c.get("ok"):
+                    failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
+                continue
             try:
                 st = os.stat(lp)
             except OSError:
                 # the library still lists it: the folder may not be mounted, so what is known of it stays
                 lost[n] += 1
+                away.add(lp)
                 if isinstance(c, dict):
                     new_cache[lp] = c
                     lib_cov[n]["checked"] += 1
@@ -3659,16 +3719,32 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                             and (c.get("decoded") or 0) < conf["decode_seconds"])
             if isinstance(c, dict) and c.get("key") == key and not redecode and \
                     (c.get("ok") or c.get("kind") in INTEGRITY_FAIL_KINDS):
+                if ak and c.get("arr") != ak:
+                    c = dict(c, arr=ak)
                 new_cache[lp] = c if c.get("ok") else dict(c, ref=_integrity_ref(ref))
                 lib_cov[n]["checked"] += 1
                 if not c.get("ok"):
                     failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
                 continue
-            todo.append((lp, key, ref, added))
+            t = tries.get(lp)
+            if isinstance(t, dict) and t.get("key") == key:
+                tried[lp] = t
+            todo.append((lp, key, ref, added, ak))
+        if not light and 2 * lost[n] <= lib_cov[n]["files"]:
+            state["full"][n] = int(now_ts)
     # what to probe first: the new copy of a file that failed and was deleted (Delete & search), then the newest
     # imports, then the rest of the library, newest first (a scan that never ends still checks what just arrived)
     todo.sort(key=lambda x: (0 if _integrity_follow_key(x[2]) in follow else 1, -x[3], x[0]))
-    todo = [(lp, key, ref) for lp, key, ref, _ in todo]
+    # 1.3.0: files that couldn't be checked before come after those never tried, the longest ago first. They get a tenth of the
+    # run, or what the others leave
+    again = sorted((x for x in todo if x[0] in tried), key=lambda x: (tried[x[0]].get("at") or 0, x[0]))
+    todo = [x for x in todo if x[0] not in tried]
+    room = min(len(again), max(budget // 10, budget - len(todo)))
+    todo = todo[:budget - room] + again[:room] + todo[budget - room:] + again[room:]
+    seen = {x[0] for x in todo} | set(new_cache)
+    for k, t in list(tries.items()):          # checked or changed since, or not seen for two months (a deleted file)
+        if k not in tried and k not in away and (k in seen or not isinstance(t, dict) or now_ts - (t.get("at") or 0) > 60 * 86400):
+            del tries[k]
     for n, k in sorted(lost.items()):
         if 2 * k > lib_cov[n]["files"]:
             lib_cov[n]["unreadable"] = k
@@ -3681,7 +3757,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     fexe = conf.get("_ffmpeg") if dsec else None
     if dsec and not fexe:
         notes.append("decode_seconds is set but ffmpeg is not installed: files are only probed")
-    for lp, key, ref in todo[:budget]:
+    for lp, key, ref, _added, ak in todo[:budget]:
         if deadline is not None and clock() >= deadline:
             stopped = True
             notes.append("stopped early to finish before the job's time limit; the rest is probed next run")
@@ -3699,7 +3775,9 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 res["decoded"] = dsec
         scanned += 1
         if res["ok"] or res["kind"] in INTEGRITY_FAIL_KINDS:
-            new_cache[lp] = dict(res, key=key, at=int(now_ts))
+            new_cache[lp] = fresh[lp] = dict(res, key=key, at=int(now_ts), **({"arr": ak} if ak else {}))
+            tries.pop(lp, None)
+            tried.pop(lp, None)
             if not res["ok"]:                  # who it belonged to, so its replacement can be followed
                 new_cache[lp]["ref"] = _integrity_ref(ref)
             cached_new += 1
@@ -3708,10 +3786,15 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
             if not res["ok"]:
                 failures.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
         else:
-            unchecked.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
+            t = tries[lp] = _integrity_try(tries.get(lp), key, res, lp, now_ts)
+            tried.pop(lp, None)
+            unchecked.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts), nights=t.get("nights") or 0))
         if save is not None and clock() - saved >= INTEGRITY_SAVE_SECS:
-            save(new_cache)
+            save(fresh)
             saved = clock()
+    refs = {x[0]: x[2] for x in todo}
+    for lp, t in sorted(tried.items()):       # not tried again this time: still not checked
+        unchecked.append(dict(refs[lp], kind=t.get("kind"), error=t.get("error"), at=t.get("at"), nights=t.get("nights") or 0))
     # what the probes saw per track (report only): files whose only subtitles are images (PGS, VobSub: a player
     # must burn them in, often a transcode), and Dolby Vision profiles (5: no HDR10 base layer to fall back to)
     tsum = {"probed": 0, "image_subs_only": 0, "dv_profiles": {}, "dv_no_fallback": []}
@@ -3852,6 +3935,14 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     cp = state_path(model, INTEGRITY_CACHE)
     cache = read_json_quiet(cp)
     cache = cache if isinstance(cache, dict) else {}
+    on_disk, stepp, statep = dict(cache), state_path(model, INTEGRITY_STEP), state_path(model, INTEGRITY_STATE)
+    step, state = read_json_quiet(stepp), read_json_quiet(statep)
+    step, state = step if isinstance(step, dict) else {}, state if isinstance(state, dict) else {}
+    was = json.dumps(state, sort_keys=True)
+    if isinstance(step.get("new"), dict):      # the last run was killed: what it found counts
+        cache = dict(cache, **step["new"])
+    if isinstance(step.get("tries"), dict):
+        state["tries"] = step["tries"]
     forbid = usenet_client_dirs(model.c)
     only = bool(getattr(args, "only", None))
     # a library not read this run (unreachable: connect() leaves it out, or its files couldn't be listed) keeps its
@@ -3859,12 +3950,30 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     partial = only or lidarr_down or any(isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and nm not in per
                           for nm, ic in (model.c.get("instances") or {}).items())
 
+    def save_step(new):
+        """1.3.0: while it runs only this run's own results are written. A file found bad goes to the cache itself at once: the
+        deletes that ask the cache for a damaged copy must know it"""
+        bad = {k: v for k, v in new.items() if not v.get("ok") and k not in told}
+        if bad:
+            told.update(bad)
+            on_disk.update(new)
+            write_json_atomic(cp, on_disk)
+        write_json_atomic(stepp, {"new": new, "tries": state["tries"]})
+    told = {}
+
     def save(nc):
         nc = dict(nc)
         if partial:                            # a --only or partial run keeps the other libraries' cached results
             nc.update({k: v for k, v in cache.items() if k not in nc and
                        not (isinstance(v, dict) and (v.get("ref") or {}).get("instance") in per)})
-        write_json_atomic(cp, nc)
+        if nc != on_disk or not os.path.exists(cp):
+            write_json_atomic(cp, nc)
+        if json.dumps(state, sort_keys=True) != was:
+            write_json_atomic(statep, state)
+        try:
+            os.remove(stepp)
+        except OSError:
+            pass
     jt = ((((model.c.get("service") or {}).get("jobs") or {}).get("integrity-scan") or {}).get("timeout_min")
           if isinstance(model.c.get("service"), dict) else None)
     jt = jt if isinstance(jt, (int, float)) and not isinstance(jt, bool) and jt > 0 else INTEGRITY_JOB_TIMEOUT_MIN
@@ -3874,7 +3983,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     fol = fol if isinstance(fol, dict) else {}
     waiting = fol.get("waiting") if isinstance(fol.get("waiting"), dict) else {}
     index = {}
-    rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save,
+    rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save_step, state=state,
                                     deadline=time.monotonic() + minutes * 60, followups=waiting, index=index)
     save(new_cache)
     # the bad files known of a library that wasn't read this time stay in the report, with the date they were found

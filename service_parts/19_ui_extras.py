@@ -269,9 +269,9 @@ JOB_WORDS = {
                      "share files (cross-seeds). It removes nothing: each removal is a button you press under "
                      "[[fix:torrents|To fix → Torrent clients: torrents to tidy]].",
     "integrity-scan": "Only reads. Opens library files with ffprobe (a video-info tool), a batch a run, newest imports "
-                      "first, and remembers each one it checked. Files that won't open or have decode errors are "
+                      "first, and remembers each one it checked. Files with no duration or with decode errors are "
                       "listed under [[fix:decode|To fix → Files that won't play]], each with a Replace file… button "
-                      "you press.",
+                      "you press. One that won't open is listed there to look at yourself.",
     "backup-check": "Only reads. Opens each app's newest own backup and checks its database can be read back. "
                     "Radarr and Sonarr's backups are listed on [[backups|Undo an apply]]. A backup that fails the check is a "
                     "problem on [[status|Status]].",
