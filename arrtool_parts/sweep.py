@@ -2358,6 +2358,49 @@ def oldest_place(rows, state, share, now_ts):
     return rows
 
 
+def missing_first(rows, sw, state, share, now_ts):
+    """the missing lane's last word on its order, in place: a title in its window after release (recent_release_retry) goes
+    first, a retry or one never searched yet (1.3.0, F6-2), since that window is short; then oldest_place"""
+    rows.sort(key=lambda r: bool(r["skip"]) or not (r.get("hot") or recent_retry_due(r, 0, sw, now_ts)))
+    oldest_place(rows, state, share, now_ts)
+
+
+MISSING_AGAIN = 3600                # a run with recent_release_retry reads the missing list again this often
+
+
+def missing_again(model, clients, sw, meta, state, plan, libs, now_ts=None):
+    """1.3.0 (F6-2): the missing lane's list read again during a long run, in plan: a release that came out since is seen,
+    and a retry is due when its hours are over. libs: the run's own libraries, whose checks at its start passed. The same
+    rules as sweep_plan's, and a title another lane lists stays there. A library with nothing read keeps its old rows (each is
+    looked at again right before its search) -> whether the list was read; False when a grab history wasn't"""
+    now_ts, mine, failed = now_ts or time.time(), {n: clients[n] for n in clients if n in libs}, set()
+    recent = recent_grabs(mine, sw.get("skip_recent_grab_days", 3), failed)
+    if failed:
+        return False
+    old, rows = plan["missing"], wanted_targets(model, mine, sw, "missing")
+    got = {r["instance"] for r in rows}
+    rows += [{k: v for k, v in r.items() if k not in ("hot", "oldest", "requested")} for r in old if r["instance"] not in got]
+    hold_lossless(model, mine, rows)
+    others = {season_key(r): r for lane, rs in plan.items() if lane != "missing" for r in rs}
+    by_episode = {season_key(r) for r in old if r.get("by_episode")} | {k for k, r in others.items() if r.get("guard")}
+    left = []
+    for r in rows:
+        k = season_key(r)
+        if k in by_episode and r.get("missing") and not r.get("by_episode"):
+            search_by_episode(r)
+        if k not in others or k in by_episode and r.get("by_episode"):
+            left.append(r)
+    share = sweep_lanes(sw).get("missing")
+    out = requested_first(fair_order(watch_order(rank_lane(left, "missing"), watch_data(model, now_ts), float(
+        (model.c.get("tautulli") or {}).get("recent_days", 90)), now_ts), state),
+        seerr_approved(model, now_ts) if sw.get("seerr_first") and left else None)
+    for r in out:
+        r["skip"] = plan_skip(r, meta, state, recent, (), sw, now_ts)
+    missing_first(out, sw, state, share, now_ts)
+    plan["missing"] = out
+    return True
+
+
 def fair_order(rows, state):
     """stable: titles this search never searched first, then the one it searched longest ago, so every title of a lane
     gets a turn before any gets a second one. Within each, the order rows came in stays"""
@@ -3708,9 +3751,8 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
                 r["skip"] = file_only_apply(file_only, r, (clients.get(r["instance"]) or (None,))[0], ep_cache)
                 r["file_only_skip"] = bool(r["skip"])
             out.append(r)
-        if lane == "missing":       # a retry in the window after release goes first: its window is short
-            out.sort(key=lambda r: not (r.get("hot") and not r["skip"]))
-            oldest_place(out, state, lanes.get(lane), now_ts)
+        if lane == "missing":
+            missing_first(out, sw, state, lanes.get(lane), now_ts)
         plan[lane] = out
     return plan
 
@@ -4741,6 +4783,7 @@ def _cmd_sweep(model, args):
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
+    libs, missing_at = {r["instance"] for rs in plan.values() for r in rs}, plan_ts
     told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
@@ -4808,6 +4851,24 @@ def _cmd_sweep(model, args):
                     last_wait = g
                 rest(min(sw["pause"], 600))
                 continue
+            if recent_retry_conf(sw).get("hours") and "missing" in plan and "missing" not in spent and \
+                    lanes.get("missing") != 0 and time.time() - missing_at >= MISSING_AGAIN:
+                missing_at, again = time.time(), False
+                try:
+                    again = missing_again(model, clients, sw, meta, state, plan, libs)
+                except Abort:
+                    raise
+                except Exception as e:                  # noqa: BLE001  the list the run has is still good
+                    print(f"  missing list not read again: {redact(str(e))[:120]}", flush=True)
+                if again:                               # the others keep their places, and one that waits for room its first
+                    plan = lane_turns(plan, meta)
+                    todo = interleave({lane: rs if lane == "missing" else [r for r in todo if r["lane"] == lane]
+                                       for lane, rs in plan.items()}, sweep_priority(sw))
+                    todo.sort(key=lambda r: SWEEP_WAIT_KEY + target_key(r) not in state)
+                    write_sweep_targets(model, plan)
+                    plan_ts = time.time()
+                    write_sweep_preview(model, plan, now_ts=plan_ts)
+                    continue
             if cross_seed_on(model):               # cross_seed.trigger_after_upgrade: the owner turned it on
                 try:
                     cross_seed_after_upgrade(model, clients, state, True, log=lambda s_: print(s_, flush=True))

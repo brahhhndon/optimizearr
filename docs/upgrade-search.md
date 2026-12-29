@@ -355,7 +355,9 @@ the page picks up an edit within a minute, with no restart):
   highest number) or takes it out, one press and a confirm each.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
-  the opposite: searches a title released in the last day again every few hours.
+  the opposite: searches a title released in the last day again every few hours. Such a title goes first in the missing
+  lane, also when it was never searched (1.3.0), and its searches count toward that lane's share a day: with a share of
+  2, two are sent.
 
 ## What a search brought
 

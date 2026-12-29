@@ -187,6 +187,112 @@ class KindsTakeTurns(_Sweep):
             self.assertEqual([r["id"] for r in json.load(fh)["first"]][:2], [2000, 1000])
 
 
+class RetryAfterRelease(_Sweep):
+    """1.3.0 (F6-2): recent_release_retry works during a long run with a backlog, inside every limit"""
+    RETRY = {"hours": 24, "every_hours": 2, "max_per_day": 20}
+
+    def run_hours(self, hours, out_at=2.5, on_read=None, **sw):
+        """400 x264 files to search, and a movie that comes out out_at hours after the start -> [(hours in, id, lane)]"""
+        start = time.time()
+        clock, sent = [start], []
+        self.radarr.wanted_missing_records = []
+        real = T.wanted_targets
+        self.reads = []
+
+        def pause(s, _stop):
+            clock[0] += s + 0.1
+
+        def wanted(model, clients, sw_, lane, prov=None):
+            if lane == "missing":
+                h = (clock[0] - start) / H
+                self.reads.append(h)
+                self.radarr.wanted_missing_records = [] if h < out_at else [
+                    {"id": 700, "title": "Made Up New", "isAvailable": True, "digitalRelease": _iso(start + out_at * H)}]
+                if on_read:
+                    on_read(h)
+            return real(model, clients, sw_, lane, prov)
+
+        def search(model, cli, app, r, near, recheck=None):
+            sent.append(((clock[0] - start) / H, r["id"], r["lane"]))
+            return "searched", None, True
+
+        def plan(*a, **kw):
+            p = real_plan(*a, **kw)
+            base = next(r for rs in p.values() for r in rs)
+            p["x264"] = [dict(base, id=1000 + i, lane="x264", skip="", guard=None, path=None, title=f"Made Up {i}")
+                         for i in range(400)]
+            return p
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, **dict(
+            {"max_searches_per_hour": 20, "max_searches_per_day": 0, "lanes": {"missing": 10}, "repair_imports": False,
+             "recent_release_retry": self.RETRY}, **sw))
+        self.ready()
+        real_plan = T.sweep_plan
+        with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
+                mock.patch.object(T, "wanted_targets", wanted), mock.patch.object(T, "files_changed", lambda *a: ""), \
+                mock.patch.object(T, "lossless_now", lambda *a: ""), mock.patch.object(T, "nap", pause), \
+                mock.patch.object(T, "sweep_guards", CostlySearches.only_caps), \
+                mock.patch.object(time, "time", lambda: clock[0]):
+            rc, self.out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
+        self.assertEqual(rc, 0, self.out[-2000:])
+        for t, _i, _l in sent:
+            self.assertLessEqual(sum(t - 1 < x <= t for x, _j, _k in sent), 20)
+        return sent
+
+    def test_a_release_that_comes_out_during_the_run_is_searched_again_and_again(self):
+        sent = self.run_hours(14)
+        at = [t for t, i, _l in sent if i == 700]
+        self.assertGreaterEqual(len(at), 4, self.out[-3000:])
+        self.assertLess(at[0], 2.5 + 1.6)                                       # the next hourly read, and first in its batch
+        self.assertTrue(all(b - a >= 2 for a, b in zip(at, at[1:])), at)
+        x = [i for _t, i, lane in sent if lane == "x264"]
+        self.assertEqual(x, [1000 + i for i in range(len(x))])                  # the others: in their order, none twice
+        self.assertGreater(len(x), 200)
+        self.assertLess(len(self.reads), 16)
+
+    def test_the_missing_share_holds_for_them_too(self):
+        sent = self.run_hours(14, lanes={"missing": 2})
+        self.assertEqual(len([1 for _t, i, _l in sent if i == 700]), 2)
+
+    def test_off_reads_the_list_once(self):
+        self.assertFalse([1 for _t, i, _l in self.run_hours(6, recent_release_retry=None) if i == 700])
+        self.assertEqual(len(self.reads), 1)
+
+    def test_a_list_or_history_that_cant_be_read_keeps_the_old_one(self):
+        def fail(h):
+            if h > 0.5:
+                raise RuntimeError("down")
+        sent = self.run_hours(4, on_read=fail)
+        self.assertIn("missing list not read again: down", self.out)
+        self.assertGreater(len(sent), 60)
+        real, n = T.recent_grabs, []
+
+        def grabs(clients, days, failed=None):
+            n.append(1)
+            if len(n) > 1:
+                failed.add("radarr")
+            return real({}, days, failed)
+        with mock.patch.object(T, "recent_grabs", grabs):
+            self.assertFalse([1 for _t, i, _l in self.run_hours(6) if i == 700])
+        self.assertGreater(len(n), 3)
+
+    def test_what_the_list_read_again_leaves_out_and_puts_first(self):
+        t = time.time()
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, recent_release_retry=self.RETRY)
+        rec = lambda i, h: {"id": i, "title": f"Made Up {i}", "isAvailable": True, "digitalRelease": _iso(t - h * H)}  # noqa: E731
+        self.radarr.wanted_missing_records = [rec(701, 900), rec(702, 90), rec(703, 5), rec(704, 6), rec(705, 7), rec(706, 3)]
+        old = {"instance": "sonarr", "app": "sonarr", "id": 9, "season": 1, "lane": "missing", "title": "Kept", "released": None,
+               "last_search": None, "missing": [], "episodes": [1, 2, 3], "reason": "", "skip": "", "gbh": 0, "gain": 0}
+        plan = {"x264": [{"instance": "radarr", "app": "radarr", "id": 705, "season": "", "lane": "x264", "skip": ""}],
+                "missing": [old]}
+        state = {"radarr:704:": t - 3 * H, "radarr:706:": t - H, T.OLDEST_KEY: t - H}
+        self.assertTrue(T.missing_again(self.model, self.clients, self.model.c["sweep"], {}, state, plan, {"radarr", "sonarr"}))
+        self.assertEqual([r["id"] for r in plan["missing"] if not r["skip"]], [703, 704, 702, 701, 9])
+        self.assertIn("searched in the last", next(r["skip"] for r in plan["missing"] if r["id"] == 706))     # too soon
+        plan["missing"] = [old]                                                 # a library that isn't this run's is left out
+        T.missing_again(self.model, self.clients, self.model.c["sweep"], {}, state, plan, {"sonarr"})
+        self.assertEqual([r["id"] for r in plan["missing"]], [9])
+
+
 class OldestMissing(_Sweep):
     def test_its_search_takes_the_place_for_today(self):
         """1.3.0 (F6-7): only when it was really sent"""
