@@ -2676,7 +2676,7 @@ def _ladder_tab_html(v, flash_move="", flash_legacy=None, flash_order=""):
     """the shown tab's sections"""
     tab = v.get("tab") or LADDER_TABS[0][0]
     if tab == "groups":
-        move, by_rank = _ladder_move(v, flash_move) + (v.get("whatif") or ""), _ladder_by_rank(v)
+        move, by_rank = _ladder_move(v, flash_move), _ladder_by_rank(v)
         # a search's answer comes first
         return (by_rank + move if (v.get("move") or {}).get("q") else move + by_rank) + _ladder_suggest_and_moves(v)
     if tab == "own":
@@ -2927,16 +2927,14 @@ def ladder_staged_groups(svc, lib):
 
 
 def ladder_tab_view(svc, q, v):
-    """what only one tab shows, read only when it is the one shown (1.1.5, Ranks and its pieces): Groups: What if's form
-    (the page script answers it in place) and an old full copy's differences; Your ranks and formats: the legacy labels;
+    """what only one tab shows, read only when it is the one shown (1.1.5, Ranks and its pieces): Groups: an old full
+    copy's differences and the groups a staged move takes along; Your ranks and formats: the legacy labels;
     the Ladder with scores=1: each rank's score per profile"""
     lib, m = v["library"], v["move"]
     out = {}
     try:
         if v["tab"] == "groups":
-            wi = whatif_preview_html(rank_order(svc.whatif_tiers()), None, lib, m["libs"], group=m["group"],
-                                     tier=m["tier"], one=m["one"]) if m["ladder"].get("rows") else ""
-            out = {"whatif": whatif_stage_into(wi, lib, m["libs"]), "copy_diff": svc.tiers_diff(),
+            out = {"copy_diff": svc.tiers_diff(),
                    "copy_cmds": svc.upstream_commands() if svc.tiers_legacy() else None, "copy_conv": svc.conversion_view(),
                    "staged_groups": ladder_staged_groups(svc, lib)}
         elif v["tab"] == "own":
@@ -2953,7 +2951,9 @@ def ladder_groups_id(tier):
 
 
 def _ladder_move(v, flash=""):
-    """the Move a release group section: the form (POST /changes/move, back=ladder) and What if for the move typed in"""
+    """the Move a release group section: one form (F10-6, 1.3.0) with two buttons. Stage move: POST /changes/move,
+    back=ladder. What would change, the first, so Enter presses it: a GET of What if, which only reads; the page script
+    answers it in place (power-whatif.mjs)"""
     m = v.get("move")
     lib = v.get("library")
     if not m or not lib:
@@ -2972,16 +2972,14 @@ def _ladder_move(v, flash=""):
             f"<datalist id=lmgroups>{''.join(f'<option value={chr(39)}{_e(g)}{chr(39)}>' for g in known_groups())}</datalist><label class=lmto>"
             f"<span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts}</select></label>"
             f"{whatif_lib_select(m['libs'], m['one'], name='library', here=lib)}</span>"
+            "<button class=sec formaction='/what-if' formmethod=get>What would change</button>"
             "<button class=pri aria-label='Stage the group move'>Stage move</button></form>")
-    out = [f"<section id={LADDER_MOVE_ID} class=lmove aria-label='Move a release group'><h2>Move a release group</h2>",
+    out = [f"<section id={LADDER_MOVE_ID} class=lmove data-oa=whatif aria-label='Move a release group'><h2>Move a release group</h2>",
            flash,
            f"<p class=mut>Gives one release group a new rank: in {_e(lib)} only, or in every library (one "
-           "library's own move wins there). It joins the Staged list. Nothing reaches the apps until you plan and Apply."
-           "</p>", form]
-    if m["group"] and not shipped:
-        # 1.1.5: with no rank picked yet too, as a group on Ranks opened What if
-        out.append(f"<p class=mut><a href='{_e(page_url('/what-if', group=m['group'], tier=m['tier'] or None, lib=m['one'] or None))}'>"
-                   f"What would moving {_e(m['group'])} change? What if →</a> (it only reads)</p>")
+           "library's own move wins there). <b>What would change</b> only reads: it scores your files and recent grabs "
+           "with the group moved. <b>Stage move</b> adds it to the Staged list. Nothing reaches the apps until you plan "
+           "and Apply.</p>", form, "<div class=wipo aria-live=polite></div>"]
     out.append("</section>")
     return "".join(out)
 

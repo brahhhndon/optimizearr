@@ -228,7 +228,7 @@ Pages that belong together are one hub with tabs across the top:
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Mis-scored files · Naming fix · Not in your language |
 | Trends | Trends · Weekly report |
-| Ladder | Ladder · Groups · Your ranks and formats · What if · Explain a release · Other guides (TRaSH compare · Dictionarry · Templates) |
+| Ladder | Ladder · Groups · Your ranks and formats · Explain a release · Other guides (TRaSH compare · Dictionarry · Templates) |
 | Styles | Styles · Titles by style |
 | Profiles | Profiles · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
@@ -1261,7 +1261,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
 ## Ladder, Styles and Profiles
 
 - **Ladder** (`/ladder?lib=…`): one Managed library's ranks, scores and profiles, best first. Pick the library with the
-  chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **What if**, **Explain a release**
+  chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **Explain a release**
   and **Other guides**. Every press only stages: nothing reaches Radarr or Sonarr until you plan and Apply on Changes.
   - **One row a level**: place, rank, files and score. Ranks that share a score are one row (*2 ranks, one level*), and
     none of them replaces another. **Count files** fills in the file counts from the last library audit. A library with
@@ -1276,7 +1276,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
     library scores; any number, the minimum and the step are in **When upgrades stop** above the table. A staged number moves
     the line, with today's kept as a thin mark.
   - **Move** on a row (**More** where it can't move) has everything for that rank:
-    - **▲** and **▼** pass one line. **Move to…** puts it just above or just below another rank, at the top, at its
+    - **▲** and **▼** pass one line. **Move to…** puts it between two ranks (or above the first, below the last), at the top, at its
       default place, or (only when you pick it) **Same level as** another rank.
     - Its release groups (pick one to move it), **Explain a sample**, its score in your other styles, and a score of
       your own under **Advanced**.
@@ -1298,8 +1298,10 @@ back to the page it was opened from and its library (with a **disk use →** lin
     the one after the next Apply when they differ. **Change these scores** lists the minimum score and the step too, stages
     new ones, and has **Show each rank's score per profile**. A title's page, Why not and Explain link to it where a file has
     reached its score.
-- **Ladder → Groups:** **Move a release group** (with What if beside it); **Release groups by rank**, every group with a
-  search box; **Suggested ranks**, groups none of your ranks or lists place that TRaSH's or Dictionarry's lists rank,
+- **Ladder → Groups:** **Move a release group**, one form with two buttons: **What would change** only reads and shows
+  what the move would do (What if), **Stage move** stages it, and says so when no list and no file has that name;
+  **Release groups by rank**, every group with a search box, a group with a staged move marked in its old rank and shown
+  in its new one; **Suggested ranks**, groups none of your ranks or lists place that TRaSH's or Dictionarry's lists rank,
   each with a Stage button (groups never grabbed, and names that look like a word, are folded at the end without one;
   only x264 Tier 1 to 3 and LQ, blocked are suggested: see [tiers.md](tiers.md#suggested-ranks)); and **Ranks in use**,
   your saved moves with **Stage: this version's rank**. A move this version leaves out reads **not used:** with the

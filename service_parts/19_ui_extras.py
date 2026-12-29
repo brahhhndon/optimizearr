@@ -822,6 +822,7 @@ def find_pages():
     Settings' tabs and To fix's tabs. Never a path from a request"""
     out = [(u, lbl) for u, lbl in NAV]
     out += [(u, lbl) for _hub, _name, tabs in HUB_TABS for u, lbl in tabs]
+    out += [(u, lbl) for row in HUB_MORE.values() for u, lbl, _ in row]
     out += [(f"/settings?tab={k}", lbl) for k, lbl in SETTINGS_TABS]
     out += [(f"/fix?tab={k}", v[0]) for k, v in FIX_TABS.items()]
     return out

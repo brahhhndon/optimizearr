@@ -2079,6 +2079,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                        for k in ("after", "before", "did", "row")), svc.commands_sent(),
                                                      svc.review_seen()),
                               "text/html; charset=utf-8")
+        if path == "/what-if" and q.get("back") == LADDER_BACK:      # F10-6 (1.3.0): the Ladder's form, its own library list
+            q = dict(q, lib=q.get("library", ""))
         if path == "/what-if" and q.get("group") and not q.get("tier"):    # a Rank ladder chip: the form, filled in
             g_ = q["group"].strip()[:40]
             why = self.service.whatif_refusal(g_)

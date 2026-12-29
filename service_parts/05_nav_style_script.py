@@ -31,7 +31,7 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
             # 1.1.5: the Ladder's own tabs (LADDER_TABS, 24_ladder_editor.py) and the pages beside it, one row
             ("/ladder", "Ladder", (("/ladder", "Ladder"), ("/ladder?tab=groups", "Groups"),
-                                   ("/ladder?tab=own", "Your ranks and formats"), ("/what-if", "What if"),
+                                   ("/ladder?tab=own", "Your ranks and formats"),
                                    ("/explain", "Explain a release"), ("/trash", "Other guides"))),
             # Titles by style keeps its address (/styles), so the bookmarks and links to a list still land on it
             ("/styles/about", "Styles", (("/styles/about", "Styles"), ("/styles", "Titles by style"))),
@@ -46,13 +46,18 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
 # 1.1.5: a hub's tab that is several pages: its address (its first page's) -> the pages, a second row under the tabs
 SUB_TABS = {"/trash": ("Other guides", (("/trash", "TRaSH compare"), ("/dict", "Dictionarry"), ("/templates", "Templates")))}
 SUB_OF = {u: top for top, (_, row) in SUB_TABS.items() for u, _ in row}
+# 1.3.0 (I6-4): a hub's page with no tab of its own: (its address, its name, the tab it goes with, marked on it). What if is
+# a button on the Ladder's Groups tab; its page keeps the answers and the links that fill it in
+HUB_MORE = {"/ladder": (("/what-if", "What if", "/ladder?tab=groups"),)}
+MORE_OF = {u: tab for row in HUB_MORE.values() for u, _, tab in row}
 
 
 def hub_pages(hub=None):
     """[(address, name, the hub's or second row's name)]: every page the hubs' tabs hold, or one hub's; a tab that is
-    several pages (SUB_TABS) as each of them"""
-    return [x for h, name, tabs in HUB_TABS if hub in (None, h) for u, t in tabs for x in (
+    several pages (SUB_TABS) as each of them, and the pages with no tab (HUB_MORE)"""
+    return [x for h, name, tabs in HUB_TABS if hub in (None, h) for x in [y for u, t in tabs for y in (
         [(p, n, SUB_TABS[u][0]) for p, n in SUB_TABS[u][1]] if u in SUB_TABS else [(u, t, name)])]
+        + [(u, t, name) for u, t, _ in HUB_MORE.get(h, ())]]
 
 
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
@@ -989,7 +994,7 @@ def hub_tabs(title, current=None):
             f"<a href='{_e(lib_href(u, path))}'{' aria-current=page' if u == on else ''}>{_e(lbl)}</a>"
             for u, lbl in links) + "</div>")
     top = SUB_OF.get(path)
-    return row("hub", name, tabs, top or path) + (row("'qf subtabs'", *SUB_TABS[top], path) if top else "")
+    return row("hub", name, tabs, top or MORE_OF.get(path) or path) + (row("'qf subtabs'", *SUB_TABS[top], path) if top else "")
 
 
 # 1.1.2 (R07-08, R13-F4): the pages that show one library's ranks, preferences or ladder (each reads ?lib=). On one of

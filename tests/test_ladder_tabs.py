@@ -135,9 +135,8 @@ class Groups(Pages):
 
     def test_what_if_for_the_group_picked(self):
         page = self.get("/ladder?lib=radarr&group=QxR")
-        self.assertTrue([h for h in page.all("section", id="lmove")[0].hrefs if h.startswith("/what-if?group=QxR")])
-        card = page.all("section", data_oa="whatif")[0]
-        self.assertIn("hidden", card)                              # the page script shows it
+        card = page.all("section", data_oa="whatif")[0]            # 1.3.0: the one form, with both buttons
+        self.assertEqual(card.get("id"), "lmove")
         self.assertEqual(card.all("input", name="group")[0].get("value"), "QxR")
 
     def test_explain_a_sample_of_each_rank(self):

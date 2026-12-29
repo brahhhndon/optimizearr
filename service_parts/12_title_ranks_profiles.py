@@ -2009,19 +2009,6 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
     return "".join(out)
 
 
-def whatif_stage_into(preview, lib, libs):
-    """1.1.2: under the inline What if answer (the Ladder's Groups tab), a link to Move a release group, hidden: the page
-    script sets its group and rank from the box (URL parameters, never HTML) and shows it under an answer. It stages
-    nothing: Stage move is pressed in that form. Without script it stays hidden"""
-    if not preview or not preview.endswith("</section>"):
-        return preview
-    one = lib if lib and len(libs) > 1 and lib in libs else ""
-    link = (f"<p class=wistage data-oa=wistage hidden><a class=btn href='{_e(ladder_move_href(lib=lib or None, library=one or None))}'>"
-            "Stage this move →</a> <span class=mut>fills it in under Move a release group. Nothing is staged until "
-            "you press Stage move</span></p>")
-    return preview[:-len("</section>")] + link + "</section>"
-
-
 def ladder_other_variants(d, others, notes):
     """the variant copies a library doesn't use, folded under the ladder: what each would change, and the ranks it
     scores differently from Standard"""

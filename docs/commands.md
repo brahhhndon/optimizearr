@@ -48,7 +48,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `import --from TOOL FILE` | Another tool's settings as Optimizearr settings | Reads | Settings → Import settings |
 | **Formats, ranks and groups** | | |
 | `explain --title NAME` | What the arr and the formats make of a release name | Reads | Ladder → Explain a release |
-| `what-if` | How scores would change if a group moved rank | Reads (offline) | Ladder → What if |
+| `what-if` | How scores would change if a group moved rank | Reads (offline) | Ladder → Groups → What would change |
 | `trash-watch` / `dict-watch` | Your group lists against TRaSH's / Dictionarry's | Reads | Tasks and logs: TRaSH compare / Dictionarry compare |
 | `groups-report` | Grabbed release groups no rank knows | Reads | Tasks and logs: New release groups |
 | `group-audit` | Files whose stored release group is wrong | Reads | Tasks and logs: Release group check |
