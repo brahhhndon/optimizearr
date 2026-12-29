@@ -1140,11 +1140,11 @@ READ_ONLY_TORRENT = "a Lidarr torrent, only listed"
 
 def read_only_torrent_row(model, n, app, dl, rs, cfg, told):
     """1.2.10: the row of a Lidarr torrent that is stalled, or None. The record names its protocol by its class, so no rule
-    takes it for a torrent and nothing here may remove it: no strike, and act is never set. told: its torrent in the
-    client, None when it isn't known there"""
+    takes it for a torrent, or it is linked to no title (1.3.0), so none may take it. Nothing here may remove it: no
+    strike, and act is never set. told: its torrent in the client, None when it isn't known there"""
     r = rs[0]
-    if app != "lidarr" or str(r.get("protocol") or "").lower() == "torrent" or \
-            plain_protocol_word(r.get("protocol")) != "torrent" or queue_unmatched(app, rs):
+    if app != "lidarr" or plain_protocol_word(r.get("protocol")) != "torrent" or \
+            str(r.get("protocol") or "").lower() == "torrent" and not queue_unmatched(app, rs):
         return None
     cat, detail = classify_download(model, app, [dict(r, protocol="torrent")], cfg)
     if cat != "stalled" or told is not None and told.get("state") not in QB_STALLED:

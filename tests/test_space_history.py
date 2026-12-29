@@ -725,7 +725,23 @@ class LidarrReadOnly(F.RV.Base):
         self.assertNotIn(S._e(S.REPORT_ONLY_WORDS), h)           # one reason, not two
         for word in ("DeezerDownloadProtocol", "", None, "torrentdownloadprotocolx", "UsenetDownloadProtocol"):
             self.assertEqual(self.torrent_runs([self.stalled(1, protocol=word)], tor, runs=1)[0], {}, word)
-        self.assertEqual(self.torrent_runs([self.stalled(1, artistId=None, artist=None)], tor, runs=1)[0], {})     # no title
+
+    def test_a_stalled_torrent_that_belongs_to_no_title_is_only_listed(self):
+        """1.3.0 (171d): it had no row at all, whichever word that Lidarr uses for a torrent"""
+        tor = {"D1": {"state": "stalledDL", "num_seeds": 0, "progress": 0.2}, "D2": {"state": "downloading"}}
+        for word in (self.CLS, "torrent"):
+            with self.subTest(word):
+                rows, strikes = self.torrent_runs([self.stalled(i, artistId=None, artist=None, album=None, protocol=word)
+                                                   for i in (1, 2, 3)], tor)
+                self.assertEqual(sorted(rows), [1, 3])
+                for r in rows.values():
+                    self.assertEqual((r["category"], r["act"], r["held"], r["strikes"], r["strikes_need"], r["listed_only"]),
+                                     ("stalled", False, T.READ_ONLY_TORRENT, 0, 0, True))
+                self.assertEqual((rows[1]["release"], rows[1]["qb"]["state"]), ("Band - LP 1", "stalledDL"))
+                self.assertEqual(strikes, {})
+                h = S.render_queue({"rows": [rows[1]], "at": "2026-12-28T10:00:00"}, None, "cmd")
+                self.assertIn(S._e(T.READ_ONLY_TORRENT), h)
+                self.assertEqual(S.queue_acts(rows[1], {"binhex-lidarr": {"app": "lidarr", "mode": "tiered"}}), [])        # no button
 
     def test_a_listed_lidarr_torrent_shows_its_client_and_goes_as_before(self):
         rec = self.rec(4, "Band - Y", protocol=self.CLS, album={"title": "Y", "monitored": False})
