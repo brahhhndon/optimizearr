@@ -258,6 +258,17 @@ class ClockJumps(C.ServiceBase):
         self.assertEqual(svc.jobs["queue-clean"]["duration"], 0)
 
 
+class DailyNews(C.ServiceBase):
+    def test_a_daily_check_that_ends_earlier_still_pushes(self):
+        """1.3.0 (C12-5): the same news went to the digest on days the check was quicker"""
+        svc = self.service({})
+        self.assertTrue(svc.alert("new groups", "one"))
+        self.clock.advance(hours=6)
+        self.assertFalse(svc.alert("new groups", "two"))
+        self.clock.advance(hours=17, minutes=55)
+        self.assertTrue(svc.alert("new groups", "three"))
+
+
 class Signals(C.ServiceBase):
     def test_the_handler_only_sets_a_flag_and_the_loop_shuts_down(self):
         svc = self.service({"drift": {"every_hours": 6}})

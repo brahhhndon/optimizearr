@@ -896,7 +896,7 @@ REPORTS["load"] = "load-report.json"
 REPORTS["regret"] = "removal-regret.json"
 LOG_MAX = 5 * 1024 * 1024
 LOG_KEEP = 3
-ALERT_EVERY = 86400
+ALERT_EVERY = 20 * 3600               # once a day, with room: a daily check that ends a little earlier than the day before is a new day
 APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 # the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
