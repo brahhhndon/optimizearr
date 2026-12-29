@@ -2234,6 +2234,9 @@ it wrongly.
     `qbit_writes.seed_goal_and`; every limit that is set, the inactive one too, when qBittorrent 5.3's torrent,
     category or app says all share limits must be met, and "not done" when that can't be read). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
     arr (the grab's history names the indexer); with no such settings it is never done. Re-checked at send time.
+  - 1.3.0 (the owner's yes of 2026-12-29), in `qbit_seed_done`: a Transmission torrent's own idle limit is its seeding time
+    goal (the arrs write it there), never below the indexer's known one, and never the session's. rTorrent's time counts from
+    `d.timestamp.finished` while the torrent seeds now (`_seeded_seconds`). A goal or a time that isn't known: not done.
   - Page buttons only, each behind a confirm page: removing torrents done seeding (**Remove N torrents…**, **Remove
     with files: N torrents…**) and unregistered ones (**Remove…**, **Remove with files…**), Skip unwanted files, Tag
     by tracker, Tag obsolete, Recheck, Seed without limit, and Undo (restores file priorities and share limits,

@@ -892,14 +892,32 @@ def seed_goal_and(t, conf):
     return any(host == x or host.endswith("." + x) for x in lst if x != "private")
 
 
+def _seeded_seconds(t):
+    """how long a torrent has seeded, or None when that isn't known. rTorrent keeps no clock: the time since it finished, as
+    Radarr and Sonarr count it (RTorrent.cs), and only while it is seeding now: a stopped one may have seeded for less"""
+    if _qb_num(t.get("seeding_time")):
+        return t["seeding_time"]
+    if t.get("client_kind") != "rtorrent" or t.get("state") not in ("uploading", "stalledUP"):
+        return None
+    ago = hours_since_finished(t, time.time())
+    return ago * 3600 if ago is not None and ago >= 0 else None
+
+
 def qbit_seed_done(t, glob, conf=None, fallback=None):
     """"" when the torrent finished and met its seed goal (ratio or seeding time: qBittorrent's own share limit acts on
     either, or on every limit that is set when its mode is MatchAll (qb_share_mode); ratio AND time for a tracker in
     qbit_writes.seed_goal_and); else why not. fallback: {hash: (ratio,
-    minutes, indexer)} from the indexer's seed settings, used only when qBittorrent sets no goal at all."""
+    minutes, indexer)} from the indexer's seed settings, used only when qBittorrent sets no goal at all.
+    1.3.0 (the owner's yes of 2026-12-29), by the arrs' own rules: Transmission's own idle limit is its seeding time goal,
+    never below the indexer's, and rTorrent's time counts from when it finished (_seeded_seconds)"""
     if (t.get("progress") or 0) < 1:
         return "not finished"
     r, m, idle = qb_share_goals(t, glob)
+    own = t.get("inactive_seeding_time_limit")
+    if t.get("client_kind") == "transmission" and _qb_num(own) and own > 0:
+        fb = (fallback or {}).get(str(t.get("hash") or "").lower())
+        m, idle = max(own, fb[1] if fb and fb[1] is not None else 0), None
+    seeded = _seeded_seconds(t)
     src = ""
     if r is None and m is None:
         fb = (fallback or {}).get(str(t.get("hash") or "").lower())
@@ -909,7 +927,7 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
         return ("no seed goal is set for it (torrent or global share limit" +
                 (f"; its limit of {idle:g} idle minutes isn't read as one" if idle is not None else "") + "), so it is never done")
     ok_r = r is not None and (t.get("ratio") or 0) >= r
-    ok_m = m is not None and (t.get("seeding_time") or 0) >= m * 60
+    ok_m = m is not None and seeded is not None and seeded >= m * 60
     if seed_goal_and(t, conf):
         if r is None or m is None:
             return ("its tracker needs ratio and seeding time (qbit_writes.seed_goal_and), and only one is set" + src)
@@ -928,9 +946,9 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
             return f"qBittorrent wants every share limit met, and it was active in the last {idle:g} minutes"
     elif ok_r or ok_m:
         return ""
-    if _qb_num(t.get("seeding_time")):
-        time_ = f"seeded {int(t['seeding_time']) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
-    else:                                            # rTorrent keeps no seeding clock
+    if seeded is not None:
+        time_ = f"seeded {int(seeded) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
+    else:
         time_ = "how long it has seeded isn't known" + (f" (the goal is {m / 60:g} h)" if m is not None else "")
     return f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") + f", {time_}{src}"
 
