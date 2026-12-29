@@ -514,5 +514,47 @@ class SchedulePreview(Live):
         self.assertFalse(self.ev("document.querySelector('.when-preview').classList.contains('bad')"))
 
 
+class ListSelect(Live):
+    """a list's select stepped by key. Chrome on a Mac opens the list for an arrow key, so the step Windows and Linux
+    make (the key, then its change, in one go) is made here by hand"""
+    STEP = ("((key, to) => {{ const s = document.querySelector('select[name=lib]'); s.focus(); "
+            "s.dispatchEvent(new KeyboardEvent('keydown', {{key, bubbles: true, cancelable: true}})); s.value = to; "
+            "s.dispatchEvent(new Event('change', {{bubbles: true}})); }})({!r}, {!r})")
+    MANY = FILTERS.replace("</select>", "<option value='b'>b</option></select>")
+
+    def at_list(self, wait=0.4):
+        time.sleep(wait)
+        return self.ev("location.search")
+
+    def setUp(self):
+        super().setUp()
+        self.open("/wanted", body=self.MANY)
+
+    def test_a_step_by_key_waits_for_enter(self):
+        self.ev(self.STEP.format("ArrowDown", "made-up"))
+        self.ev(self.STEP.format("b", "b"))
+        self.assertEqual(self.at_list(), "")
+        self.key("Enter")
+        self.assertTrue(self.until("location.search === '?lib=b&q='"))
+
+    def test_or_for_the_focus_to_leave_the_select(self):
+        self.ev(self.STEP.format("ArrowDown", "made-up"))
+        self.ev("window.dispatchEvent(new Event('blur'))")
+        self.assertEqual(self.at_list(), "")
+        self.ev("document.getElementById('fq').focus()")
+        self.assertTrue(self.until("location.search === '?lib=made-up&q='"))
+
+    def test_a_step_back_to_the_choice_on_show_opens_nothing(self):
+        self.ev(self.STEP.format("ArrowDown", "made-up"))
+        self.ev(self.STEP.format("ArrowUp", ""))
+        self.ev("document.getElementById('fq').focus()")
+        self.assertEqual(self.at_list(), "")
+
+    def test_a_pick_goes_at_once(self):
+        # with the mouse, or from the open list with Enter
+        self.ev(self.STEP.format("Enter", "made-up"))
+        self.assertTrue(self.until("location.search === '?lib=made-up&q='"))
+
+
 if __name__ == "__main__":
     unittest.main()

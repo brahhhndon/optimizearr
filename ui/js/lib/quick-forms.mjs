@@ -2,7 +2,9 @@
 // Forms, a little quicker (1.1.0 PR 5, quick wins). Every form still goes to the server as a person sent it.
 //
 // - A list's selects (Library, Show, Rows, Order...) open the chosen view at once: a GET form's own address with its
-//   fields, the same page the form's button opens. Never a POST: a write stays a button a person presses.
+//   fields, the same page the form's button opens. Never a POST: a write stays a button a person presses. A choice
+//   stepped to by key waits for Enter or for the focus to leave the select (1.3.0): on Windows and Linux each arrow
+//   key is a choice.
 // - A pressed button shows "Working…" and a second press of the same form is ignored until the next page comes (a
 //   minute at most), so a slow page can't be sent twice. The first press goes through untouched.
 // - Settings and the setup wizard ask before leaving with a changed field that wasn't saved.
@@ -111,21 +113,83 @@ function changed(form) {
   return false;
 }
 
+/**
+ * Whether this key, on a closed select, steps to another choice on its own (Windows and Linux): an arrow, Home, End,
+ * Page Up or Down, or a typed letter. Space and Enter open the list or take its choice, and a shortcut is the browser's.
+ * @param {{key: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean}} ev
+ */
+export function stepsSelect(ev) {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+    return false;
+  }
+  return /^(?:Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(ev.key) || /^\S$/u.test(ev.key);
+}
+
+/**
+ * A list's select that opens its view at once: a GET form's, one choice.
+ * @param {EventTarget | null} t
+ * @returns {HTMLSelectElement | null}
+ */
+function autoSelect(t) {
+  const form = t instanceof HTMLSelectElement && !t.multiple ? t.form : null;
+  if (!form || form.method !== "get" || !form.matches(AUTO_GO)) {
+    return null;
+  }
+  return /** @type {HTMLSelectElement} */ (t);
+}
+
 function initAutoGo() {
-  document.addEventListener("change", (e) => {
-    const sel = e.target;
-    if (!(sel instanceof HTMLSelectElement) || !sel.form) {
-      return;
-    }
-    const form = sel.form;
-    if (form.method !== "get" || !form.matches(AUTO_GO) || sel.multiple) {
+  /** @type {HTMLSelectElement | null} the select a key is stepping right now (its change comes with the key) */
+  let stepping = null;
+  /** @type {HTMLSelectElement | null} C11-4: stepped by key, waiting for Enter or for the focus to leave it */
+  let waits = null;
+  /** @param {HTMLSelectElement} sel */
+  const go = (sel) => {
+    waits = null;
+    if (!sel.form) {
       return;
     }
     const entries = /** @type {[string, string][]} */ (
-      Array.from(new FormData(form).entries()).filter(([, v]) => typeof v === "string")
+      Array.from(new FormData(sel.form).entries()).filter(([, v]) => typeof v === "string")
     );
     markLeaving();
-    location.assign(getUrl(form.action, entries));
+    location.assign(getUrl(sel.form.action, entries));
+  };
+  /** @param {KeyboardEvent} ev */
+  const onKey = (ev) => {
+    const sel = autoSelect(ev.target);
+    if (sel && waits === sel && ev.key === "Enter") {
+      ev.preventDefault();
+      go(sel);
+    } else if (sel && stepsSelect(ev)) {
+      stepping = sel;
+      setTimeout(() => {
+        stepping = null;
+      }, 0);
+    }
+  };
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("keypress", onKey); // a typed letter steps on this one
+  document.addEventListener("change", (e) => {
+    const sel = autoSelect(e.target);
+    if (!sel) {
+      return;
+    }
+    if (stepping === sel) {
+      waits = sel;
+    } else {
+      go(sel); // picked with the mouse, a finger or from the open list
+    }
+  });
+  document.addEventListener("focusout", (e) => {
+    const sel = waits;
+    if (!sel || e.target !== sel || document.activeElement === sel) {
+      return; // only the window lost the focus: the select still has it on the way back
+    }
+    waits = null;
+    if (selectChanged(sel)) {
+      go(sel); // not when the keys went back to the choice on show
+    }
   });
   // a list filter whose only fields are selects: its button is only for script off
   for (const f of Array.from(document.querySelectorAll(AUTO_GO))) {
