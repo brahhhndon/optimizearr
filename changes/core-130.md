@@ -6,7 +6,7 @@
 - **One push for a setting changed in Radarr or Sonarr,** not two about the same change.
 - **The low space alert no longer comes and goes.** It ends only when the forecast is clearly over your limit.
 - **Wrong passwords leave a line in the service log,** with how many and from which address.
-- **A whole season's import webhooks are taken.** Up to 200 in one minute, it was 60.
+- **A whole season's import webhooks are taken.** Up to 200 in one minute, it was 30.
 
 **Status, Activity and Find**
 
