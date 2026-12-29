@@ -425,6 +425,10 @@ class LastNightInFourLines(unittest.TestCase):
         self.assertIn("files_at", self.reads({"at": "2026-12-15T06:12:00"}, datetime.datetime(2026, 12, 15, 6, 30)))
         none = S.overnight_events([], {}, [], NIGHT_NOW)
         self.assertEqual(self.said(self.page(none, reads=self.reads(None)))[0], "Files: no upgrade report yet.")
+        # 1.3.0 (F1-2): a report from before the night began saw nothing of it: never "No file came in"
+        for at, want in (("2026-12-14T05:00:00", "Files not known yet (the last upgrade report is from Dec 14 05:00)."),
+                         ("2026-12-14T20:30:00", "No file came in (files as of Mon 20:30, the last upgrade report).")):
+            self.assertEqual(self.said(self.page(none, reads=self.reads({"at": at})))[0], want)
 
     def test_a_list_cut_at_its_limit_says_at_least(self):
         def rep(n, more, at="2026-12-15T01:00:00"):

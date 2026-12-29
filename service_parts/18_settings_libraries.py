@@ -2764,6 +2764,7 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
     at = local_dt((rep or {}).get("at")) if isinstance(rep, dict) else None
     if at is None or at < end:
         out["files_at"] = at
+        out["files_old"] = at is not None and at < start         # F1-2 (1.3.0): it saw nothing of this night
     insts = rep.get("instances") if isinstance(rep, dict) else None
     unread = sorted(n for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict) and v.get("not_read"))
     if unread:
@@ -2882,7 +2883,10 @@ def night_lines(rows, href, only="", reads=None, filtered=False):
     parts = [a(k, f"{lines[k]:,} {k}") for k in ("upgraded", "imported", "downgraded") if lines[k]]
     files = (least("files", n) + a("files", plural(n, "file")) + " came in: " + ", ".join(parts)) if n else \
         none("file", "No file came in")
-    if "files_at" in reads:
+    if "files_at" in reads and reads.get("files_old") and not n:
+        at = reads["files_at"]
+        files = f"Files not known yet <span class=mut>(the last upgrade report is from {at:%b} {at.day} {at:%H:%M})</span>"
+    elif "files_at" in reads:
         at = reads["files_at"]
         files = (files + f" <span class=mut>(files as of {at:%a %H:%M}, the last upgrade report)</span>") if at else \
             files if n else "Files: no upgrade report yet"
