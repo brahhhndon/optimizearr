@@ -384,6 +384,8 @@ Metrics:
 - per job (the label is `job`; Prometheus stores it as `exported_job`, because the scrape job's own `job` label wins):
   `job_last_rc`, `job_fails` (1 when its last run failed, as the page counts it), `job_last_run_timestamp_seconds`;
 - `optimizearr_info{version}`: always 1, the version in its label.
+- A number whose check has never run has no line (since 1.3.0; it was 0 before). `optimizearr_job_last_run_timestamp_seconds{job}`
+  says how old a number is.
 
 Labels never carry titles or group names.
 

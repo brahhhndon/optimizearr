@@ -16028,7 +16028,8 @@ class Service(PushRetry):
             return {}
 
     def summary(self):
-        """flat numbers for Homepage, Uptime Kuma and the like: files this service already wrote, no arr call"""
+        """flat numbers for Homepage, Uptime Kuma and the like: files this service already wrote, no arr call. 1.3.0 (M4-1):
+        None, never 0, for what no report or audit has said yet; queue_at, upgrades_at and audit_at are their times"""
         now = self.clock()
         ver = self.read_verified()
         va = parse_iso(ver.get("at"))
@@ -16037,7 +16038,7 @@ class Service(PushRetry):
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
         up = self.report("upgrades") or {}
-        ups = sum(upgrades_in_week(v) for v in (up.get("instances") or {}).values())
+        ups = sum(upgrades_in_week(v) for v in (up.get("instances") or {}).values()) if up else None
         saved = [_int(v["space"]["30"].get("saved")) for v in (up.get("instances") or {}).values()
                  if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
         # G1 S2: the x265 share, mis-scored and cutoff counts over the scored libraries only, by the same function
@@ -16056,16 +16057,21 @@ class Service(PushRetry):
         not_checked = list(read_only_libs(self.cfg)[0])
         tf = self._safe_fix_counts()
         old_ = old_fix_areas(tf, JOB_INFO_FN)
+
+        def total(k):
+            vals = [v[k] for v in scored.values() if v[k] is not None]
+            return sum(vals) if vals else None
+        looked = bool(tf) or any(isinstance(j, dict) and j.get("last") for n, j in self.jobs.items() if n in FIX_SOURCES)
         return {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
-                "misscored": sum(v["misscored_now"] or 0 for v in scored.values()),
-                "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you"),
+                "misscored": total("misscored_now"),
+                "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you") if q else None,
                 "upgrades_7d": ups, "x265_pct": libs_x265_share(scored),
                 "saved_gb_30d": round(sum(saved) / 1e9, 1) if saved else None,
                 # 1.1.8: beside it, null when not known
                 "free_change_gb_30d": round(free30 / 1e9, 1) if free30 is not None else None,
                 "recycle_bins_gb": round(bins / 1e9, 1) if bins is not None else None,
-                "cutoff_unmet": sum(v["cutoff_now"] or 0 for v in scored.values()), "open_alerts": open_alerts,
+                "cutoff_unmet": total("cutoff_now"), "open_alerts": open_alerts,
                 # R2 S05-15: a job's alert only while the job fails as Status says it (a job that exits non-zero to
                 # mean findings is Findings there, not Broken now)
                 "failing_jobs": failing, "open_problems": (probs := sorted(
@@ -16075,7 +16081,7 @@ class Service(PushRetry):
                 "failing_jobs_text": [job_label(n)[0] for n in failing],
                 "open_problems_text": [alert_title(k) for k in probs],
                 # 1.1.2 (R04-11): the lists from before the update are left out, as Status and the badge leave them
-                "to_fix": sum(_int(n) for a, n in tf.items() if a not in old_),
+                "to_fix": sum(_int(n) for a, n in tf.items() if a not in old_) if looked else None,
                 "to_fix_old": sum(_int(tf.get(a)) for a in old_), "to_fix_by_area": tf,
                 "libraries": [{"name": n, "x265_pct": v["x265_now"], "misscored": v["misscored_now"],
                                "cutoff_unmet": v["cutoff_now"], "files": v["files"],
@@ -16085,7 +16091,8 @@ class Service(PushRetry):
                                "days_left_pace": v.get("pace"),
                                # 1.1.8: the early estimate the pages and the alert say while it is the shorter one
                                "days_left_early": (v.get("early") or {}).get("days")} for n, v in libs.items()],
-                "not_checked": not_checked}
+                "not_checked": not_checked, "queue_at": q.get("at"), "upgrades_at": up.get("at"),
+                "audit_at": max((str(v["at"]) for v in scored.values() if v.get("at")), default=None)}
 
     def metrics(self):
         """Prometheus text format, optimizearr_ prefix, library and job labels only (no titles or groups)"""
@@ -16116,7 +16123,7 @@ class Service(PushRetry):
         m("open_alerts", "alerts sent in the last 24 h", "gauge", [({}, s["open_alerts"])])
         m("open_problems", "high alerts not resolved yet", "gauge", [({}, len(s["open_problems"]))])
         m("to_fix", "items on the To fix page (ignored ones left out)", "gauge",
-          [({"area": a}, n) for a, n in s["to_fix_by_area"].items()] or [({"area": "none"}, 0)])
+          [({"area": a}, n) for a, n in s["to_fix_by_area"].items()] or [({"area": "none"}, s["to_fix"])])
         libs = s["libraries"]
         m("files", "files per library", "gauge", [({"library": x["name"]}, x["files"]) for x in libs])
         m("x265_ratio", "share of files that are x265", "gauge",

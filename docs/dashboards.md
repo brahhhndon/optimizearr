@@ -33,7 +33,8 @@ The examples use `http://192.168.1.10:8484`; put your server's address there.
 
 ## What `/api/summary` returns
 
-One flat JSON object. A number is `null` until the job that feeds it has run once.
+One flat JSON object. A number is `null` until the job that feeds it has run once. Before 1.3.0 `misscored`,
+`cutoff_unmet`, `queue_needs_you`, `upgrades_7d` and `to_fix` said 0 then, which read as good news.
 
 | Field | Type | What it is |
 |---|---|---|
@@ -41,23 +42,24 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `verify_age_h` | number or null | hours since the config check (`verify`) last passed |
 | `sweep_state` | text | the upgrade search (`sweep`): `off`, `running`, `waiting`, `paused`, `stopping`, `stopped` or `error` |
 | `searches_today` | number | searches the upgrade search sent in the last 24 hours (the name is kept for old dashboards) |
-| `misscored` | number | files that score differently from their release (the libraries the audit scores; Read only ones aren't counted) |
-| `queue_needs_you` | number | downloads waiting for you to import them |
-| `upgrades_7d` | number | upgrades imported in the last 7 days |
+| `misscored` | number or null | files that score differently from their release (the libraries the audit scores; Read only ones aren't counted) |
+| `queue_needs_you` | number or null | downloads waiting for you to import them |
+| `upgrades_7d` | number or null | upgrades imported in the last 7 days |
 | `saved_gb_30d` | number or null | GB smaller the replacements of 30 days are than the files they replaced (negative when they grew the library) |
 | `free_change_gb_30d` | number or null | change in free space over the same 30 days; null when not known, or when a disk was added, removed or wiped in that time |
 | `recycle_bins_gb` | number or null | GB in the Recycle Bins at the last Storage check; null when not measured |
 | `x265_pct` | number or null | share of files that are x265, in percent |
-| `cutoff_unmet` | number | titles below their profile's cutoff |
+| `cutoff_unmet` | number or null | titles below their profile's cutoff |
 | `open_alerts` | number | alerts sent in the last 24 hours |
 | `open_problems` | list of text | high alerts not resolved yet, by their alert key (`verify failed`, `fleet problems`): a stable id for automations |
 | `open_problems_text` | list of text | the same problems in the page's words (`Config check failed`, `App problems`): for a message a person reads |
-| `to_fix` | number | rows on **To fix** (ignored ones left out) |
+| `to_fix` | number or null | rows on **To fix** (ignored ones left out) |
 | `to_fix_old` | number | rows of lists made before the last update, left out of `to_fix` until their check runs again |
 | `to_fix_by_area` | object | the same, per area (`problem`, `queue`, `misscored`, `import` …); an area with nothing in it may be missing |
 | `failing_jobs` | list of text | jobs whose last run failed, by job id (`fleet`, `plex-check`): a stable id |
 | `failing_jobs_text` | list of text | the same jobs by the names the page uses (`Apps check`, `Plex check`) |
 | `libraries` | list | per library: `name`, `x265_pct`, `misscored`, `cutoff_unmet`, `files`, `free_gb`, `free_bytes`, `days_left` (days until the disk is full at the last 30 days' rate; null while it isn't filling, or before a week of nightly audits), `days_left_pace` (`recent`, or after a jump in free space or a change of the disk's size `before` / `after`: the pace from before or since it), `days_left_early` (the early estimate from fewer nights, only while it is under `notify.disk_days` and shorter than `days_left`) |
+| `queue_at`, `upgrades_at`, `audit_at` | text or null | when the queue, the upgrades and the libraries were last read (the server's local time, `2026-12-20T05:10:00`): an old time means old numbers |
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
@@ -94,6 +96,7 @@ rest:
       - name: Optimizearr to fix
         unique_id: optimizearr_to_fix
         value_template: "{{ value_json.to_fix }}"
+        availability: "{{ value_json.to_fix is not none }}"
         state_class: measurement
         json_attributes:
           - to_fix_by_area
@@ -102,10 +105,12 @@ rest:
       - name: Optimizearr needs you
         unique_id: optimizearr_queue_needs_you
         value_template: "{{ value_json.queue_needs_you }}"
+        availability: "{{ value_json.queue_needs_you is not none }}"
         state_class: measurement
       - name: Optimizearr upgrades this week
         unique_id: optimizearr_upgrades_7d
         value_template: "{{ value_json.upgrades_7d }}"
+        availability: "{{ value_json.upgrades_7d is not none }}"
         state_class: measurement
       - name: Optimizearr x265 share
         unique_id: optimizearr_x265_pct
@@ -117,6 +122,8 @@ rest:
         unique_id: optimizearr_sweep_state
         value_template: "{{ value_json.sweep_state }}"
 ```
+
+The `availability` lines keep a sensor unavailable while its number isn't known yet, instead of showing `None`.
 
 Restart Home Assistant (or reload the RESTful entities from Developer tools → YAML). If the sensors stay
 unavailable, open the URL in a browser on the same LAN first: a 401 means the token is missing or wrong (check the
