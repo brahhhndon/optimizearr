@@ -8284,6 +8284,8 @@ class Service(PushRetry):
         tmp = f"{dst}.tmp-apply"
         try:
             shutil.copyfile(src, tmp)
+            with open(tmp, "rb+") as fh:
+                os.fsync(fh.fileno())          # 1.3.0 (S9-7): on the disk before the rename, or a power cut can leave it empty
             if os.path.exists(dst):
                 shutil.copymode(dst, tmp)
             os.replace(tmp, dst)
