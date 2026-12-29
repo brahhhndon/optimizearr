@@ -351,7 +351,7 @@ class Scorecard(unittest.TestCase):
                 {"eventType": "downloadFolderImported", "downloadId": "a", "date": "2026-12-01T06:00:00Z"},
                 {"eventType": "downloadFailed", "downloadId": "B", "date": "2026-12-02T00:00:00Z"},
                 {"eventType": "downloadFolderImported", "downloadId": "", "date": "2026-12-01T06:00:00Z"}]
-        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {"c": "fake"})
+        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {("radarr", "c"): "fake", ("radarr4k", "d"): "fake"})      # d: the other's
         by = {r["indexer"]: r for r in rows if r["result"] != "pending"}
         res = sorted((r["indexer"], r["result"]) for r in rows)
         self.assertEqual(res, [("EZTV", "failed"), ("Knaben", "imported"), ("Knaben", "pending"), ("Knaben", "removed")])
@@ -361,6 +361,21 @@ class Scorecard(unittest.TestCase):
         self.assertEqual((k["grabs"], k["imported"], k["removed"], k["pending"], k["success"], k["removed_by"],
                           k["x265"]), (3, 1, 1, 1, 50, {"fake": 1}, 100))
         self.assertEqual(t["EZTV"]["success"], 0)
+
+    def test_a_removal_counts_in_its_own_library(self):
+        """1.3.0 (S-4): the same torrent in two libraries, taken off in one, counted as removed in both, which lowered its
+        indexer's share and with it the suggested priority"""
+        rows, removed = [], {("radarr", f"k{i}"): "stalled" for i in range(60, 100)}      # still waiting in radarr4k
+        for n in ("radarr", "radarr4k"):
+            recs = [g(f"{ix[0]}{i}", "2026-12-01T00:00:00Z", indexer=ix) for ix in ("knaben", "eztv") for i in range(100)]
+            recs += [{"eventType": "downloadFolderImported", "downloadId": f"{x}{i}", "date": "2026-12-01T06:00:00Z"}
+                     for x, k in (("k", 60), ("e", 58)) for i in range(k)]
+            recs += [{"eventType": "downloadFailed", "downloadId": f"e{i}", "date": "2026-12-01T06:00:00Z"} for i in range(58, 100)]
+            rows += T.score_grabs(self.model, "radarr", n, recs, removed)
+        t = T.scorecard_table(rows, "indexer")
+        self.assertEqual({x["indexer"]: (x["removed"], x["pending"], x["success"]) for x in t},
+                         {"knaben": (40, 40, 75), "eztv": (0, 0, 58)})              # was 80 removed, 0 pending, 60 %
+        self.assertEqual(T.suggest_priorities(t), {"knaben": 10, "eztv": 40})       # was none: 60 % and 58 % are alike
 
     def test_priorities_and_lq_candidates(self):
         ix = [{"indexer": n, "resolved": res, "success": ok, "median_h": 1.0}
@@ -382,10 +397,10 @@ class Scorecard(unittest.TestCase):
             at = datetime.datetime.now().isoformat()
             with open(os.path.join(tmp, "journals", "queue-clean-20261205-010000.jsonl"), "w") as fh:
                 for ph, did in (("attempt", "X"), ("ok", "X"), ("error", "Y")):
-                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph,
+                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph, "instance": "radarr",
                                          "old": {"downloadId": did, "category": "fake"}}) + "\n")
             with mock.patch.object(T, "state_path", lambda m, *p: os.path.join(tmp, *p)):
-                self.assertEqual(T.queue_removals(None, 30), {"x": "fake"})
+                self.assertEqual(T.queue_removals(None, 30), {("radarr", "x"): "fake"})
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

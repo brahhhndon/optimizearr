@@ -499,11 +499,11 @@ class R1BadBytesInHistory(LR.G.Page):
         os.makedirs(jd)
         at = T.now().isoformat()
         with open(os.path.join(jd, "queue-clean-20261216-101010.jsonl"), "wb") as fh:
-            fh.write(json.dumps({"method": "DELETE", "at": at, "phase": "ok",
+            fh.write(json.dumps({"method": "DELETE", "at": at, "phase": "ok", "instance": "radarr",
                                  "old": {"downloadId": "ABC", "category": "tv"}}).encode() + b"\n\xff\xfe[1]\n")
         m = type("M", (), {"state_dir": st, "c": {"state_dir": st}})()
         with mock.patch.object(T, "state_path", lambda model, *p: os.path.join(st, *p)):
-            self.assertEqual(T.queue_removals(m, 30), {"abc": "tv"})
+            self.assertEqual(T.queue_removals(m, 30), {("radarr", "abc"): "tv"})
 
 
 class R2to4Anchors(unittest.TestCase):
