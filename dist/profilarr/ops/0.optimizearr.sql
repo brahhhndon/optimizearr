@@ -444,6 +444,7 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('RU/UA, MUL
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('RU4HD', '^(?:10bit-|8bit-)?(RU4HD)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('RUGGED', '^(?:10bit-|8bit-)?(RUGGED)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Rakuv', '-Rakuv\b', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('RePACKPOST', '-RePACKPOST\b', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Repack', '^(?!.*(?:\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\b|\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\b)).*\b(Repack)\b', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Repack v2', '^(?!.*\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\b).*\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\b', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('Repack v3', '\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\b', '');
@@ -1459,6 +1460,8 @@ INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, 
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('Obfuscated re-post (last resort)', 'Scrambled', 'Scrambled');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('Obfuscated re-post (last resort)', 'WhiteRev', 'release_title', 'all', 0, 0);
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('Obfuscated re-post (last resort)', 'WhiteRev', 'WhiteRev');
+INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('Obfuscated re-post (last resort)', 'RePACKPOST', 'release_title', 'all', 0, 0);
+INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('Obfuscated re-post (last resort)', 'RePACKPOST', 'RePACKPOST');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('Obfuscated re-post (last resort)', 'xpost', 'release_title', 'all', 0, 0);
 INSERT INTO condition_patterns (custom_format_name, condition_name, regular_expression_name) VALUES ('Obfuscated re-post (last resort)', 'xpost', 'xpost');
 INSERT INTO custom_format_conditions (custom_format_name, name, type, arr_type, negate, required) VALUES ('Obfuscated re-post (last resort)', 'WRTEAM', 'release_title', 'all', 0, 0);

@@ -1687,6 +1687,10 @@
    "-WhiteRev\\b"
   ],
   [
+   "RePACKPOST",
+   "-RePACKPOST\\b"
+  ],
+  [
    "xpost",
    "-xpost\\b"
   ],
@@ -1705,7 +1709,7 @@
  ],
  "_lq_titles_note": "group-like LQ title entries (TURG, Asiimov, EniaHD, POOTLED, RGzsRutracker, BEN THE MEN, CREATiVE24, SicFoI, EVO, HHWEB) match only as the last word of a name, before nothing but brackets, tracker tags or an extension, so a folder or a word mid-title no longer marks a file LQ (checked against 85k grab-history names: none lost). Site and watermark tags (1XBET, MegaPeer, Feranki1980, jennaortega, R&H, READ NOTE...) still match anywhere. The blanket SicFoI block stays. AI upscale -600 -> -1000 (-2000 since the floor went to -1000: the same releases pass). MA +10 over the other top services below 2160p (Dictionarry op 431), under the 100-point upgrade gap. Usenet obfuscated re-posts (TRaSH's list) score -25 like the other last-resort formats: below a group no list knows (0), above the -1000 floor, so taken only when nothing else exists. No re-upload penalty: seeds matter more than the uploader. Corpus fixes: Apple TV+ / Disney+ / Paramount+ followed by a space now match; bare 'Disney' and 'Roku' count only right before WEB (titles like 'How Disney Built America' or 'Natsume Yuujinchou Roku' no longer do); iT matches Radarr's '[iT] [WEBDL-1080p]' file names; 'UpscaledUHD' and a plain 'Upscale' after the year are AI upscales. HINDI is no LQ title word any more: it blocked Hindi-original films; a Hindi dub of another film is 'Not original language'. 'CM4v' is named CMv4, like its regex.",
  "packs": {
-  "_about": "Opt-in preset packs (docs/tiers.md, \"4K and anime packs\"). Off unless an instance in mode addon names one with \"pack\": \"uhd\" or \"anime\". Formats, conditions and trash_ids are TRaSH Guides' (MIT, LICENSES/TRaSH-Guides-MIT.txt), copied unchanged; scores are TRaSH's except the ones whose why starts with POLICY. Spec rows: [kind, name, value, negate, required]; a source value is a name (webdl, webrip, bluray, bluray_raw, dvd, tv) arrtool maps to each app's id.",
+  "_about": "Opt-in preset packs (docs/tiers.md, \"4K and anime packs\"). Off unless an instance in mode addon names one with \"pack\": \"uhd\" or \"anime\". Formats, conditions and trash_ids are TRaSH Guides' (MIT, LICENSES/TRaSH-Guides-MIT.txt), copied unchanged except for the HDR and Dolby Vision names in one word (DVHDR10, DVP5, HDRVivid: 1.3.0) and ZigZag's own spelling (tests/trash-kept.json); scores are TRaSH's except the ones whose why starts with POLICY. Spec rows: [kind, name, value, negate, required]; a source value is a name (webdl, webrip, bluray, bluray_raw, dvd, tv) arrtool maps to each app's id.",
   "uhd": {
    "label": "4K: 2160p HDR / Dolby Vision / Atmos",
    "status": "draft",

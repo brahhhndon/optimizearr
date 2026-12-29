@@ -407,7 +407,7 @@
   {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-Rakuv", "score": 3835, "was": -25, "why": "repost"},
   {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-WhiteRev", "score": 3835, "was": -25, "why": "repost"},
   {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-Scrambled", "score": 3835, "was": -25, "why": "repost"},
-  {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-RePACKPOST", "score": 3860, "was": 0, "why": "repost"},
+  {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-RePACKPOST", "score": 3835, "was": 0, "why": "repost"},
   {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-xpost-Obfuscated", "score": 3835, "was": -25, "why": "repost"},
   {"app": "radarr", "t": "Movie.2019.1080p.BluRay.x265-Ghost-xpost-Obfuscated-Rakuv", "score": -25},
   {"app": "sonarr", "t": "Harbor.Lights.S02E05.1080p.WEB.x265.10bit-Ghost-Scrambled", "score": 3700, "was": 0, "why": "repost"},
