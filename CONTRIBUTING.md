@@ -366,6 +366,12 @@ the first public release:
   renamed without an alias, a different volume layout, a command that's gone), or a large rework. The maintainer
   decides when that is; a PR never bumps the major version on its own.
 
+**Ranks and scores change at most once every two to four weeks.** A new score can make Radarr and Sonarr replace files, and
+everyone has to read a plan and press Apply for it. So a change to `data/tiers.json` that moves a rank, a score or a format
+waits for the next round and ships together with the others. The exception is shipped data that does harm now, such as a
+blocked release that gets through: that fix goes out at once. Fixes in the code keep their own pace. Until the next round,
+anyone can block a bad group on their own server: **Move a release group** on the Ladder.
+
 Bump the version in the PR that should ship it. `tools/release.py` then heads its part of `CHANGELOG.md`.
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
