@@ -682,7 +682,7 @@ def cmd_torrent_audit(model, args):
               f"{SEED_LOW_PER_GB_MONTH:g} GB per GB a month")
         for x in sv["low"][:20]:
             print(f"    {x['size'] / 1e9:6.1f} GB  {x['per_gb_month']:.3f}/GB/month  idle {x['idle_days']:.0f} d  "
-                  f"{x['tracker'] or '-'}  {x['name']}")
+                  f"{x['tracker'] or '-'}  {x['name']}" + (f"  ({seeds_words(x)})" if seeds_words(x) else ""))
     qc = rep.get("qbit_candidates") or {}
     if qc:
         print("  qBittorrent buttons (the page, after a confirm" + ("" if qc.get("enabled") else
@@ -703,10 +703,23 @@ SEED_IDLE_DAYS = 30            # a finished torrent nobody downloaded from for t
 SEED_LOW_PER_GB_MONTH = 0.05   # ... and one uploading under this many GB per GB stored per month
 
 
+def last_seed(r):
+    """a seed_value row nobody else seems to seed: the swarm's count can hold this client itself, so 1 is no other seed"""
+    return _plain_int(r.get("seeds")) and 0 <= r["seeds"] <= 1
+
+
+def seeds_words(r):
+    """", no other seed seen" / ", 250 seeds in the swarm"; "" when the tracker's count isn't known"""
+    if not _plain_int(r.get("seeds")) or r["seeds"] < 0:
+        return ""
+    return "no other seed seen" if last_seed(r) else f"{r['seeds']:,} seeds in the swarm"
+
+
 def seed_value(snap, now_ts=None, limit=100):
     """report only: what each finished qBittorrent torrent earns for the space it holds. -> {"finished", "gb",
     "uploaded_gb", "idle": count idle SEED_IDLE_DAYS+, "low": [rows, least earning first]}. Each row: hash, name,
-    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private."""
+    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private, seeds (in the
+    whole swarm; None: not known). A torrent nobody else seems to seed comes last: removing it may end it (1.3.0)"""
     now_ts = now_ts or time.time()
     out = {"finished": 0, "gb": 0.0, "uploaded_gb": 0.0, "idle": 0, "low": []}
     rows = []
@@ -727,12 +740,13 @@ def seed_value(snap, now_ts=None, limit=100):
         row = {"hash": h, "name": t.get("name"), "category": t.get("category"),
                "tracker": _tracker_host(t.get("tracker")) or "", "size": size, "uploaded": up,
                "per_gb": round(per_gb, 3), "per_gb_month": round(per_gb / months, 3) if months else None,
-               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private")}
+               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private"),
+               "seeds": t["num_complete"] if _plain_int(t.get("num_complete")) and t["num_complete"] >= 0 else None}
         if idle is not None and idle >= SEED_IDLE_DAYS:
             out["idle"] += 1
             if row["per_gb_month"] is not None and row["per_gb_month"] < SEED_LOW_PER_GB_MONTH:
                 rows.append(row)
-    out["low"] = sorted(rows, key=lambda r: (r["per_gb_month"], -r["size"]))[:limit]
+    out["low"] = sorted(rows, key=lambda r: (last_seed(r), r["per_gb_month"], -r["size"]))[:limit]
     out["low_marks"] = cut_marks("seed", rows, limit)
     out["gb"], out["uploaded_gb"] = round(out["gb"], 1), round(out["uploaded_gb"], 1)
     return out

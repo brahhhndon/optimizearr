@@ -652,6 +652,20 @@ class HideTiedToWhatItLists(Base):
             for i, r in hygiene(rs).items():
                 self.assertEqual(r["ignored"], hidden, (i, len(rs)))
 
+    def test_the_seed_value_row_names_the_last_seeds(self):
+        low = [{"hash": "a" * 40, "name": "One", "size": 9e9, "per_gb_month": 0, "idle_days": 40, "seeds": 250},
+               {"hash": "b" * 40, "name": "Two", "size": 9e9, "per_gb_month": 0, "idle_days": 40, "seeds": 0},
+               {"hash": "c" * 40, "name": "Three", "size": 9e9, "per_gb_month": 0, "idle_days": 40}]
+        svc = self.service(jobs={})
+
+        def row(rs):
+            wj(self.state, "torrent-audit.json", {"at": "x", "seed_value": {"low": rs}})
+            return next(i for i in svc.fix_items() if "seed-value" in i["id"])
+        it = row(low)
+        self.assertEqual([f.split("idle 40 days")[1] for f in it["files"]], [" · 250 seeds in the swarm", " · no other seed seen", ""])
+        self.assertIn("without yours the release may be gone", it["fix"])
+        self.assertNotIn("without yours", row(low[:1])["fix"])
+
     def test_the_reports_store_marks_for_what_they_cut(self):
         class Cli:
             def __init__(self, top):

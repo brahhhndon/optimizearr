@@ -19134,9 +19134,12 @@ class Service(PushRetry):
                 f"{gb(low)} GB idle {arrtool.SEED_IDLE_DAYS}+ days, uploading under "
                 f"{arrtool.SEED_LOW_PER_GB_MONTH:g} GB per GB a month",
                 "Check the tracker's rules (hit-and-run, minimum seeding) before removing any in the torrent client. "
+                + ("Those with no other seed seen are last: without yours the release may be gone. "
+                   if any(arrtool.last_seed(r) for r in low) else "") +
                 "This is a report: nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
                        f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
+                       + (f" · {arrtool.seeds_words(r)}" if arrtool.seeds_words(r) else "")
                        for r in low][:200])["hide_for"] = hide_set(
                            [arrtool.HIDE_THING["seed"](r) for r in low], 0, sv.get("low_marks"))
         for r in rows("unregistered"):
