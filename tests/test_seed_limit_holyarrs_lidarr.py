@@ -256,6 +256,13 @@ class LidarrReport(unittest.TestCase):
         self.assertNotIn("<b>x", h)
         self.assertTrue(S.turn_on_ok("lidarr-report"))
         self.assertIn("No Lidarr report yet", S.render_lidarr_report(None, {"enabled": False}))
+        # 1.3.0 (F11-4): with an address for each app no Lidarr is ever found: said, with no job to turn on
+        for r in (None, {"at": "2026-12-09T07:50:00", "instances": {}}):
+            h = S.render_lidarr_page(r, {"enabled": False}, True)
+            self.assertIn("read on this setup", h)
+            self.assertNotIn("No Lidarr report yet", h)
+        self.assertIn("Lossless", S.render_lidarr_page(rep, {"enabled": True}, True))
+        self.assertIn("No Lidarr report yet", S.render_lidarr_page(None, {"enabled": False}))
 
 
 class LidarrFlacProbe(unittest.TestCase):

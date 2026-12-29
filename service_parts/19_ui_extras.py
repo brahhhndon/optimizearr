@@ -1285,8 +1285,15 @@ def with_playing_warning(body, f):
     return confirm_text(out, **getattr(body, "slots", {}))
 
 
-def render_lidarr_page(rep, job=None):
-    """Profiles → Lidarr: the Lidarr profiles (render_lidarr_report) as their own tab"""
+def render_lidarr_page(rep, job=None, static=False):
+    """Profiles → Lidarr: the Lidarr profiles (render_lidarr_report) as their own tab. static: the connection is by app
+    addresses, where no Lidarr is ever found (connect_lidarr): the page says so, and offers no job to turn on"""
+    if static and not (isinstance(rep, dict) and rep.get("instances")):
+        return page("Lidarr", "<section class=empty><h2>Lidarr can't be read on this setup</h2><p>Lidarr is only found when "
+                    "Optimizearr looks for your apps itself: a local connection, or one over SSH. This setup uses an address "
+                    "for each app, and there is no address for Lidarr, so this page stays empty.</p>"
+                    "<p><a href='/settings?tab=general#connection'>Settings → General → Connection</a> shows which one it is.</p></section>",
+                    current="/profiles/lidarr")
     body = render_lidarr_report(rep, job)
     if not body:
         body = ("<section class=empty><h2>No Lidarr</h2><p>Lidarr is read when the config lists one: its quality "

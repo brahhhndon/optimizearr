@@ -2038,7 +2038,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path == "/profiles/lidarr":
             return self._send(200, render_lidarr_page(self.service.report("lidarr"),
-                                                      self.service.job_brief("lidarr-report")),
+                                                      self.service.job_brief("lidarr-report"),
+                                                      _wiz_static(self.service.cfg)),
                               "text/html; charset=utf-8")
         if path == "/templates" and q.get("show") in ("formats", "sizes"):
             return self._send(200, self.service.trash_templates_page(q), "text/html; charset=utf-8")
