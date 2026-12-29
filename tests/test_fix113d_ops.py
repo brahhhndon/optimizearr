@@ -385,7 +385,7 @@ class OwnFormats(unittest.TestCase):
         pd = dict(self.PD, own_over={"films": 3780})
         for h in (S.fmt_block(pd)[0], S.render_plan_summary(pd), S.fmt_optional_line(2, 2, pd, {}), S.fmt_pointer(pd)):
             self.assertNotRegex(h, r"(?i)leaving them is safe")
-            self.assertIn("3,780 points over the room in films", text(h))
+            self.assertIn("3,780 points too many in films", text(h))
         for h in (S.fmt_block(self.PD)[0], S.render_plan_summary(self.PD), S.fmt_optional_line(2, 2, self.PD, {})):
             self.assertRegex(h, r"(?i)leaving them is safe")
 

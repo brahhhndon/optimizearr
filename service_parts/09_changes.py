@@ -2077,11 +2077,11 @@ def fmt_x265_left(pd, staged=None):
 
 
 def own_over_words(pd):
-    """1.1.3 (SAME-12): "together 3,830 points over the room in films" while open ones pass a library's room (Profiles
+    """1.1.3 (SAME-12): "together 3,830 points too many in films" while open ones pass a library's room (Profiles
     warns there: own_over, Service.own_rooms_over), else "" """
     o = (pd or {}).get("own_over") if isinstance(pd, dict) else None
     o = [(str(n), _int(v)) for n, v in sorted(o.items()) if _int(v) > 0] if isinstance(o, dict) else []
-    return "together " + ", ".join(f"{plural(v, 'point')} over the room in {n}" for n, v in o[:3]) + (
+    return "together " + ", ".join(f"{plural(v, 'point')} too many in {n}" for n, v in o[:3]) + (
         f" and {plural(len(o) - 3, 'more library', 'more libraries')}" if len(o) > 3 else "") if o else ""
 
 
@@ -2090,7 +2090,7 @@ def own_over_html(pd, one=False):
     w = own_over_words(pd)
     if not w:
         return ""
-    it = "it is" if one else "they are"
+    it = "it scores" if one else "they score"
     return (f"Leaving {'it' if one else 'them'} changes nothing, but {it} {_e(w)}, so a release {'it matches' if one else 'they match'} "
             "could rank above a better one. See <a href='/profiles'>Profiles</a>.")
 
@@ -2290,7 +2290,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top="", bulk=
            + (f"<li><b>Decide {_e(', '.join(x[1] for x in stops[:3]))}:</b> {'it stops' if len(stops) == 1 else 'they stop'} "
               "x265 releases, which this tool ranks first. The plan leaves it unless you press Stop scoring it. "
               + ("Leaving the others is safe.</li><li>" if not own_over_words(pd) else
-                 f"All of them are {_e(own_over_words(pd))} (<a href='/profiles'>Profiles</a>).</li><li>") if stops and not one else
+                 f"All of them score {_e(own_over_words(pd))} (<a href='/profiles'>Profiles</a>).</li><li>") if stops and not one else
               "<li><b>Decide this one:</b> it stops x265 releases, which this tool ranks first. The plan leaves it unless "
               "you press Stop scoring it.</li><li>" if stops else
               f"<li>{own_over_html(pd, one)}</li><li>" if own_over_html(pd, one) else
