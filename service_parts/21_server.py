@@ -513,11 +513,15 @@ def seed_config(config_path, appdata="/host/appdata", probe=None):
     cfg = collections.OrderedDict([("_seeded_by", "Optimizearr first start: delete this line once you've edited "
                                                    "the file")] + list(cfg.items()))
     cfg["state_dir"] = os.path.join(d, "state")
-    with open(config_path, "x", encoding="utf-8") as fh:
-        json.dump(cfg, fh, indent=1)
+    # 1.3.0 (S9-4): each written whole beside its place, then renamed, the config last: a full disk or a kill leaves no
+    # half file, and the next start seeds again
     ov = os.path.join(d, "overlay.json")
     if not os.path.exists(ov):
-        shutil.copyfile(os.path.join(HERE, "config", "overlay.example.json"), ov)
+        with open(os.path.join(HERE, "config", "overlay.example.json"), encoding="utf-8") as fh:
+            arrtool.write_text_atomic(ov, fh.read())
+    if os.path.exists(config_path):                    # another container on this folder was quicker
+        raise FileExistsError(errno.EEXIST, "written by something else meanwhile", config_path)
+    arrtool.write_json_atomic(config_path, cfg, indent=1)
     # what to do next is the same for every install: the page's setup wizard (the setup code follows in this log)
     con = cfg.get("connection") if isinstance(cfg.get("connection"), dict) else {}
     nohost = (" The server's address wasn't found: the wizard's step 2 asks for it (or set connection.host in the "

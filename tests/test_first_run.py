@@ -116,6 +116,21 @@ class Seeded(Tmp):
         self.assertEqual(m.inst("binhex-radarr")["mode"], "protect")
         self.assertEqual(T.leaving_soon_conf(m)["libraries"], {})
 
+    def test_a_full_disk_leaves_no_half_config(self):
+        """1.3.0 (S9-4): half a config was left, and every later start was safe mode"""
+        real = T.write_json_atomic
+
+        def full(path, obj, **kw):
+            with mock.patch.object(T.os, "fsync", side_effect=OSError(28, "No space left on device")):
+                real(path, obj, **kw)
+        with mock.patch.object(S.arrtool, "write_json_atomic", full), self.assertRaises(OSError):
+            self.seed(os.path.join(self.tmp, "no-appdata"))
+        d = os.path.join(self.tmp, "config")
+        self.assertEqual(sorted(os.listdir(d)), ["overlay.json"])
+        p = self.seed(os.path.join(self.tmp, "no-appdata"))                  # the next start has room
+        with open(p) as fh:
+            self.assertEqual(sorted(json.load(fh)["instances"]), ["radarr", "sonarr"])
+
     def test_the_generic_seed_loads(self):
         p = self.seed(os.path.join(self.tmp, "no-appdata"))
         m = T.Model(config_path=p, overlay_path=os.path.join(os.path.dirname(p), "overlay.json"))

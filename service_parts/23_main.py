@@ -79,9 +79,13 @@ def main(argv=None):
     stop.watch(svc)
     if isinstance(svc.safe_mode, str):
         print(f"SAFE MODE: the config was refused at start: {svc.safe_mode}. The page is up with every job, webhook "
-              "and button that changes something off: put a good config back on Settings → General → Roll back… "
-              f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
-              "restarts on it once it loads.", file=sys.stderr, flush=True)
+              "and button that changes something off: " + (
+                  "put a good config back on Settings → General → Roll back… "
+                  f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
+                  "restarts on it once it loads." if svc.config_backups() else
+                  f"there is no backup to roll back to. On a new install, delete {svc.config_path} and restart the container: "
+                  "the setup starts again. Else fix the file; the service restarts on it once it loads."),
+              file=sys.stderr, flush=True)
     if not isinstance(svc.safe_mode, str):
         svc.page_cache = True          # To fix, the sidebar and early ETags once per change (PAGE_CACHE_MAX_AGE)
     if sd != svc.state_dir:            # the file changed in between: lock the folder it names now

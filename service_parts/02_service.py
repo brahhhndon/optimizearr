@@ -840,7 +840,8 @@ class Service(PushRetry):
         """for every page's banner: None, or {why, path, restarting}"""
         if not self.safe_mode:
             return None
-        return {"why": self.safe_mode, "path": self.config_path, "restarting": bool(self.restart_wanted)}
+        return {"why": self.safe_mode, "path": self.config_path, "restarting": bool(self.restart_wanted),
+                "backups": bool(self.config_backups())}
 
     def _safe_mode_act(self, args, timeout, stdin=None):
         raise RuntimeError(said_with(SAFE_MODE_REFUSAL, f"safe mode: no command runs ({self.safe_mode})"))

@@ -4194,10 +4194,15 @@ def safe_mode_html():
                  "and leaves safe mode. Restarting the container does the same.</p>")
     words = safe_mode_why_words(why)
     exact = f"{info.get('path')}: {why}" if info.get("path") else why
+    easy = ("Easiest fix: <a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last "
+            "working settings back.")
+    if info.get("backups") is False:
+        # 1.3.0 (S9-4): a first start cut off halfway: there is nothing to roll back to
+        easy = ("There is no backup of the settings to go back to. Is this a new install? Then delete the file and restart "
+                "the container: the setup starts again. If you have set it up before, fix the file by hand instead: "
+                "deleting it loses what you set.")
     return (f"<section class=bad id=safe-mode role=alert><h2>Safe mode: the settings file can't be read</h2>"
-            "<p><span class=errp>Everything is paused, and nothing is lost. Easiest fix: "
-            "<a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last working "
-            f"settings back.</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
+            f"<p><span class=errp>Everything is paused, and nothing is lost. {easy}</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
             "<p class=mut>Until it loads, nothing runs: every scheduled job, the upgrade search, webhooks, Run now and "
             "every button that changes something are off, and nothing is changed in Radarr or Sonarr. The Cloudflare cache is not "
             "started. Pages show a stand-in config with no libraries.</p></section>")
