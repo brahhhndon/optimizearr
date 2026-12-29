@@ -950,7 +950,35 @@ def _prov_stamp(model):
     return [st.st_size, st.st_mtime_ns]
 
 
+@contextlib.contextmanager
+def prov_lock(model, alone=False):
+    """1.3.0: held from the read of PROV_FILE to its write -> whether it is held. Each read of the history shares it (as before,
+    they don't wait for each other); the audit's cleaning (alone) gets it only while nobody reads, and holds it for a moment.
+    A folder that can't have the lock file: a read goes on without it, the cleaning doesn't run"""
+    import fcntl
+    try:
+        fh = open(_flock_path(state_path(model, PROV_FILE)), "a")
+    except OSError:
+        yield False
+        return
+    try:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB if alone else fcntl.LOCK_SH)
+        except OSError:
+            yield False
+        else:
+            yield True
+    finally:
+        fh.close()
+
+
 def read_provenance(model, clients, sw, now_ts=None, always=False):
+    """_read_provenance, with the file kept from the audit's cleaning meanwhile"""
+    with prov_lock(model):
+        return _read_provenance(model, clients, sw, now_ts, always)
+
+
+def _read_provenance(model, clients, sw, now_ts, always):
     """where each library's files came from: {instance: index (provenance_index) or None when its history couldn't
     be read and nothing was cached}. Read-only on the arrs: the grab and import history since the last read
     (/history/since, the first read takes it all), kept in state/sweep-provenance.json. {} when the hand-picked and
@@ -3111,6 +3139,9 @@ def note_near_misses(store, key, rels, model, rank_min):
     return near
 
 
+SAME_RELEASE_WORDS = "the best release is the one its file came from"
+
+
 def file_came_from(model, r):
     """1.3.0 (opt-1002): the release that this target's file (every file of its season) was grabbed as, by the grab history's row
     for exactly that file's id. "" when a file has no such row, or they came from several: then nothing is known; nor for a
@@ -3137,7 +3168,8 @@ def search_min_tier(model, cli, app, r, min_tier, near=None):
     for x in rels:
         if release_rank(model, x.get("title") or "") >= rank_min:
             if has and str(x.get("title")).strip().casefold() == has:
-                continue                                # the very release its file came from: it would bring the same file
+                r["same"] = True                        # the best one is what it has: a lower one would be a step down
+                return None
             cli.post("/release", {"guid": x["guid"], "indexerId": x["indexerId"]})
             return x.get("title")
     return None
@@ -3363,14 +3395,15 @@ def drop_unlisted(model, n, items, rep, now_ts=None):
         return
     done = []
     try:
-        caches = load_provenance(model)
-        imps = (caches.get(n) or {}).get("imports") if isinstance(caches.get(n), dict) else None
-        old = [k for k, v in imps.items() if isinstance(v, list) and v and gone(v[0])] if isinstance(imps, dict) else []
-        if old:
-            for k in old:
-                del imps[k]
-            write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
-            done.append(plural_n(len(old), "import"))
+        with prov_lock(model, alone=True) as mine:      # a read of the history now: its rows go first, these wait for the next audit
+            caches = load_provenance(model) if mine else {}
+            imps = (caches.get(n) or {}).get("imports") if isinstance(caches.get(n), dict) else None
+            old = [k for k, v in imps.items() if isinstance(v, list) and v and gone(v[0])] if isinstance(imps, dict) else []
+            if old:
+                for k in old:
+                    del imps[k]
+                write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+                done.append(plural_n(len(old), "import"))
         k = _drop_unlisted_rows(model, n, gone, now_ts)
         if k:
             done.append(plural_n(k, "row") + " of the upgrade search")
@@ -4041,12 +4074,14 @@ def search_target(model, cli, app, r, near, recheck=None):
     pack-first season (sweep.skip_file_only, r["pack_first"]) goes to search_pack_first, never a SeasonSearch;
     recheck: its re-check right before each send (pack_first_now when not given)"""
     if r.get("pack_first") and app == "sonarr" and r["lane"] in FILE_ONLY_SKIP_LANES:
-        r["came_from"] = file_came_from(model, r)
+        r["came_from"], r["same"] = file_came_from(model, r), False
         return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_now(model, cli, r)))
     model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
+        r["same"] = False
         g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
-        return (f"grabbed {g}" if g else "nothing at the minimum rank"), g, False
+        return (f"grabbed {g}" if g else f"nothing grabbed: {SAME_RELEASE_WORDS}" if r["same"] else
+                "nothing at the minimum rank"), g, False
     if app == "radarr":
         body = {"name": "MoviesSearch", "movieIds": [r["id"]]}
     elif not season_search(r):
@@ -4224,6 +4259,8 @@ def log_search(model, r, app, result, release=None):
            "was": r["score"] if _cf_int(r.get("score")) else None}
     if r.get("answered") is False:
         row["answered"] = False
+    if r.get("same") and result == "nothing":
+        row["same"] = True
     log_sweep(model, row)
 
 
@@ -4463,7 +4500,8 @@ def search_result(model, h, win, recs, now_ts, taken, until):
     was searched next, a grab from then on is that search's. -> the row's own fields"""
     sent, key, app = _iso_ts(h["at"]), result_key(h), h.get("app")
     if h["result"] == "nothing":                        # an interactive search: its answer was known at once
-        return {"tie": "answer", "result": "nothing"} if h.get("answered") is not False else \
+        return {"tie": "answer", "result": "nothing", "why": SAME_RELEASE_WORDS if h.get("same") is True else None} \
+            if h.get("answered") is not False else \
             {"tie": "answer", "result": "unknown", "why": "the search's answer made no sense"}
     if h["result"] == "grabbed":                        # its own grab, by its release's name
         lo, hi, tie = sent - 3600, sent + 3600, "answer"

@@ -3451,6 +3451,8 @@ def search_end_words(end):
     if word == "unknown":
         why = str(end.get("why") or "")
         return "no known result" + (f": {SEARCH_WHY_WORDS.get(why, why)}" if why else "")
+    if word == "nothing" and end.get("why"):
+        return f"nothing grabbed: {end['why']}"
     return {"other": "a copy came in, but no better", "coming": COMING_WORDS[bool(end.get("old"))],
             "nothing": "nothing grabbed"}.get(word, "")
 

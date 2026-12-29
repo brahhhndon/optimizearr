@@ -3006,7 +3006,8 @@ rule at the top of this file.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked (1.3.0: never the
-  release that the grab history names for exactly the file it has now, or for every file of the season). Journal:
+  release that the grab history names for exactly the file it has now, or for every file of the season; when that is the best
+  one, nothing is sent, also no single episodes). Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
   - **The guards** (1.1.1; they only take targets away, no new write): an x264, cf_score or cutoff target is held
     (listed, never searched) when its file is at its profile's until score (1.2.9, `until_gives_way`: but for one under the
