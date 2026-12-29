@@ -1519,7 +1519,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     view["dl_pool"] = downloads_pool(svc, view["pools"])
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
-                if q.get("diff"):
+                view["default_changes"] = changed_from_defaults(svc.cfg)
+                if q.get("diff") == "defaults":
+                    view["diff"] = {"name": "defaults"}
+                elif q.get("diff"):
                     try:
                         view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:

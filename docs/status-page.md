@@ -1635,7 +1635,9 @@ button at all.
   before a number whose list was cut at its limit. The upgrade report runs once more at 08:05, so files from the night's
   last hours are in it (1.2.9); not when it is off, or runs again that day anyway. After a night without a search the second
   line says whether the search is held, paused or off now, and the first names a library the last upgrade report couldn't
-  read. The hours and what the list holds are in a fold under them.
+  read. When that report is from before the night began, the first line says that the files aren't known yet, and its date.
+  The hours and what the list holds are in a fold under them. The four lines come first, above the filters. A failed job
+  names the library that didn't answer.
   A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
@@ -2010,7 +2012,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   mover and parity checks, either **Check it, reading:** a path or **This server has none (the search won't wait for
   it)** (a red confirm names what stops being checked; the queue, disk, indexer and arr-health checks can't be skipped
   here; its own section, each row's "Now:" reading first, each row's box `#guard-cache`, `#guard-mover`,
-  `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups** (the newest five, the rest under **Older**): each
+  `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups**: first how
+  many settings differ from their defaults, with **Show** for each one now and by default (read only; addresses, keys, folders,
+  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest under **Older**: each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
   a staged config live, kept in `state/config-backup-notes.json` and written once the new file is in place; older

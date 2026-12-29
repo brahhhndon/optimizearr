@@ -4116,10 +4116,29 @@ def render_moves_backups(rows, staged=False):
 CONFIG_BACKUPS_OPEN = 5             # config backups listed open; older ones fold under "Older backups (N)" (C30)
 
 
-def render_config_backups(rows, diff=None, staged=False, moves=()):
+def config_diff_table(rows, other):
+    """Diff's table: a setting a row, its value now and the other one (other: that column's name)"""
+    labels = _config_labels()
+    return (f"<table><tr><th>setting</th><th>now</th><th>{_e(other)}</th></tr>" + "".join(
+        f"<tr><td><span title='{_e(r['key'])}'>{_e(config_key_name(r['key'], labels))}</span></td>"
+        f"<td>{_e(_v(r.get('live')))}</td><td>{_e(_v(r.get('backup')))}</td></tr>" for r in rows) + "</table>")
+
+
+def defaults_diff_html(rows):
+    """1.3.0 (X4-3): Config backups → Changed from the defaults → Show: read only, nothing to roll back"""
+    return ("<section id=diff><h2>Changed from the defaults</h2><p class=mut>Now is the config in use. Only settings that have a "
+            "default are here: addresses, keys, folders, notification targets and your libraries are not.</p>"
+            + (config_diff_table(rows, "default") if rows else "<p class=mut>Nothing differs.</p>")
+            + "<div class=dacts><a class=btn href='/settings?tab=general#config-backups'>Close</a></div></section>")
+
+
+def render_config_backups(rows, diff=None, staged=False, moves=(), defaults=None):
     """Settings → General → Config backups: the copies the Settings saves kept, each with the save that replaced it
     ("Before a save: Schedule, 2 changes"), a redacted diff of one against the live config in plain names, and
-    Roll back… (a confirm page; the backup must pass the same check a save does first)"""
+    Roll back… (a confirm page; the backup must pass the same check a save does first). defaults: changed_from_defaults'
+    rows, counted in the first line (None: not known)"""
+    show_dfl = defaults is not None and (diff or {}).get("name") == "defaults"
+    diff = None if show_dfl else diff
     out = ["<section id=config-backups><h2>Config backups</h2>" + help_list(
         [Html("<b>Diff</b> compares one with the live config, with keys, passwords, tokens, URL paths and host names "
               "hidden."),
@@ -4129,12 +4148,15 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         lead=Html(f"Every save from Settings keeps the old <span title='instances.json, kept in state/config-backups'>"
                   f"config file</span> here: the newest {CONFIG_BACKUPS_KEEP}, and the first of each of the last "
                   f"{CONFIG_RUNS_KEEP} groups of saves made close together."))]
+    if defaults is not None:
+        out.append(f"<p class=cfgdfl>Changed from the defaults: <b>{len(defaults)}</b>"
+                   + (" · <a href='/settings?tab=general&amp;diff=defaults#diff'>Show</a>" if defaults else "") + "</p>")
     if staged and (rows or moves):
         out.append("<p class=warn>Roll back… is off while <a href='/changes'>Changes</a> holds staged edits: a roll "
                    "back would leave them made from the old config. Apply or discard them there first.</p>")
     if not rows:
         out.append("<p class='mut emptyl'>None yet: one is kept before every save from Settings.</p>"
-                   + render_moves_backups(moves, staged) + "</section>")
+                   + render_moves_backups(moves, staged) + "</section>" + (defaults_diff_html(defaults) if show_dfl else ""))
         return "".join(out)
     open_name = (diff or {}).get("name")
     # C30 (1.0.8): what replaced it and when lead; the file name is small under them. The newest few are open, the
@@ -4163,6 +4185,8 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         out.append(f"<details class=hfold id=older-config-backups{op}><summary>Older backups ({len(older)})</summary>"
                    + head + "".join(trs[CONFIG_BACKUPS_OPEN:]) + "</table></details>")
     out.append(render_moves_backups(moves, staged) + "</section>")
+    if show_dfl:
+        out.append(defaults_diff_html(defaults))
     if diff:
         rs = diff.get("rows") or []
         name = diff.get("name")
@@ -4174,13 +4198,8 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         if not rs:
             out.append("<p class=mut>No difference: the live config matches this backup.</p>")
         else:
-            labels = _config_labels()
             out.append("<p class=mut>Now is the config in use. Backup is what Roll back… would put back. "
-                       "[redacted] hides a secret-looking value.</p><table><tr><th>setting</th><th>now</th>"
-                       "<th>backup</th></tr>" + "".join(
-                           f"<tr><td><span title='{_e(r['key'])}'>{_e(config_key_name(r['key'], labels))}</span></td>"
-                           f"<td>{_e(_v(r.get('live')))}</td><td>{_e(_v(r.get('backup')))}</td></tr>" for r in rs)
-                       + "</table>")
+                       "[redacted] hides a secret-looking value.</p>" + config_diff_table(rs, "backup"))
         out.append(acts + "</section>")
     return "".join(out)
 
@@ -5082,7 +5101,7 @@ def _render_config_tab(tab, v, auth):
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_config_backups(v.get("backup_rows") or [], v.get("diff"), staged=bool(v.get("staged")),
-                                         moves=v.get("moves_backup_rows") or ()))
+                                         moves=v.get("moves_backup_rows") or (), defaults=v.get("default_changes")))
     return "".join(out)
 
 

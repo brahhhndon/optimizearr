@@ -2086,6 +2086,60 @@ def rule_changes(name, cur):
             and (v != d[k] if k in d else v not in (None, "", [], {}, False))]
 
 
+# the service settings that say where something is, never a default somebody changed
+DEFAULTS_SKIP = ("bind", "allowed_hosts", "trusted_proxy", "url_base", "exec_prefix")
+
+
+def changed_from_defaults(cfg):
+    """1.3.0 (X4-3): the settings that differ from their defaults -> [{"key", "live", "backup": the default}], as Diff's
+    rows, redacted the same way; None when the config can't be read. Only settings with a default: addresses, keys, folders,
+    notification targets and the libraries (each one's mode and ranks are set up, not changed) are left out"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    rows, sc = [], Scrubber()
+
+    def add(key, live, dflt):
+        if live != dflt:
+            leaf = key.rsplit(".", 1)[-1]
+            rows.append({"key": key, "live": sc.config({leaf: live})[leaf], "backup": dflt})
+    try:
+        now, own = service_config(cfg), service_config({})
+    except ValueError:
+        return None
+    for n, spec in own["jobs"].items():
+        cur, on = now["jobs"].get(n) or {}, (lambda x: x.get("enabled") is True if n == "sweep" else x.get("enabled") is not False)  # noqa: B023
+        add(f"service.jobs.{n}.enabled", on(cur), on(spec))
+        if n != "sweep":
+            add(f"service.jobs.{n}.at", sched_when_words(cur), sched_when_words(spec))
+        for k in ("apply", "timeout_min", "per_night"):
+            add(f"service.jobs.{n}.{k}", cur.get(k) or None, spec.get(k) or None)
+    a, b = (_flat_config({k: v for k, v in x.items() if k != "jobs" and k not in DEFAULTS_SKIP}) for x in (now, own))
+    for k in sorted(set(a) | set(b)):
+        add(f"service.{k}", a.get(k), b.get(k))
+    for blk, d in INTEGRATION_DEFAULTS.items():
+        have = _flat_config(cfg[blk]) if isinstance(cfg.get(blk), dict) else {}
+        for k, dv in sorted(_flat_config(d).items()):
+            if k in have and (blk, k) not in WRITER_SWITCH_KEYS:
+                add(f"{blk}.{k}", have[k], dv)
+    for blk, k in sorted(WRITER_SWITCH_KEYS):
+        add(f"{blk}.{k}", _switch_on(cfg, blk, k), _switch_on({}, blk, k))
+    sw = cfg["sweep"] if isinstance(cfg.get("sweep"), dict) else {}
+    if sw.get("pause") is not None:                          # kept in seconds, set in minutes
+        add("sweep.pause", f"{_minutes(sw['pause'])} min", f"{SWEEP_PACE_DEFAULTS['pause_min']} min")
+    for k, dv in (("batch", SWEEP_PACE_DEFAULTS["batch"]),
+                  ("max_searches_per_day", None), ("root_free_margin_gb", SWEEP_PACE_DEFAULTS["root_free_margin_gb"])):
+        add(f"sweep.{k}", dv if sw.get(k) is None else sw[k], dv)
+    for lane in SWEEP_SET_LANES:
+        add(f"sweep.lanes.{lane}", sweep_lane_now(sw, lane), 0)
+    for k in SWEEP_GUARD_OFF_WORDS:
+        add(f"sweep.{k}", sw.get(k) is not False, True)
+    nt = cfg["notify"] if isinstance(cfg.get("notify"), dict) else {}
+    add("notify.digest_at", nt.get("digest_at") or "08:00", "08:00")
+    add("notify.weekly_at", nt.get("weekly_at") or "Sun 09:00", "Sun 09:00")
+    add("notify.quiet_hours", nt.get("quiet_hours") or None, None)
+    add("report_only.enabled", arrtool.report_only_conf_on(cfg), False)
+    return rows
+
+
 def no_default(key):
     """1.F67: a config key whose blank has no default to fall back on (an address, a list of names, an Integrations
     field with no default value): "not set", never "not set (default)". A Variable field (its blank takes the name
