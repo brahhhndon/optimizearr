@@ -586,6 +586,7 @@ def weekly_numbers(state_dir, now, only=None, soon=DISK_SOON):
         eta = (tr.get("burn") or {}).get("eta_days") if isinstance(closing, int) and isinstance(cut_now, int) \
             and closing > cut_now else None
         out[n] = {"at": last.get("at"), "x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
+                  "files_4w": w4.get("files") if w4 is not None and w4 is not last else None,
                   "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
                   "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"), "kind": tr.get("kind"),
@@ -783,7 +784,9 @@ def render_weekly(d, ago=0):
         same_as = {n_: ns[0] for _f, ns in disks for n_ in ns[1:]} if not one_share else {}
         first = next(iter((fresh or lv).values()))
         # the shared forecast is the Libraries card's own first line, not a line floating between the cards
-        disk1 = (f"<p class=mut>Disk full in <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
+        # "Disk full in" only before a time: "Disk full in not enough history yet" is no sentence (F1-8)
+        full_in = "Disk full in" if forecast_shown(first).get("days_left") is not None and not disk_low_shown(first) else "Disk:"
+        disk1 = (f"<p class=mut>{full_in} <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
                  if one_share else "")
         out.append(f"<section><h2>Libraries</h2>{disk1}<table><tr><th>library</th><th>x265 share</th><th>vs 4 weeks ago</th>"
                    "<th>below your quality</th><th>vs last week</th>" + ("" if one_share else "<th>Disk full in</th>")
@@ -1172,10 +1175,13 @@ def libs_x265_share(libs):
 
 def x265_share_change(libs):
     """(the x265 share four weeks ago, how many points it moved since) over the libraries with a point back then, on both
-    sides: a library added since is no drop. (None, None) with none"""
+    sides: a library added since is no drop. Then is weighed by the files of then (1.3.0, F1-8), so a library that grew
+    moves the share as it did. (None, None) with none"""
     lv = {n: v for n, v in (libs or {}).items() if isinstance(v, dict) and isinstance(v.get("x265_4w"), (int, float))
           and isinstance(v.get("x265_now"), (int, float))}
-    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"]) for n, v in lv.items()})
+    by_then = all(isinstance(v.get("files_4w"), int) and v["files_4w"] > 0 for v in lv.values())
+    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"], files=v["files_4w"] if by_then else v.get("files"))
+                            for n, v in lv.items()})
     return (then, round(libs_x265_share(lv) - then, 1)) if then is not None else (None, None)
 
 

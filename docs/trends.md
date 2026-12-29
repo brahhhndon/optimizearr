@@ -55,8 +55,9 @@ them for every library; it opens on the x265 share:
     kind of search is off, or it isn't in the search's list yet. *Left alone* then also has what you skipped or picked by hand.
   - A file that Radarr or Sonarr want in a better quality isn't done, whatever it scores. An audit from before 1.2.11 doesn't know
     these; the page says so.
-- **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
-- **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.
+- **Free space,** over up to 90 days, with the [disk forecast](#disk-forecast).
+
+The upgrade search's searches and grabs per library are on its own page, **Upgrade search**; Trends links to it.
 
 With the page script on, the chart adds more:
 

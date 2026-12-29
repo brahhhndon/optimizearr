@@ -1169,8 +1169,8 @@ backups, where Optimizearr's own settings are kept.
   shows free space, the cache pool by name (Apps links to it). The guide:
   [storage.md](storage.md).
 - **Trends:** x265 share with the codec mix, mis-scored files, cutoff-unmet titles with a burn-down ("412 → 371 in
-  14 days, about 19 weeks at this pace"), free space per library over 7/30/90 days with a disk forecast, and an
-  upgrade search section (searches per library, titles left, and the days a safety check held it). **Weekly report**
+  14 days, about 19 weeks at this pace"), free space per library over up to 90 days with a disk forecast, and a
+  link to the upgrade search's own numbers on Upgrade search. **Weekly report**
   is the week on one page (x265 share against 4 weeks ago, the backlog against the end of last week, what needs you, what the jobs
   did), with ‹ the week before / the week after › links; it is also pushed on Sundays. The guide: [trends.md](trends.md).
 
