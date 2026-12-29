@@ -2076,5 +2076,53 @@ class AnswersOnTheRow(Base):
         self.assertIn("href='/fix/review?area=import'>Review the first list one by one", S.render_fix(items, tab="problems"))
 
 
+class BulkHideAndBack(Base):
+    """1.3.0 (F2-5): Hide selected has an Undo, the Hidden view shows several rows again, and a filtered list is kept"""
+    def three(self):
+        svc = self.service(jobs={})
+        wj(self.state, "import-check.json", {"at": "x", "instances": {"radarr": {"app": "radarr", "rows": [
+            lrow(500 + k, 50 + k, f"Made Up {k}", "runs 20 min, expected about 45 (cut short, or a sample)")
+            for k in range(3)]}}})
+        return svc, [i["id"] for i in self.items(svc, "import")]
+
+    def test_the_undo_puts_back_what_was(self):
+        svc, ids = self.three()
+        svc.ignore_fix(ids[0], "forever")                     # hidden before the press: it stays hidden after the Undo
+        svc.ignore_fix_bulk(ids, "30")
+        tok = svc.bulk_undo_last
+        self.assertRegex(tok, S.BULK_UNDO_RX)
+        svc.ignore_fix(ids[1], "forever")                     # hidden again since, its own way: kept
+        self.assertEqual(svc.undo_fix_bulk(tok), 3)
+        self.assertEqual({k: v for k, v in svc.ignored.items() if k in ids}, {ids[0]: "forever", ids[1]: "forever"})
+        with self.assertRaises(ValueError):
+            svc.undo_fix_bulk(tok)                            # once
+
+    def test_show_the_ticked_again(self):
+        svc, ids = self.three()
+        svc.ignore_fix_bulk(ids, "forever")
+        rows = svc.fix_items()
+        h = S.render_fix(rows, area="import", show_ignored=True)
+        self.assertIn("(3 hidden)", h)
+        self.assertIn("<button name=days value=show", h)
+        self.assertNotIn("value=forever title=", h)
+        self.assertEqual(len(re.findall(r"name=id value='import:[^']*' class=bsel", h)), 3)
+        self.assertEqual(svc.show_fix_bulk(ids[:2]), 2)
+        self.assertEqual([i["ignored"] for i in self.items(svc, "import")].count(True), 1)
+        self.assertIn("(2 to do", S.render_fix(svc.fix_items(), area="import", show_ignored=True).replace("(2, 1 hidden)", "(2 to do"))
+        for bad in ([], ["problem:x"], ["x" * 401], [f"import:{k}" for k in range(S.BULK_HIDE_MAX + 1)]):
+            with self.assertRaises(ValueError):
+                svc.show_fix_bulk(bad)
+
+    def test_the_way_back_of_a_filtered_list(self):
+        ok = "/fix?lib=radarr&q=made%20up&area=import"
+        self.assertEqual(S.fix_list_back(ok), ok)
+        self.assertEqual(S.fix_list_back("/fix?tab=problems"), "/fix?tab=problems")
+        self.assertEqual(S.fix_bulk_at("/fix?lib=radarr&tab=problems", ["import:x"]), "/fix?lib=radarr&tab=problems&at=import")
+        self.assertEqual(S.fix_bulk_at(ok, ["import:x"]), ok)
+        for bad in ("//evil.example/fix?area=import", "https://evil.example/", "/fix?lib=a&area=nosuch", "/fix?q=<x>&tab=problems",
+                    "/fix?q=" + "a" * 1201 + "&tab=problems", "/fix?lib=radarr&tab=problems\n", "/settings", None):
+            self.assertEqual(S.fix_list_back(bad), "", bad)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -396,7 +396,7 @@ FLASH_HERE = "here"         # a flash whose way out is on the page it is shown o
 
 def flash_text(msg, fix="", undo=None):
     """FlashText for msg: fix kept only when it is a known key, FLASH_HERE or schedule:<job> (else guessed from the words), undo
-    only in its one shape: ("hide", row id, a To fix back that hide_back accepts)"""
+    only in its shapes: ("hide", row id, a To fix back that hide_back accepts), ("bulk", undo_fix_bulk's token, the same)"""
     plain, detail = split_said(msg)
     t = FlashText(plain)
     t.detail = detail[:ERR_DETAIL_MAX]
@@ -408,6 +408,9 @@ def flash_text(msg, fix="", undo=None):
         t.fix = next((k for w, k in FLASH_FIX_WORDS if w in t), "")
     if isinstance(undo, tuple) and len(undo) == 3 and undo[0] == "hide" and isinstance(undo[1], str) \
             and 0 < len(undo[1]) <= 400 and hide_back(undo[2]) == undo[2]:
+        t.undo = undo
+    if isinstance(undo, tuple) and len(undo) == 3 and undo[0] == "bulk" and BULK_UNDO_RX.match(str(undo[1])) \
+            and hide_back(undo[2]) == undo[2]:
         t.undo = undo
     return t
 
@@ -428,7 +431,9 @@ def flash_fix_html(t):
         path, label = FLASH_FIX_BUTTONS[fix]
         out.append(post_form(path, {}, label, "small"))
     u = getattr(t, "undo", None)
-    if u:
+    if u and u[0] == "bulk":
+        out.append(post_form(BULK_HIDE_POST, {"days": "show", "undo": u[1], "back": u[2]}, "Undo: show them again", "small"))
+    elif u:
         out.append(post_form("/fix/ignore", {"id": u[1], "days": "0", "back": u[2]}, "Undo: show it again", "small"))
     return f"<div class='pline flashfix'>{' '.join(out)}</div>" if out else ""
 

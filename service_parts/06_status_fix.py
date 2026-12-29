@@ -1124,6 +1124,7 @@ FIX_SELECT_RX = re.compile(r"^[a-z0-9_-]{1,40}(?::g[0-9a-f]{8})?\Z")
 BULK_HIDE_POST = "/fix/ignore-bulk"
 BULK_HIDE_MAX = 200              # rows one "Hide selected" may hide
 BULK_HIDE_DAYS = ("30", "forever")  # the bar's Hide selected for 30 days / for good (N9); the POST takes nothing else
+BULK_UNDO_RX = re.compile(r"^[0-9a-f]{16}\Z")      # 1.3.0 (F2-5): a bulk Hide's own Undo (Service.undo_fix_bulk)
 BULK_HIDE_FORM_MAX = 96 * 1024   # bytes: up to BULK_HIDE_MAX row ids (each at most 400 characters)
 
 
@@ -1625,6 +1626,14 @@ STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|space|copies|quarantine|in
 MISMATCH_BACK_RX = re.compile(r"^/mismatches\?(q=[A-Za-z0-9%._~-]{1,1200}&)?(lib=[A-Za-z0-9%._~-]{1,100}&)?"
                               r"(kind=[a-z0-9_]{1,40}&)?(sort=[a-z]{1,20}&)?(dir=(asc|desc)&)?"
                               r"open=[A-Za-z0-9%._~-]{1,100}#s-mm-[A-Za-z0-9_-]{1,40}-[0-9a-f]{6}\Z")
+
+
+def fix_list_back(b):
+    """1.3.0: a To fix list a bulk press goes back to: an area or a tab (FIX_BACKS), its library and text filter kept
+    (percent-encoded only, never an address from outside), else ''"""
+    b = str(b or "")
+    m = FIX_LIB_BACK_RX.match(b)
+    return b if b in FIX_BACKS or (m and f"/fix?{m.group(1)}" in FIX_BACKS) else ""
 
 
 def act_back(b):
@@ -4992,9 +5001,10 @@ def fix_bulk_at(back, ids):
     area of the first ticked row> (the Hide route's allowlist: FIX_AREAS, in back's tab), so the section opens with the
     result inside it. back itself when no area fits"""
     a_ = str((list(ids or ()) or [""])[0]).split(":", 1)[0]
-    if a_ not in FIX_AREAS or back not in FIX_BACKS or back == f"/fix?area={a_}":
+    at_ = re.search(r"[?&](tab|area)=([a-z-]+)\Z", back) if fix_list_back(back) else None
+    if a_ not in FIX_AREAS or not at_ or at_.groups() == ("area", a_):
         return back
-    if back.startswith("/fix?tab=") and back[len("/fix?tab="):] != FIX_TAB_OF.get(a_, "suggestions"):
+    if at_.group(1) == "tab" and at_.group(2) != FIX_TAB_OF.get(a_, "suggestions"):
         return back
     return back_with(back, "at", a_)
 
@@ -6099,9 +6109,27 @@ def fix_queue_split_line(rows):
             f"{_e(', '.join(parts))}.</p>")
 
 
+def show_again_bar(fid, back, sel_url, select_all, area, n, part):
+    """1.3.0 (F2-5): the bar of a section's hidden rows, on the Hidden view: Show the ticked again (days=show, this tool's own
+    Hide taken back; nothing is sent)"""
+    where_ = "on this page" if part else "in this section"
+    base, _h, frag = sel_url.partition("#")
+    sel = base if select_all else f"{base}&select_all={area}"
+    words = "Clear the ticks" if select_all else f"Select all {n} {where_}" if n > 1 else f"Select all {where_}"
+    return bulk_bar(fid, BULK_HIDE_POST, back, [
+        f"<button name=days value=show class=bfirst title='At most {BULK_HIDE_MAX} rows a press'>Show the ticked again</button> "],
+        "<span class='mut tkoff'>Tick rows first. </span>" + bulk_caps_line([("to show again", BULK_HIDE_MAX)])
+        + f"<span class=bsall><a href='{_e(sel + '#' + frag)}' aria-label='{words}: {_e(FIX_AREAS.get(area, area))}'>{words}</a></span>",
+        more=[])
+
+
 def head_n(rows):
     """an area's count in its heading: the number Status and the tab count (a staged row isn't counted: it waits on
-    Changes), and the staged ones said apart"""
+    Changes), and the staged ones said apart. The Hidden view's hidden rows are said by their own number"""
+    hid = sum(1 for r in rows if r.get("ignored"))
+    if hid:
+        rows = [r for r in rows if not r.get("ignored")]
+        return (f"{head_n(rows)}, " if rows else "") + f"{hid:,} hidden"
     st = sum(1 for r in rows if r.get("staged"))
     inf = sum(1 for r in rows if r.get("info") and not r.get("staged"))
     # a row a newer import made stale is shown, not counted (fix_row_live): said apart, so the heading's number is
@@ -6659,6 +6687,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         bar_rows = [i for i in rows if not i["ignored"] and (
             not i.get("info") or (isinstance(i.get("overlay"), dict) and i["overlay"].get("instance") in (ov or {})))]
         takes = BarTakes(a, bar_rows, ov, libs, only=FIX_STAGE_ONLY.get(a))      # 1.1.3 (G-01): who takes which button
+        hid_sec = show_ignored and a != "problem" and any(i["ignored"] for i in rows)     # its bar shows rows again
         fid = "bh-" + re.sub(r"[^a-z0-9_-]", "", a.lower())       # this section's own bulk form
         sa = select_all in (True, "1") or select_all == a
         cls = " class='fold bad'" if a == "problem" else " class=fold"
@@ -6861,7 +6890,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 else ""
             stageable.update([o.get("instance")] if cb else [])
             pick = ""
-            if i.get("info") and not cb:
+            if hid_sec:
+                # 1.3.0 (F2-5): on the Hidden view the tick boxes are the hidden rows' own, for Show the ticked again
+                cb = ""
+                if i["ignored"] and len(i["id"]) <= 400:
+                    pick = hide_cb(i["id"], sa_row, i["what"], fid=fid).replace("Hide selected", "Show the ticked again")
+            elif i.get("info") and not cb:
                 # A29: a note ("17 requests aren't released yet") has nothing to tick for: Hide is under More
                 pass
             elif a != "problem" and not i["ignored"] and len(i["id"]) <= 400:
@@ -7003,7 +7037,13 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         whole_ = reslabel_whole_buttons(rows, fid) if whole_at is not None and (hideable or stageable) else ""
         if whole_at is not None:
             out[whole_at] = out[whole_at].replace("\x00whole\x00", whole_)
-        if hideable or stageable:
+        if hid_sec:
+            sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1", sort=sort or "",
+                               dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "") + f"#{a}"
+            out.append("" if not ticks_n else show_again_bar(fid, page_url("/fix", area=area, ignored="1") if area else
+                                      page_url("/fix", tab=tab, ignored="1"), sel_url, sa, a, ticks_n,
+                                      len(shown) < len(rows)))
+        elif hideable or stageable:
             # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
             # name its form), and sticks to the bottom of the window only while this section is on screen
             fback = page_url("/fix", area=area) if area else page_url("/fix", tab=tab)

@@ -19554,12 +19554,61 @@ class Service(PushRetry):
         members = self._fix_hide_members(ids)
         self._hide_ready()
         with self.lock:
+            # 1.3.0 (F2-5): what each of them was before, for this press's own Undo
+            ifor = self.__dict__.setdefault("ignored_for", {})
+            before = {x: (self.ignored.get(x), ifor.get(x)) for i in ids for x in [i, *(members.get(i) or ())]}
             for i in ids:
                 self.ignored[i] = until
                 self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
                     self._tie_hide(m)
+            undos = self.__dict__.setdefault("bulk_undos", collections.OrderedDict())
+            self.bulk_undo_last = os.urandom(8).hex()
+            undos[self.bulk_undo_last] = (len(ids), {x: (was, self.ignored.get(x), ifor.get(x))
+                                                     for x, was in before.items()})
+            while len(undos) > 10:
+                undos.popitem(last=False)
+        self.save()
+        return len(ids)
+
+    def undo_fix_bulk(self, tok):
+        """1.3.0 (F2-5): take back one Hide selected (its token, kept in memory, used once): each row is again what it was
+        before that press. A row hidden or shown again since keeps that. -> how many rows the press had"""
+        with self.lock:
+            got = self.__dict__.setdefault("bulk_undos", collections.OrderedDict()).pop(str(tok), None)
+            if not got:
+                raise ValueError("That Undo is used or too old. The Hidden link above the list shows the rows: tick "
+                                 "them and press Show the ticked again.")
+            ifor = self.__dict__.setdefault("ignored_for", {})
+            for x, ((until, tie), set_, tied) in got[1].items():
+                if self.ignored.get(x) != set_ or ifor.get(x) != tied:
+                    continue
+                for d_, v in ((self.ignored, until), (ifor, tie)):
+                    d_.pop(x, None) if v is None else d_.update({x: v})
+        self.save()
+        return got[0]
+
+    def show_fix_bulk(self, ids):
+        """1.3.0 (F2-5): Show the ticked again (state only): each ticked row's Hide taken back, as its own Show again does.
+        -> how many"""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        if not ids:
+            raise ValueError("No rows ticked. Tick the rows to show, then press Show the ticked again.")
+        if len(ids) > BULK_HIDE_MAX:
+            raise ValueError(f"at most {BULK_HIDE_MAX} rows at once")
+        if any(i.startswith("problem:") or len(i) > 400 for i in ids):
+            raise ValueError(STALE_FORM)
+        members = self._fix_hide_members(ids)
+        with self.lock:
+            ifor = self.__dict__.setdefault("ignored_for", {})
+            for i in ids:
+                was = self.ignored.pop(i, None)
+                ifor.pop(i, None)
+                for m in members.get(i) or ():      # a group's titles hidden with it come back too
+                    if was is not None and self.ignored.get(m) == was:
+                        self.ignored.pop(m, None)
+                        ifor.pop(m, None)
         self.save()
         return len(ids)
 

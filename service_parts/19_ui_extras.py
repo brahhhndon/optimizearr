@@ -2877,6 +2877,8 @@ def script_form_refusal(path, f):
             return "only a review card's own Hide"
         return ""
     if path == BULK_HIDE_POST:
+        if f.get("days") == "show":         # 1.3.0 (F2-5): its Undo, and Show the ticked again: this tool's own Hide only
+            return "" if "undo" not in f or BULK_UNDO_RX.match(str(f["undo"])) else "only the Undo of a Hide selected"
         return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
     if path == BULK_POST:
         # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)
