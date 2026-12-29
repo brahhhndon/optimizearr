@@ -207,7 +207,7 @@ class Alert(F.OneForecastEverywhere):
             libs, shared = real(*a, **kw)
             libs["radarr"].update(early=None, steady=None, judged=True, low=False, pace="recent", days_left=float(days[self.night]))
             return libs, shared
-        with mock.patch.object(S, "trends", swing):
+        with F.mock.patch.object(S, "trends", swing):
             got = self.pushes([1500] * len(days))
         self.assertEqual([(n, lv) for n, lv in self.levels(got) if n not in (2, 4)],       # 2 and 4: the reminders
                          [(0, "high"), (8, "resolved"), (11, "high")])
