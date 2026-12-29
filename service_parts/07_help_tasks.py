@@ -5107,7 +5107,7 @@ def config_volume_unnamed(d, mountinfo="/proc/self/mountinfo"):
 
 
 CONFIG_UNNAMED = ("No folder of yours is mounted at /config. The settings, the history and the Undo backups are in a volume "
-                  "without a name, and the next update starts empty.")
+                  "without a name, and an update that makes a new container can start empty.")
 CONFIG_UNNAMED_DO = ("Before you update: copy /config out of the container (docker cp), then make the container again with a "
                      "folder mounted at /config (-v /your/folder:/config).")
 
