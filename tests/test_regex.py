@@ -500,6 +500,30 @@ class IdTagAfterTheGroup(unittest.TestCase):
                     self.assertEqual((len(got), bool(T.evaluate(old, scene, app, filename=fn))), (1, True), (a, z))
         self.assertGreater(checked, 1000)
 
+    def test_two_encoder_names_before_utr_score_the_same_wherever_the_list_breaks(self):
+        """1.3.0 (129): the "Not UTR" list is cut in parts for its length. Of two names side by side, the one whose own
+        "(... Name) [UTR]" form it is decides, whichever part each is in: the same answers as the list in one piece"""
+        for app, (_c, _s, _t, head) in self.apps.items():
+            b = T.Builder(self.m, INST[app])
+            cfs = {n: c for n, c in b.build()["cfs"].items() if any(s["name"].startswith("Not UTR") for s in c["specifications"])}
+            for names in [self.m.d["x265_tiers"][t]["names"] for t in ("qxr", "taoe", "tigole")] + [b.x265br_names()]:
+                own = [n for n in names if n.lower() in b.utr_named()]
+                whole = re.compile(b.utr_exclusion_regex(own, True), re.I)
+                parts = [re.compile(T.sval(s), re.I) for s in b.tier_specs(own, exclude=["UTR"], compact=True) if "Not UTR" in s["name"]]
+                self.assertEqual(len(parts) > 1, len(own) > 60, len(own))
+                for x in own:
+                    for y in own + ["NOBODY"]:
+                        for t in (f"{head} (1080p BluRay x265 HEVC 10bit AAC 5.1 {x} {y}) [UTR]",
+                                  f"{head} (1080p BluRay x265 HEVC 10bit AAC 5.1 {x} {y}) UTR"):
+                            self.assertEqual(any(r.search(t) for r in parts), bool(whole.search(t)), t)
+            for c in cfs.values():
+                for s in c["specifications"]:
+                    if s["name"].startswith("Not UTR"):
+                        self.assertLessEqual(len(T.sval(s)), 900, c["name"])
+            got = [T.evaluate(T.prepare_cfs(cfs.values()), f"{head} (1080p BluRay x265 HEVC 10bit AAC 5.1 {p}) [UTR]", app)
+                   for p in ("QxR Celdra", "Celdra QxR", "Celdra")]
+            self.assertEqual(got, [{"x265 QxR", T.X265_BLURAY_CFS[0]}] * 3)
+
     def test_a_word_of_the_title_is_no_group(self):
         for app, (_c, _s, _t, head) in self.apps.items():
             plain = self.score(app, f"{head} [Bluray-1080p][x265]-SomeGrp.mkv")

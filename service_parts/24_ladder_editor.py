@@ -282,8 +282,8 @@ class _TrialBuilder(arrtool.Builder):
     def utr_repost_regex(self, names):
         return self._once("utr_repost_regex", names)
 
-    def utr_exclusion_regex(self, names, compact=False):
-        return self._once("utr_exclusion_regex", names, compact)
+    def utr_exclusion_regex(self, names, compact=False, own=None):
+        return self._once("utr_exclusion_regex", names, compact, None if own is None else tuple(own))
 
     def group_regex(self, g):
         return self._once("group_regex", g)

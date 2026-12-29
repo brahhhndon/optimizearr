@@ -705,16 +705,39 @@ class Builder:
     def _utr_names(names):
         return "(?:" + "|".join("(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names) + ")"
 
-    def utr_exclusion_regex(self, names, compact=False):
+    def utr_exclusion_regex(self, names, compact=False, own=None):
         """what a tier that keeps encoder re-posts refuses: a title naming one of its encoders with UTR anywhere but in
         the encoder's own "(... Name) [UTR]" form ("REUP ... Tigole-UTR"). The arr tests a title condition against the
         file's scene name and its file name separately, and a renamed file ("21 Jump Street (2012)
         [Bluray-1080p][x265]-UTR.mkv") names no encoder: so the encoder's name must be in the same string as UTR, or
-        that file name would refuse the scene name's tier and leave the file with no rank at all"""
+        that file name would refuse the scene name's tier and leave the file with no rank at all.
+        own: the whole list when `names` is a part of it, so the encoder's own form counts whichever part its name is in"""
         # 1.1.1: "names one of" in the Group condition's own form, so a risky name that is only a title word ("A Ghost
         # Story", "Kung Fu Panda") is not an encoder: with the list split in parts, that word's part refused the
         # re-post of an encoder in another part ("A Ghost Story ... Tigole) [UTR]" lost x265 Bluray source)
-        return r"^(?=.*" + self.names_regex(names, compact) + r")(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b"
+        return r"^(?=.*" + self.names_regex(names, compact) + r")(?!.*" + self.utr_repost_regex(own or names) + r").*\bUTR\b"
+
+    def utr_parts(self, names, compact=False):
+        """[(names of one part, the names whose own form lets a title pass there)] for utr_exclusion_regex. Each part refuses
+        only a title naming one of its own encoders, and lets the own form of every encoder of the list pass, so the parts
+        together refuse the same wherever the list breaks (1.3.0, 129: with two names side by side, "(... Ghost Celdra)
+        [UTR]", it depended on the break). In a long list the end-anchored names are parts of their own, with their own
+        forms alone: their anchor leaves no room, and a title that ends in such a form is that encoder's re-post"""
+        fits = max(850, len(self.utr_exclusion_regex(names[:1], compact, names)) + 250)
+        if len(self.utr_exclusion_regex(names, compact)) <= fits:
+            return [(names, names)]
+        out = []
+        plain, risky = self.split_risky(names)
+        for some, own in ((plain, names), (risky, risky)):
+            cur = []
+            for nm in some:
+                if cur and len(self.utr_exclusion_regex(cur + [nm], compact, own)) > fits:
+                    out.append((cur, own))
+                    cur = []
+                cur.append(nm)
+            if cur:
+                out.append((cur, own))
+        return out
 
     def group_regex(self, g):
         # Radarr and Sonarr store "x265-10bit-HDS" as group "10bit-HDS" (checked live with /parse)
@@ -744,18 +767,11 @@ class Builder:
             if x == "UTR" and un and utr_form:
                 # a UTR re-post that names its encoder the way QxR does, "(... Tigole) [UTR]", is that encoder's
                 # file: it scores as the encoder's tier. Any other UTR title ("... Tigole-UTR", a REUP) stays fallback.
-                # A long name list (x265 Bluray source) is split so no regex passes the importers' length limit: each
-                # part refuses only a title naming one of its own encoders, so the parts together refuse the same
-                chunks, cur = [], []
-                for nm in un:
-                    if cur and len(self.utr_exclusion_regex(cur + [nm], compact)) > 600:
-                        chunks.append(cur)
-                        cur = []
-                    cur.append(nm)
-                chunks.append(cur)
-                for i, ch in enumerate(chunks):
+                # A long name list (x265 Bluray source) is split so no regex passes the importers' length limit
+                chunks = self.utr_parts(list(un), compact)
+                for i, (ch, own) in enumerate(chunks):
                     out.append(spec("Not UTR" + (f" ({i + 1})" if len(chunks) > 1 else ""), "ReleaseTitleSpecification",
-                                    self.utr_exclusion_regex(ch, compact), negate=True, required=True))
+                                    self.utr_exclusion_regex(ch, compact, own), negate=True, required=True))
                 continue
             out.append(spec("Not " + x, "ReleaseTitleSpecification", r"\b" + re.escape(x) + r"\b",
                             negate=True, required=True))
