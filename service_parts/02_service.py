@@ -320,6 +320,8 @@ def naming_pick_key(t):
     return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
 
 
+UNLISTED_DIR, UNLISTED_KEEP = "pending.bad-", 5      # staged files no list named, set aside: a folder each, the newest kept
+UNLISTED_RX = re.compile(r"pending\.bad-\d{8}-\d{6}(?:-2)*\Z")
 WANTED_WHOLE_KEEP = 3  # whole lists the find box keeps
 
 
@@ -8138,30 +8140,39 @@ class Service(PushRetry):
 
     def _drop_unlisted(self):
         """1.3.0 (S9-1): staged files with nothing listed: a save cut off (a full disk, a kill) between them and the list.
-        Changes shows and discards nothing then, while every plan carried them and Apply was refused. They go; a list
-        that is damaged is kept in the state folder first. One that can't be read just now changes nothing"""
+        Changes shows and discards nothing then, while every plan carried them and Apply was refused. The whole folder
+        goes aside into the state folder, a damaged list with it: it may hold what the owner staged. The newest
+        UNLISTED_KEEP are kept. A list that can't be read just now, or a folder that can't be moved, changes nothing"""
         files, lst = sorted(self.pending_files()), os.path.join(self.pending_dir, "pending.json")
         if not files:
             return
-        kept = ""
         try:
             d = self._read_json(lst)
             if not isinstance(d, dict) or d.get("edits") != []:
                 raise ValueError
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError):
             pass
         except OSError:
             return
-        except ValueError:
-            bad = os.path.join(self.state_dir, f"pending.json.bad-{self.clock():%Y%m%d-%H%M%S}")
-            try:
-                shutil.copyfile(lst, bad)
-            except OSError:
-                return
-            kept = f" (the damaged list is kept as {os.path.basename(bad)})"
-        self._drop_pending()
-        self.log("service").write(f"{self.clock():%m-%d %H:%M} dropped a staged change that was never listed: "
-                                  f"{', '.join(files)} written, the list not{kept}. Stage it again if you still want it\n")
+        name = f"{UNLISTED_DIR}{self.clock():%Y%m%d-%H%M%S}"
+        while os.path.lexists(os.path.join(self.state_dir, name)):
+            name += "-2"
+        log = self.log("service")
+        try:
+            with self.pending_lock:
+                shutil.move(self.pending_dir, os.path.join(self.state_dir, name))
+        except OSError as e:
+            log.write(f"{self.clock():%m-%d %H:%M} staged files that were never listed ({', '.join(files)}) couldn't be "
+                      f"set aside: {arrtool.redact(str(e))[:200]}\n")
+            return
+        log.write(f"{self.clock():%m-%d %H:%M} set aside a staged change that was never listed: {', '.join(files)} written, "
+                  f"the list not. Kept in the state folder as {name} (the newest {UNLISTED_KEEP} are). Stage it again if "
+                  "you still want it\n")
+        kept = sorted(n for n in os.listdir(self.state_dir) if UNLISTED_RX.match(n))
+        for n in kept[:-UNLISTED_KEEP]:
+            p = os.path.join(self.state_dir, n)
+            if not os.path.islink(p):
+                shutil.rmtree(p, ignore_errors=True)
 
     def command_behind(self, block):
         """1.3.0 (S9-1): would the printed command copy staged files over a settings file that changed since the plan?
