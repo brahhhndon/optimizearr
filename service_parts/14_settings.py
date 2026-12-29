@@ -1151,9 +1151,8 @@ def rule_switch_confirm_text(sw, want, cfg):
                     keeps="Read only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
                           "webhook or Keep it fixed. Nothing is deleted when you press it: Radarr/Sonarr replaces each file "
                           "only when a better copy is imported.",
-                    risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
-                         "and forth shows that), for a title with no subtitle another copy without one, or for a "
-                         "language not first another copy with it second.",
+                    risk="The new copy may be no better: the same release, still without subtitles, or with your language "
+                         "still second.",
                     undo="turn it off here at any time. Each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "queue_clean.slow_blocklist":
@@ -5111,10 +5110,9 @@ RULE_DEFAULT_CARDS = ("queue_clean", "quarantine", "integrity_scan", "detect_del
 # K16: each starts with a capital, as every help line under a field does
 QC_CATEGORY_HINT = {
     "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
-    "slow": "Still downloading too slowly or for too long, by its speed over an hour. It needs at least one of the three Slow "
-            "limits above. After "
-            "strikes: only a good speed starts them again. Nearly done is left alone. A slow torrent is then blocklisted and "
-            "searched again, unless you turn that off below",
+    "slow": "A download that would take too long at its speed over the last hour. It needs at least one of the three Slow limits "
+            "above. After strikes, which reset only when it speeds up. Nearly finished downloads are left alone. A slow torrent "
+            "is then blocklisted and searched again, unless you turn that off below",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
     "fake": "Far too small, or an episode grabbed over two days before it airs with a second sign that it isn't real (such as "
             "a file whose name doesn't fit). Early alone is only listed. After strikes",

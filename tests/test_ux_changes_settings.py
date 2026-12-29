@@ -218,6 +218,22 @@ def sched_view(**kw):
     return v
 
 
+class ShortSentences(unittest.TestCase):
+    def test_the_long_ones_are_short_now(self):
+        """1.3.0 (U6-8): four sentences nobody could follow"""
+        low = S.rule_switch_confirm_text("sub_audit.low_score_real_groups", "on", {})
+        risk = re.search(r"<p class=dlg-risk><b>.*?</b> (.*?)</p>", low, re.S)
+        keep = S.act_confirm_text({"do": "queue-keep", "title": "Heat", "instance": "radarr"})
+        texts = {"risk": risk.group(1) if risk else re.search(r"The new copy may.*?second\.", low).group(0),
+                 "slow": S.QC_CATEGORY_HINT["slow"], "upgrades": S.PAGE_INTRO["Upgrades"][1],
+                 "keep": ". ".join(str(getattr(keep, "slots", {}).get(k)) for k in ("does", "keeps", "undo"))}
+        for k, t in texts.items():
+            for x in re.split(r"[.:?] ", t):
+                self.assertLessEqual(len(x.split()), 26, (k, x))
+        self.assertIn("For torrents only.", texts["keep"])
+        self.assertIn("None needed; Radarr/Sonarr may grab it again.", texts["keep"])
+
+
 class ScheduleFolds(unittest.TestCase):
     def test_jobs_fold_by_kind_with_on_counts(self):
         html = S.render_config_tab("schedule", sched_view(), True)

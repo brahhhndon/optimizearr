@@ -1214,7 +1214,7 @@ These may act on any library in the config, protect mode included, unless noted.
   the dry run `act --do=queue-keep --preview` (only reads: the live record, its client and the exact DELETE); a
   refused dry run shows no button. One row a press (no bulk form), never a schedule, Run now or webhook. Journaled
   first (`_ActJournal` "Remove from queue, keep the torrent: …", the downloadId; attempt → ok / error / unknown).
-  Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
+  Undo: none needed; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). The search is the movie's (`MoviesSearch`) or,
   since 1.1.3, the file's own episodes' (`EpisodeSearch`), read from Sonarr before the delete and each checked to be

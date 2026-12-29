@@ -2974,7 +2974,7 @@ QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and 
                       "blocklist": "Remove, delete its files and blocklist", "unknown": "Remove it from the queue"}
 # decision 7 (2026-12-21): the Queue row's "Remove from the queue, keep the torrent and its files" (queue-keep)
 QUEUE_KEEP_LABEL = "Take it off the queue, keep the torrent"
-QUEUE_KEEP_UNDO = "none: the torrent stays in the client; Radarr/Sonarr may grab it again."
+QUEUE_KEEP_UNDO = "none needed; Radarr/Sonarr may grab it again."
 
 
 def queue_remove_needs_tick(f, preview):
@@ -3427,7 +3427,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             does=_e("Radarr/Sonarr forgets this download: its queue entry goes. Nothing is blocklisted and no search "
                     "starts. It is never imported from here."),
             keeps=_e("The torrent, its downloaded files and its seeding stay in the download client, as they are. "
-                     "Only a torrent: a Usenet download is refused."),
+                     "For torrents only."),
             undo=_e(QUEUE_KEEP_UNDO[0].upper() + QUEUE_KEEP_UNDO[1:]),
             detail=_e(f"One write: {pv['sends']} (read again right before it is sent: still this title's, still "
                       "a torrent). Journaled in the Activity log.") if pv.get("sends") else None)
