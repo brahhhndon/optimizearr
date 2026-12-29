@@ -3598,6 +3598,41 @@ class Service(PushRetry):
         return {"kind": "unlist", "instance": n, "key": "gone", "id_key": OVERLAY_ID[ops["app"]],
                 "entries": old + [{k: r.get(k) for k in ("title", "year", "id")} for r in rows]}
 
+    def _unlisted_args(self, edits):
+        """plan's --unlisted: the ids staged to come off a library's lists, so that the plan looks whether it has one again"""
+        return [a for e in edits if e["kind"] == "unlist" for a in (
+            "--unlisted", f"{e['instance']}={','.join(str(_int(x.get('id'))) for x in e['entries'])}")]
+
+    def _relist_back(self, pf):
+        """1.3.0 (opt-1000 g): a title staged to come off the lists as deleted that the library has again (the plan just made
+        looked: "back" in its file) stays on them: it leaves the staged change, and a new plan is due (True)"""
+        with self.pending_lock:
+            edits = self.pending_edits()
+            if not any(e["kind"] == "unlist" for e in edits):
+                return False
+            try:
+                insts = self._read_json(pf or "")["instances"]
+                back = {n: set(i.get("back") or ()) for n, i in insts.items()}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return False
+            out, names = [], []
+            for e in edits:
+                here = [x for x in e["entries"] if x.get("id") in back.get(e["instance"], ())] if e["kind"] == "unlist" else []
+                names += [f"{e['instance']}: {gone_name(x)}" for x in here]
+                left = [x for x in e["entries"] if x not in here] if here else None
+                out += [e] if not here else [dict(e, entries=left)] if left else []
+            if not names:
+                return False
+            try:
+                self._write_pending(out)
+            except (OSError, ValueError) as e:
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} titles that are back couldn't be left on the lists: "
+                                          f"{arrtool.redact(str(e))[:300]}\n")
+                return False
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} left on the lists, since the library has them again: "
+                                  f"{', '.join(names[:20])}\n")
+        return True
+
     def overlay_diff(self):
         """the staged overlay against the live one: [{instance, title, year, from, to}]"""
         p = os.path.join(self.pending_dir, "overlay.json")
@@ -7947,7 +7982,7 @@ class Service(PushRetry):
         self.plan_started = start
         try:
             rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"]
-                                          + (["--only"] + only if only else []))
+                                          + (["--only"] + only if only else []) + self._unlisted_args(edits))
             # the whole rest of the line: a state_dir with a space in it is still one path
             pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m), None)
             if only and rc == 0 and plan_file_deletes(pf) is not False:
@@ -7955,7 +7990,7 @@ class Service(PushRetry):
                 # still scored elsewhere needs --confirm-deletes: a plan that deletes (or can't be read) is made
                 # again in full
                 only = None
-                rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"])
+                rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"] + self._unlisted_args(edits))
                 pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m),
                           None)
         finally:
@@ -7984,10 +8019,11 @@ class Service(PushRetry):
             if full_at:
                 self.plan_result["full_plan_at"] = full_at
         self.save()
+        back = rc == 0 and self._relist_back(pf)
         if rc == 0:
             self.compute_simulate_later()  # in its own arrtool run: /changes only reads it
         with self.lock:
-            again = getattr(self, "_plan_superseded", False)
+            again = getattr(self, "_plan_superseded", False) or back
             self._plan_superseded = False
         if again:
             self.queue_plan()              # staged again while it ran: one more plan, for the list as it is now

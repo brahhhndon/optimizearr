@@ -558,7 +558,20 @@ def shown_command(args, *words):
     return " ".join(shlex.quote(str(x)) for x in ["python3", os.path.basename(TOOL_PATH), *f, *words])
 
 
+def unlisted_ids(args):
+    """1.3.0 (opt-1000 g): plan --unlisted LIB=ID,ID: the titles the page has staged to take off a library's lists as deleted
+    there -> {library: {TMDB / TVDB id}}. The plan file then says which of them the library has again ("back")"""
+    out = {}
+    for x in getattr(args, "unlisted", None) or ():
+        m = re.fullmatch(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=([1-9]\d{0,9}(?:,[1-9]\d{0,9})*)", x)
+        if not m:
+            die("--unlisted: LIB=ID,ID")
+        out.setdefault(m.group(1), set()).update(map(int, m.group(2).split(",")))
+    return out
+
+
 def cmd_plan(model, args):
+    off = unlisted_ids(args)
     banner(model, "plan")
     clients = connect(model, args.only, need_all_listed=not args.only)
     plan = {"made": now().isoformat(), "tool": model.tool_info(), "desired_hash": desired_hash(model),
@@ -597,6 +610,12 @@ def cmd_plan(model, args):
         total += count_ops(ops)
         # 1.2.7: the ids of the titles this plan moves, on their own: apply calls a move late only when its title isn't here
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops, "moved": [m["id"] for m in ops["moves"]]}
+        if n in off:                           # beside the ops: apply works those out again, without this argument
+            ids = {it.get(OVERLAY_ID_KEY.get(app, "tvdbId")) for it in live.get("items") or [] if isinstance(it, dict)}
+            back = plan["instances"][n]["back"] = sorted(off[n] & ids)
+            if back:
+                print(f"  note: in {n} again: {plural_n(len(back), 'title')} staged to come off the lists as deleted. The page "
+                      "leaves what is back on the lists and plans again")
         wait = setup_waiting(model, n, R, live, ops)
         if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
             plan["instances"][n]["setup"] = wait

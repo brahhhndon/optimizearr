@@ -27,7 +27,8 @@ def cli_parser():
                     help="list every finding of the config review (your config against this version), with why and "
                          "where to change it; plain doctor says the counts and the problems")
     p("fleet", help="only reads: every Radarr, Sonarr, Lidarr and Prowlarr: health, settings, sync, file loss (doctor --fleet)")
-    p("plan", help="only reads: every change the config would make in Radarr and Sonarr, written to a plan file for apply")
+    sp = p("plan", help="only reads: every change the config would make in Radarr and Sonarr, written to a plan file for apply")
+    sp.add_argument("--unlisted", action="append", metavar="LIB=ID,ID", help=argparse.SUPPRESS)     # the page's own (unlisted_ids)
     sp = p("apply", help="writes a plan file's changes to Radarr and Sonarr, after a backup, and reads them back",
            description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
     sp.add_argument("planfile", help="the plan file that plan printed")

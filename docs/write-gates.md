@@ -310,7 +310,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - **Deleted titles off the lists** (1.2.8, `POST /changes/unlist`: `instance`, `plan`): stages taking them out of the
     pending `overlay.json`. Which ones comes from the plan the page showed (`overlay_gone`: an id the library doesn't
     have, and no title there of the same name), never from the request; refused when a newer plan ran, or when the
-    plan's answer held under 90% of the titles the last audit saw. `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
+    plan's answer held under 90% of the titles the last audit saw. The staged change's own plan looks at the library once more
+    (`plan --unlisted`, 1.3.0): a title it has again leaves the staged change and one more plan runs (`_relist_back`). `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
     stay held until a plan finds every entry. Not for page script (`JS_POSTS`). Undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
     there, filled in). The Dictionarry tab, under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
