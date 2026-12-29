@@ -1582,7 +1582,10 @@ button at all.
   table only when a row has them; the toolbar's **Fakes on To fix** shows only while the scorecard found groups that
   keep sending fakes. **Stalled torrents** counts, for each torrent indexer, the grabs that queue cleaning removed as stalled or
   lists with all their strikes, says when it couldn't count them, and shows the Minimum Seeders each library uses; you change
-  that number in Radarr, Sonarr or Prowlarr yourself. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
+  that number in Radarr, Sonarr or Prowlarr yourself. **Usenet: failures by age of the post** (from 50 finished Usenet
+  grabs) counts grabs and failures for posts under 1, 1 to 5, 5 to 10 and over 10 years old, and points to Retention in
+  Radarr and Sonarr only when old posts fail more often by more than chance. **RSS load per library** (the weekly
+  `load-report` job, on in a new config, off in an older one
   until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work. **Automatic indexer test** (1.2.2, once its job

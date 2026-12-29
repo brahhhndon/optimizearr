@@ -2464,7 +2464,8 @@ def score_grabs(model, app, inst, recs, removed):
             d = r.get("data") or {}
             grabs[did] = {"instance": inst, "app": app, "at": r.get("date"), "title": r.get("sourceTitle") or "",
                           "indexer": re.sub(r"\s*\(Prowlarr\)$", "", str(d.get("indexer") or "?")),
-                          "group": d.get("releaseGroup") or _parse_ctx(r.get("sourceTitle") or "").get("group") or "?"}
+                          "group": d.get("releaseGroup") or _parse_ctx(r.get("sourceTitle") or "").get("group") or "?",
+                          "post_days": usenet_post_days(d)}
         elif et in ("downloadFolderImported", 3):
             imported.setdefault(did, r.get("date"))
         elif et in ("downloadFailed", 4):
@@ -2488,6 +2489,43 @@ def score_grabs(model, app, inst, recs, removed):
             g["result"] = "pending"
         out.append(g)
     return out
+
+
+# 1.3.0 (M3-3): Usenet grabs by the age of the post: an old post fails because the provider dropped it, not the indexer
+POST_AGE_FROM = (0, 365, 5 * 365, 10 * 365)      # days: under a year, 1 to 5, 5 to 10, older
+POST_AGE_MIN = 50                                # finished grabs before the page shows the table
+
+
+def usenet_post_days(data):
+    """a grab event's data -> the age in days of its Usenet post when it was grabbed; None for a torrent, or when the
+    event doesn't say (the apps write the age and the protocol, 1 for Usenet, as text)"""
+    if str(data.get("protocol") or "").lower() not in ("1", "usenet"):
+        return None
+    try:
+        days = float(data["age"]) if data.get("age") not in (None, "") else float(data["ageHours"]) / 24
+    except (KeyError, TypeError, ValueError):
+        return None
+    return days if 0 <= days < 36500 else None
+
+
+def post_age_table(rows):
+    """score_grabs rows -> {"finished", "rows": [{"from" (days), "grabs", "failed"}], "worse_from"}: the finished
+    Usenet grabs by post age. Failed: the download failed, or queue cleaning took it out as failed (any other removal
+    says nothing about the post and is left out). worse_from: the age from which posts fail more often than younger ones
+    by more than chance (their ranges don't overlap: success_range), else None"""
+    out = [{"from": d, "grabs": 0, "failed": 0} for d in POST_AGE_FROM]
+    for r in rows:
+        bad = r["result"] == "failed" or r.get("removed") == "failed_import"
+        if r.get("post_days") is None or not (bad or r["result"] == "imported"):
+            continue
+        b = [x for x in out if x["from"] <= r["post_days"]][-1]
+        b["grabs"] += 1
+        b["failed"] += bad
+    rng = [success_range({"resolved": b["grabs"], "success": 100 * b["failed"] / b["grabs"]}) if b["grabs"] else None
+           for b in out]
+    worse = next((out[i]["from"] for i in range(1, len(out)) if rng[i] and any(
+        y and y[1] < rng[i][0] for y in rng[:i])), None)
+    return {"finished": sum(b["grabs"] for b in out), "rows": out, "worse_from": worse}
 
 
 # 1.3.0: removals that say nothing about the indexer or the group: the owner's own rules, or files the download client
@@ -2874,7 +2912,7 @@ def cmd_scorecard(model, args):
             r["stalls"] = stalls[r["indexer"]]
     cands = lq_candidates(model, grp)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "grabs": len(rows), "indexers": ix, "stalls_from": src,
-           "groups": grp[:300], "lq_candidates": cands}
+           "post_age": post_age_table(rows), "groups": grp[:300], "lq_candidates": cands}
     if ih is not None:
         out["indexer_health"] = ih
     write_json_atomic(state_path(model, "scorecard.json"), out)

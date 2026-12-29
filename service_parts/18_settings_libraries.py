@@ -4000,6 +4000,27 @@ def _dicts(x):
     return [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
 
 
+POST_AGE_WORDS = {0: "Under 1 year", 365: "1 to 5 years", 1825: "5 to 10 years", 3650: "Over 10 years"}
+
+
+def post_age_html(t):
+    """1.3.0 (M3-3): Usenet grabs and failures by the age of the post (arrtool.post_age_table), from POST_AGE_MIN finished
+    ones. The advice only when an older post fails more often by more than chance, and it is the owner's to set"""
+    rows = [r for r in _dicts((t or {}).get("rows")) if r.get("from") in POST_AGE_WORDS] if isinstance(t, dict) else []
+    if not rows or _int(t.get("finished")) < arrtool.POST_AGE_MIN:
+        return ""
+    worse = t.get("worse_from")
+    advice = (f"<p><b>Posts older than {plural(worse // 365, 'year')} fail more often</b>, by more than chance. Your Usenet "
+              "provider may no longer have them. To skip posts older than it keeps, set <b>Retention</b> (Usenet, in days) in "
+              "Radarr and Sonarr: Settings → Indexers.</p>") if worse in POST_AGE_WORDS and worse else ""
+    return ("<section id=ix-age><h2>Usenet: failures by age of the post</h2><p class=mut>Finished grabs of the same report. "
+            "The age is the post's when it was grabbed. Nothing is changed from here.</p>" + advice +
+            "<table><tr><th>age of the post</th><th class=num>grabs</th><th class=num>failed</th></tr>" + "".join(
+                f"<tr><td>{POST_AGE_WORDS[r['from']]}</td><td class=num>{g:,}</td><td class=num>{f:,}"
+                f"{f' ({round(100 * f / g)}%)' if g else ''}</td></tr>"
+                for r in rows for g, f in ((_int(r.get("grabs")), _int(r.get("failed"))),)) + "</table></section>")
+
+
 def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     health, sync = indexer_health_parts(fleet, q, scorecard_suggested_numbers(rep))
     if not isinstance(rep, dict) or not isinstance(rep.get("indexers"), list):
@@ -4140,6 +4161,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                  "the one whose grabs most often fail."))
     out.append("</section>")
     out.append(indexer_stalls_html(ix_shown, rep.get("stalls_from")))
+    out.append("" if q else post_age_html(rep.get("post_age")))
     ih = rep.get("indexer_health")
     # the Apps check really has health rows (not just an error box or a "Nothing matches" line): only then are the
     # flags and backoffs left to its table; otherwise the scorecard's copy keeps them, so they show somewhere

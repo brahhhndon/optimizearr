@@ -362,6 +362,41 @@ class Scorecard(unittest.TestCase):
                           k["x265"]), (3, 1, 1, 1, 50, {"fake": 1}, 100))
         self.assertEqual(t["EZTV"]["success"], 0)
 
+    def test_usenet_failures_by_post_age(self):
+        """1.3.0 (M3-3): an old post fails because the provider dropped it, and the indexer got the blame"""
+        self.assertEqual([T.usenet_post_days(d) for d in (
+            {"protocol": "1", "age": "400", "ageHours": "9600"}, {"protocol": "usenet", "ageHours": "48"},
+            {"protocol": "2", "age": "400"}, {"age": "400"}, {"protocol": "1"}, {"protocol": "1", "age": "x"},
+            {"protocol": "1", "age": "-3"})], [400.0, 2.0, None, None, None, None, None])
+
+        def rep(old_bad, n=30, proto="1"):
+            recs, removed = [], {("radarr", "gone"): "unmonitored"}
+            for i in range(n):
+                for k, age, bad in (("new", "20", i < 1), ("old", "2500", i < old_bad)):
+                    e = g(f"{k}{i}", "2026-12-01T00:00:00Z")
+                    recs += [dict(e, data=dict(e["data"], protocol=proto, age=age)),
+                             {"eventType": "downloadFailed" if bad else "downloadFolderImported", "downloadId": f"{k}{i}",
+                              "date": "2026-12-01T06:00:00Z"}]
+            for k in ("gone", "waiting"):                        # not finished, or not the post's fault: left out
+                e = g(k, "2026-12-01T00:00:00Z")
+                recs.append(dict(e, data=dict(e["data"], protocol=proto, age="2500")))
+            return T.post_age_table(T.score_grabs(self.model, "radarr", "radarr", recs, removed))
+        t = rep(18)
+        self.assertEqual((t["finished"], t["worse_from"]), (60, 1825))
+        self.assertEqual([(r["from"], r["grabs"], r["failed"]) for r in t["rows"]],
+                         [(0, 30, 1), (365, 0, 0), (1825, 30, 18), (3650, 0, 0)])
+        h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "post_age": t})
+        self.assertRegex(re.sub(r"<[^>]+>", " ", h), r"5 to 10 years\s+30\s+18 \(60%\)")
+        self.assertIn("Posts older than 5 years fail more often", h)
+        self.assertIn("<b>Retention</b>", h)
+        chance = rep(4)                                          # 4 of 30 against 1 of 30 can be chance: no advice
+        self.assertIsNone(chance["worse_from"])
+        h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "post_age": chance})
+        self.assertIn("4 (13%)", h)
+        self.assertNotIn("Retention", h)
+        for few in (rep(18, 24), rep(18, proto="2"), None):      # under 50 finished ones, torrents, an older report
+            self.assertNotIn("ix-age", S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "post_age": few}))
+
     def test_the_page_sorts_priorities_as_the_server_does(self):
         """1.3.0 (X3-2): the page script reads a cell's data-sort, else its text, and "25 → 10" is no number: every
         indexer with a suggestion went last"""
