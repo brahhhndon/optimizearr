@@ -382,5 +382,63 @@ class Library(Live):
         self.assertEqual(sorted(got), sorted(S.LIB_MEMORY))
 
 
+HIDDEN = {"ok": True, "message": "Hidden for 30 days.", "hidden": True,
+          "undo": {"path": "/fix/ignore", "label": "Undo: show it again",
+                   "fields": {"id": "import:a1", "days": "0", "back": "/fix?tab=problems"}},
+          "counts": {"area": "one", "head": "nothing left here", "chip": 0, "tabs": {"problems": 4}, "bsall": 0}}
+SHOWN = {"ok": True, "message": "Shown again.", "hidden": False,
+         "counts": {"area": "one", "head": "1 to do", "chip": 1, "tabs": {"problems": 5}, "bsall": 1}}
+
+
+class Undo(Live):
+    INDEX = ("<div class=tabs><a href='/fix?tab=problems'>Problems <span class=c>5</span></a></div>"
+             "<div class=sidx><a class=sp href='/fix?tab=problems#one'>One <span class=c>1</span></a></div>")
+
+    def hide_first(self):
+        self.open(body=self.INDEX + BAR + section("one", [fix_row("a1"), fix_row("a2")], True))
+        PAGE.answers["/fix/ignore"] = HIDDEN
+        self.key("j")
+        self.key("h")
+        self.key("Enter")
+        self.assertTrue(self.until("document.querySelector('#oa-toasts .toast') && document.getElementById('r-fix-a1').hidden"))
+        self.assertEqual(self.at(), "r-fix-a2")
+
+    def counts(self):
+        return self.ev("[document.querySelector('#one h2 .mut').textContent, document.querySelector('.tabs .c').textContent, "
+                       "document.querySelector('.sidx .c').textContent, document.querySelector('.sidx a').hidden]")
+
+    def test_undo_writes_the_counts_back_and_goes_to_the_row(self):
+        self.hide_first()
+        self.assertEqual(self.counts(), ["(nothing left here)", "4", "0", True])
+        PAGE.answers["/fix/ignore"] = SHOWN
+        self.key("u")
+        self.assertIn("Undo", self.ev("document.activeElement.textContent"))
+        self.key("Enter")
+        self.assertTrue(self.until("!document.getElementById('r-fix-a1').hidden"))
+        self.assertEqual(self.counts(), ["(1 to do)", "5", "1", False])
+        self.assertEqual(self.at(), "r-fix-a1")
+        self.assertEqual(self.ev("[...document.querySelectorAll('tr.kfocus')].map((r) => r.id)"), ["r-fix-a1"])
+        self.key("j")
+        self.assertEqual(self.at(), "r-fix-a2")
+
+    def test_closing_a_message_goes_back_to_where_the_focus_was(self):
+        self.hide_first()
+        self.key("u")
+        self.key("Tab")
+        self.assertEqual(self.ev("document.activeElement.className"), "small toast-x")
+        self.key("Enter")
+        self.assertEqual(self.ev("document.querySelectorAll('.toast').length"), 0)
+        self.assertEqual(self.at(), "r-fix-a2")
+
+    def test_an_undo_that_fails_goes_back_too(self):
+        self.hide_first()
+        PAGE.answers["/fix/ignore"] = {"ok": False, "error": "Made-up refusal."}
+        self.key("u")
+        self.key("Enter")
+        self.assertTrue(self.until("!!document.querySelector('.toast-bad')"))
+        self.assertTrue(self.ev("document.getElementById('r-fix-a1').hidden"))
+        self.assertEqual(self.at(), "r-fix-a2")
+
+
 if __name__ == "__main__":
     unittest.main()

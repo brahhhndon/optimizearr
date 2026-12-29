@@ -84,6 +84,22 @@ export function showToast(text, opts = {}) {
   const p = document.createElement("p");
   setText(p, text);
   t.append(p);
+  /** @type {HTMLElement | null} where the focus was before it came to this message */
+  let from = null;
+  t.addEventListener("focusin", (ev) => {
+    const was = ev.relatedTarget;
+    if (was instanceof HTMLElement && !r.contains(was)) {
+      from = was;
+    }
+  });
+  // U5-2: a message that goes by a press gives the focus back, never to the page's top
+  const leave = () => {
+    const had = t.contains(document.activeElement);
+    t.remove();
+    if (had && from?.isConnected) {
+      from.focus({ preventScroll: true });
+    }
+  };
   const row = document.createElement("div");
   row.className = "toast-btns";
   if (opts.action) {
@@ -93,8 +109,8 @@ export function showToast(text, opts = {}) {
     b.className = "small";
     setText(b, act.label);
     b.addEventListener("click", () => {
+      leave();
       b.disabled = true;
-      t.remove();
       act.run();
     });
     row.append(b);
@@ -112,7 +128,7 @@ export function showToast(text, opts = {}) {
   close.className = "small toast-x";
   close.setAttribute("aria-label", "Close this message");
   close.textContent = "✕";
-  close.addEventListener("click", () => t.remove());
+  close.addEventListener("click", leave);
   row.append(close);
   t.append(row);
   r.append(t);
