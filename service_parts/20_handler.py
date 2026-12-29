@@ -2260,12 +2260,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         again = (title_href(lib, int(item)) + (came[2] if came and len(came) > 2 else "&why=1" if why else "")
                  + (f"&season={season}" if season is not None else "")) if ok_id else ""
 
-        def fail(code, msg, links=""):
+        def fail(code, msg, links="", again_in=0):
             bk = f"<a class=btn href='{_e(came[0])}'>Back to {_e(came[1])}</a> " if came else ""
             body = msg if isinstance(msg, Html) else error_fix_html(msg, lib=lib if lib in svc.libs() else None)
             return self._send(code, page("Title", f"<section class=warn><h2>Can't show this title</h2><div class=errbox>"
                                                   f"{body}</div>"
-                                                  f"<p>{links}{bk}<a class=btn href='/find'>Find a title →</a></p></section>"),
+                                                  f"{'<p>This page tries again by itself.</p>' if again_in else ''}"
+                                                  f"<p>{links}{bk}<a class=btn href='/find'>Find a title →</a></p></section>",
+                                         refresh=again_in, script=not again_in),
                               "text/html; charset=utf-8")
         if not re.match(r"^[1-9]\d{0,8}\Z", str(item or "")) or not lib:
             return fail(400, "This link doesn't say which title to show (it needs a library and a title number). "
@@ -2282,8 +2284,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f"<a class='btn nav' href='/apps#unreachable'>Check apps again →</a> "
                         f"<a class=btn href='{_e(again)}&amp;fresh=1'>Try anyway</a> ")
         except BlockingIOError as e:
-            # R15-5: another lookup held the one slot past the wait: why, and the same address again
-            return fail(429, arrtool.redact(e), f"<a class='btn nav' href='{_e(again)}'>Try again</a> ")
+            # R15-5: another lookup held the one slot past the wait: why, and the same address again. 1.3.0 (P3-2): by
+            # itself too, as the Working… page does (a plain reload, so without the script; Stop auto-refresh ends it)
+            return fail(429, arrtool.redact(e), f"<a class='btn nav' href='{_e(again)}'>Try again</a> ",
+                        again_in=0 if q.get("norefresh") == "1" else TITLE_BUSY_AGAIN)
         except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
             if why and not isinstance(e, BlockingIOError):         # the page without Why not, and why it failed
                 try:
