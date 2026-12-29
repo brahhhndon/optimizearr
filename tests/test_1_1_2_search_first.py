@@ -59,6 +59,8 @@ class Units(unittest.TestCase):
         self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
         h = S.search_first_html(cfg({"sonarr": 1}))
         self.assertIn("<section id=searched-first><h2>Searched first</h2>", h)
+        self.assertIn("the others wait until it has nothing left there", h)              # 1.3.0 (F6-5), said in both places
+        self.assertIn("The other libraries wait in a kind until this one has nothing left", S.SWEEP_FIRST_WORDS)
         self.assertIn("<p>Now: sonarr, then every other library.</p>", h)
         seen = S.search_first_seen(cfg({"sonarr": 1}))
         self.assertRegex(seen, S.SEARCH_FIRST_SEEN_RX)
