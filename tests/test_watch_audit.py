@@ -186,6 +186,38 @@ class Suggestions(Base):
             self.assertEqual(mem.writes, [])
         self.assertIn("grouping=1", self.urls[0])
 
+    def test_a_4k_title_with_only_its_sound_converted_is_left_out(self):
+        """1.3.0 (F12-5)"""
+        rows = [dict(movie("Dune", 2021, d, "transcode"), row_id=100 + d) for d in (1, 2)]
+        self.pages[0]["response"]["data"]["data"] = rows
+        said, asked = {}, []
+
+        def fake(url, timeout=None):
+            if "cmd=get_stream_data" not in url:
+                return Resp(self.pages[0])
+            i = int(re.search(r"row_id=(\d+)", url).group(1))
+            asked.append(i)
+            if said.get(i) == "down":
+                raise OSError("no route " + KEY)
+            return Resp({"response": {"result": "success", "data": {"stream_video_decision": said.get(i, "")}}})
+        self.fake_open = fake
+
+        def dune():
+            asked.clear()
+            _rc, out, rep = self.audit()
+            self.assertNotIn(KEY, out)
+            self.assertFalse([r for r in rep["rows"] if "tr" in r])
+            return [r["picture"] for r in rep["rows"] if r["title"] == "Dune"]
+        self.assertEqual(dune(), [None])                                # Tautulli doesn't say: still listed
+        said.update({101: "copy", 102: "down"})
+        self.assertEqual(dune(), [None])
+        said[102] = "direct play"
+        self.assertEqual((dune(), asked), ([], [102]))                  # 101's answer was kept
+        self.assertEqual((dune(), asked), ([], []))
+        os.remove(os.path.join(self.model.state_dir, T.PICTURE_CACHE))
+        said[102] = "transcode"
+        self.assertEqual(dune(), [True])
+
     def test_a_title_that_any_keep_entry_names_is_not_suggested(self):
         """1.2.10: Standard first in a hand-edited file, Keep second"""
         self.assertIn(("sonarr", "Big Show"), self.by_kind(self.audit()[2])["efficient"])

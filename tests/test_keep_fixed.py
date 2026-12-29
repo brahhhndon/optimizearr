@@ -526,6 +526,22 @@ class Files(KFBase):
         self.assertEqual(r12["state"], "left")
         self.assertEqual([c for c in self.file_calls if c[2] and c[0] == "fake_4k_labels"], [])
 
+    def test_files_of_a_run_that_was_cut_off_are_known_from_its_journal(self):
+        """1.3.0 (171b): the restart came before the switch's own record; then the owner pressed Undo this run…"""
+        self.cfg["keep_fixed"] = {"fake_4k_labels": True, "audio_language": True}
+        for name, kind, fid, phase in (("res-label-20261201-100000.jsonl", T.RESLABEL_KIND, 11, "ok"),
+                                       ("replace-label-20261201-100000.jsonl", T.REPLABEL_KIND, 21, "error")):
+            j = T.Journal(os.path.join(self.tmp, "journals", name))
+            j.write("rad", "PUT", "/x", {}, {}, phase=phase, file=fid, kind=kind)
+        rep = self.run_kf()
+        self.assertEqual([c[0] for c in self.file_calls if c[2]], ["audio_language"])     # a refused write set nothing
+        r11 = [r for r in rep["switches"]["fake_4k_labels"]["rows"] if r["id"] == 11][0]
+        self.assertEqual((r11["state"], r11["why"]), ("left", "put back by someone else since it was set: left alone"))
+        st = T.kf_load(self.model)["switches"]["fake_4k_labels"]
+        self.assertEqual((sorted(st["items"]), st["reverts"].get("rad") or 0), (["rad:11"], 0))   # not a stand-down's count
+        rep = self.again()
+        self.assertEqual([c for c in self.file_calls if c[2] and c[0] == "fake_4k_labels"], [])
+
     def test_card_and_confirm_say_the_count(self):
         self.files["fake_4k_labels"] = [
             {"library": "rad", "file": 100 + i, "title": f"T{i}", "name": f"{i}.mkv", "from": "WEBDL-2160p",

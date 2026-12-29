@@ -520,6 +520,9 @@ class Service(PushRetry):
         self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
                             if isinstance(k, str) and isinstance(v, str) and k in hides} \
             if isinstance(st.get("ignored_for"), dict) else {}
+        # 1.3.0 (C14-3): {library: {"at", "ids"}}: the rows hidden by a number before that library was rebuilt (_rebuilt_hides)
+        rh = st.get("rebuilt_hides")
+        self.rebuilt_hides = {n: v for n, v in rh.items() if isinstance(v, dict)} if isinstance(rh, dict) else {}
         self._hide_tokens = None         # no To fix list built yet (_hide_ready)
         # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
         fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
@@ -2450,6 +2453,7 @@ class Service(PushRetry):
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "hides_over": self.hides_over, "housekept": getattr(self, "housekept", None) or {},
                     "first_start": getattr(self, "first_start", None),
+                    "rebuilt_hides": getattr(self, "rebuilt_hides", None) or {},
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "results_rev": RESULTS_REV,
@@ -14476,6 +14480,10 @@ class Service(PushRetry):
                 if len(ids) > arrtool.SAFE_RENAME_MAX or not all(re.match(r"^\d{1,9}\Z", x) for x in ids):
                     raise ValueError("files: the file ids the rename preview listed")
                 args.append(f"--files={f['files']}")
+            if f.get("key"):
+                if not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                    raise ValueError("key: the fingerprint of the new names the confirm page showed")
+                args.append(f"--key={f['key']}")
         if do in ("snooze-series", "unsnooze-series"):
             # the whole series: one "library:id:*" key in the sweep's own state, never an arr call
             if app != "sonarr" or f.get("season"):
@@ -14747,17 +14755,17 @@ class Service(PushRetry):
         return done, refused
 
     def bulk_rename(self, picks):
-        """[(library, item, season, file ids)] from the confirm page: each one is the single Rename (act re-checks
+        """[(library, item, season, file ids, names' fingerprint)] from the confirm page: each one is the single Rename (act re-checks
         it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. -> the message"""
         ok, bad = 0, []
-        for n, item, season, files in picks[:BULK_RENAME_MAX]:
+        for n, item, season, files, *key in picks[:BULK_RENAME_MAX]:
             title = self._rename_title(n, item, season)
             if not files:
                 bad.append(f"{title}: no files")
                 continue
             try:
                 res = self.act({"do": "rename", "instance": n, "item": item, "season": season, "title": title,
-                                "files": files})
+                                "files": files, "key": "".join(key)})
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 bad.append(f"{title}: {arrtool.redact(e)}"[:200])
                 continue
@@ -14898,6 +14906,8 @@ class Service(PushRetry):
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
             raise ValueError("files: confirm the rename on its preview page first")
+        if do == "rename" and not f.get("key"):
+            raise ValueError("look at the new names on the confirm page first: nothing was renamed")
         if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
@@ -17518,11 +17528,74 @@ class Service(PushRetry):
             it["gkey"] = fix_group_key(it)
         return items
 
+    def _rebuilt_fix_items(self, add):
+        """1.3.0 (C14-3): one row for a library whose numbers belong to other titles now (the audit's library-ids.json), with a
+        Skip for each title skipped under its old number. Nothing is cleared by itself"""
+        libs, all_ = self.libs(), (self.report("library-ids") or {}).get("instances")
+        if not isinstance(all_, dict) or not all_:
+            return
+        meta = read_json_or_none(os.path.join(self.state_dir, "sweep-meta.json")) or {}
+        for n, v in sorted(all_.items()):
+            reb = v.get("rebuilt") if isinstance(v, dict) and n in libs else None
+            if not isinstance(reb, dict) or not reb.get("at"):
+                continue
+            self._rebuilt_hides_note(n, str(reb["at"]))
+            acts, files = [], []
+            for key, x in sorted((reb.get("skips") or {}).items()):
+                m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+                if not isinstance(x, dict) or not m.get("manual") or _int(m.get("next")) <= time.time() or \
+                        m.get("ext") == (v.get("ids") or {}).get(key.rsplit(":", 2)[1]):
+                    continue
+                _n, num, sn = key.rsplit(":", 2)
+                new, own = f"{n}:{_int(x.get('id'))}:{sn}", {}
+                own = meta.get(new) if isinstance(meta.get(new), dict) else {}
+                done = own.get("manual") and own.get("ext") == x.get("ext")
+                name = f"{x.get('title') or 'A title that is not in the library now'}{f' season {sn}' if sn not in ('', '*') else ''}"
+                files.append({"text": name, "note": f"skipped as number {num}, which is {x.get('now') or 'no title'} now",
+                              "href": title_href(n, x["id"]) if x.get("id") else None})
+                t = snooze_target(n, v.get("app"), *((num, sn, x.get("now")) if done or not x.get("id") else (x["id"], sn, x.get("title"))),
+                                  libs)
+                if t and len(acts) < 10:
+                    whole, days = bool(t.pop("series", None)), str(m["manual"])
+                    t.pop("snoozed", None)
+                    acts.append(dict(t, do="unsnooze" + "-series" * whole, label=f"Stop skipping number {num}") if done or not x.get("id")
+                                else dict(t, do="snooze" + "-series" * whole, days=days, label=f"Skip {str(x['title'])[:60]} again"))
+            day = parse_iso(str(reb["at"]))
+            it = add("setup", n, f"rebuilt:{reb['at']}", f"{n} looks rebuilt: {_int(reb.get('moved')):,} of {_int(reb.get('of')):,} numbers "
+                "belong to another title now", f"Noticed {f'{day:%b} {day.day}' if day else ''}. Since then the Undo of older label "
+                "runs is held, and the rows you hid by their number show again." + (
+                    f" {plural(len(files), 'skip')} in the upgrade search: the title you meant rests, and so does the one that has its "
+                    "number now." if files else ""),
+                ("Skip each title below again, then stop skipping its old number. " if files else "") + "Then hide this row. Nothing is "
+                "cleared by itself.", files=files or None, acts=acts or None)
+            it["files_noun"] = "title"
+
+    def _rebuilt_hides_note(self, n, at):
+        """the rows of library n hidden by a number when the rebuild was first seen, once for each rebuild"""
+        rh = self.__dict__.setdefault("rebuilt_hides", {})
+        if (rh.get(n) or {}).get("at") == at:
+            return
+        with self.lock:
+            rh[n] = {"at": at, "ids": [i for i in self.ignored if not i.startswith("setup:") and
+                                       re.search(rf":{re.escape(n)}:(?:.*:)?\d{{1,9}}(?::|\Z)", i)]}
+        try:
+            self.save()
+        except OSError:
+            pass                         # in memory; the next save writes it
+
+    def _hidden_again(self, ids):
+        """these rows were hidden just now, so for the titles their numbers have now; call with the lock held"""
+        for v in self.__dict__.setdefault("rebuilt_hides", {}).values():
+            v["ids"] = [i for i in _strs(v.get("ids")) if i not in ids]
+
     def _fix_row_state(self, it, now, seen):
         """a To fix row's hidden state ("forever" or until a date) and whether it is new since the last scan (seen:
         the ids of that scan; a row seen under an earlier id, or a group row whose titles were seen, is not new)"""
         until = self.ignored.get(it["id"])
         it["ignored"] = bool(until) and (until == "forever" or (parse_iso(until) or now) > now)
+        if it["ignored"] and it["id"] in _strs((self.__dict__.get("rebuilt_hides") or {}).get(it.get("library"), {}).get("ids")):
+            it["ignored"] = False        # hidden for the title that had this number before the rebuild
+            it["why"] = _strs(it.get("why")) + [f"You hid this row before {it['library']} was rebuilt. Hide it again if it is still right."]
         if it["ignored"] and until != "forever" and parse_iso(until):
             it["ignored_until"] = f"{parse_iso(until):%b} {parse_iso(until).day}"
         if it["ignored"] and until == "forever":
@@ -18531,6 +18604,7 @@ class Service(PushRetry):
         self._subscore_fix_items(add, sa, bz_url)
         self._hygiene_fix_items(add)
         self._settings_fix_items(add)
+        self._rebuilt_fix_items(add)
         for name, b in sorted((sa.get("bazarr") or {}).items() if isinstance(sa.get("bazarr"), dict) else []):
             if not isinstance(b, dict):
                 continue
@@ -18956,7 +19030,9 @@ class Service(PushRetry):
             else:
                 what, fix = (f"4K only, transcoded {plural(r.get('transcodes'), 'time')}" +
                              (f"; add it to {r['suggest_in']}" if r.get("suggest_in") else ""),
-                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file.")
+                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file." if r.get("picture") else
+                             "Look in Tautulli first: was the picture converted, or only the sound? A 1080p copy helps with the "
+                             "picture only.")
             ov = {"instance": r.get("instance"), "item": r.get("id"), "title": r.get("title"), "year": r.get("year")} \
                 if r["kind"] in ("efficient", "keep") and r.get("instance") and r.get("id") is not None else None
             want = "Keep" if r["kind"] == "keep" else "Efficient" if r["kind"] == "efficient" else None
@@ -19316,11 +19392,15 @@ class Service(PushRetry):
             acts = []
             if r.get("kind") not in arrtool.INTEGRITY_FAIL_KINDS:
                 # a timeout or an ffprobe that couldn't open it: nothing certain about the file, so no Delete button
+                shut = _int(r.get("nights")) >= 2      # 1.3.0: ffprobe called it no video twice, and the app could read it
                 add("decode", n or None, f"chk:{_int(r.get('file'))}:"
                     f"{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}", _title(r),
+                    f"won't open, two nights in a row: {r.get('error') or ''}" if shut else
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
+                    "Look at it yourself: play it. ffprobe can't read it as a video, though the file itself can be read. That is no "
+                    "proof that it is broken, so there is no Replace button here." if shut else
                     "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "
-                    "The next run tries again.", path=short_path(str(r.get("path") or "")),
+                    "A later run tries again.", path=short_path(str(r.get("path") or "")),
                     acts=[{"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200], "do": "refresh",
                            "label": "Rescan files"}] if self._act_ok(n) and _int(r.get("item")) > 0 and r.get("app") != "lidarr"
                     else None)["parts"] = [file_part(os.path.basename(str(r.get("path") or "")), r.get("season"))]
@@ -19583,6 +19663,7 @@ class Service(PushRetry):
                 self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
+                self._hidden_again({i, *(members.get(i) or ())})
         self.save()
         return len(ids)
 
@@ -19737,6 +19818,7 @@ class Service(PushRetry):
                 self._tie_hide(item_id)
                 for m in members:
                     self.ignored[m] = until
+                self._hidden_again({item_id, *members})
         self.save()
 
     def _job_view(self, n):
