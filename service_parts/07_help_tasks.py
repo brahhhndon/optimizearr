@@ -4399,6 +4399,12 @@ def retest_lines_html(sw):
                    "</p>" for x in (lines if isinstance(lines, list) else [])[:20])
 
 
+def mover_job_hidden(static, on, ran, block):
+    """1.3.0 (U2-6): the job that pauses torrents for Unraid's mover isn't listed on a static connection (no Unraid)
+    while nobody set it up: off, never run, and nothing saved in Mover pause (Settings → Rules → Torrent jobs)"""
+    return bool(static) and not on and not ran and not any(v for k, v in (block or {}).items() if not str(k).startswith("_"))
+
+
 def render_safety(guards, sw):
     """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 not running (cache, mover, parity): a static connection can't
     run them") with the
@@ -4449,7 +4455,13 @@ def render_safety(guards, sw):
     rows = "".join(f"<tr{' class=gok' if g.get('state') in ('ok', 'n/a') and not fix(g) else ''}><td>{_e(g['guard'])}</td>"
                    f"<td>{pill(g)}</td>"
                    f"<td class=mut>{_e(when(g))}</td>"
-                   f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards)
+                   f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards
+                   if not (static and str(g.get("detail") or "").startswith("static connection")))
+    if static:
+        # 1.3.0 (U2-6): one line for the checks only Unraid has, not a row each
+        rows += ("<tr class=gok><td>" + _e(", ".join(str(g["guard"]) for g in guards if str(
+            g.get("detail") or "").startswith("static connection"))) + f"</td><td>{guard_pill('n/a')}</td>"
+            "<td class=mut>never here</td><td>needs Unraid: can't run here</td><td></td></tr>")
     if sweep_report_only_now(sw):
         rows += ("<tr><td colspan=5 class=warn>upgrade search paused: Report only is on (Settings → General)</td></tr>")
     elif sw.get("waiting_on"):

@@ -269,5 +269,22 @@ class IndexerPriority(unittest.TestCase):
         self.assertNotIn("after the others", words)
 
 
+class NoUnraid(unittest.TestCase):
+    """1.3.0 (U2-6): Unraid's rows on a server that isn't Unraid"""
+    WHY = "static connection: it needs the local or ssh-discovery connection"
+
+    def test_one_line_for_the_three_checks(self):
+        g = [{"guard": x, "state": "n/a", "detail": self.WHY} for x in ("cache", "mover", "parity")]
+        h = S.render_safety(g + [{"guard": "queue", "state": "wait", "detail": "30 downloads"}], {})
+        self.assertEqual(h.count("needs Unraid: can't run here"), 1)
+        self.assertIn("<td>cache, mover, parity</td>", h)
+
+    def test_the_mover_job_is_listed_once_it_is_used(self):
+        for want, args in ((True, (True, False, None, {})), (True, (True, False, None, {"_note": "x", "cache_map": {}})),
+                           (False, (False, False, None, {})), (False, (True, True, None, {})),
+                           (False, (True, False, "2026-12-20T01:00:00", {})), (False, (True, False, None, {"cache_map": {"/a": "/b"}}))):
+            self.assertEqual(S.mover_job_hidden(*args), want, args)
+
+
 if __name__ == "__main__":
     unittest.main()
