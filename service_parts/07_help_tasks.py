@@ -5085,6 +5085,33 @@ SETUP_NA_PILL = "not needed here"
 SETUP_NA_FOLD = "Not needed here"
 
 
+UNNAMED_VOLUME_RX = re.compile(r"/volumes/[0-9a-f]{64}/_data\Z")
+
+
+def config_volume_unnamed(d, mountinfo="/proc/self/mountinfo"):
+    """1.3.0 (S16-6): is the folder d on a volume Docker made by itself, with 64 hex digits for a name, because no folder
+    was mounted there? A new container gets a new, empty one. False when the mount table can't be read (not Linux)"""
+    d, best = os.path.abspath(d), ("", "")
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                a = ln.partition(" - ")[0].split()
+                if len(a) < 5:
+                    continue
+                root, mnt = (x.replace("\\040", " ") for x in a[3:5])
+                if (d == mnt or d.startswith(mnt.rstrip("/") + "/")) and len(mnt) >= len(best[0]):
+                    best = (mnt, root)                  # the mount d is really on: the longest, the last one made
+    except OSError:
+        return False
+    return bool(UNNAMED_VOLUME_RX.search(best[1]))
+
+
+CONFIG_UNNAMED = ("No folder of yours is mounted at /config. The settings, the history and the Undo backups are in a volume "
+                  "without a name, and the next update starts empty.")
+CONFIG_UNNAMED_DO = ("Before you update: copy /config out of the container (docker cp), then make the container again with a "
+                     "folder mounted at /config (-v /your/folder:/config).")
+
+
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
@@ -5179,6 +5206,8 @@ def render_setup(st):
     # early on the wizard is the page's lead; later a quiet line
     # J18: later, a line that names the Setup wizard tab above (no second button to the same place)
     offer = (WIZARD_OFFER_LEAD if done <= 2 and not all_done else SETUP_WIZARD_LINE)
+    if st.get("config_unnamed"):
+        warn = f"<section class=warn id=setup-volume><p><b>{CONFIG_UNNAMED}</b></p><p>{CONFIG_UNNAMED_DO}</p></section>" + warn
     vs_ = ((st.get("jobs") or {}).get("verify") or {}).get("summary")
     if update_waiting_words(vs_):
         # 1.1.6 (S3-4): setup stays done: only this version's own changes are left to apply

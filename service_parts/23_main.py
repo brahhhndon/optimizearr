@@ -59,6 +59,8 @@ def main(argv=None):
             print(f"STOP: {no}", file=sys.stderr, flush=True)
             return 2
         seed_config(a.config)          # then carry on: the page shows what fails until the config is edited
+    if config_volume_unnamed(os.path.dirname(os.path.abspath(a.config))):
+        print(f"WARNING: {CONFIG_UNNAMED} {CONFIG_UNNAMED_DO}", file=sys.stderr, flush=True)
     # the lock first: building a Service changes state (it removes a sweep.stop left over), and a second
     # container must not do that to the first one's running sweep before it finds out it can't run
     one, sd = None, config_state_dir(a.config)

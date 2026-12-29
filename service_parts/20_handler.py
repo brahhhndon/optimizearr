@@ -1302,7 +1302,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
         if path == "/setup":
-            return self._send(200, render_setup(self.service.status()), "text/html; charset=utf-8")
+            return self._send(200, render_setup(dict(
+                self.service.status(), config_unnamed=config_volume_unnamed(os.path.dirname(os.path.abspath(self.service.config_path))))), "text/html; charset=utf-8")
         if path == RECOMMEND_PATH:
             svc = self.service
             led, _ = decisions_read(svc.state_dir)

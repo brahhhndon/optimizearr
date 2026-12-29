@@ -495,6 +495,24 @@ class ConfigFolder(unittest.TestCase):
         seed.assert_not_called()
         self.assertTrue(out.getvalue().startswith("STOP: "), out.getvalue())
 
+    def test_a_volume_without_a_name_is_said(self):
+        mi, hexa = os.path.join(self.folder(), "mountinfo"), "0123456789abcdef" * 4
+
+        def on(root, *more, d="/config"):
+            with open(mi, "w") as fh:
+                fh.write("\n".join(["21 1 0:30 / / rw - overlay overlay rw", f"30 21 8:1 {root} /config rw - ext4 /dev/sda1 rw", "odd", *more]))
+            return S.config_volume_unnamed(d, mi)
+        self.assertTrue(on(f"/var/lib/docker/volumes/{hexa}/_data"))
+        self.assertTrue(on(f"/volumes/{hexa}/_data"))                          # Docker's folder on a disk of its own
+        self.assertFalse(on("/var/lib/docker/volumes/optimizearr/_data"))      # a volume with a name
+        self.assertFalse(on("/mnt/user/appdata/optimizearr"))
+        self.assertFalse(on(f"/volumes/{hexa}/_data", d="/data"))
+        self.assertFalse(on(f"/volumes/{hexa}/_data", "31 30 8:1 /srv/arr /config/arr rw - ext4 /dev/sda1 rw", d="/config/arr"))
+        self.assertFalse(S.config_volume_unnamed("/config", mi + "-none"))
+        st = {"checklist": [], "setup_na": {}, "jobs": {}}
+        self.assertIn(S.CONFIG_UNNAMED, S.render_setup(dict(st, config_unnamed=True)))
+        self.assertNotIn("setup-volume", S.render_setup(st))
+
 
 if __name__ == "__main__":
     unittest.main()
