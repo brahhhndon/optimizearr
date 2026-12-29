@@ -176,6 +176,7 @@ class StorageHeadline(unittest.TestCase):
         self.assertIn("40 GB of it is x264: 30 GB in libraries the upgrade search covers, and 10 GB in libraries "
                       "it doesn't search", w)
         self.assertIn("What upgrades saved so far is on Upgrades", w)                    # 1.2.0: the number itself is there
+        self.assertIn("Free up space →</a><br>What upgrades saved", S.storage_hogs_summary(self.F, self.libs("tiered", "protect")))
         for libs in (self.libs("tiered", "tiered"), self.libs("protect", "protect"), None, {}):
             self.assertNotIn("shrink", words(S.storage_hogs_summary(self.F, libs)))
         self.assertIn("x264, in libraries the upgrade search covers", words(

@@ -3230,8 +3230,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, render_confirm(
                     "Confirm",
                     act_text, ACT_POST,
-                    {k: f[k] for k in ACT_FIELDS + ("back",)
-                                                                        if f.get(k) and k != "understood"},
+                    {k: v for k in ACT_FIELDS + ("back",) if k != "understood" and (
+                        v := queue_remove_blocklist(f, preview) if do == "queue-remove" and k == "blocklist" else f.get(k))},
                     None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or

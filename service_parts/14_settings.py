@@ -1192,6 +1192,12 @@ def render_detect_deletions(rep):
             if isinstance(x, dict):
                 rows.append(f"<tr><td>{_e(n)}</td><td>{title_link(str(x.get('title') or ''), n, x.get('id'))}</td>"
                             f"<td>{_e(x.get('why'))}</td><td>{'<span class=bad>' + error_fix_html(x['error'], lib=n) + '</span>' if x.get('error') else 'refresh sent' if rep.get('mode') == 'refresh' else 'would refresh'}</td></tr>")
+        for x in r.get("left") if isinstance(r.get("left"), list) else []:
+            if isinstance(x, dict):
+                rows.append(f"<tr><td>{_e(n)}</td><td>{title_link(str(x.get('title') or ''), n, x.get('id'))}</td>"
+                            f"<td>{_e(x.get('why'))}</td><td class=mut>nothing: Read only library</td></tr>")
+        if _int(r.get("left_more")):
+            rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=mut>and {_int(r['left_more'])} more, nothing sent: Read only library</td></tr>")
         if _int(r.get("pending")):
             rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=mut>{_int(r['pending'])} more wait for the next "
                         "run <span title='Config file: detect_deletions.max_per_run'>(each run takes a set number, "
@@ -1203,7 +1209,7 @@ def render_detect_deletions(rep):
     return (f"<section id=detect-deletions><h2>Deleted file check <span class=mut>{when_text(rep.get('at'))}"
             "</span></h2><p class=mut>Titles whose file count dropped since the job's last run (or that Radarr/Sonarr's "
             "history lists as MissingFromDisk) get Radarr/Sonarr's own Refresh, so it notices and applies its own "
-            "\"unmonitor deleted\" setting. It never deletes anything.</p>" + body + "</section>")
+            "\"unmonitor deleted\" setting. Titles in a Read only library are only listed. It never deletes anything.</p>" + body + "</section>")
 
 
 def _date(ts):
@@ -4834,7 +4840,8 @@ QC_CATEGORY_HINT = {
             "strikes: only a good speed starts them again. Nearly done is left alone. A slow torrent is then blocklisted and "
             "searched again, unless you turn that off below",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
-    "fake": "Grabbed before the episode or film was out, or far too small. After strikes",
+    "fake": "Far too small, or an episode grabbed over two days before it airs with a second sign that it isn't real (such as "
+            "a file whose name doesn't fit). Early alone is only listed. After strikes",
     "malware": "An executable inside the download. At once",
     "not_upgrade": "Radarr/Sonarr refuses to import it: not better than the file you have. At once, except while the "
                    "formats in Radarr or Sonarr were changed by hand and no longer match the settings here",

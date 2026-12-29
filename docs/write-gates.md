@@ -1189,6 +1189,9 @@ These may act on any library in the config, protect mode included, unless noted.
   arrtool leaves the torrent and its files in the client even when a fresh check would let them go. A torrent whose
   files would go keeps the red confirm, and is still kept when the fresh check right before the send says so. When the
   dry run can't be had, the red confirm says it couldn't be checked.
+  1.2.11: that form says `blocklist=kept` only when the check said the release will be blocklisted. `keep=1` with
+  `blocklist=1` (an older or changed form, which doesn't say) is refused in `act_args`, nothing sent. arrtool reads the
+  client's Remove Failed again right before the send, and blocklists a kept torrent only when it is known to be off.
 - **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
   on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
   stay in the client, nothing is blocklisted and no search starts. The one write is
@@ -1840,7 +1843,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
   files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). The confirm sends only the titles it lists for deletion, and for a `per_season` library
-  only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Off until the owner sets
+  only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Of a
+  whole title it sends the size: another size at the press, or right before the delete, refuses it (1.2.11). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
   - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
@@ -1851,7 +1855,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
-    unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
+    unmonitored it (until the next sync, which gives it a new grace period; after that it can be deleted though it is monitored, 1.2.11. Press
+    Keep to hold it for good), and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
     An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
     read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
@@ -1948,10 +1953,12 @@ an undo (`…-undo-…` journal).
 | Undo this run… | Leaving Soon (newest run), Activity log | `/undo/run` `journal=` | `leaving-soon --undo <journal> --page`, then `… --apply --understood` |
 | Undo this run… | Activity log → Undo (each `res-label-*` journal; 1.0.5) | `/undo/run` `journal=` | `fix-resolution-label --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 | Undo this run… | Activity log → Undo (each `replace-label-*` journal; 1.0.6) | `/undo/run` `journal=` | `relabel-replace --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `quality-*` journal; 1.0.7) | `/undo/run` `journal=` | `repair-quality --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `replace-real-*` journal; 1.0.8) | `/undo/run` `journal=` | `relabel-real --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, while that
   job is running, cross-origin, and for a viewer.
-- `journal` is a file name, never a path: it must match one of the five run-journal patterns (an undo's own
+- `journal` is a file name, never a path: it must match a run-journal pattern of the table above (an undo's own
   journal never does) and be in the service's own journals folder, which the service lists itself.
 - The first press runs the undo's dry run (only reads) and shows every item it would put back (title, what, now →
   after) on a **danger confirm** (red banner) with the tick box *I read the list: undo these changes*. The service
@@ -2316,9 +2323,14 @@ it wrongly.
     `server_state.free_space_on_disk`; unreadable: nothing is stopped. Below `pause_below_gb` it stops torrents
     downloading now (`downloading`, `stalledDL`, `metaDL`, `queuedDL`; never forced, finished or seeding ones, never
     one saved under `usenet`), at most `max_per_run` (hard max 1000). Each hash is written to
-    `state/space-pause.json` before the send and journaled. Above `resume_above_gb` (which must be higher), or once
+    `state/space-pause.json` before the send and journaled. A stop with no clear answer (`sent` false: a timeout, a run cut
+    off) is sent again by the next run, once a run, while the torrent still downloads (1.2.11, the owner's yes of
+    2026-12-28); one a run saw standing still counts as stopped, so a start by hand after that is left alone.
+    Above `resume_above_gb` (which must be higher), or once
     its switch `qbit_writes.space_pause.enabled` is off while the job still runs, it starts the recorded hashes
-    qBittorrent still shows as stopped, and only those. A start that fails, or is held because its client's switch
+    qBittorrent still shows as stopped, and only those. After more than 7 days without a run (`last.at`) it starts none of
+    those it held (`gap` on each row, 1.2.11): a high alert, and only the button below, a start by hand or a new stop ends
+    that. With the switch off it starts them. A start that fails, or is held because its client's switch
     went off, is a high alert. SABnzbd and NZBGet are never touched. Turning the job itself off
     (`service.jobs.space-pause.enabled`) leaves the torrents it stopped stopped. Undo: To fix → Storage ideas → **Start the
     torrents paused for low space…** (`qbit-space-resume`, `act_space_resume`, a plain confirm page with its `--preview` list; only while
@@ -2380,7 +2392,11 @@ it wrongly.
     command of its own. `slow_loop_reason` sends `skipRedownload=true` once `grab_loop_max` slow removals of the same
     movie or episode were searched again with no import since, over at least 30 days (`slow_searched`: its own journals,
     and `state/queue-slow.json` for those since deleted). A removal with no clear answer counts too.
-  - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
+  - `client_error` (a torrent the client stopped with an error), `needs_you` and `early` are report only: no removal. An
+    episode grabbed over 48 hours before it airs is `early`, and `fake` only with a second sign (`early_fake_proof`,
+    `early_files_proof`; 1.2.11, the owner's yes of 2026-12-28). It never falls through to another rule. Not due, it isn't
+    counted by the safety stop.
+  - A finished torrent whose indexer's name the arr no longer has stays: its seed target is unknown (1.2.11).
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
     A download gone from a queue that was read loses them.
@@ -2626,7 +2642,8 @@ it wrongly.
     rows: each file, its date and age, what happens to it) with the tick box "I understand these files are deleted
     for good: this can't be undone", which the service (`act`) and arrtool (`--understood`) both require. Never
     scheduled, never in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`.
-  - The target is file ids (sha1 of the path, 16 hex) the page listed, never a path. arrtool walks the quarantine
+  - The target is file ids (sha1 of the path, 16 hex) the page offered, never a path: the oldest that may go. 1.2.11: also
+    past the 5,000 files the page lists (`quarantine_for_page`). It is only an offer. arrtool walks the quarantine
     folders again and accepts only ids of files in an expired dated folder now.
   - At most `quarantine.max_per_confirm` files a confirm (20, hard max 100), in the service and in arrtool.
   - Each file is checked at the confirm page and again right before its unlink (`quarantine_expire_refusal`): a
@@ -2675,7 +2692,8 @@ it wrongly.
     red). The search can't be taken back.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
-  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
+  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. Never to a
+  Read only library: its titles are listed only, also when `detect_deletions.instances` names it (1.2.11). A refused
   Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). A library
   that lists no titles after it had some counts as not read, and its counts stay, until the third such run in a row
   (1.2.10). It never deletes, unmonitors or searches.
@@ -3075,8 +3093,8 @@ rule at the top of this file.
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
     `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons
     `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
-    `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
-    `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
+    `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), `/changes/remove`
+    (Unstage, 1.1.2, above), and `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
     or config save, an import, a writer switch, a danger confirm, `/login` or `/logout`.
   - **The one app write: Search now** (`/act/search-now`, `SEARCH_NOW_POST`), approved by the owner on 2026-12-18
     (decision 8). It takes only Search now of one title, one season or one episode in one library: `do=search`,

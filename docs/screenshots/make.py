@@ -1270,7 +1270,7 @@ def write_sweep(sd, files):
     targets += extra
     with open(os.path.join(sd, "sweep-targets.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["instance", "app", "id", "title", "season", "gbh", "lane", "gain", "reason",
-                                           "skip"])
+                                           "skip", "cls"], restval="")
         w.writeheader()
         w.writerows(targets)
     state = {}
@@ -4859,7 +4859,7 @@ SOURCES = [("upgrades-tall.png", "/upgrades", 1600, "dark", 1100)]
 # (file, the shot it is cut from, (x, y, width, height) in that shot's pixels): the README hero, the Upgrades page
 # from the Replaced with worse card through Latest imports' Arrival row, without the sidebar, so the first screen
 # shows the point
-CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 1000, 1782, 1322))]
+CROPS = [("upgrades-hero.png", "upgrades-tall.png", (418, 1168, 1782, 1322))]
 
 
 def crop(svc, port, outdir, only=None):

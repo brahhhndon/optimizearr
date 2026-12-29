@@ -57,6 +57,7 @@ STORAGE_GONE_PAGE = 50
 STORAGE_GONE_COLS = (("library", "lib"), ("title", "title"), ("year", "year"), ("season", "season"), ("files_then", "then"),
                      ("files_now", "now"), ("bytes_then", "size_then"), ("bytes_now", "size_now"))
 STORAGE_GONE_LOCK = threading.Lock()          # both lists are read whole: one comparison at a time
+STORAGE_GONE_WAIT = 5                         # seconds a second one waits for it, then it is asked to come back
 STORAGE_GONE_LAST = {}                        # the last one, for its other pages and its download
 
 
@@ -69,7 +70,9 @@ def storage_gone_read(state_dir, name, held=None):
         key = (state_dir, name, st.st_mtime_ns, st.st_size)
     except OSError:
         return {"why": "There is no current file list. The storage check makes one."}
-    with STORAGE_GONE_LOCK:
+    if not STORAGE_GONE_LOCK.acquire(timeout=STORAGE_GONE_WAIT):
+        return {"why": "A comparison is running. Try again in a minute."}
+    try:
         if STORAGE_GONE_LAST.get("key") == key:
             return STORAGE_GONE_LAST["got"]
         then = arrtool.storage_copy_files(state_dir, name)
@@ -87,6 +90,8 @@ def storage_gone_read(state_dir, name, held=None):
             dict(arrtool.storage_gone(then, now_), at=then["at"], now_at=now_["at"])
         STORAGE_GONE_LAST.update(key=key, got=got)
         return got
+    finally:
+        STORAGE_GONE_LOCK.release()
 
 
 def storage_gone_get(handler, q, name):

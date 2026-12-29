@@ -63,7 +63,8 @@ QUEUE_IGNORE_KEYS = ("trackers", "categories", "tags")
 QUEUE_CATEGORIES = {
     # category: (blocklist, search for another release, needs strikes, what it means)
     "malware": (True, True, False, "executable or dangerous file in the download"),
-    "fake": (True, True, True, "grabbed before the episode or film was out, or far too small to be real"),
+    "fake": (True, True, True, "an episode grabbed over two days before it airs with a second sign that it isn't real, or a "
+                                 "download far too small to be real"),
     "not_upgrade": (True, False, False, "finished, but Radarr/Sonarr won't import it: not an upgrade over the file on disk"),
     "failed_import": (True, True, True, "finished, but nothing in it can be imported (sample, no video, archive)"),
     "stalled": (True, True, True, "torrent stalled: no peers, or stuck fetching metadata"),
@@ -80,13 +81,15 @@ QUEUE_CATEGORIES = {
     "needs_you": (False, False, False, "Radarr/Sonarr needs a decision (manual import); never removed automatically"),
     "will_resolve": (False, False, False, "Radarr/Sonarr is waiting on something that sorts itself out (a TBA episode title); "
                                           "never removed"),
-    "early": (False, False, False, "claims a WEB or Blu-ray source more than a week before the movie has one; "
-                                   "reported only, never removed (release dates can be wrong)"),
+    "early": (False, False, False, "an episode grabbed over two days before it airs with no other sign of a fake, or a movie that claims "
+                                   "a WEB or Blu-ray source more than a week before it has one; reported only, never "
+                                   "removed (many are real, and release dates can be wrong)"),
     "client_error": (False, False, False, "the torrent client stopped it with an error; reported only, never removed"),
     "unpacking": (False, False, False, "still unpacking (an archive Unpackerr or the download client has to "
                                        "extract); no strikes while it waits"),
 }
 EARLY_DAYS = 7
+QB_STALLED = ("stalledDL", "metaDL", "forcedMetaDL")
 SLOW_LOOP_DAYS = 30         # slow downloads of one title count toward grab_loop_max at least this long
 SLOW_LOOP_MOST = 3650       # and at most this long, whatever the config says
 _RX_HOME_SOURCE = re.compile(r"web[ .-]?(dl|rip)|\bweb\b|blu-?ray|bdrip|brrip|remux|\bbd(25|50|66|100)?\b", re.I)
@@ -560,6 +563,71 @@ def _usual_length(app, rs):
     return "an episode" if len(rs) == 1 else f"{len(rs)} episodes"
 
 
+def queue_small(model, app, rs):
+    """a download far too small for its length -> (MB, MB a minute, minutes, is that length known), else None"""
+    r = rs[0]
+    size = r.get("size") or 0
+    item = r.get("series") or r.get("movie") or {}
+    known = item.get("runtime")
+    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
+    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
+    per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
+    hevc = re.search(r"x265|hevc|h\.?265|av1", r.get("title") or "", re.I)
+    if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+        return size / 1048576, per_min, runtime, bool(known)
+    return None
+
+
+_RX_DISC_FILE = re.compile(r"(?:\A|[\\/])(?:BDMV|VIDEO_TS)[\\/]", re.I)
+
+
+def early_names_proof(rs, vids):
+    """why these videos can't be the episode (grabbed before it aired), or "": every one has a name that is unrelated
+    (name_fits). A scrambled name or a disc's numbered files say nothing: not sure is never a proof"""
+    r = rs[0]
+    series = r.get("series") if isinstance(r.get("series"), dict) else {}
+    if not vids or not series.get("title") or not r.get("title") or any(_RX_DISC_FILE.search(x) for x in vids):
+        return ""
+    if any(name_fits(x, r["title"], series, queue_episodes(rs)) != "unrelated" for x in vids):
+        return ""
+    name = kept_words(re.split(r"[\\/]", vids[0])[-1], 120)
+    return f"its video is called {name}, which fits neither the episode nor the release"
+
+
+def early_fake_proof(model, app, rs):
+    """1.2.11 (128): what besides its date says that an episode grabbed over 48 hours before it airs is a fake, by its queue
+    record, or "": far too small for a length that is known; finished, and nothing in it can be imported; no name fits"""
+    r = rs[0]
+    small = queue_small(model, app, rs)
+    if small and small[3]:
+        return f"{small[0]:.0f} MB for {len(rs)} x {small[2]} min"
+    if (r.get("trackedDownloadState") or "").lower() in ("importblocked", "importpending", "importfailed", "failedpending", "failed") \
+            and _all_junk(r) and not unpack_wait(r) and not _RX_WILL_RESOLVE.search(queue_messages(r)) \
+            and not _RX_NEEDS_YOU.search(queue_messages(r)):        # "Unable to determine if file is a sample": not sure
+        return "nothing in it can be imported"
+    # Sonarr names the files it has something to say about, not all of them: a sample or a packed one says nothing
+    names = [str(sm.get("title") or "").strip() for sm in r.get("statusMessages") or []]
+    if any(_RX_ARCHIVE_NAME.search(x) for x in names):
+        return ""
+    return early_names_proof(rs, [x for x in names if _RX_VIDEO_NAME.search(x) and not re.search(r"\bsample\b", x, re.I)])
+
+
+def early_files_proof(rs, files, rules):
+    """the same by the torrent client's file list and the content rules, or "": no video at all, or only unrelated ones.
+    An empty list says nothing, nor does one with an archive, a file the rules don't know (.rmvb, no extension), or a
+    video only among the files the client is set to skip"""
+    video, known = {x.lower() for x in rules["video"]}, {x.lower() for k in ("subtitle", "extra") for x in rules[k]}
+    names = [(re.sub(r"\.(?:!qB|part)\Z", "", str(f.get("name") or ""), flags=re.I), f.get("priority") != 0)
+             for f in files or [] if isinstance(f, dict)]
+    ext = {x: os.path.splitext(x)[1][1:].lower() for x, _ in names}
+    if not any(on for _, on in names) or any(_RX_ARCHIVE_NAME.search(x) or e not in video | known for x, e in ext.items()):
+        return ""
+    vids = [x for x, _ in names if ext[x] in video]
+    if not vids:
+        return "no video file in the torrent"
+    return early_names_proof(rs, vids) if any(on and ext[x] in video for x, on in names) else ""
+
+
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
     """one download (its queue records) -> (category, detail) or (None, ""). unpack=False: a download that waited to
     be unpacked for longer than queue_clean.unpack_wait_hours is classified like any other"""
@@ -585,18 +653,17 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
         added = _utc(r.get("added"))
         airs = [a for a in (_utc((x.get("episode") or {}).get("airDateUtc")) for x in rs) if a]
         if airs and added and added < min(airs) - datetime.timedelta(hours=48):
-            return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
-    size = r.get("size") or 0
-    item = r.get("series") or r.get("movie") or {}
-    known = item.get("runtime")
-    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
-    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
-    per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
-    hevc = re.search(r"x265|hevc|h\.?265|av1", title, re.I)
-    if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+            # 1.2.11 (128): many real releases are early, so the date alone is no proof. Answered here in both cases: the
+            # rules below could make it "not an upgrade", which goes at once
+            said = f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
+            proof = early_fake_proof(model, app, rs)
+            return ("fake", f"{said}; {proof}") if proof else ("early", said)
+    small = queue_small(model, app, rs)
+    if small:
+        mb, per_min, runtime, known = small
         if not known:                    # it may be a short: reported only (queue_rows holds it)
-            return "fake", f"{size / 1048576:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
-        return "fake", f"{size / 1048576:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
+            return "fake", f"{mb:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
+        return "fake", f"{mb:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
     if state in ("importblocked", "importpending", "importfailed", "failedpending", "failed") or \
             (status == "completed" and (r.get("trackedDownloadStatus") or "").lower() in ("warning", "error")):
         if unpack and not _RX_NOT_UPGRADE.search(msgs):
@@ -869,15 +936,18 @@ SEED_FIELDS = ("seedCriteria.seedRatio", "seedCriteria.seedTime", "seedCriteria.
 _RX_ONE_EPISODE = re.compile(r"\bS\d{1,4}[ ._-]?E\d|\b\d{1,2}x\d{2,3}\b|\b(19|20)\d\d[ ._-]\d\d[ ._-]\d\d\b", re.I)
 
 
-def _seed_targets(cli):
+def _seed_targets(cli, names=None):
     """{indexer name: (seed ratio, seed minutes)} from the arr's own indexer settings, or None when they can't be
     read (then no finished torrent leaves the client on this run: its seed target is unknown, not absent). An indexer
-    with Sonarr's own seed goal for season packs: (ratio, minutes, pack ratio, pack minutes) (seed_target_for)"""
+    with Sonarr's own seed goal for season packs: (ratio, minutes, pack ratio, pack minutes) (seed_target_for).
+    names: a set that gets every indexer's name, also of one without a goal"""
     out = {}
     try:
-        ixs = cli.get("/indexer") or []
+        ixs = get_list(cli, "/indexer")
     except Exception:
         return None
+    if names is not None:
+        names.update(ix.get("name") for ix in ixs)
     for ix in ixs:
         f = {x.get("name"): x.get("value") for x in ix.get("fields") or []
              if x.get("name") in SEED_FIELDS}
@@ -898,13 +968,14 @@ def seed_target_for(target, title):
 
 def seed_targets_once(cli):
     """a callable for torrent_keep_reason: reads the arr's seed targets on its first call and returns the same
-    answer (None included) on every later one"""
-    box = []
+    answer (None included) on every later one. Its .names: every indexer's name, by the same read"""
+    box, names = [], set()
 
     def get():
         if not box:
-            box.append(_seed_targets(cli))
+            box.append(_seed_targets(cli, names))
         return box[0]
+    get.names = names
     return get
 
 
@@ -1215,13 +1286,14 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         # content blocker: what qBittorrent says is inside, before the arr ever sees it
         if t is not None and cfg.get("content_blocker", True) and cat != "malware" and t.get("has_metadata", True):
             h = t["hash"]
-            if h not in content and _snap_client(snap, t) is not None:
+            files, look = [], cat == "early" and app == "sonarr"      # the verdict is kept, the names aren't: read each run
+            if (h not in content or look) and _snap_client(snap, t) is not None:
                 try:
                     files = _snap_client(snap, t).get("torrents/files", hash=h) or []
                     v = classify_files(files, rules, app)
                     if app == "lidarr" and v[0] != "malware":
                         v = (None, "", [])      # the junk rules look for video: every album would be "junk"
-                    if files:
+                    if files and h not in content:
                         content[h] = [v[0], v[1]]
                 except QbitError:
                     pass
@@ -1230,6 +1302,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 cat, detail = "malware", v[1]
             elif v and v[0] == "junk":
                 extra["junk_files"] = v[1]
+            proof = early_files_proof(rs, files, rules) if look and cat == "early" else ""
+            if proof:
+                cat, detail = "fake", f"{detail}; {proof}"
         # structured import verdicts
         state = (r.get("trackedDownloadState") or "").lower()
         if state in ("importblocked", "importfailed", "importpending", "failedpending") and app != "lidarr" and \
@@ -1597,6 +1672,11 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         targets = seed_targets()
         if targets is None:
             return "Radarr/Sonarr's indexer settings not readable, so the seed target is unknown"
+        names = getattr(seed_targets, "names", None)
+        if indexer and names is not None and indexer not in names:
+            # 1.2.11 (H3-2): the queue keeps the name the indexer had at the grab. Not the same as one without a goal
+            return "Radarr/Sonarr has no indexer called that now (renamed, deleted, or pushed by another tool), so the seed " \
+                   "target is unknown"
         sr, st = seed_target_for(targets.get(indexer), t.get("name"))
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"

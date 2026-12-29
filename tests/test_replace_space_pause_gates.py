@@ -80,12 +80,49 @@ class SpaceResumeToFix(SC.Page):
             its = [i for i in self.svc.fix_items() if i["area"] == "torrents" and "space-pause" in i["id"]]
             self.assertEqual(len(its), 1)
             return its[0]
+        job = lambda on: self.svc.svc["jobs"].update({"space-pause": {"enabled": on, "every_hours": 0.25}})      # noqa: E731
+        job(True)
         self.assertFalse(item().get("acts"))                            # qbit_writes off: no button
-        self.svc.cfg["qbit_writes"] = {"enabled": True}
+        self.svc.cfg["qbit_writes"] = {"enabled": True, "space_pause": {"enabled": True}}
         it = item()
         self.assertEqual([(a["do"], a["target"]) for a in it["acts"]], [("qbit-space-resume", "space")])
         text = json.dumps(it, ensure_ascii=False)
         self.assertIn("Start the torrents paused for low space…", text)
+        self.assertIn("starts them again once it is back above", text)
+
+        # 1.2.11 (J3-2): held since before a week without a run: only the button starts those
+        def held(*gaps, on=True, writes=True):
+            self.svc.cfg["qbit_writes"] = {"enabled": writes, "space_pause": {"enabled": on}}
+            with open(os.path.join(self.svc.state_dir, T.SPACE_PAUSE_STATE), "w") as fh:
+                json.dump({"paused": {h: dict({"at": "2026-12-10T12:00:00", "name": "A"}, **({"gap": True} if g else {}))
+                                      for h, g in zip((H1, H2, H3), gaps)}}, fh)
+            return json.dumps(item(), ensure_ascii=False)
+        off = "Pausing for low space is switched off: its next run starts them, whatever the free space."
+        stays, no_job = "(turning its job off on Schedule leaves them stopped)", "The job that starts them again is off on Schedule."
+        again, none = "starts them again once it is back above", "doesn't start these again: it didn't run for over 7 days"
+        for text, yes, no in ((held(True, True), (none, "Start the torrents paused for low space…"), (again, stays)),
+                              (held(True, False), (again, stays, "It doesn't start 1 of them", "since it stopped that one"), (none,)),
+                              (held(False, False), (again,), (none, "doesn't start")),
+                              (held(True, True, on=False), (off, stays), ("doesn't start", again)),
+                              (held(False, on=False, writes=False), ("Start them in the torrent client",), (off, again, stays)),
+                              (held(False), (again, stays), (off, no_job)),
+                              (held(False, writes=False), ("Start them in the torrent client",), (again, stays)),
+                              (held(True, False, writes=False), ("Start them in the torrent client",), (again, "doesn't start")),
+                              (held(True, writes=False), (none, "Start them in the torrent client"), (again,))):
+            self.assertRegex(text, '"fix": "(Free|Start) ')               # what to do comes first
+            for x in yes:
+                self.assertIn(x, text)
+            for x in no:
+                self.assertNotIn(x, text)
+        job(False)                                                      # no run comes, whatever the switch says: only the button
+        for on in (True, False):
+            text = held(False, on=on)
+            self.assertIn("Start the torrents paused for low space… starts them now. " + no_job, text)
+            for x in (off, again, stays):
+                self.assertNotIn(x, text)
+        self.svc.cfg["qbit_writes"] = {"enabled": True}
+        with open(os.path.join(self.svc.state_dir, T.SPACE_PAUSE_STATE), "w") as fh:
+            json.dump({"paused": {H1: {"at": "2026-12-10T12:00:00", "name": "A"}}}, fh)
         self.assertNotIn("its next run starts every one", text)
         # the page's one date style, never the raw ISO string
         self.assertNotIn("2026-12-10T12:00", it["detail"])

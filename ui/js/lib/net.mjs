@@ -95,13 +95,14 @@ export function loginEnded(e) {
 
 /**
  * Whether an error from getJSON came from the server itself: not when there was no answer (fetch's own error), nor a
- * proxy's 502 to 504 or 520 to 530 for a server that is away, nor at the read's own time limit.
+ * proxy's 502 to 504 or 520 to 530 for a server that is away, nor at the read's own time limit, nor a page where the
+ * read's JSON should be (a login page in front of it).
  * @param {unknown} e
  * @returns {boolean}
  */
 export function serverAnswered(e) {
   const away = (/** @type {number} */ s) => (s >= 502 && s <= 504) || (s >= 520 && s <= 530);
-  return e instanceof HttpError ? !away(e.status) : !(e instanceof TypeError || timedOut(e));
+  return e instanceof HttpError && !away(e.status);
 }
 
 const URL_BASE_RX = /^(?:\/[A-Za-z0-9._~-]{1,64}){0,4}$/;

@@ -291,6 +291,9 @@ test("a press or a read stops waiting at its limit, and a press says it may have
     // a proxy's own errors for a server that is away
     assert.ok(![502, 504, 520, 530].some((s) => serverAnswered(new HttpError("away", s))));
     assert.ok([500, 401, 531].every((s) => serverAnswered(new HttpError("its own", s))));
+    // a login page in front of the server: status 200, but no JSON
+    g.fetch = async () => new Response("<!doctype html><form>", { status: 200 });
+    assert.equal(serverAnswered(await getJSON("/ui/api/pulse").catch((/** @type {unknown} */ x) => x)), false);
   } finally {
     clearInterval(keep);
     AbortSignal.timeout = was;

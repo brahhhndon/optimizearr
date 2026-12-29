@@ -2241,7 +2241,8 @@ its table. The script never presses a button for you.
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs. When Optimizearr doesn't answer, a message says since
-  when, with **Try again**; it goes once there is an answer.
+  when, with **Try again**; it goes once there is an answer. One slow answer is no reason yet, two in a row are. A login page
+  in front of Optimizearr is no answer of its own (1.2.11).
   - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
     in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
     reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
@@ -2469,7 +2470,10 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
 after the nightly audit (`service.retention`). Of the backups, `backups_keep` (20) of the backup job's and as many of those an Apply or a
 Restore took are kept, and always each library's newest one and its newest and oldest from before an Apply. Journals
-stay at least 30 days because Undo reads them.
+stay at least 30 days because Undo reads them. When the audit before isn't known, was more than 3 days ago or has a time
+later than now, the clock may be wrong: nothing is removed until the next night (1.2.11). An audit you run less often, such
+as weekly, cleans up from the fourth time on, so after the update to 1.2.11 nothing is removed for the first three or four. A Hide whose time is over by a clock
+that ran ahead comes back when the clock is right again.
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the
 config alert and state not writable always notify.

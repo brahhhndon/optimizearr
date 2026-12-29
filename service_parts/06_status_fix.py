@@ -2960,6 +2960,14 @@ def queue_remove_kind(f, preview):
     return "unknown"
 
 
+def queue_remove_blocklist(f, preview):
+    """1.2.11 (press-3): what a Remove and blocklist… confirm posts as blocklist: "1" for a torrent whose files go, "kept" for
+    one that stays and whose release the page says is blocklisted, "" where the page says it can't be (Usenet: never).
+    act_args refuses "1" for one that stays: a page that doesn't say which"""
+    kind = queue_remove_kind(f, preview)
+    return "kept" if kind == "keptblock" else "" if kind in ("kept", "usenet") else f.get("blocklist")
+
+
 QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and delete its files",
                       "kept": "Take it off the queue, keep the torrent",
                       "keptblock": "Take it off the queue and blocklist it",

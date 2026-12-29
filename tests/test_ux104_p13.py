@@ -636,6 +636,7 @@ class MistypedZone(unittest.TestCase):
 
 class ArrBackupOneDayCount(unittest.TestCase):
     def test_cell_and_amber_line_agree(self):
+        _testenv.fix_clock(self, S, lambda: datetime.datetime(2026, 12, 14, 12))      # else "checked 15 days ago" from Dec 29
         rep = {"at": "2026-12-14T03:00:00", "instances": {
             "radarr": {"backup": "r.zip", "ok": True, "made": "2026-11-29T12:00:00", "size": 2_000_000,
                        "age_days": 14.6, "result": []}}}

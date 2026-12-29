@@ -319,6 +319,16 @@ class Search(OwnBase):
         rows = self.own(self.movies([900, 1600, 0, 1599]))
         self.assertEqual([(r["id"], r["score"], r["skip"]) for r in rows], [(3, 0, ""), (1, 900, ""), (4, 1599, "")])
 
+    def test_a_profile_on_its_way_out_is_left_alone(self):
+        """1.2.11 (L6-8): L2-5 in this search, both apps"""
+        for arr in (self.movies([0]), self.season([0])):
+            inst = self.model.c["instances"][next(iter(self.lib(arr)))]
+            self.assertEqual([r["id"] for r in self.own(arr)], [1], arr.app)
+            inst["delete_profiles"] = ["Mine"]
+            self.assertEqual(self.own(arr), [], arr.app)
+            inst["delete_profiles"] = ["Another"]
+            self.assertEqual([r["id"] for r in self.own(arr)], [1], arr.app)
+
     def test_a_number_and_a_daily_limit_are_both_needed(self):
         arr = self.movies([0])
         n = self.LIB

@@ -344,6 +344,34 @@ def wanted_keep(new, old):
     return dict(new, kept=kept) if kept else new
 
 
+CLEANUP_GAP_DAYS = 3              # more days than this since the last nightly cleanup: the clock may have jumped
+CLEANUP_WAIT_H = 20               # and then nothing is removed for so many hours (a night), a second audit that day or not
+
+
+def cleanup_due(last, now):
+    """1.2.11 (C2-3): may tonight's cleanup remove old files? Not when the night before isn't known, is later than now, or is
+    more than CLEANUP_GAP_DAYS ago: the clock may be wrong tonight, and a file looks old by the clock alone. The next night
+    may. An audit that runs less often (weekly) is no jump: after two such gaps in a row of about the same length, a third up
+    to half as long again counts as usual. last: the {"at", "gaps", "held"} it returned before -> (why not, or "", the new one)"""
+    last = last if isinstance(last, dict) else {}
+    at, held = parse_iso(last.get("at")), parse_iso(last.get("held"))
+    if at is None or at > now:
+        return ("the last audit's time is later than now" if at else "the time of the last audit isn't known yet"), \
+            {"at": iso(now), "gaps": [], "held": iso(now)}
+    gap, gaps = (now - at).total_seconds() / 86400, last.get("gaps")
+    gaps = [g for g in gaps if isinstance(g, (int, float))][-2:] if isinstance(gaps, list) else []
+    usual = len(gaps) == 2 and min(gaps) > CLEANUP_GAP_DAYS and max(gaps) <= 1.5 * min(gaps)
+    most = 1.5 * min(gaps) if usual else CLEANUP_GAP_DAYS
+    if gap * 24 >= CLEANUP_WAIT_H:                  # a second audit the same day says nothing about how often it runs
+        gaps = [*gaps[-1:], gap]
+    if gap > most:
+        return f"the last audit was {gap:.0f} days ago, so the clock may be wrong", {"at": iso(now), "gaps": gaps, "held": iso(now)}
+    if held is not None and (now - held).total_seconds() < CLEANUP_WAIT_H * 3600:
+        return f"it waits {CLEANUP_WAIT_H} hours from {held:%m-%d %H:%M}, when the clock may have been wrong", \
+            {"at": iso(now), "gaps": gaps, "held": iso(held)}
+    return "", {"at": iso(now), "gaps": gaps, "held": None}
+
+
 class Service(PushRetry):
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -477,17 +505,22 @@ class Service(PushRetry):
         self.state_size = None
         self.proxy_seen = st.get("proxy_seen")
         self.proxy_last = st.get("proxy_last") or self.proxy_seen
-        self.ignored = prune_ignored(st.get("ignored"), clock())
+        # 1.2.11 (C2-3): when the nightly cleanup last ran (cleanup_due), and the Hides whose time is over, kept until a
+        # cleanup night: after a jump of the clock they are back
+        self.housekept = st.get("housekept") if isinstance(st.get("housekept"), dict) else {}
+        hides = {k: v for m in ("hides_over", "ignored") for k, v in prune_ignored(st.get(m), datetime.datetime.min).items()}
+        self.ignored = prune_ignored(hides, clock())
+        self.hides_over = {k: v for k, v in hides.items() if k not in self.ignored}
         # 1.1.2 (67): a hidden row tied to one file (Replaced with worse) -> the file it was hidden for; a new import
         # brings the row back
         self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
-                            if isinstance(k, str) and isinstance(v, str) and k in self.ignored} \
+                            if isinstance(k, str) and isinstance(v, str) and k in hides} \
             if isinstance(st.get("ignored_for"), dict) else {}
         self._hide_tokens = None         # no To fix list built yet (_hide_ready)
         # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
         fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
         self.folder_hides = None if fh is None else {
-            "before": prune_ignored(fh.get("before"), clock()), "whole": _strs(fh.get("whole"))}
+            "before": prune_ignored(fh.get("before"), datetime.datetime.min), "whole": _strs(fh.get("whole"))}
         self.fix_seen = dict(st.get("fix_seen") or {})
         self.digest = list(st.get("digest") or [])
         self.last_digest = st.get("last_digest") or iso(clock())
@@ -1095,17 +1128,30 @@ class Service(PushRetry):
         held = arrtool.held_ours(sp.get("paused") if isinstance(sp.get("paused"), dict) else {})
         if held:
             last = sp.get("last") if isinstance(sp.get("last"), dict) else {}
+            qw = self.cfg.get("qbit_writes") if isinstance((self.cfg or {}).get("qbit_writes"), dict) else {}
+            on = isinstance(qw.get("space_pause"), dict) and qw["space_pause"].get("enabled") is True
+            # with the switch off the job's next run starts them all; with the job off no run comes, whatever the switch says
+            runs, btn = self.job_spec("space-pause").get("enabled") is True, arrtool.qbit_writes_conf(self.cfg or {})["any"]
+            # 1.2.11 (J3-2): held since before a week without a run. With the switch off the next run starts them all
+            wait = sum(1 for v in held.values() if isinstance(v, dict) and v.get("gap")) if on else 0
+            days = f"it didn't run for over {arrtool.SPACE_PAUSE_GAP_DAYS} days"
+            # with every client's buttons off no run starts any, so no line says it would
+            more = "" if not wait or (wait < len(held) and not btn) else f"Pausing for low space doesn't start these again: {days}. " if wait == len(held) else \
+                f"It doesn't start {wait} of them: {days} since it stopped {'that one' if wait == 1 else 'those'}. "
+            # H5: the button is named only where the row has it. What to do comes first (FIX-9), then what the job does
+            act = "Start the torrents paused for low space… starts them now" + (
+                " (turning its job off on Schedule leaves them stopped)." if runs and wait < len(held) else ".") if btn else \
+                "Start them in the torrent client: there is no Start button here while %s (turn them on at %s)." % torrent_off_words(self.cfg)
+            free = on and runs and btn and wait < len(held)
+            why = "" if wait == len(held) else "The job that starts them again is off on Schedule. " if not runs else \
+                "Pausing for low space is switched off: its next run starts them, whatever the free space. " if btn and not on else ""
             add("torrents", None, "space-pause", f"{plural(len(held), 'torrent')} stopped while free space was low",
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
-                # H5: the button is named only where the row has it
-                "Free some space: pausing for low space starts them again once it is back above its limit. "
-                + ("Start the torrents paused for low space… starts them now (turning that pause off leaves them "
-                   "stopped)." if arrtool.qbit_writes_conf(self.cfg or {})["any"] else
-                   "To start them sooner, start them in the torrent client: there is no Start button here while "
-                   "%s (turn them on at %s)." % torrent_off_words(self.cfg)),
+                f"Free some space: pausing for low space starts them again once it is back above its limit. {more}{act}" if free
+                else f"{act} {why}{more}".strip(),
                 acts=[{"do": "qbit-space-resume", "target": "space", "label": "Start the torrents paused for low space…"}]
-                if arrtool.qbit_writes_conf(self.cfg or {})["any"] else None,
+                if btn else None,
                 files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200]
                 )["hide_for"] = hide_set(held)
         sg = load(arrtool.SIGNALS_STATE)
@@ -2052,10 +2098,21 @@ class Service(PushRetry):
             self.send_digest(now)
 
     def housekeep(self):
-        """after the nightly audit, remove state files past service.retention; logged, never the newest backup"""
+        """after the nightly audit, remove state files past service.retention; logged, never the newest backup. Nothing goes on
+        the night after a jump of the clock (cleanup_due)"""
         # 1.1.0: a dated copy of the state database by Connection.backup() (never a file copy of a live WAL file),
         # so a file-level backup of /config holds a consistent one; the newest statedb.BACKUP_KEEP are kept
         statedb.backup(self.state_dir, now=self.clock())
+        wait, self.housekept = cleanup_due(getattr(self, "housekept", None), self.clock())
+        if wait:
+            if self.svc.get("retention"):
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} retention: nothing removed tonight: {wait}\n")
+            self.state_size = tree_size(self.state_dir)
+            return []
+        with self.lock:                             # a page may be taking folder Hides over (_carry_folder_hides)
+            self.hides_over = {}
+            if getattr(self, "folder_hides", None):
+                self.folder_hides["before"] = prune_ignored(self.folder_hides["before"], self.clock())
         # the rows of journals that are gone and past the Undo's 60 days (a backup folder removed by count, or a
         # journals_days under 60: forget_journal_rows was asked once, while they were younger)
         statedb.forget_gone(self.state_dir, self.clock())
@@ -2314,13 +2371,16 @@ class Service(PushRetry):
         if getattr(self, "safe_mode", None):
             return          # state stays as the last good start left it: safe mode runs on a stand-in config
         with self.lock:
-            self.ignored = prune_ignored(self.ignored, self.clock())
+            hides = {**(getattr(self, "hides_over", None) or {}), **self.ignored}
+            self.ignored = prune_ignored(hides, self.clock())
+            self.hides_over = {k: v for k, v in hides.items() if k not in self.ignored}
             ifor = getattr(self, "ignored_for", None) or {}
-            self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
+            self.ignored_for = {k: v for k, v in ifor.items() if k in hides}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
                     "push_wait": self.push_wait,
                     "alert_said": self.alert_said, "disk_steady": self.disk_steady_told,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
+                    "hides_over": self.hides_over, "housekept": getattr(self, "housekept", None) or {},
                     "first_start": getattr(self, "first_start", None),
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
@@ -12502,7 +12562,8 @@ class Service(PushRetry):
                         r[k] = sys.intern(r[k])
                 storage_gbh(r)
             d["files"] = KeptRows(d["files"])
-        self._storage_files_cache = (key, d)
+        if d is not None:                           # a list that couldn't be read is tried again by the next page, not kept as none
+            self._storage_files_cache = (key, d)
         return d
 
     def storage_files_held(self):
@@ -12581,13 +12642,14 @@ class Service(PushRetry):
             qc = arrtool.quarantine_conf(self.cfg or {})
             today = self.clock().date()
             unread = []
+            # 1.2.11 (117): every file is walked, so the oldest that may go is found however many others wait there
             folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"],
-                                                   unread=unread)
-            if qc["cleanup_enabled"]:
-                arrtool.quarantine_mark_kept(folders, os.path.join(self.state_dir, "journals"))
+                                                   list_max=10 ** 9, unread=unread)
+            rest = arrtool.quarantine_for_page(folders, os.path.join(self.state_dir, "journals") if qc["cleanup_enabled"] else None,
+                                               qc["max_per_confirm"])
             out["quarantine"] = {"conf": {k: qc[k] for k in ("enabled", "cleanup_enabled", "expire_days",
                                                              "max_per_confirm", "roots")},
-                                 "folders": folders, "unread": unread,
+                                 "folders": folders, "rest": rest, "unread": unread,
                                  # the moves To fix → Storage ideas offers Move back… for (the same journal ids, the
                                  # same 30 days), shown by their dated folder here too; only while quarantine is on,
                                  # as the button's gate
@@ -14066,7 +14128,12 @@ class Service(PushRetry):
                 raise ValueError("pick a release from an Interactive Search")
             args += [f"--guid={guid}", f"--indexer={f['indexer']}"] + ([f"--release={release}"] if release else [])
         if do == "queue-remove":
-            args += [queue_arg()] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+            keep_, bl_ = f.get("keep") == "1", f.get("blocklist")
+            if keep_ and bl_ == "1":
+                # 1.2.11 (press-3): a page that says the torrent stays, but not whether its release can be blocklisted
+                raise ValueError("this page doesn't say whether the release can be blocklisted: open Remove and blocklist… again. "
+                                 "Nothing was removed")
+            args += [queue_arg()] + (["--blocklist"] if bl_ == ("kept" if keep_ else "1") else [])
             # 1.1.3 (B-07): the confirm said the torrent stays in the client: it does, whatever changed since
             args += ["--keep-torrent"] if f.get("keep") == "1" else []
         if do == "queue-keep":

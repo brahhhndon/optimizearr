@@ -332,9 +332,17 @@ class HousekeepService(C.ServiceBase):
         old = os.path.join(st, f"audit-{svc.clock() - datetime.timedelta(days=90):%Y%m%d-%H%M%S}.md")
         with open(old, "w") as fh:
             fh.write("x")
+        log = os.path.join(st, "logs", "service.log")
+        svc.run_job("audit")                        # 1.2.11 (C2-3): the night before isn't known, so nothing goes, and the log says so
+        self.assertTrue(os.path.exists(old))
+        with open(log) as fh:
+            text = fh.read()
+        self.assertIn("retention: nothing removed tonight: the time of the last audit isn't known yet", text)
+        self.assertNotIn("retention removed", text)
+        svc.housekept = {"at": (svc.clock() - datetime.timedelta(days=1)).isoformat(timespec="seconds"), "gaps": [], "held": None}
         svc.run_job("audit")
         self.assertFalse(os.path.exists(old))
-        with open(os.path.join(st, "logs", "service.log")) as fh:
+        with open(log) as fh:
             self.assertIn("retention removed 1", fh.read())
         self.assertIsNotNone(svc.status()["state_mb"])
 

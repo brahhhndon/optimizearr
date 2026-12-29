@@ -1,7 +1,7 @@
 """State files, locks and crash recovery: the sweep lock under a race, snoozes the sweep can't write over,
 owner state that is never taken as empty, a scheduler that survives a full disk, catch-up runs, journals in
 order, Undo for a move cut off before its ok line, atomic writes, queue-clean's lock, one service per state dir"""
-import contextlib, datetime, errno, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
+import contextlib, datetime, errno, io, json, os, re, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -509,8 +509,12 @@ class AtomicWrites(unittest.TestCase):
         src = _testenv.arrtool_source()
         for name in ('"mismatches.json"', '"groups-report.json"', '"rename-plan.json"', '"sweep-targets.csv"',
                      '"applied.json"'):
-            i = src.index(name)
-            self.assertNotIn('open(', src[i - 60:i].split("\n")[-1], name)
+            at = [m.start() for m in re.finditer(re.escape(name), src)]
+            self.assertTrue(at, name)
+            for i in at:                            # every place that names it: open() may only read there (1.2.11)
+                line = src[src.rindex("\n", 0, i) + 1:src.index("\n", i)]
+                if "open(" in line:
+                    self.assertNotRegex(line.split(name, 1)[1], r"""["'][rbt+]*[wax+][rbt+]*["']""", name)
 
 
 class QueueCleanLock(unittest.TestCase):

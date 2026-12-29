@@ -704,6 +704,66 @@ class Page(SC.Page):
         self.assertNotIn("quarantine-expire", page)                            # nothing it may delete: no button
         self.assertIn("2 expired files Empty expired… leaves", page)
 
+    def expire_page(self, cap, limit=3, **files):
+        """the page with `limit` files listed at most. files: {name: (root, day, has a kept copy)} -> (page, {name: id})"""
+        if not getattr(self, "ck", None):
+            self.start()
+            self.ck = self.set_password()
+        roots, ids, tmp = {}, {}, os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for n, (r, day, kept) in files.items():
+            root = roots.setdefault(r, os.path.join(tmp, r))
+            f = touch(os.path.join(root, QD, day, "movies", f"{n}.mkv"))
+            ids[n] = T.quarantine_id(f)
+            moved(self.svc.state_dir, (f, [touch(os.path.join(root, "movies", f"{n} kept.mkv"))] if kept else None))
+        self.svc.cfg["quarantine"] = {"cleanup_enabled": True, "max_per_confirm": cap, "roots": sorted(roots.values())}
+        with mock.patch.object(T, "QUARANTINE_LIST_MAX", limit):
+            return self.get("/storage?view=quarantine", self.ck), ids
+
+    def pressed(self, page):
+        got = re.search(r"value='quarantine-expire'>.*?name='?target'? value='([^']*)'", page, re.S)
+        return got.group(1).split(",") if got else []
+
+    def test_files_past_the_list_are_in_the_press(self):
+        """1.2.11 (117): the oldest that may go is found however many before it must stay"""
+        page, ids = self.expire_page(1, a=("m", "20200101", False), b=("m", "20200101", False), c=("m", "20200102", False),
+                                     d=("m", "20200103", False), e=("m", "20200104", True), f=("m", "20200105", True))
+        self.assertEqual(self.pressed(page), [ids["e"]])
+        self.assertIn("<b>At least 1 expired file</b>", page)                      # f wasn't looked at
+        self.assertIn("This press takes the oldest 1. Press again for the rest.", page)
+        self.assertIn("At least 4 expired files Empty expired… leaves", page)
+        self.assertIn("… and 1 more", page)
+        self.assertIn("c.mkv", page)
+        self.assertNotIn("d.mkv", page)                                             # still only the first ones are listed
+        self.assertEqual(page.count("not listed (only the first 3 are)"), 3)       # d's, e's and f's folder
+        self.assertNotIn(">empty<", page)
+
+    def test_files_that_stay_are_counted_also_when_none_of_them_is_listed(self):
+        page, ids = self.expire_page(5, a=("m", "20200101", True), b=("m", "20200102", True), c=("m", "20200103", True),
+                                     d=("m", "20200104", False))
+        self.assertEqual(self.pressed(page), [ids["a"], ids["b"], ids["c"]])
+        self.assertIn("1 expired file Empty expired… leaves", page)
+        self.assertIn("Not listed here: only the oldest 3 files are.", page)
+        self.assertNotIn("d.mkv", page)
+
+    def test_one_folder_of_young_files_hides_no_expired_one_of_another(self):
+        page, ids = self.expire_page(5, a=("a", "20991231", True), b=("a", "20991231", True), c=("a", "20991231", True),
+                                     d=("b", "20200101", True))
+        self.assertEqual(self.pressed(page), [ids["d"]])
+        self.assertIn("<b>1 expired file</b>", page)
+
+    def test_a_press_takes_the_oldest_of_every_folder(self):
+        page, ids = self.expire_page(2, limit=1, a=("a", "20200103", True), b=("a", "20200104", True), c=("b", "20200101", True),
+                                     d=("b", "20200102", False), e=("b", "20200105", True))
+        self.assertEqual(self.pressed(page), [ids["c"], ids["a"]])                 # the oldest two that may go, d left alone
+        self.assertIn("<b>At least 2 expired files</b>", page)
+        for cap in (3, 9):
+            page, ids = self.expire_page(cap, limit=1, a=("a", "20200103", True), c=("b", "20200101", True),
+                                         d=("b", "20200102", False))
+            self.assertEqual(self.pressed(page), [ids["c"], ids["a"]])
+            self.assertIn("<b>2 expired files</b>", page)                          # every one was looked at: the exact number
+            self.assertNotIn("At least", page)
+
     def test_quarantine_view_and_empty_expired_confirm(self):
         self.start()
         root, old, young = self.quarantine_root({})

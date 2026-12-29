@@ -345,17 +345,32 @@ def read_ls_state(model, lenient=False):
     return d
 
 
+def ls_hold_over(h, now_ts):
+    """whether a hold has ended: marked so by an earlier run, and not by one whose clock ran ahead of now"""
+    return bool(_ts((h or {}).get("over"))) and h["over"] <= now_ts
+
+
 def write_ls_state(model, updates, now_ts=None):
     """merged per instance: a run limited by --only (or a plan's apply) rewrites only its own instances. Titles that
-    left the collection are forgotten after LS_FORGET_DAYS, holds after LS_HOLD_DAYS."""
+    left the collection are forgotten after LS_FORGET_DAYS, holds after LS_HOLD_DAYS. A hold that ends is first only
+    marked (1.2.11, W3-3): it counts for nobody from then on, but a clock that ran ahead can be put right"""
     now_ts = now_ts or time.time()
     st = read_ls_state(model)
     for n, v in updates.items():
         v = dict(v)
         v["entries"] = {k: e for k, e in (v.get("entries") or {}).items()
                         if e.get("status") == "in" or now_ts - (_ts(e.get("left_at")) or now_ts) < LS_FORGET_DAYS * 86400}
-        v["held"] = {k: h for k, h in (v.get("held") or {}).items()
-                     if (h or {}).get("keep") or now_ts - (_ts((h or {}).get("at")) or 0) < LS_HOLD_DAYS * 86400}
+        held = {}
+        for k, h in (v.get("held") or {}).items():
+            h = dict(h or {})
+            if h.get("keep") or now_ts - (_ts(h.get("at")) or 0) < LS_HOLD_DAYS * 86400:
+                h.pop("over", None)
+            elif not ls_hold_over(h, now_ts):
+                h["over"] = int(now_ts)
+            elif now_ts - h["over"] >= LS_HOLD_DAYS * 86400:
+                continue
+            held[k] = h
+        v["held"] = held
         st["instances"][n] = v
     write_json_atomic(state_path(model, LEAVING_SOON_STATE), st, indent=1)
     return st
@@ -1465,19 +1480,24 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if e.get("status") == "in" and k in c["cands"]:
                     e["reason"] = c["cands"][k]["reason"]
                     e["rule"] = c["cands"][k].get("rule") or ""
-                    if ls_stay_seasons(e, c["cands"][k]):
+                    # 1.2.11: monitored again since Leaving Soon unmonitored it, so its days start anew (never earlier than
+                    # they were), or the owner's own unmonitoring later could have it deleted at once
+                    again = e.get("unmonitored_at") and ("seasons" not in e or ls_monitored_seasons(
+                        (c.get("items") or {}).get(k) or {}, e["unmonitored_seasons"] if isinstance(e.get("unmonitored_seasons"), list)
+                        else e["seasons"]))
+                    if ls_stay_seasons(e, c["cands"][k]) or again:
                         # 1.2.8 (H1-4): a season was announced, the whole series leaves now. A whole new grace period, said
                         # again. "entered" stays: a play since then still keeps it
                         # and what the tool unmonitored of it was the season's own round: this one is offered as new
                         for x in ("warned_days", "shrink_said", "shrink_at", "unmonitored_at", "unmonitored_seasons"):
                             e.pop(x, None)
-                        e.update(deadline=int(now_ts + grace), warned=False, unsaid=True)
+                        e.update(deadline=max(_ts(e.get("deadline")) or 0, int(now_ts + grace)), warned=False, unsaid=True)
                         if shrink is not None:
                             e["shrink_at"] = int(now_ts + shrink)
                     rep["kept"].append(k)
             # enter: new candidates, oldest activity first, at most max_per_run
             new = [r for k, r in c["cands"].items() if (entries.get(k) or {}).get("status") not in ("in", "owner")
-                   and not (k in held and held[k].get("rules") == rh)]
+                   and not (k in held and held[k].get("rules") == rh and not ls_hold_over(held[k], now_ts))]
             # in the collection already, by this tool's own add in a run that was stopped: taken over, its days start now
             # (new holds no title that is in or the owner's; an older entry of one that left before doesn't count)
             ours = {r["key"] for r in new if r["rk"] in members and mine.get(r["key"], ())[1:] == ("add", r["rk"])}
@@ -2426,7 +2446,7 @@ def leaving_soon_explain(model, args, conf, names):
         if e:
             print(f"  state: {e.get('status')}, entered {_day(e.get('entered'))}, deadline {_day(e.get('deadline'))}"
                   + (f", stage as Efficient after {_day(e['shrink_at'])}" if _ts(e.get("shrink_at")) else ""))
-        if h:
+        if h and not ls_hold_over(h, now_ts):
             print(f"  held out: {h.get('why') or 'taken out of the collection'}")
     print(f"LEAVING SOON TITLE: {found} title(s) match {args.title!r}. Nothing was written.")
     return 0 if found else 1
@@ -2591,7 +2611,7 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
 LS_DELETE_DEFAULTS = {"enabled": False, "max_per_batch": 10, "allow_protected": False, "add_import_exclusion": False}
 LS_DELETE_HARD_MAX = 50
 LS_KEEP_TAGS = ("keep",)
-LS_SHOWN_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}:(?:tmdb|tvdb):\d{1,10})=(\d{1,5}(?:,\d{1,5}){0,199})\Z")
+LS_SHOWN_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}:(?:tmdb|tvdb):\d{1,10})=(\d{1,5}(?:,\d{1,5}){0,199}|size:(?:\d{1,18}|unknown))\Z")
 LS_SEL_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}):((?:tmdb|tvdb):\d{1,10})\Z")
 SEERR_CLEAR_SHAPES = (re.compile(r"^/api/v1/request/\d{1,9}\Z"), re.compile(r"^/api/v1/media/\d{1,9}\Z"))
 LS_UNDERSTOOD = "I understand the files are deleted"
@@ -3341,7 +3361,7 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
     h = held.get(k) or {}
     if h.get("keep"):
         return "kept (Keep on the Leaving Soon page)"
-    if h:
+    if h and not ls_hold_over(h, now_ts):
         return f"held out ({h.get('why') or 'taken out of the collection'})"
     d = (comp.get("del_cands") or {}).get(k)
     if not d:
@@ -3604,27 +3624,42 @@ def _gb_words(b):
 
 
 def ls_shown_seasons(raw):
-    """--shown LIBRARY:KEY=1,2 -> {(library, key): the seasons the confirm page listed for deletion}"""
+    """--shown LIBRARY:KEY=1,2 -> {(library, key): the seasons the confirm page listed for deletion}, and of a whole title
+    LIBRARY:KEY=size:123 -> the words ls_size_shown gives its size"""
     out = {}
     for s in raw or []:
         m = LS_SHOWN_RX.match(s or "")
         if not m:
             die("--shown: a ticked title and its seasons, e.g. sonarr:tvdb:121361=1,2; nothing was deleted")
-        out[LS_SEL_RX.match(m.group(1)).groups()] = {int(x) for x in m.group(2).split(",")}
+        out[LS_SEL_RX.match(m.group(1)).groups()] = m.group(2) if m.group(2).startswith("size:") else \
+            {int(x) for x in m.group(2).split(",")}
     return out
+
+
+def ls_size_shown(size):
+    """a whole title's size as the confirm page sends it back"""
+    return f"size:{int(size)}" if isinstance(size, (int, float)) and not isinstance(size, bool) and size >= 0 else "size:unknown"
+
+
+LS_SIZE_CHANGED = "its files changed while the confirm page was open (another size): open it again"
 
 
 def ls_only_shown(rows, refused, shown, comps):
     """the rows as the owner confirmed them: of a title kept by season only the seasons the page listed. One the page listed
-    another way (the whole title, or no seasons at all) is refused: nobody confirmed what would go now"""
+    another way (the whole title, or no seasons at all) is refused: nobody confirmed what would go now. So is a whole title
+    of another size (1.2.11): a new file came while the page was open"""
     keep = []
     for r in rows:
         was, words = shown.get((r["instance"], r["key"])), "the confirm page didn't list what would be deleted now: open it again"
-        if r["seasons"] is not None and was:
+        whole = isinstance(was, str)
+        if r["seasons"] is not None and was and not whole:
             r["seasons"] = [s for s in r["seasons"] if s in was]
             r["size"] = ls_seasons_size(comps[r["instance"]]["items"].get(r["key"]) or {}, r["seasons"])
             words = "none of the seasons on the confirm page matches the rules now"
-        if (r["seasons"] is None) == (was is None) and r["seasons"] != []:
+        elif whole and r["seasons"] is None and was != ls_size_shown(r["size"]):
+            words = LS_SIZE_CHANGED
+            whole = False
+        if (r["seasons"] is None) == whole and was and r["seasons"] != []:
             keep.append(r)
         else:
             refused.append({"instance": r["instance"], "key": r["key"], "title": r["title"], "why": words})
@@ -3818,7 +3853,10 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         except (RuntimeError, Abort, OSError) as e:
             seerr_msgs.append(f"Seerr: {r['title']} not cleared ({redact(e)[:150]})")
     bins = "; ".join(f"{n}: {p or 'none (gone for good)'}" for n, p in sorted(recycle.items()))
-    msg = (f"Deleted {len(done)} title(s)" + (f" ({'; '.join(done)})" if done else "") +
+    seasons = sum(len(r["seasons"]) for r in gone if r["seasons"])         # the confirm page's count: a show kept by season stays
+    whole = sum(1 for r in gone if not r["seasons"])
+    msg = ("Deleted " + (" and ".join(plural_n(x, w) for x, w in ((whole, "title"), (seasons, "season")) if x) or "nothing")
+           + (f" ({'; '.join(done)})" if done else "") +
            (f"; FAILED {len(failed)}: {'; '.join(failed)}" if failed else "") +
            (f"; not deleted: {'; '.join(x['title'] + ' (' + x['why'] + ')' for x in refused)}" if refused else "") +
            f". Undo: none here; restore from Radarr/Sonarr's Recycle Bin ({bins})." +
@@ -4059,6 +4097,8 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     cur = cli.get(ipath) or {}
     if cur.get("id") != r["id"] or ls_key(app, cur) != k:
         return False, f"{r['title']}: Radarr/Sonarr's record changed; not deleted"
+    if r["seasons"] is None and ls_size_shown(ls_item_size(cur)) != ls_size_shown(r["size"]):
+        return False, f"{r['title']}: {LS_SIZE_CHANGED}; not deleted"
     extra = dict(c["extra"], ignore_monitored=True, file_came=ls_file_came(cli, app))
     if cur.get("tags"):                    # a keep tag added since the page was read counts too
         keep = {str(x).strip().lower() for x in c["lib"].get("keep_tags", list(LS_KEEP_TAGS)) or [] if str(x).strip()}

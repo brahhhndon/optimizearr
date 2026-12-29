@@ -17,7 +17,7 @@
 
 import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
-import { getJSON, LOGIN_WORDS, loginEnded, serverAnswered, timedOut } from "./net.mjs";
+import { getJSON, HttpError, LOGIN_WORDS, loginEnded, serverAnswered, timedOut } from "./net.mjs";
 
 export const PULSE = "/ui/api/pulse";
 export const EVERY_MS = 5000; // a poll while the tab is shown
@@ -25,7 +25,7 @@ export const WAIT_EVERY_MS = 2000; // on the Working… page: its result usually
 export const MAX_BACKOFF_MS = 60000;
 export const FAILS_BEFORE_FALLBACK = 3;
 export const PULSE_LIMIT_MS = 10000; // a pulse that takes longer is no answer
-export const FAILS_BEFORE_LOST = 2; // polls with no answer before the page says so (one at its time limit is enough)
+export const FAILS_BEFORE_LOST = 2; // polls in a row with no answer before the page says so
 export const MIN_AGE_MS = 4000; // a page this new never reloads itself (a poll comes every 5 s anyway)
 export const FREE_RELOADS = 3; // reloads in a row, each soon after the one before, before they slow down
 export const RESET_MS = 120000; // a reload this long after the last one starts the count again
@@ -508,7 +508,8 @@ function start() {
   let reloading = false;
   let gen = "";
   let fails = 0;
-  let answers = true; // the server answered the last poll, whatever it said (false: it can't be reached)
+  let missed = 0; // polls in a row the server itself didn't answer
+  let answers = true; // something answered the last poll, a login page in front of it too (false: it can't be reached)
   let fellBack = false;
   let loggedOut = false;
   /** @type {ReturnType<typeof setTimeout>|undefined} */
@@ -599,6 +600,7 @@ function start() {
   };
   const answered = () => {
     answers = true;
+    missed = 0;
     lost = false;
     answeredAt = Date.now();
     lostLine?.remove();
@@ -636,9 +638,11 @@ function start() {
         }
       }
     } catch (e) {
-      answers = serverAnswered(e);
-      if (answers) {
+      if (serverAnswered(e)) {
         answered();
+      } else {
+        missed += 1;
+        answers = !(e instanceof TypeError || e instanceof HttpError || timedOut(e));
       }
       if (loginEnded(e)) {
         // a 401: asking again won't help until the owner logs in. Said once; the page's own refresh still runs
@@ -650,7 +654,7 @@ function start() {
         return;
       }
       fails += 1;
-      if (!answers && (fails >= FAILS_BEFORE_LOST || timedOut(e))) {
+      if (missed >= FAILS_BEFORE_LOST) {
         sayLost();
       }
       if (fails >= FAILS_BEFORE_FALLBACK && every > 0 && !fellBack) {
