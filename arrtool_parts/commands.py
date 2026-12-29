@@ -139,6 +139,9 @@ def connect_error_words(err, app=None):
         who = app if app in ("Radarr", "Sonarr") else "Radarr/Sonarr"
         return (f"{who} refused the key (HTTP {code.group(1) if code else 401}): copy it again from {who} "
                 f"({CONN_KEY_WHERE['radarr']}) and save it on Settings → Keys")
+    gate = re.search(r"\bHTTP (?:Error )?(50[234])\b", t, re.I)
+    if gate:                           # 169d: a proxy's own page, or the app's while it starts: the address is right (as conn_words)
+        return f"the app is starting up, or a proxy in front of it can't reach it (HTTP {gate.group(1)}): wait a minute"
     if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
         m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
         return ("something else answers on that port" + (f" (its page title: {m.group(1).strip()})" if m else "") +
