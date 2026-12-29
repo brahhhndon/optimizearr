@@ -49,7 +49,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:QxR|t3nzin|Bluespots|r00t|Garshasp|ImE|Celdra|afm72|FreetheFish)\\b|(?<=[\\s._[(-])(?:(?:SAMPA|Silence|Ghost|Bandi)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:QxR|SAMPA|Silence|Ghost|t3nzin|Bluespots|r00t|Garshasp|ImE|Celdra|afm72|Bandi|FreetheFish)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:QxR|t3nzin|Bluespots|r00t|Garshasp|ImE|Celdra|afm72)\\b|(?<=[\\s._[(-])(?:(?:SAMPA|Silence|Ghost|Bandi)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:QxR|SAMPA|Silence|Ghost|t3nzin|Bluespots|r00t|Garshasp|ImE|Celdra|afm72|Bandi)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {
@@ -58,7 +58,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:Langbard|RCVR|RZeroX|TAoE|NAN0|SQS|Vialle|AJJMIN)\\b|(?<=[\\s._[(-])(?:(?:Kappa|LION|Panda|MONOLITH|Natty|YOGI|Ainz)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:Kappa|Langbard|LION|Panda|MONOLITH|Natty|RCVR|RZeroX|YOGI|TAoE|NAN0|SQS|Vialle|Ainz|AJJMIN)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:FreetheFish|Langbard|RCVR|RZeroX|TAoE|NAN0)\\b|(?<=[\\s._[(-])(?:(?:Kappa|LION|Panda|MONOLITH|Natty|YOGI)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:FreetheFish|Kappa|Langbard|LION|Panda|MONOLITH|Natty|RCVR|RZeroX|YOGI|TAoE|NAN0)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {
@@ -67,7 +67,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|HxD|jb2049|JBENT|r0b0t|Species180|TheSickle)\\b|(?<=[\\s._[(-])(?:(?:Goki)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|Goki|HxD|jb2049|JBENT|r0b0t|Species180|TheSickle)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:SQS|Vialle|AJJMIN|ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|HxD|jb2049)\\b|(?<=[\\s._[(-])(?:(?:Ainz|Goki)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:SQS|Vialle|Ainz|AJJMIN|ANONAZ|ArcX|bccornfo|DNU|DrainedDay|DUHIT|Goki|HxD|jb2049)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {
@@ -76,7 +76,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:xtrem3x|YAWNTiC|Tigole|DarQ|honeyvera|MNHD|dkore)\\b|(?<=[\\s._[(-])(?:(?:Erie|Frys|Nostradamus|WEM|LSt|ARCADE|HONE)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:xtrem3x|Erie|Frys|Nostradamus|WEM|YAWNTiC|Tigole|DarQ|honeyvera|LSt|MNHD|ARCADE|HONE|dkore)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:JBENT|r0b0t|Species180|TheSickle|xtrem3x|YAWNTiC|Tigole)\\b|(?<=[\\s._[(-])(?:(?:Erie|Frys|Nostradamus|WEM)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:JBENT|r0b0t|Species180|TheSickle|xtrem3x|Erie|Frys|Nostradamus|WEM|YAWNTiC|Tigole)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {
@@ -85,7 +85,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:TimeDistortion|jmux|edge2020|bluegreeen|Chivaman|noxxus|R1GY3B|ToNaTo)\\b|(?<=[\\s._[(-])(?:(?:GRiMM|Ralphy|YELLO)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:GRiMM|TimeDistortion|jmux|edge2020|bluegreeen|Chivaman|noxxus|R1GY3B|Ralphy|ToNaTo|YELLO)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:DarQ|honeyvera|MNHD|dkore|TimeDistortion|jmux|edge2020)\\b|(?<=[\\s._[(-])(?:(?:LSt|ARCADE|HONE|GRiMM)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:DarQ|honeyvera|LSt|MNHD|ARCADE|HONE|dkore|GRiMM|TimeDistortion|jmux|edge2020)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {
@@ -94,7 +94,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:cXcY|OnlyWeb|Vyndros|KONTRAST|NeoNoir|HODL|EmHD|tQx|PHOCiS)\\b|(?<=[\\s._[(-])(?:(?:TRB|INFINITY|BONE|ELiTE|RL)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:cXcY|OnlyWeb|Vyndros|KONTRAST|NeoNoir|TRB|INFINITY|HODL|BONE|ELiTE|EmHD|RL|tQx|PHOCiS)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:bluegreeen|Chivaman|noxxus|R1GY3B|ToNaTo|cXcY|OnlyWeb|Vyndros)\\b|(?<=[\\s._[(-])(?:(?:Ralphy|YELLO)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:bluegreeen|Chivaman|noxxus|R1GY3B|Ralphy|ToNaTo|YELLO|cXcY|OnlyWeb|Vyndros)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {
@@ -103,7 +103,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "^(?=.*(?:\\b(?:YAWNiX)\\b))(?!.*\\b(?:YAWNiX)\\).?\\[UTR]).*\\bUTR\\b"
+        "value": "^(?=.*(?:\\b(?:KONTRAST|NeoNoir|HODL|EmHD|tQx|PHOCiS|YAWNiX)\\b|(?<=[\\s._[(-])(?:(?:TRB|INFINITY|BONE|ELiTE|RL)(?:\\).?\\[UTR])?)[\\])\\s]*(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?[\\])\\s.]*$))(?!.*\\b(?:KONTRAST|NeoNoir|TRB|INFINITY|HODL|BONE|ELiTE|EmHD|RL|tQx|PHOCiS|YAWNiX)\\).?\\[UTR]).*\\bUTR\\b"
       }
     },
     {

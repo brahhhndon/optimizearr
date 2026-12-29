@@ -47,6 +47,12 @@ class TrackerSuffix(unittest.TestCase):
     def test_other_risky_names_with_tracker_tags(self):
         self.assertEqual(self.tiers("Movie.2020.1080p.WEB-DL.x265-Ghost[TGx]", "radarr"), ["x265 QxR"])
         self.assertEqual(self.tiers("Show.S02E03.1080p.BluRay.x265-Silence[EZTVx.to].mkv"), ["x265 QxR"])
+        # 1.3.0 (123): UIndex writes its tag with spaces, also after a name it cut short
+        for g in ("x265 10bit EAC3 5.1 Ghost) [ UIndex.org ]", "x265-Ghost [ UIndex.org ]", "x265-Ghost[UIndex.org].mkv",
+                  "x265 10bit EAC3 5.1 Ghost)... [ UIndex.org ]"):
+            self.assertEqual(self.tiers("Movie (2020) (1080p BluRay " + g, "radarr"), ["x265 QxR"], g)
+        self.assertEqual(self.tiers("The.Ghost.Writer.2010.1080p.WEB-DL.x265-NoGrp [ UIndex.org ]", "radarr"), [])
+        self.assertEqual(self.tiers("Movie.2020.1080p.WEB-DL.x265-Ghost [ Other.org ]", "radarr"), [])
 
     def test_dictionary_words_still_do_not_match(self):
         self.assertEqual(self.tiers("Our Flag Means Death - S01E02 - Pirates [WEBDL-1080p][x265]-Ghost.mkv"),
