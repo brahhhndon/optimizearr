@@ -1689,10 +1689,8 @@ def journal_rows(jdir, key, days=60, interrupted=False):
         return out
     for f in names[:days]:
         try:
-            # 1.1.0: the state database's rows of the file when it has them (caught up from the file first)
-            got = statedb.read_lines(os.path.dirname(os.path.normpath(jdir)), f"journals/{f}") \
-                if os.path.basename(os.path.normpath(jdir)) == "journals" else None
-            with contextlib.nullcontext(got) if got is not None else open(os.path.join(jdir, f), errors="replace") as fh:
+            # 1.3.0: always the file, the record an Undo and Empty expired… rest on, never the state database's copy
+            with open(os.path.join(jdir, f), encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     try:
                         r = json.loads(line)

@@ -89,6 +89,16 @@ class UndoList(LE.Pages):
         self.assertNotIn("name=confirmed", h)
         self.assertNotIn("name=understood", h)
 
+    def test_a_run_longer_than_is_read_says_at_least(self):
+        self.seed()
+        p = os.path.join(self.svc.state_dir, "journals", "res-label-20261221-090000.jsonl")
+        with open(p) as fh:
+            line = fh.read()
+        for n, words in ((1000, "(1,000 changes)"), (1001, "(at least 1,000 changes)")):
+            with open(p, "w") as fh:
+                fh.write(line * n)
+            self.assertIn(words, text(self.req("GET", "/undo")[1].decode()))
+
     def test_staged_changes_turn_roll_back_off(self):
         self.seed()
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "av1", "value": "-750"})

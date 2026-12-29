@@ -26,9 +26,7 @@ def _history_month(state_dir, f):
     """every good line of one month's file, its "at" and numbers made plain"""
     out = []
     try:
-        got = statedb.read_lines(state_dir, f"history/{f}")     # 1.1.0: the database's rows, else the file
-        with contextlib.nullcontext(got) if got is not None else open(os.path.join(state_dir, "history", f),
-                                                                      errors="replace") as fh:
+        with open(os.path.join(state_dir, "history", f), encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     r = json.loads(line)
@@ -842,18 +840,33 @@ def weekly_so_far(d):
     return f"{max(1, int(h))} h" if h < 24 else plural(int(h // 24), "day")
 
 
-def tail_lines(path, limit, max_bytes=1 << 20):
-    """the last `limit` lines of a file, reading at most its last max_bytes: a journal that grew for years is not
-    read whole on every page view"""
+# 1.3.0: how much of a journal one page view reads: a step at a time from its end, at most so much of one file and of all
+TAIL_STEP, TAIL_MOST, JOURNALS_MOST = 1 << 20, 8 << 20, 32 << 20
+
+
+def tail_read(path, limit, max_bytes=TAIL_MOST, step=TAIL_STEP):
+    """(the last `limit` whole lines of a file, oldest first; whether it holds more before them; the bytes read): a journal
+    that grew for years is not read whole on every page view"""
+    parts, found = [], 0
     with open(path, "rb") as fh:
-        fh.seek(0, os.SEEK_END)
-        size = fh.tell()
-        fh.seek(max(0, size - max_bytes))
-        data = fh.read()
-    lines = data.decode("utf-8", errors="replace").splitlines(True)
-    if size > max_bytes and lines:
+        pos = size = fh.seek(0, os.SEEK_END)
+        floor = max(0, size - max_bytes)
+        while pos > floor and found <= limit:             # one line end more than asked: then the first line is whole
+            n = min(step, pos - floor)
+            pos -= n
+            fh.seek(pos)
+            b = fh.read(n)
+            found += b.count(b"\n")
+            parts.append(b)
+    lines = b"".join(reversed(parts)).splitlines(True)    # bytes: text would also split at U+2028 and the like
+    if pos > 0 and lines:
         lines = lines[1:]                      # the first one is cut in two
-    return lines[-limit:]
+    return [x.decode("utf-8", errors="replace") for x in lines[-limit:]], pos > 0 or len(lines) > limit, size - pos
+
+
+def tail_lines(path, limit, max_bytes=1 << 20):
+    """the last `limit` lines of a file, reading at most its last max_bytes"""
+    return tail_read(path, limit, max_bytes)[0]
 
 
 # the same word list as the settings diff's mask (arrtool.SECRET_FIELD_WORDS), never a narrower one (N4)
@@ -963,9 +976,11 @@ def journal_titles(rows, index):
 
 
 def journal_rows(state_dir, limit=200):
-    """the newest rows across every journal, newest first, plus the list of journals"""
+    """the newest rows across every journal, newest first, plus the list of journals, each read from its own file (1.3.0;
+    never the database's copy). A journal's "more": the file holds earlier rows that weren't read, so its numbers are "at
+    least"; "from": the time of the first row read"""
     d = os.path.join(state_dir, "journals")
-    rows, files = [], []
+    rows, files, left = [], [], JOURNALS_MOST
     try:
         names = sorted(os.listdir(d), key=lambda f: os.path.getmtime(os.path.join(d, f)), reverse=True)
     except OSError:
@@ -973,13 +988,12 @@ def journal_rows(state_dir, limit=200):
     for f in [x for x in names if x.endswith(".jsonl")][:40]:
         path = os.path.join(d, f)
         try:
-            # 1.1.0: the state database's newest rows of the file (caught up from it first), else the file's tail
-            lines = statedb.read_lines(state_dir, f"journals/{f}", limit)
-            if lines is None:
-                lines = tail_lines(path, limit)
+            # newest file first, so the newest get the room; an older one still gets one step
+            lines, more, used = tail_read(path, limit, max(TAIL_STEP, min(TAIL_MOST, left)))
         except OSError:
             continue
-        kinds = collections.Counter()
+        left -= used
+        kinds, first = collections.Counter(), ""
         for seq, line in enumerate(lines):
             try:
                 r = json.loads(line)
@@ -988,6 +1002,7 @@ def journal_rows(state_dir, limit=200):
             if not isinstance(r, dict):
                 continue
             kinds[r.get("phase") or "write"] += 1
+            first = first or str(r.get("at") or "")
             rows.append({"journal": f, "seq": seq, "at": str(r.get("at") or ""), "instance": str(r.get("instance") or ""),
                          "method": str(r.get("method") or ""), "path": str(r.get("path") or "")[:120],
                          "phase": str(r.get("phase") or ""), "error": arrtool.redact(str(r.get("error") or ""))[:200],
@@ -1001,7 +1016,7 @@ def journal_rows(state_dir, limit=200):
             rows[-1].update(queue_removal_row(f, r))
         # an "attempt" row with no ok/error/unknown row after it: the process died mid-write
         done = kinds.get("ok", 0) + kinds.get("error", 0) + kinds.get("unknown", 0)
-        files.append({"journal": f, "path": path, "rows": sum(kinds.values()),
+        files.append({"journal": f, "path": path, "rows": sum(kinds.values()), "more": more, "from": first,
                       "unknown": kinds.get("unknown", 0) + max(0, kinds.get("attempt", 0) - done),
                       # C1 (1.0.8): the writes it made, an attempt and its outcome counted once
                       "writes": sum(kinds.values()) - kinds.get("attempt", 0) + max(0, kinds.get("attempt", 0) - done)})

@@ -524,6 +524,60 @@ class Retention(unittest.TestCase):
         self.assertEqual([json.loads(x)["i"] for x in lines], [4997, 4998, 4999])
         self.assertTrue(all(x.endswith("\n") for x in lines))
 
+    def journals(self, n, rows, size):
+        """a state folder with n journals of so many rows of about size bytes"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        os.makedirs(os.path.join(d, "journals"))
+        text = "".join(json.dumps({"at": f"2026-12-05T{i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}", "phase": "ok", "pad": "x" * size})
+                       + "\n" for i in range(rows))
+        for i in range(n):
+            with open(os.path.join(d, "journals", f"res-label-202612{i // 24 + 1:02d}-{i % 24:02d}0000.jsonl"), "w") as fh:
+                fh.write(text)
+        return d
+
+    def test_long_rows_dont_hide_the_newest_thousand(self):
+        """1.3.0: only the last 1 MB was read, about 165 of these rows"""
+        rows, files = S.journal_rows(self.journals(1, 1270, 6000), 1000)
+        self.assertEqual((len(rows), files[0]["writes"], files[0]["more"], files[0]["from"]), (1000, 1000, True, "2026-12-05T00:04:30"))
+        rows, files = S.journal_rows(self.journals(1, 1000, 100), 1000)
+        self.assertEqual((len(rows), files[0]["more"], files[0]["from"]), (1000, False, "2026-12-05T00:00:00"))
+
+    def test_a_page_reads_so_much_and_no_more(self):
+        d, mb, real, used = self.journals(12, 260, 40000), 1 << 20, S.tail_read, []
+
+        def count(*a):
+            got = real(*a)
+            used.append(got[2])
+            return got
+        with mock.patch.object(S, "tail_read", count):
+            _rows, files = S.journal_rows(d, 1000)
+        self.assertEqual(used, [8 * mb] * 4 + [mb] * 8)              # the newest get the room, each of the others 1 MB
+        self.assertTrue(all(f["more"] and f["writes"] for f in files))
+
+    def test_tail_read_at_its_edges(self):
+        p = os.path.join(self.journals(0, 0, 0), "x.jsonl")
+        for data, limit, want, more in ((b"", 3, [], False), (b"a\nb\nc\n", 3, ["a\n", "b\n", "c\n"], False),
+                                        (b"a\nb\nc\n", 2, ["b\n", "c\n"], True), (b"a\nb\nc", 2, ["b\n", "c"], True),
+                                        (b"a" * 9 + b"\nb\n", 2, ["a" * 9 + "\n", "b\n"], False), (b"a" * 99, 2, [], True),
+                                        ("a\u2028b\nc\n".encode(), 2, ["a\u2028b\n", "c\n"], False)):
+            with open(p, "wb") as fh:
+                fh.write(data)
+            for step in (1, 4, 100):
+                got = S.tail_read(p, limit, 40, step)
+                self.assertEqual(got[:2], (want, more), (data, step))
+                self.assertLessEqual(got[2], 40)
+
+    def test_a_damaged_last_line_hides_none_before_it(self):
+        d = self.journals(1, 3, 10)
+        p = os.path.join(d, "journals", os.listdir(os.path.join(d, "journals"))[0])
+        for bad in (b'{"at": "2026-12-05T01:0', b"\x00" * 5000, b"\xff\xfe{"):
+            with open(p, "rb") as fh:
+                good = b"".join(fh.readlines()[:3])
+            with open(p, "wb") as fh:
+                fh.write(good + bad)
+            self.assertEqual(len(S.journal_rows(d, 1000)[0]), 3, bad[:9])
+
 
 class WritesThatSurviveKills(C.ServiceBase):
     def test_tmp_leftovers_of_dead_writers_are_removed_at_start(self):
