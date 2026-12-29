@@ -12023,7 +12023,10 @@ class Service(PushRetry):
                       (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json")))
         got = self._view_cached("styles", lib, stamp, lambda: self._styles_compute(model, lib))
         counts = collections.Counter(r["style"] for r in got["rows"])
-        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ in ("Standard",)]
+        ov = self.safe_overlay_choices()
+        # 1.3.0 (F11-6): a list this library can take that holds nothing opens as an empty list, never as Standard's
+        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ == "Standard" or
+                  (s_ == style and s_ in (ov.get(lib) or ()))]
         if style not in styles:
             style = next((s_ for s_ in ("Keep", "Efficient") if counts.get(s_)), None) or \
                 next((s_ for s_ in styles if s_ != "Standard" and counts.get(s_)), "Standard")
@@ -12056,12 +12059,12 @@ class Service(PushRetry):
             rows.sort(key=lambda r: (re.sub(r"^(?:the|a|an)\s+", "", r["title"].lower()), r["year"] or 0))
         pages = max(1, -(-len(rows) // STYLES_PAGE))
         pg = min(max(1, _int(pg) or 1), pages)
-        ov = self.safe_overlay_choices()
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
                     src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
-                    if lib in ov else [], stageable=lib in ov)
+                    if lib in ov else [], stageable=lib in ov,
+                    waiting=sum(1 for r in got["rows"] if r.get("staged") == style and r["style"] != style))
 
     def _styles_compute(self, model, lib):
         """one library's titles from the last audit (one row per title, by its arr id), with the overlay and the

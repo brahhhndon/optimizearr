@@ -51,6 +51,27 @@ class View(Base):
         self.assertEqual(S.STYLES_PAGE, S.BULK_MAX)                # Select all on a page fits one press
         self.assertEqual(v["stage"], ["Standard", "Efficient"])    # never the list it is in
 
+    def test_an_empty_list_is_shown_empty(self):
+        """1.3.0 (F11-6): Efficient with nothing in it opened Standard, and named nobody on the way there"""
+        OS_.snap(self.sd, {"sonarr": [x for x in files() if x["item"] != 9]})
+        v = self.svc.styles_view("sonarr", "Efficient")
+        self.assertEqual((v["style"], v["rows"], v["waiting"]), ("Efficient", [], 0))
+        self.assertEqual(dict(v["styles"])["Efficient"], 0)
+        self.assertNotIn("Efficient", dict(self.svc.styles_view("sonarr", "Keep")["styles"]))    # only when asked for
+        self.assertEqual(self.svc.styles_view("sonarr", "No such list")["style"], "Keep")
+        self.svc.stage_bulk("Efficient", ["sonarr|8", "sonarr|7"])
+        v = self.svc.styles_view("sonarr", "Efficient")
+        self.assertEqual((v["rows"], v["waiting"]), ([], 2))
+        h = S.render_styles(v)
+        self.assertIn("No title of sonarr is in Efficient.", h)
+        self.assertIn("2 titles wait on <a href='/changes'>Changes</a> to move here.", h)
+
+    def test_the_help_names_the_buttons_there_are(self):
+        h = S.render_styles(self.svc.styles_view("sonarr", "Keep"))
+        self.assertIn(">Move selected to Standard</button>", h)
+        self.assertIn("press <b>Move selected to …</b> under the list", h)
+        self.assertNotIn("<b>Stage selected</b>", h)
+
     def test_row_and_where_it_comes_from(self):
         v = self.svc.styles_view("sonarr", "Keep", q="bluey")
         (r,) = v["rows"]

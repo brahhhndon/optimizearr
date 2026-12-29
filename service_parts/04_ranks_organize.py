@@ -1180,7 +1180,7 @@ def styles_source_words(r, app):
 
 
 def render_styles(v, note="", err="", select_all=False, hide_staged=False):
-    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected.
+    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Move selected to ….
     select_all: every row not staged yet starts ticked; hide_staged: styles_view left out the
     titles staged already (1.1.2)"""
     lib = v.get("library")
@@ -1194,8 +1194,8 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     out.append(help_list(
         [f"Every title of {lib} sits in one list: Standard (the library's own ladder), Keep, Efficient, Lossless or "
          "one of your styles. The list is the quality profile the title has in " + arr + ".",
-         Html("Tick titles and <b>Stage selected</b> to move them. <b>Standard</b> takes a title out of Keep, Efficient "
-              "or a style. Nothing changes in Radarr or Sonarr until you plan and Apply on <a href='/changes'>"
+         Html("Tick titles, then press <b>Move selected to …</b> under the list. <b>Standard</b> takes a title out of "
+              "Keep, Efficient or a style. Nothing changes in Radarr or Sonarr until you plan and Apply on <a href='/changes'>"
               "Changes</a>.")],
         more=[Html("The titles and file counts come from the last library audit"
                    + (f" ({when_text(v['files_at'])})" if v.get("files_at") else "")
@@ -1262,6 +1262,11 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                    nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
                    (v.get("q") or v.get("src") or v.get("mostly")) else
                    f"<p class='mut emptyl'>No title of {_e(lib)} is in {_e(style)}.</p>")
+        n_wait = _int(v.get("waiting"))
+        if n_wait and not hidden:
+            # 1.3.0 (F11-6): the list is as the last audit saw it: what is on its way there is said, not left out
+            out.append(f"<p class=mut>{_e(plural(n_wait, 'title'))} {'waits' if n_wait == 1 else 'wait'} on "
+                       f"<a href='/changes'>Changes</a> to move here.</p>")
     else:
         body = []
         for r in rows:
