@@ -1944,12 +1944,12 @@ WIZ_LANG_NO = ("Mostly English (recommended)",
                "allowed: the anime pack sets its own. The library's name never decides it.")
 WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u2011: a hyphen that never breaks the line
                 "Dubbed and dual-audio releases are allowed, not preferred: they get no extra points, so a better-"
-                "scored English copy can replace one. The language guards are off, but two blocks stay "
-                "(Polish voice-overs, and releases tagged with another language's code). Use this when most of "
-                "what you watch isn't in English, or you want an English dub.",
-                "Polish voice-overs and releases tagged "
+                "scored English copy can replace one. The language guards are off, but these blocks stay: Polish "
+                "voice-overs, AI dubs, releases tagged with another language's code and, in Managed libraries, names with ITA, "
+                "HIND or UKR right before ENG. Use this when most of what you watch isn't in English, or you want an English dub.",
+                "Polish voice-overs, AI dubs and releases tagged "
                 "with another language's code stay refused, so a Language guards only library then adds just those "
-                "two blocks.")
+                "three blocks.")
 
 
 # 1.1.1 (backlog 37): step 3's presets, the owner's three (2026-12-19). A preset only fills step 3's starting choices

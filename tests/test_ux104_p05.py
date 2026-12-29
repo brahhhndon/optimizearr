@@ -5,7 +5,7 @@
   sonarr-anime on plain Managed).
 - 4.21: Use the suggestions says what it sets and counts only what it changes; on a re-run a saved library (Read only
   or Managed) isn't suggested again, and step 3 says so when nothing is marked Suggested.
-- 4.F30 / 4.F31: the wizard's footer names the keys saved at once; the dubs choice names the two blocks that stay.
+- 4.F30 / 4.F31: the wizard's footer names the keys saved at once; the dubs choice names the blocks that stay.
 - 4.F19 / 4.F20: Remove… (a library) says its formats and scores stay in the arr; a type change says what happens to
   its per-title copies.
 - 4.19: the risk has its own "What can't be undone" line (Turn delete on…, Make / Rotate a viewer token); Turn delete
@@ -252,9 +252,12 @@ class WizardWords(unittest.TestCase):
             self.assertIn("Nothing in the config changes until you press Save on the last step", h)
         self.assertNotIn("Keys you save", S._wiz_page(7, "x"))
 
-    def test_dubs_choice_names_the_two_blocks(self):
-        self.assertIn("two blocks stay (Polish voice-overs, and releases tagged with another language's code)",
-                      S.WIZ_LANG_YES[1])
+    def test_dubs_choice_names_every_block_that_stays(self):
+        self.assertIn("these blocks stay: Polish voice-overs, AI dubs, releases tagged with another language's code and, in "
+                      "Managed libraries, names with ITA, HIND or UKR right before ENG", S.WIZ_LANG_YES[1])
+        self.assertEqual(T.ADDON_LANGUAGE_BLOCKS, ["Polish voice-over (block)", "Language code tag (not original)",
+                                                   "AI dub (block)"])              # a new one has to be named there too
+        self.assertIn(["ITA/HIND/UKR-ENG", r"\b(ITA|HIND|UKR)[ ._-]ENG\b"], S.tiers_data()["lq_title"])
 
 
 class LibraryConfirms(unittest.TestCase):
