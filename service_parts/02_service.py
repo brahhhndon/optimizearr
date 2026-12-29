@@ -8206,7 +8206,7 @@ class Service(PushRetry):
             kept = f" (the damaged list is kept as {os.path.basename(bad)})"
         self._drop_pending()
         self.log("service").write(f"{self.clock():%m-%d %H:%M} dropped a staged change that was never listed: "
-                                  f"{', '.join(files)} written, the list not{kept}. Stage it again if you still want it\n")
+                                  f"{', '.join(files)} saved, the list not{kept}. Stage it again if you still want it\n")
 
     def command_behind(self, block):
         """1.3.0 (S9-1): would the printed command copy staged files over a settings file that changed since the plan?
