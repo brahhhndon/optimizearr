@@ -743,6 +743,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
                              "position": pos, "eligible": len(same)}
             t["lane_today"] = lane_count_today(meta, lane, now_ts)
             t["lane_per_day"] = lanes.get(lane)
+            t["all_per_day"] = sw.get("max_searches_per_day") or None       # 1.3.0 (F9-6): over all kinds together
             res["targets"].append(t)
         # what is still to come says nothing about the files there are: last, so it is the reason only when it is the one reason
         res["notes"].sort(key=lambda x: (" not aired yet" in x, int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1))

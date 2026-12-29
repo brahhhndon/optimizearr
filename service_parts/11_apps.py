@@ -2506,17 +2506,17 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
             # 1.0.6 L5: how many episodes the season lacks, not only its place in the Missing line
             bits.append(f"{where} has {plural(miss, 'missing episode')}.")
         pl = x.get("plan") if isinstance(x.get("plan"), dict) else {}
-        pos, per = pl.get("position"), x.get("lane_per_day")
+        pos = pl.get("position")
+        per = min((c for c in (x.get("lane_per_day"), x.get("all_per_day")) if isinstance(c, int) and c > 0), default=0)
         if idle and not x.get("skip"):
             if not state or idle not in " ".join(state["words"]):
                 bits.append(f"{_e(idle)} See <a href='/search'>Upgrade search</a>.")
         elif isinstance(pos, int) and pos > 0 and not x.get("skip"):
             of = f" of {_int(pl.get('eligible')):,}" if pl.get("eligible") is not None else ""
             nxt = ""
-            if isinstance(per, int) and per > 0:
+            if per:                              # the other kinds use the overall limit too: it can only take longer
                 d = -(-pos // per)
-                nxt = (", so the next try is about today or tomorrow" if d <= 1
-                       else f", so the next try is in about {d} days")
+                nxt = f", so the next try is {'today or tomorrow' if d <= 1 else f'in about {d:,} days'} at the earliest"
             bits.append(f"It's {_e(ordinal(pos))}{of} in the “{_e(sweep_lane_words(x.get('lane')))}” line{nxt}.")
         elif x.get("skip"):
             sk = str(x["skip"])

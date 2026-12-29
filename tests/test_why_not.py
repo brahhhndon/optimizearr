@@ -171,6 +171,11 @@ class WhyNot(RV.Base):
         self.radarr.items[-1]["isAvailable"] = True
         self.assertEqual([x["lane"] for x in self.one("Coming Soon")["targets"]], ["missing"])
 
+    def test_the_overall_daily_limit_comes_with_each_target(self):
+        for cap, want in ((7, 7), (0, None), (None, None)):
+            self.model.c["sweep"]["max_searches_per_day"] = cap
+            self.assertEqual([x["all_per_day"] for x in self.one("Fast Five")["targets"]], [want])
+
     def test_lane_off(self):
         self.model.c["sweep"]["lanes"] = {"x264": 0}
         t = self.one("Fast Five")

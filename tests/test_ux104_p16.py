@@ -315,6 +315,15 @@ class WhyNot(unittest.TestCase):
         self.assertNotIn(">cf_score<", det)
         self.assertIn("x265 below its best rank", det)
 
+    def test_the_next_try_counts_the_overall_limit_too(self):
+        """1.3.0 (F9-6): 41st in line"""
+        for lane, both, want in ((10, None, "in about 5 days"), (10, 5, "in about 9 days"), (5, 10, "in about 9 days"), (None, 20, "in about 3 days"),
+                                 (100, 50, "today or tomorrow"), (None, None, None), (None, 0, None)):
+            h = S.why_not_sentence({"title": "X", "monitored": True, "targets": [self.target(lane_per_day=lane, all_per_day=both)]})
+            self.assertEqual("the next try is" in h, want is not None, (lane, both))
+            if want:
+                self.assertIn(f"so the next try is {want} at the earliest.", h)
+
     def test_skipped_and_unmonitored_name_their_button(self):
         t = {"title": "X", "monitored": True,
              "targets": [self.target(skip="skipped by you, until you press Stop skipping")]}
