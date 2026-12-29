@@ -391,8 +391,10 @@ def _early_fakes_remove(model, clients, sure, state, cfg):
         first = state["seen"].get(f"{n}|{row['file']}|{row['size']}", t)
         past = [x for x in state["removed"] if x["library"] == n and x["episode"] == row["episodeId"]]
         why = ("" if t - first >= EARLY_FAKES_APART_S else "it goes at a later look, if it is still proven then")
+        same = [x for x in past if x["size"] == row["size"]]
         why = why or ("this episode's file of this size was removed before: someone put it back"
-                      if any(x["size"] == row["size"] for x in past) else
+                      if any(x.get("outcome") == "ok" for x in same) else
+                      "its delete was tried before and Sonarr didn't confirm it: it isn't tried again" if same else
                       f"{EARLY_FAKES_EPISODE_MAX} fakes of this episode were removed already"
                       if len(past) >= EARLY_FAKES_EPISODE_MAX else
                       "one a library in a run" if n in libs else

@@ -1731,7 +1731,9 @@ class Service(PushRetry):
         self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
         if level == "high once":
             level = "high"
-        if level == "digest" or (level == "low" and self.quiet(now)):
+        # 1.3.0: with the daily digest off nothing that waits goes out, and a file Optimizearr deleted by itself is always said
+        now_or_never = key == "fake removed" and (self.cfg.get("notify") or {}).get("digest_at") == DIGEST_OFF
+        if (level == "digest" or (level == "low" and self.quiet(now))) and not now_or_never:
             self._to_digest(now, part, said, news, add=key in EVERY_RUN_ALERTS or bool(news))
             if getattr(self.notifier, "__func__", None) is Service._ntfy and \
                     any(any(str(key).startswith(p) for p in target_only(t) or ())
@@ -2113,6 +2115,11 @@ class Service(PushRetry):
                 {(p or {}).get("part") or k: p for k, p in problems.items() if not self.muted((p or {}).get("part") or k)})
 
     def _maybe_digest(self, now):
+        if (self.cfg.get("notify") or {}).get("digest_at") == DIGEST_OFF:
+            if self.digest:                      # else the first digest after it is turned on again holds months of old lines
+                self.digest = []
+                self.save()
+            return
         at = parse_hhmm((self.cfg.get("notify") or {}).get("digest_at") or "08:00")
         if at is None:
             return

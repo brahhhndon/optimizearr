@@ -528,6 +528,17 @@ class Removes(Base):
         self.twice()
         self.assertEqual(len(self.sent()), 2)
         self.assertIn("someone put it back", self.out)
+        # the same when the delete was never confirmed: not tried again, and no word that somebody put it back
+        path = self.spath(T.EARLY_FAKES_STATE)
+        with open(path) as fh:
+            st = json.load(fh)
+        st["removed"][0]["outcome"] = "error"
+        with open(path, "w") as fh:
+            json.dump(st, fh)
+        self.run_job("--apply", after=30 * MIN)
+        self.assertEqual(len(self.sent()), 2)
+        self.assertIn("Sonarr didn't confirm it", self.out)
+        self.assertNotIn("someone put it back", self.out)
 
     def test_two_ever_for_one_episode(self):
         self.one()
