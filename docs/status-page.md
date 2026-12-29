@@ -270,7 +270,7 @@ A few things work the same on every page:
   open the same tab, Settings → Libraries (Keys is empty on an Unraid connection, where the keys are found on their
   own), and so does a bare `/settings` link (Help, an old bookmark; a refusal about a key still opens Keys, at its
   row). The header names any job running now.
-- **Find a title** (the header search, `/find`) searches every title the audit read, plus the matching rows on To
+- **Find a title** (the header search, `/find`; a title's pasted Radarr, Sonarr, TMDb or TVDb address works too) searches every title the audit read, plus the matching rows on To
   fix, Queue, Upgrades, Mis-scored files and Wanted. Each word you type must start a word of the title: "the" finds
   *The Thing* but not *Brotherhood*; accents and punctuation don't count ("butthead" finds *Butt-Head*, "amelie"
   finds *Amélie*). A To fix row found by its details says what matched (*matched “PixelForge” in its details*). It

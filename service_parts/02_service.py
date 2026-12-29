@@ -9739,7 +9739,7 @@ class Service(PushRetry):
 
     def find_other_titles(self, q, skip=(), limit=None, items=None):
         """titles matching q that the audit's list doesn't hold (no file yet, or added since): from the queue, the
-        upgrade report, To fix and the Wanted lists already read (no arr is asked). skip: {(lib, item)} already
+        upgrade report, To fix, the storage report and the Wanted lists already read (no arr is asked). skip: {(lib, item)} already
         shown. items: To fix's list when the caller has it already (R2, S08-11: built once a search).
         -> [{lib, item, title, where: [page names]}], by title"""
         words = find_words(q)
@@ -9776,8 +9776,16 @@ class Service(PushRetry):
             ref = fix_ref(i)
             if ref and not i.get("ignored"):
                 add(ref[0], ref[1], i.get("what"), "To fix")
+        st = self.report("storage")
+        for g in [g for k in ("duplicates", "copies_4k") for g in ((st.get(k) or []) if isinstance(st, dict) else [])]:
+            for c in (g.get("copies") or []) if isinstance(g, dict) else []:
+                if isinstance(c, dict):
+                    add(c.get("instance"), c.get("item"), c.get("title") or g.get("title"), "Storage")
         with self.lock:
             cached = [v[1] for v in self.wanted_cache.values()]
+            # 1.3.0 (M1-5): and the whole lists its find box read: a title with no file yet is most often in one
+            cached += [{"instance": lib, which: v[1].get("rows")} for (lib, which), v in
+                       (getattr(self, "_wanted_whole_cache", None) or {}).items() if isinstance(v[1], dict)]
         for res in cached:
             for which in ("missing", "cutoff", "calendar"):
                 part = res.get(which)

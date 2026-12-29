@@ -1692,7 +1692,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps(find_api(self.service, q.get("q", ""))), "application/json",
                               cache="no-store")
         if path == "/find":
-            svc, text = self.service, q.get("q", "").strip()[:FIND_Q_MAX]
+            svc, text = self.service, find_typed(self.service, q.get("q", "").strip()[:FIND_Q_MAX])
             if release_like(text):
                 # a pasted release name: Explain says how it scores (a title search would find nothing), in the
                 # libraries of its own app only (a movie in Radarr's), when the config has both kinds and the name

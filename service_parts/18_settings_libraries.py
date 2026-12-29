@@ -3482,7 +3482,7 @@ def render_find_pages(rows):
 def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=(), unread=False):
     """/find: one title across the reports. counts: {page: (label, href, n)} from the pages' own filters; titles:
     (hits, total) from every library the audit read; others: titles the audit doesn't hold that the queue, upgrades,
-    To fix or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
+    To fix, Storage or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
     q = (q or "").strip()[:FIND_Q_MAX]
     out = [render_find_pages(pages_)]
     if not q:
@@ -3493,7 +3493,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
                             "<p>Type a page, a setting, a movie or a series. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "
                             "upgrades, Wanted and mismatches, and offers Why not. Paste a release name to have it "
-                            "explained.</p></section>")
+                            "explained, or a title's address from Radarr or Sonarr.</p></section>")
     if titles is not None:
         out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others), unread=unread))
     if others:

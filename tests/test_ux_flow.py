@@ -2,6 +2,7 @@
 To fix's resolved rows and New tab, Storage, Tasks history, the Activity log, Queue, Logs and Explain. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -152,6 +153,30 @@ class Find(C.ServiceBase):
         try:
             code, _ = srv.req("GET", "/find?q=Heat.1995.1080p.BluRay.x265-QxR")
             self.assertEqual(code, 303)
+        finally:
+            srv.close()
+
+    def test_a_title_without_a_file_and_a_pasted_address(self):
+        """M1-5: from the storage report and the whole Wanted lists; an address by its last part or its number"""
+        svc = self.service(jobs={})
+        wj(os.path.join(svc.state_dir, "storage-audit.json"), {"at": "2026-12-28T03:00:00", "duplicates": [], "copies_4k": [
+            {"app": "radarr", "id": 5, "title": "Quiet Orchard", "copies": [{"instance": "radarr", "item": 41, "title": "Quiet Orchard"}, "odd"]}]})
+        svc._wanted_whole_cache = {("sonarr", "missing"): (0, {"instance": "sonarr", "list": "missing", "rows": [
+            {"item": 9, "title": "Made Up Harbor S01E02"}]})}
+        self.assertEqual([(t["title"], t["item"], t["where"]) for t in svc.find_other_titles("quiet")], [("Quiet Orchard", 41, ["Storage"])])
+        self.assertEqual([(t["title"], t["item"], t["where"]) for t in svc.find_other_titles("harbor")], [("Made Up Harbor", 9, ["Wanted"])])
+        with mock.patch.object(svc, "find_index", lambda: [{"lib": "radarr", "item": 3, "title": "Heat", "year": 1995, "app": "radarr", "tmdbId": 949}]):
+            for typed, text in (("http://192.0.2.1:7878/movie/949", "Heat"), ("https://www.themoviedb.org/movie/949-heat?x=1", "Heat"),
+                                ("http://arr.example/radarr/movie/heat-1995", "heat 1995"), ("arr.example:8989/series/24", "24"),
+                                ("http://arr.example/series/made-up-harbor#top", "made up harbor"),
+                                ("https://www.themoviedb.org/tv/77-made-up-harbor", "made up harbor"), ("http://arr.example/movie/1917", "1917"),
+                                ("AC/DC", "AC/DC"), ("Heat", "Heat"), ("http://arr.example/movie/", "http://arr.example/movie/")):
+                self.assertEqual(S.find_typed(svc, typed), text, typed)
+        srv = Server(svc)
+        try:
+            code, h = srv.req("GET", "/find?q=http%3A%2F%2Farr.example%3A8989%2Fseries%2Fmade-up-harbor")
+            self.assertEqual(code, 200)
+            self.assertIn("Made Up Harbor", h if isinstance(h, str) else h.decode())
         finally:
             srv.close()
 
