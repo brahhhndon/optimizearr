@@ -906,7 +906,8 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
         if fb and (fb[0] is not None or fb[1] is not None):
             r, m, src = fb[0], fb[1], f" (the seed settings of indexer {fb[2]})"
     if r is None and m is None:
-        return "no seed goal is set for it (torrent or global share limit), so it is never done"
+        return ("no seed goal is set for it (torrent or global share limit" +
+                (f"; its limit of {idle:g} idle minutes isn't read as one" if idle is not None else "") + "), so it is never done")
     ok_r = r is not None and (t.get("ratio") or 0) >= r
     ok_m = m is not None and (t.get("seeding_time") or 0) >= m * 60
     if seed_goal_and(t, conf):
@@ -927,12 +928,11 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
             return f"qBittorrent wants every share limit met, and it was active in the last {idle:g} minutes"
     elif ok_r or ok_m:
         return ""
-    if src:
-        return (f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") +
-                f", seeded {int(t.get('seeding_time') or 0) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
-                + src)
-    return (f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") +
-            f", seeded {int(t.get('seeding_time') or 0) // 3600} h" + (f" of {m / 60:g} h" if m is not None else ""))
+    if _qb_num(t.get("seeding_time")):
+        time_ = f"seeded {int(t['seeding_time']) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
+    else:                                            # rTorrent keeps no seeding clock
+        time_ = "how long it has seeded isn't known" + (f" (the goal is {m / 60:g} h)" if m is not None else "")
+    return f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") + f", {time_}{src}"
 
 
 def qbit_unregistered(cl, h):
@@ -3218,6 +3218,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     excl = {x.lower() for x in sconf.get("nohl_exclude_tags") or []}
     cats = {x.lower() for x in sconf.get("nohl_categories") or []}
     nohl_unknown = nohl_undated = 0
+    unsaid = collections.Counter()                 # stalled without seeders, availability not given: never dead by that
     new_seen = {}
     for h, t in sorted(ts.items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         if not _signal_row_ok(t, kinds):
@@ -3226,7 +3227,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
         name = str(t.get("name") or h)[:200]
         kind, host, msg = trk.get(h, ("", "", ""))
         held = {"held": SIGNAL_NAMED_HOLD} if kind and t.get("tracker") else {}
-        dead_why = ""
+        dead_why = quiet = ""
         if kind == "unreg":
             if host in outage:
                 if host not in told:
@@ -3239,11 +3240,22 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 _qb_num(t.get("num_seeds")) and t.get("num_seeds") == 0 and \
                 _qb_num(t.get("availability")) and 0 <= t["availability"] < 1:
             dead_why, held = f"no seeders and no full copy among peers ({str(t.get('state'))})", {}
+            quiet = client_quiet(snap, tid(t))         # nothing tells that this client reaches anyone: no run against it
+            if quiet:
+                held = {"held": "not counted this run"}
+                if quiet not in told and "dead" in tags_on:
+                    told.add(quiet)
+                    notes.append(f"{quiet}: no stalled torrent there is counted or tagged as dead this run")
+        elif (t.get("progress") or 0) < 1 and str(t.get("state")) in ("stalledDL", "metaDL") and \
+                t.get("num_seeds") == 0 and not _qb_num(t.get("availability")):
+            unsaid[snap_label(snap, tid(t))] += 1
         c = {k: v for k, v in (seen.get(h) or {}).items() if k in ("dead", "err")} if h in skipped else {}
         if dead_why and "dead" in tags_on:
-            c["dead"] = int((seen.get(h) or {}).get("dead") or 0) + 1
+            n = int((seen.get(h) or {}).get("dead") or 0) + (not quiet)
+            if n:
+                c["dead"] = n
             rows.append({"hash": h, "name": name, "signal": "dead", "tag": tags_on["dead"], "why": dead_why,
-                         "count": c["dead"], "ready": c["dead"] >= sconf["checks"] and not held,
+                         "count": n, "ready": n >= sconf["checks"] and not held,
                          "has": tags_on["dead"] in have, **held})
         if kind == "error" and "tracker_error" in tags_on and host in err_outage:
             if host + " " not in told:
@@ -3273,6 +3285,9 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 rows.append({"hash": h, "name": name, "signal": "nohl", "tag": tags_on["nohl"],
                              "why": "no file of it has a link outside the torrent folders (no library hardlink)",
                              "count": 1, "ready": True, "has": tags_on["nohl"] in have})
+    for label, n in sorted(unsaid.items() if "dead" in tags_on else ()):
+        notes.append(f"{plural_n(n, 'stalled torrent')} without seeders in {label} not counted as dead: {label} doesn't "
+                     "say whether the peers have a full copy between them")
     if nohl_unknown:
         notes.append(f"{nohl_unknown} finished torrent(s) not checked for a hardlink: their files can't be read here "
                      "(qbit.path_map) or the torrent folders couldn't be walked")

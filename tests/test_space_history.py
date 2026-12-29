@@ -351,7 +351,7 @@ class Scorecard(unittest.TestCase):
                 {"eventType": "downloadFolderImported", "downloadId": "a", "date": "2026-12-01T06:00:00Z"},
                 {"eventType": "downloadFailed", "downloadId": "B", "date": "2026-12-02T00:00:00Z"},
                 {"eventType": "downloadFolderImported", "downloadId": "", "date": "2026-12-01T06:00:00Z"}]
-        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {"c": "fake"})
+        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {("radarr", "c"): "fake", ("radarr4k", "d"): "fake"})      # d: the other's
         by = {r["indexer"]: r for r in rows if r["result"] != "pending"}
         res = sorted((r["indexer"], r["result"]) for r in rows)
         self.assertEqual(res, [("EZTV", "failed"), ("Knaben", "imported"), ("Knaben", "pending"), ("Knaben", "removed")])
@@ -361,6 +361,21 @@ class Scorecard(unittest.TestCase):
         self.assertEqual((k["grabs"], k["imported"], k["removed"], k["pending"], k["success"], k["removed_by"],
                           k["x265"]), (3, 1, 1, 1, 50, {"fake": 1}, 100))
         self.assertEqual(t["EZTV"]["success"], 0)
+
+    def test_a_removal_counts_in_its_own_library(self):
+        """1.3.0 (S-4): the same torrent in two libraries, taken off in one, counted as removed in both, which lowered its
+        indexer's share and with it the suggested priority"""
+        rows, removed = [], {("radarr", f"k{i}"): "stalled" for i in range(60, 100)}      # still waiting in radarr4k
+        for n in ("radarr", "radarr4k"):
+            recs = [g(f"{ix[0]}{i}", "2026-12-01T00:00:00Z", indexer=ix) for ix in ("knaben", "eztv") for i in range(100)]
+            recs += [{"eventType": "downloadFolderImported", "downloadId": f"{x}{i}", "date": "2026-12-01T06:00:00Z"}
+                     for x, k in (("k", 60), ("e", 58)) for i in range(k)]
+            recs += [{"eventType": "downloadFailed", "downloadId": f"e{i}", "date": "2026-12-01T06:00:00Z"} for i in range(58, 100)]
+            rows += T.score_grabs(self.model, "radarr", n, recs, removed)
+        t = T.scorecard_table(rows, "indexer")
+        self.assertEqual({x["indexer"]: (x["removed"], x["pending"], x["success"]) for x in t},
+                         {"knaben": (40, 40, 75), "eztv": (0, 0, 58)})              # was 80 removed, 0 pending, 60 %
+        self.assertEqual(T.suggest_priorities(t), {"knaben": 10, "eztv": 40})       # was none: 60 % and 58 % are alike
 
     def test_priorities_and_lq_candidates(self):
         ix = [{"indexer": n, "resolved": res, "success": ok, "median_h": 1.0}
@@ -382,10 +397,10 @@ class Scorecard(unittest.TestCase):
             at = datetime.datetime.now().isoformat()
             with open(os.path.join(tmp, "journals", "queue-clean-20261205-010000.jsonl"), "w") as fh:
                 for ph, did in (("attempt", "X"), ("ok", "X"), ("error", "Y")):
-                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph,
+                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph, "instance": "radarr",
                                          "old": {"downloadId": did, "category": "fake"}}) + "\n")
             with mock.patch.object(T, "state_path", lambda m, *p: os.path.join(tmp, *p)):
-                self.assertEqual(T.queue_removals(None, 30), {"x": "fake"})
+                self.assertEqual(T.queue_removals(None, 30), {("radarr", "x"): "fake"})
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -654,7 +669,7 @@ class LidarrReadOnly(F.RV.Base):
     def test_lidarr_queue_rows(self):
         cfg = T.queue_clean_settings(self.model)
         recs = [self.rec(1, "Band - LP (2020) [FLAC]"),                                   # small: no size floor
-                self.rec(2, "Band - LP.exe"),                                              # malware by name
+                self.rec(2, "Band - LP", statusMessages=[{"title": "LP.exe", "messages": ["x"]}]),           # malware by a file
                 self.rec(3, "Other - X", artistId=None, artist=None),                      # unmatched, downloading
                 self.rec(6, "Other - W", artistId=None, artist=None, status="completed"),  # unmatched, finished
                 self.rec(4, "Band - Y", album={"title": "Y", "monitored": False}),         # unmonitored
@@ -668,6 +683,23 @@ class LidarrReadOnly(F.RV.Base):
         self.assertTrue(cli.paths[0].startswith("/queue?") and "includeArtist=true" in cli.paths[0])
         self.assertFalse(any("history" in p or "manualimport" in p for p in cli.paths))   # no video-only reads
         self.assertEqual(next(r for r in rows if r["queue_id"] == 2)["artistId"], 7)
+
+    def test_the_clients_file_list_is_the_second_sign(self):
+        """1.3.0 (C9-3): a name like a program's removes nothing until the files say the same"""
+        files = [{"name": "The.Bell.Jar/01 - Song.flac", "size": 5e7}]
+        reader = type("R", (), {"get": lambda self, path, **kw: files if path == "torrents/files" else {}})()
+        snap = {"ok": True, "configured": True, "connection_status": "connected", "clients": {"qbit": reader},
+                "torrents": {"d1": {"hash": "d1", "state": "downloading", "num_seeds": 3}}}
+        cfg = T.queue_clean_settings(self.model)
+
+        def run():
+            return T.queue_clean(self.model, "binhex-lidarr", self.Lid([self.rec(1, "The.Bell.Jar")]), "lidarr", cfg, {}, 1e6,
+                                 {"snap": snap})[0]
+        r = run()
+        self.assertEqual((r["category"], r["act"]), ("needs_you", False))
+        files.append({"name": "The.Bell.Jar/play.exe", "size": 1e6})
+        r = run()
+        self.assertEqual((r["category"], r["act"]), ("malware", True))
 
     CLS = "TorrentDownloadProtocol"
 
@@ -708,7 +740,23 @@ class LidarrReadOnly(F.RV.Base):
         self.assertNotIn(S._e(S.REPORT_ONLY_WORDS), h)           # one reason, not two
         for word in ("DeezerDownloadProtocol", "", None, "torrentdownloadprotocolx", "UsenetDownloadProtocol"):
             self.assertEqual(self.torrent_runs([self.stalled(1, protocol=word)], tor, runs=1)[0], {}, word)
-        self.assertEqual(self.torrent_runs([self.stalled(1, artistId=None, artist=None)], tor, runs=1)[0], {})     # no title
+
+    def test_a_stalled_torrent_that_belongs_to_no_title_is_only_listed(self):
+        """1.3.0 (171d): it had no row at all, whichever word that Lidarr uses for a torrent"""
+        tor = {"D1": {"state": "stalledDL", "num_seeds": 0, "progress": 0.2}, "D2": {"state": "downloading"}}
+        for word in (self.CLS, "torrent"):
+            with self.subTest(word):
+                rows, strikes = self.torrent_runs([self.stalled(i, artistId=None, artist=None, album=None, protocol=word)
+                                                   for i in (1, 2, 3)], tor)
+                self.assertEqual(sorted(rows), [1, 3])
+                for r in rows.values():
+                    self.assertEqual((r["category"], r["act"], r["held"], r["strikes"], r["strikes_need"], r["listed_only"]),
+                                     ("stalled", False, T.READ_ONLY_TORRENT, 0, 0, True))
+                self.assertEqual((rows[1]["release"], rows[1]["qb"]["state"]), ("Band - LP 1", "stalledDL"))
+                self.assertEqual(strikes, {})
+                h = S.render_queue({"rows": [rows[1]], "at": "2026-12-28T10:00:00"}, None, "cmd")
+                self.assertIn(S._e(T.READ_ONLY_TORRENT), h)
+                self.assertEqual(S.queue_acts(rows[1], {"binhex-lidarr": {"app": "lidarr", "mode": "tiered"}}), [])        # no button
 
     def test_a_listed_lidarr_torrent_shows_its_client_and_goes_as_before(self):
         rec = self.rec(4, "Band - Y", protocol=self.CLS, album={"title": "Y", "monitored": False})
@@ -721,7 +769,8 @@ class LidarrReadOnly(F.RV.Base):
     def test_the_class_name_never_opens_a_torrents_removal(self):
         """the guard for later: read as "torrent" where a removal is decided, it would leave the client and be blocklisted"""
         cfg = dict(T.queue_clean_settings(self.model), remove_from_client=True, blocklist=True)
-        rows, _ = self.torrent_runs([self.rec(2, "Band - LP.exe", protocol=self.CLS), self.stalled(1)], {"D1": {"state": "stalledDL"}})
+        rows, _ = self.torrent_runs([self.rec(2, "Band - LP", protocol=self.CLS, statusMessages=[{"title": "LP.exe", "messages": ["x"]}]),
+                                     self.stalled(1)], {"D1": {"state": "stalledDL"}})
         self.assertTrue(rows[2]["act"])
         self.assertFalse(rows[1]["act"])
         for r in rows.values():

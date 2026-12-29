@@ -2379,7 +2379,7 @@ def _pct(xs, q):
 
 
 def queue_removals(model, days):
-    """{downloadId: category} queue-clean removed in the window, from its journals (ok rows only)"""
+    """{(library, downloadId): category} queue-clean removed in the window, from its journals (ok rows only)"""
     d = state_path(model, "journals")
     cut = (now() - datetime.timedelta(days=days)).isoformat()
     out = {}
@@ -2400,14 +2400,15 @@ def queue_removals(model, days):
                     old = r.get("old") if isinstance(r.get("old"), dict) else {}
                     if r.get("method") == "DELETE" and str(r.get("at") or "") >= cut and old.get("downloadId") and \
                             r.get("phase") in (None, "ok"):
-                        out[str(old["downloadId"]).lower()] = old.get("category") or "?"
+                        out[str(r.get("instance") or ""), str(old["downloadId"]).lower()] = old.get("category") or "?"
         except OSError:
             continue
     return out
 
 
 def score_grabs(model, app, inst, recs, removed):
-    """grab events joined to their import / failure / queue-clean removal by downloadId -> one row per grab"""
+    """one library's grab events joined to their import / failure / queue-clean removal by downloadId -> one row per grab.
+    removed: queue_removals; the same torrent can be in two libraries, and one of them may keep it"""
     grabs, imported, failed = {}, {}, set()
     for r in recs:
         did = str(r.get("downloadId") or "").lower()
@@ -2434,8 +2435,8 @@ def score_grabs(model, app, inst, recs, removed):
                 g["hours"] = round(max(0.0, (b - a).total_seconds() / 3600), 2)
             except ValueError:
                 pass
-        elif did in removed:
-            g["result"], g["removed"] = "removed", removed[did]
+        elif (inst, did) in removed:
+            g["result"], g["removed"] = "removed", removed[inst, did]
         elif did in failed:
             g["result"] = "failed"
         else:

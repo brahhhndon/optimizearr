@@ -389,7 +389,7 @@ class SignalsMore(unittest.TestCase):
     def test_run_tag_write_fails(self):
         m = self.model()
         fake = QW.FakeQbHttp(fail_write=500)
-        ts = {H1: QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4)}
+        ts = {H1: QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4), H2: QW.tor(H2, num_seeds=1)}
         rc, out = quiet(T.qbit_signals_run, m, True, snap={"ok": True, "torrents": ts,
                                                            "clients": {"qbit": QW.qb_client(fake)}})
         self.assertEqual(rc, 0)

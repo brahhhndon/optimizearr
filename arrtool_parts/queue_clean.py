@@ -638,15 +638,21 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
     state = (r.get("trackedDownloadState") or "").lower()
     status = (r.get("status") or "").lower()
     proto = (r.get("protocol") or "").lower()
-    if _RX_MALWARE.search(msgs) or _dangerous_name(title) or \
-            any(_dangerous_name(sm.get("title")) for sm in r.get("statusMessages") or []):
+    # a release can be called The.Bell.Jar: its own name, also repeated above the arr's messages, is no file's name (C9-3)
+    own = title.strip().lower() if _dangerous_name(title) else None
+    names = [str(sm.get("title") or "") for sm in r.get("statusMessages") or []]
+    if _RX_MALWARE.search(msgs) or any(_dangerous_name(x) and x.strip().lower() != own for x in names):
         return "malware", kept_words(msgs or title)
     globs = cfg.get("malware_globs") if isinstance(cfg, dict) else None
-    hit = next((h for h in [malware_pattern_hit(sm.get("title"), globs) for sm in r.get("statusMessages") or []]
-                if h), "") if globs else ""
+    hit = next((h for h in (malware_pattern_hit(
+        x, globs if x.strip().lower() != own else [g for g in globs if not isinstance(g, str)]) for x in names) if h), "") \
+        if globs else ""
     if hit:
         src = "queue_clean.extra_malware_patterns" if hit.startswith("re:") else f"data/{MALWARE_PATTERNS_FILE}"
         return "malware", f"a file matches the malware pattern {hit} ({src}): {kept_words(msgs, 150)}"
+    if own:
+        return "needs_you", (f"its name ends in .{title.strip().rsplit('.', 1)[-1]}, like a program's, and nothing else says it "
+                             "is one: look at its files, then keep it or remove it")
     if app == "sonarr":
         # two days of margin: streaming drops and international premieres often land a day early
         # only when none of its episodes was out: a pack of a running season holds the ones that aired
@@ -1134,11 +1140,11 @@ READ_ONLY_TORRENT = "a Lidarr torrent, only listed"
 
 def read_only_torrent_row(model, n, app, dl, rs, cfg, told):
     """1.2.10: the row of a Lidarr torrent that is stalled, or None. The record names its protocol by its class, so no rule
-    takes it for a torrent and nothing here may remove it: no strike, and act is never set. told: its torrent in the
-    client, None when it isn't known there"""
+    takes it for a torrent, or it is linked to no title (1.3.0), so none may take it. Nothing here may remove it: no
+    strike, and act is never set. told: its torrent in the client, None when it isn't known there"""
     r = rs[0]
-    if app != "lidarr" or str(r.get("protocol") or "").lower() == "torrent" or \
-            plain_protocol_word(r.get("protocol")) != "torrent" or queue_unmatched(app, rs):
+    if app != "lidarr" or plain_protocol_word(r.get("protocol")) != "torrent" or \
+            str(r.get("protocol") or "").lower() == "torrent" and not queue_unmatched(app, rs):
         return None
     cat, detail = classify_download(model, app, [dict(r, protocol="torrent")], cfg)
     if cat != "stalled" or told is not None and told.get("state") not in QB_STALLED:
@@ -1162,6 +1168,22 @@ def torrent_facts(snap, t):
         # several qBittorrents: which one it is in; another client by its own name (1.1.10)
         out["client"] = snap_label(snap, tid(t))
     return out
+
+
+def leaving_title(model, n, cli, item, ctx):
+    """1.3.0 (opt-1000): why queue cleaning leaves a download alone by its title's profile, or "": the library's
+    delete_profiles names it (leaving_profile), or whether it does can't be told. The profiles are read once a run"""
+    lib = model.inst(n) or {}
+    if lib.get("mode") == "protect" or not lib.get("delete_profiles"):
+        return ""
+    names = ctx.setdefault("_profile_names", {})
+    if n not in names:
+        try:
+            names[n] = {p.get("id"): p.get("name") for p in get_list(cli, "/qualityprofile")}
+        except Exception:                            # an app that doesn't answer: nothing is known
+            names[n] = {}
+    name = names[n].get(item.get("qualityProfileId"))
+    return leaving_profile(lib, name) if name else "its profile isn't known, and the library's delete_profiles may name it"
 
 
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
@@ -1483,6 +1505,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if t is not None and proto == "torrent":
             held = held or queue_ignored(t, cfg)
         held = held or download_ignored(model.c, dl, t, r.get("downloadClient"))
+        leaving = leaving_title(model, n, cli, item, ctx) if enabled and app in ("radarr", "sonarr") else ""
+        if cat != "malware":                         # that one still goes, without a new search (below)
+            held = held or leaving
         dc_name = str(r.get("downloadClient") or "").strip()
         if dc_name and dc_name.lower() in (cfg.get("ignore_clients") or []):
             held = held or f"ignored: download client {dc_name} (your queue rules)"
@@ -1551,6 +1576,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 row.update(stays=True, stays_over=row["act"])
                 if row["act"]:
                     s["stays"] = s["count"]
+        if leaving and not held:
+            row["no_research"] = row.get("no_research") or leaving
         # stop re-searching a title that keeps failing
         lk = row_loop_key(app, rs)
         if lk and lk in loops and loops[lk]["failed"] >= cfg.get("grab_loop_max", 3):

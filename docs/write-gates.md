@@ -2296,7 +2296,8 @@ it wrongly.
   - **Signal tags** (`qbit-signals`): the same `torrents/addTags` shape as Tag by tracker,
     journaled as `qbit-tag-signal` under one batch (To fix offers Undo: `removeTags`). Three signals, each a tag in
     `qbit_writes.signals` (`""` leaves it out): dead (stalled with no seeders and no full copy, or the tracker says
-    unregistered; not while most of a tracker's torrents say so at once), tracker error (no tracker works; never
+    unregistered; not while most of a tracker's torrents say so at once; a run in which no torrent of the client has a
+    peer or any speed, `client_quiet`, counts no stalled one), tracker error (no tracker works; never
     for qBittorrent 5's "unreachable", most often a short outage, nor while most of a tracker's torrents fail at once), each
     only after `checks` (3) runs in a row, and never tagged, only listed, when the client still names the failing
     tracker (qBittorrent 5.1 and newer always does); and noHL (finished at least `nohl_min_hours` ago, no file with a link
@@ -2397,6 +2398,8 @@ it wrongly.
     `early_files_proof`; 1.2.11, the owner's yes of 2026-12-28). It never falls through to another rule. Not due, it isn't
     counted by the safety stop.
   - A finished torrent whose indexer's name the arr no longer has stays: its seed target is unknown (1.2.11).
+  - A download of a title whose profile the library's `delete_profiles` names stays (`leaving_title`, 1.3.0), also when its
+    profile can't be read. Malware still goes, with `skipRedownload=true`.
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
     A download gone from a queue that was read loses them.
@@ -2437,8 +2440,8 @@ it wrongly.
       all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too. Another torrent's
       data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder). With no
       other torrent in that folder the two look the same, and only the first two points speak for the removal;
-    - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB`, in its save folder and qBittorrent's folder for unfinished files. Both
-      can be read here; a broken symlink counts as something.
+    - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB` or `.part`, in its save
+      folder and qBittorrent's folder for unfinished files. Both can be read here; a broken symlink counts as something.
   - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's
     `download_path`; 1.2.6, the owner's yes of 2026-12-27) counts as in a torrent folder for queue cleaning only while
     `queue_clean.never_above_percent` is set and the torrent is known to be below it, in every category. Not when that
