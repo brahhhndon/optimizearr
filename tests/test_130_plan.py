@@ -92,5 +92,14 @@ class LeftOut(FO.Case):
         self.assertTrue(S.apply_words("APPLY OK (part 1 of 2: radarr): invariants hold." + left + " Next: x").endswith(left))
 
 
+class Secrets(unittest.TestCase):
+    """I8-3"""
+
+    def test_a_secret_that_starts_another_one_hides_all_of_it(self):
+        words = {"madeup-topic", "madeup-topic-and-the-rest", "madeup-topic-and"}
+        with mock.patch.object(T, "_KNOWN_SECRETS", words):
+            self.assertEqual(T.redact("sent to madeup-topic-and-the-rest"), "sent to [redacted]")
+
+
 if __name__ == "__main__":
     unittest.main()
