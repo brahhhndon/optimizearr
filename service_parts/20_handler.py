@@ -5878,8 +5878,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == TEMPLATE_POST:
                 f = self._form()
                 dest = "/templates"
-                if re.match(r"^/templates(\?(source=(TRaSH|Dictionarry)(&app=(radarr|sonarr))?|app=(radarr|sonarr)))?\Z",
-                            str(f.get("back") or "")):
+                if TEMPLATE_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
                 name = svc.stage_template(f)
                 msg = f"Staged {name} on Changes. " + plan_after_stage(svc, away=True)[1]       # S06-04

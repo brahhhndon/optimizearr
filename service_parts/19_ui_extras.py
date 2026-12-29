@@ -3099,6 +3099,11 @@ def framed_away_html(code, location, back, theme="dark"):
 # ------------------------------------------------------------ profile templates (TRaSH / Dictionarry)
 TEMPLATE_POST = "/changes/template"
 TEMPLATE_ID_RX = re.compile(r"^(trash|dict):(radarr|sonarr):[a-z0-9-]{1,80}\Z")
+# where a Stage form comes back to: the page with its filters (source, then one library or one app)
+TEMPLATE_BACK_RX = re.compile(r"^/templates(\?(source=(TRaSH|Dictionarry)(&(app=(radarr|sonarr)|lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}))?|"
+                              r"app=(radarr|sonarr)|lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}))?\Z")
+# TRaSH's sets for French and German releases: folded, as few homes want them
+TEMPLATE_LANG_RX = re.compile(r"\b(french|german|vostfr)\b", re.I)
 
 
 # ------------------------------------------------------------ Settings → Import (another tool's settings -> a proposal)
@@ -3205,8 +3210,9 @@ TEMPLATE_NOTE = help_list(
 
 
 def render_templates(rep, profiles, q=None, note="", err="", insts=None):
-    """/templates: the profile-templates job's last read, filterable by source and app, each with a Stage form for the
-    libraries it fits (template_fit; insts: the config's libraries)"""
+    """/templates: the profile-templates job's last read, each with a Stage form for the libraries it fits
+    (template_fit; insts: the config's libraries). 1.3.0: the library is picked first (?lib=; the only one is picked by
+    itself), and then only what it can take is listed. With none picked: every template, folded, by source and app"""
     q = q or {}
     insts = insts if isinstance(insts, dict) else {}
     rep = clean_templates(rep)
@@ -3221,31 +3227,53 @@ def render_templates(rep, profiles, q=None, note="", err="", insts=None):
     for x in rep["notes"]:
         out.append(f"<p class=warn>{_e(x)}</p>")
 
-    def chip(label, s, a, on):
-        # the source filter keeps the app chosen and the app filter keeps the source: the two filters combine
-        qs = "&".join(f"{k}={v}" for k, v in (("source", s), ("app", a)) if v)
+    # the libraries a template may be staged for (never a protected one), and the one picked
+    may = [lb for lb in (profiles or {}).get("libraries") or [] if lb.get("app") in APP_NAMES and not lb.get("protected")
+           and arrtool.INSTANCE_NAME_RX.match(str(lb.get("instance") or ""))]
+    one = next((lb for lb in may if lb["instance"] == q.get("lib")), may[0] if len(may) == 1 and not app else None)
+    lib = one["instance"] if one else ""
+    if one:
+        app, profiles = "", {"libraries": [one]}
+
+    def chip(label, s, a, on, n=""):
+        # the source filter keeps the library or app chosen and the other way round: the filters combine
+        qs = "&".join(f"{k}={v}" for k, v in (("source", s), ("app", a), ("lib", n)) if v)
         return (f"<a href='/templates{'?' + qs if qs else ''}'{' aria-current=page' if on else ''}>{_e(label)}"
                 "</a>")
     # §9.2: two segmented bars (which filter), as every list's filters, not green-filled chips
-    out.append("<div class=qfs><div class=qf aria-label='Source'>" + "".join(chip(lb, sv, app, src == sv) for lb, sv in (
-        ("All sources", ""), ("TRaSH", "TRaSH"), ("Dictionarry", "Dictionarry"))) + "</div><div class=qf aria-label='App'>" +
-        "".join(chip(lb, src, av, app == av) for lb, av in (("Both apps", ""), ("Radarr", "radarr"),
-                                                            ("Sonarr", "sonarr"))) + "</div></div>")
-    qs = "&".join(f"{k}={v}" for k, v in (("source", src), ("app", app)) if v)
+    out.append("<div class=qfs>" + (
+        "<div class=qf aria-label='Library'>" + "".join(
+            chip(lb["instance"], src, "", lib == lb["instance"], lb["instance"]) for lb in may) +
+        chip("Every library", src, "", not lib and not app) + "</div>" if len(may) > 1 else "") +
+        "<div class=qf aria-label='Source'>" + "".join(chip(lb, sv, app, src == sv, lib) for lb, sv in (
+            ("All sources", ""), ("TRaSH", "TRaSH"), ("Dictionarry", "Dictionarry"))) + "</div>" +
+        ("" if lib else "<div class=qf aria-label='App'>" + "".join(chip(lb, src, av, app == av) for lb, av in (
+            ("Both apps", ""), ("Radarr", "radarr"), ("Sonarr", "sonarr"))) + "</div>") + "</div>")
+    qs = "&".join(f"{k}={v}" for k, v in (("source", src), ("app", app), ("lib", lib)) if v)
     back = "/templates" + ("?" + qs if qs else "")
-    libs = {a: [lb["instance"] for lb in (profiles or {}).get("libraries") or []
-                if lb.get("app") == a and not lb.get("protected")] for a in ("radarr", "sonarr")}
+    libs = {a: [lb["instance"] for lb in ([one] if one else may) if lb["app"] == a] for a in ("radarr", "sonarr")}
     sel = [t for t in rep["templates"] if (not src or t["source"] == src) and (not app or t["app"] == app)]
+    if one:
+        every = [t for t in sel if t["app"] == one["app"]]
+        sel = [t for t in every if not t["unusable"] and (
+            not template_fit(t, lib, insts.get(lib)) or template_targets(profiles, t["app"], [lib]))]
+        left = len(every) - len(sel)
+        out.append(f"<p class=mut>What {_e(lib)} can take." + (
+            f" {plural(left, 'template')} left out: it can't be staged, or doesn't fit this library." if left == 1 else
+            f" {left} templates left out: they can't be staged, or don't fit this library." if left else "") + "</p>")
+    elif len(may) > 1:
+        out.append("<p class=mut>Pick a library to see only what fits it.</p>")
     if not sel:
         out.append("<p class=mut>No template matches.</p>")
     for (s, a) in (("TRaSH", "radarr"), ("TRaSH", "sonarr"), ("Dictionarry", "radarr"), ("Dictionarry", "sonarr")):
         grp = [t for t in sel if t["source"] == s and t["app"] == a]
         if not grp:
             continue
-        out.append(f"<section class=fold><details open><summary><h2>{_e(s)} <span class=mut>"
-                   f"{_e(APP_NAMES.get(a, a))} · {len(grp)}</span></h2></summary>"
-                   "<table><tr><th>template</th><th>allowed, highest first</th><th>upgrade until</th>"
-                   "<th>stage for</th></tr>")
+        out.append(f"<section class=fold><details{' open' if lib or src or app else ''}><summary><h2>{_e(s)} <span class=mut>"
+                   f"{_e(APP_NAMES.get(a, a))} · {len(grp)}</span></h2></summary>")
+        head = ("<table><tr><th>template</th><th>allowed, highest first</th><th>upgrade until</th>"
+                "<th>stage for</th></tr>")
+        trs = {False: [], True: []}                     # True: French and German releases only
         for t in grp:
             v = t["value"]
             flag = (" <span class='pill p-find'>changed</span>" if t["changed"] else
@@ -3279,15 +3307,21 @@ def render_templates(rep, profiles, q=None, note="", err="", insts=None):
                 stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button class=stg>Stage</button></form>"
                 if held:
                     stage += f"<div class=mut>Not for the 1080p profiles of {_e(', '.join(held))}: it {_e(why[held[0]])}.</div>"
-            out.append(f"<tr><td><span class=t>{name}</span>{flag}"
-                       f"{'<div class=mut>' + _e(t['about'].splitlines()[0][:140]) + '</div>' if t['about'] else ''}"
+            trs[bool(TEMPLATE_LANG_RX.search(t["name"]))].append(
+                       f"<tr><td><span class=t>{name}</span>{flag}"
+                       f"{'<div class=mut>' + _e(template_about(t['about'])) + '</div>' if t['about'] else ''}"
                        f"{'<div class=mut>Not staged: ' + '; '.join(kept) + '</div>' if kept else ''}</td>"
                        f"<td>{_e(', '.join(template_qualities_text(v)))}</td>"
                        f"<td>{_e(v.get('cutoff') or '-')}<div class=mut>upgrades "
                        f"{'on' if v.get('upgrade_allowed') else 'off'}"
                        f"{', language ' + _e(v['language']) if v.get('language') else ''}</div></td>"
                        f"<td>{stage}</td></tr>")
-        out.append("</table></details></section>")
+        if trs[False]:
+            out.append(head + "".join(trs[False]) + "</table>")
+        if trs[True]:
+            out.append(f"<details class=hfold><summary>For French or German releases ({len(trs[True])})</summary>"
+                       + head + "".join(trs[True]) + "</table></details>")
+        out.append("</details></section>")
     out.append("<p class=mut>The library and profile lists come from the Apps check's last read of your profiles "
                "(<a href='/profiles'>Profiles</a>). A quality name Radarr/Sonarr doesn't have stops the plan on Changes, "
                "before anything is changed.</p>")

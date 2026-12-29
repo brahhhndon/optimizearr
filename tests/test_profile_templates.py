@@ -265,6 +265,44 @@ class Stage(P3.Base):
         empty = S.render_templates(None, {})
         self.assertIn("No profile templates yet", empty)
 
+    def test_a_library_first_then_only_what_it_takes(self):
+        """1.3.0 (F11-7)"""
+        def tpl(n, app="radarr", bad=()):
+            return {"id": f"trash:{app}:x{abs(hash(n))}", "source": "TRaSH", "app": app, "name": n, "about": "", "url": "",
+                    "value": {"qualities": ["Bluray-2160p"] if n == "Only 4K" else ["Bluray-1080p"], "cutoff": "Bluray-1080p",
+                              "upgrade_allowed": True}, "scores": {}, "unusable": list(bad), "left_out": []}
+        rep = {"at": "2026-12-08T05:40:00", "notes": [], "templates": [
+            tpl("Plain"), tpl("Only 4K"), tpl("Broken", bad=["x"]), tpl("[German] HD"), tpl("Series", "sonarr")]}
+
+        def show(q=None, profiles=None):
+            return S.render_templates(rep, profiles or self.svc.profiles_page(), q, insts=self.svc.cfg["instances"])
+
+        def names(h):
+            return re.findall(r"<span class=t>([^<]+)</span>", h)
+        h = show({"lib": "radarr"})
+        self.assertEqual(names(h), ["Plain", "[German] HD"])
+        self.assertIn("2 templates left out", h)
+        self.assertEqual(set(re.findall(r"<option value='([a-z0-9-]+)\|", h)), {"radarr"})
+        self.assertIn("name=back value='/templates?lib=radarr'", h)
+        self.assertIn("<a href='/templates?source=TRaSH&amp;lib=radarr'", h.replace("TRaSH&lib", "TRaSH&amp;lib"))
+        self.assertNotIn("aria-label='App'", h)
+        main, fold = h.split("<details class=hfold><summary>For French or German releases (1)</summary>")
+        self.assertIn(">Plain<", main)
+        self.assertIn("[German] HD", fold)
+        every = show()                                           # none picked: every one, folded, and the picker
+        self.assertEqual(len(names(every)), 5)
+        self.assertIn("Pick a library to see only what fits it", every)
+        self.assertIn("href='/templates?lib=radarr'", every)
+        self.assertNotIn("<section class=fold><details open>", every)
+        self.assertNotIn("lib=radarr-4k'", every)                # protected: nothing may be staged there
+        self.assertEqual(len(names(show({"lib": "radarr-4k"}))), 5)
+        pp = self.svc.profiles_page()
+        lone = dict(pp, libraries=[x for x in pp["libraries"] if x["instance"] == "radarr"])
+        self.assertEqual(names(show(profiles=lone)), ["Plain", "[German] HD"])       # the only library: picked by itself
+        for back, ok in (("/templates?lib=radarr", True), ("/templates?source=TRaSH&lib=tv-4k", True),
+                         ("/templates?lib=a&msg=x", False), ("/templates?lib=//evil", False), ("/templates?lib=x\n", False)):
+            self.assertEqual(bool(S.TEMPLATE_BACK_RX.match(back)), ok, back)
+
     def test_wiring(self):
         self.assertIn("profile-templates", S.RUN_NOW)
         self.assertFalse(S.DEFAULTS["jobs"]["profile-templates"]["enabled"])

@@ -1385,7 +1385,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, under the Ladder's Other guides): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
-  your library), and two views that need no job. A template that allows 2160p and no 1080p isn't offered for a
+  your library), and two views that need no job. Pick the library first: then only the templates it can take are listed
+  (the only library is picked by itself), and TRaSH's sets for French and German releases are folded. **Every library**
+  lists them all. A template that allows 2160p and no 1080p isn't offered for a
   Managed 1080p library, except for a profile there that is a 4K one by its name.
   The views: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
   scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two x265 ranks and
