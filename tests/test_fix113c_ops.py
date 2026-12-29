@@ -613,7 +613,7 @@ class OnlyInQbittorrent(unittest.TestCase):
         ours = dict(row, took_off={"at": self.at(0), "by": "queue-clean", "left": True, "why": "private flag unknown"})
         both = text(S.render_queue(dict(rep, qb_only=[ours, dict(row, name="Other.Film-GRP", took_off=None)]), None, "cmd"))
         self.assertIn("Queue cleaning took it off the queue", both)
-        self.assertIn("left it in qBittorrent: private flag unknown", both)
+        self.assertIn("left it in the download client: private flag unknown", both)
         self.assertIn("something else did, or Radarr/Sonarr lost track", both)
         self.assertEqual(both.count("took it off the queue"), 1)
         # a report from before 1.1.3 blames nobody
@@ -621,7 +621,7 @@ class OnlyInQbittorrent(unittest.TestCase):
         self.assertIn("so the next one says", old)
         self.assertNotIn("lost track", old)
         gone = S.qb_left_words(dict(row, took_off={"at": self.at(0), "by": "queue-clean", "left": False}))
-        self.assertIn("asked for the torrent to go too, but qBittorrent still has it", gone)
+        self.assertIn("asked for the torrent to go too, but the download client still has it", gone)
 
 
 class RemovalsInActivity(unittest.TestCase):
