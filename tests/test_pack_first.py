@@ -215,8 +215,13 @@ class Search(Base):
                     self.sonarr.releases = [rel(PACK, 2700)]
                     self.assertEqual(self.search(self.row())[1], PACK if first else None)
         self.model.dec["sweep_min_tier"] = None
-        self.history(f21=PACK, f22=PACK, f23=PACK)                      # another release is still taken
-        self.sonarr.releases = [rel(PACK, 2700), rel(other, 2600, weight=2)]
+        self.history(f21=PACK, f22=PACK, f23=PACK)
+        self.sonarr.releases, self.sonarr.commands, self.sonarr.release_grabs = [rel(PACK, 2700), rel(other, 2600, weight=2)], [], []
+        r = self.row()                                                  # no lower pack, no single episodes
+        self.assertEqual(self.search(r), ("pack-first: nothing grabbed, the best season pack is the one its files came from", None, False))
+        self.assertEqual((self.sonarr.commands, self.sonarr.release_grabs, r["same"]), ([], [], True))
+        self.assertFalse(r.get("pack_first_episodes_sent"))             # so only the look counts against the limits
+        self.sonarr.releases.append(rel(other, 2800, guid="up"))        # a higher one is taken as before
         self.assertEqual(self.search(self.row())[1], other)
 
     def test_sweep_min_tier_picks_the_pack_then_falls_back(self):

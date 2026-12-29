@@ -8,8 +8,8 @@
   before the other missing titles, and new ones are looked for each hour. Its searches use the missing files' daily limit.
 - **A Keep title is left alone even when its profile allows upgrades**, also with "Leave Keep titles alone" off. And a
   title whose profile was set to allow no upgrades after the run began is no longer searched for a better copy.
-- **The same release isn't grabbed twice.** With a minimum rank set, or for a season pack, the search skips the release
-  that the files you have came from, when the grab history shows it for each of them.
+- **The same release isn't grabbed twice.** With a minimum rank set, or for a season pack, the search grabs nothing
+  when the best release is the one your files came from, and says so. The grab history must show it for each file.
 - **Dates on Skipped are right.** A title is searched 30 days after its last search at the earliest. The list and
   **Stop skipping** now name that date when it is later than the end of the rest.
 - **A wrong clock no longer stops searches for long.** Searches stamped in the future count from now, so the limits are

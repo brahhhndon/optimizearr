@@ -2791,8 +2791,10 @@ def search_pack_first(model, cli, r, near, recheck):
              and x.get("seasonNumber", r["season"]) == r["season"] and isinstance(x.get("guid"), str)
              and 0 < len(x["guid"]) <= SAFE_GUID_MAX and _plain_int(x.get("indexerId"))]
     packs.sort(key=lambda x: (-(x.get("customFormatScore") or 0), x.get("releaseWeight", 10 ** 9)))
-    pick = next((x for x in packs if (rank_min is None or release_rank(lm, x.get("title") or "") >= rank_min) and
-                 not (r.get("came_from") and str(x.get("title")).strip().casefold() == r["came_from"])), None)      # 1.3.0: not the one its files came from
+    pick = next((x for x in packs if rank_min is None or release_rank(lm, x.get("title") or "") >= rank_min), None)
+    if pick is not None and r.get("came_from") and str(pick.get("title")).strip().casefold() == r["came_from"]:
+        r["same"] = True                                # 1.3.0: the best pack is what it has: no lower one, no single episodes
+        return "pack-first: nothing grabbed, the best season pack is the one its files came from", None, False
     if pick is not None:
         why = recheck()
         if why:

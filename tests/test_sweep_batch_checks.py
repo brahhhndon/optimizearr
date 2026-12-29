@@ -329,7 +329,7 @@ class SameReleaseAgain(_Sweep):
         offer = lambda t, sc: {"title": t, "customFormatScore": sc, "approved": True, "guid": t, "indexerId": 1}  # noqa: E731
         both = [offer(self.HAS, 3000), offer(self.NEW, 2900)]
         r = {"instance": "radarr", "id": 1, "season": "", "file_ids": [40]}
-        for row, ids, want in (([1, 5, 9, "Search", 40, "x", 9, self.HAS], [40], self.NEW),
+        for row, ids, want in (([1, 5, 9, "Search", 40, "x", 9, self.HAS], [40], None),
                                ([1, 5, 9, "Search", 41, "x", 9, self.HAS], [40], self.HAS),          # another file's row
                                ([1, 5, 9, "Search", None, "x", 9, self.HAS], [40], self.HAS),        # an old row: no file id
                                ([1, 5, 9, "manual", 40, self.HAS, 9, None], [40], self.HAS),         # not known as grabbed
@@ -341,12 +341,32 @@ class SameReleaseAgain(_Sweep):
                     "schema": 1, "instances": {"radarr": {"app": "radarr", "imports": {"7": row}}}})
                 cli = Cli(both)
                 self.assertEqual(T.search_min_tier(self.model, cli, "radarr", dict(r, file_ids=ids), "tigole"), want)
-                self.assertEqual(cli.sent, [want])
+                self.assertEqual(cli.sent, [want] if want else [])                 # never the next lower one instead
         for row, want in ((dict(r, lane="missing", season=1), self.HAS), (dict(r, season=1, files=[40], season_files=[40, 41]), self.HAS),
-                          (dict(r, season=1, files=[40], season_files=[40]), self.NEW)):
+                          (dict(r, season=1, files=[40], season_files=[40]), None)):
             T.write_json_atomic(T.state_path(self.model, T.PROV_FILE), {"schema": 1, "instances": {"radarr": {
                 "app": "radarr", "imports": {"7": [1, 5, 9, "Search", 40, "x", 9, self.HAS]}}}})
             self.assertEqual(T.search_min_tier(self.model, Cli(both), "radarr", row, "tigole"), want, row)
+        better = Cli([offer(self.NEW, 3100)] + both[:1])                # a higher one is taken as before
+        self.assertEqual(T.search_min_tier(self.model, better, "radarr", dict(r), "tigole"), self.NEW)
+
+    def test_a_movie_the_note_and_the_page_say_why(self):
+        self.model.dec["sweep_min_tier"] = "tigole"
+        T.write_json_atomic(T.state_path(self.model, T.PROV_FILE), {"schema": 1, "instances": {"radarr": {
+            "app": "radarr", "imports": {"7": [1, 5, 9, "Search", 40, "x", 9, self.HAS]}}}})
+        row = lambda t, sc: {"title": t, "customFormatScore": sc, "approved": True, "guid": t, "indexerId": 1}  # noqa: E731
+        sent, r = [], {"instance": "radarr", "id": 1, "season": "", "title": "Fast Five", "lane": "x264", "file_ids": [40], "score": 9}
+        cli = SimpleNamespace(get=lambda p: [row(self.HAS, 3000), row(self.NEW, 2900)], post=lambda p, b: sent.append(b))
+        note, grabbed, pending = T.search_target(self.model, cli, "radarr", r, {})
+        self.assertEqual((note, grabbed, pending, sent), (f"nothing grabbed: {T.SAME_RELEASE_WORDS}", None, False, []))
+        T.log_search(self.model, r, "radarr", "nothing")
+        (h,) = T.load_sweep_history(T.state_path(self.model, "sweep-history.jsonl"))
+        end = T.search_end(dict(T.search_result(self.model, h, None, [], time.time(), {}, 0), at=h["at"]))
+        self.assertEqual(S.search_end_words(end), "nothing grabbed: the best release is the one its file came from")
+        cli.get = lambda p: []                                          # the next time nothing is there: not said again
+        self.assertEqual(T.search_target(self.model, cli, "radarr", r, {})[0], "nothing at the minimum rank")
+        T.log_search(self.model, r, "radarr", "nothing")
+        self.assertNotIn("same", T.load_sweep_history(T.state_path(self.model, "sweep-history.jsonl"))[-1])
 
 
 class ClearedAfterTheAudit(_Sweep):
@@ -410,6 +430,23 @@ class ClearedAfterTheAudit(_Sweep):
         meta = {"radarr:2:": {"manual": "7", "next": self.t + 9e5}, "radarr:4:": {"last": 5}}
         T.sweep_change_apply(meta, {"key": "", "gone": ["radarr:2:", "radarr:4:", "radarr:8:"]})
         self.assertEqual(list(meta), ["radarr:2:"])
+
+    def test_a_history_read_meanwhile_loses_nothing(self):
+        """the search reads its history now: what it learned is written, and the cleaning waits for the next audit"""
+        rec = {"id": 77, "eventType": "downloadFolderImported", "date": "2026-02-01T00:00:00Z", "movieId": 5, "downloadId": "x",
+               "sourceTitle": "New", "customFormatScore": 5, "data": {"fileId": "50"}}
+
+        def history(cli, since, kinds):
+            T.drop_unlisted(self.model, "radarr", self.ITEMS, [])      # the audit, between the search's read and its write
+            self.assertEqual(self.left()[1]["radarr"], ["1", "2", "12"])
+            return [rec]
+        with mock.patch.object(T, "history_since", history):
+            T.read_provenance(self.model, {"radarr": (None, "radarr")}, {}, always=True)
+        now_ = self.left()[1]["radarr"]
+        self.assertIn("2", now_)
+        T.drop_unlisted(self.model, "radarr", self.ITEMS, [])
+        self.assertEqual(self.left()[1]["radarr"], [k for k in now_ if k != "2"])
+        self.assertGreater(len(now_), 3)                                # the new import is there, before and after
 
     def test_the_audit_does_it_and_never_stops_for_it(self):
         T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), dict(self.meta, **{"radarr:0:": {"last": 5}}))
@@ -1316,6 +1353,8 @@ class HowEachSearchEnded(D.HttpBase):
         (dict(result="lost"), "grabbed, but nothing came in for 4 days"),
         (dict(result="coming"), "grabbed, still on its way"),
         (dict(result="nothing"), "nothing grabbed"),
+        (dict(result="nothing", why="the best release is the one its file came from"),
+         "nothing grabbed: the best release is the one its file came from"),
         (dict(result="unknown", why="the library wasn't reached"), "no known result: the library didn't answer"),
         (dict(result="unknown", why="something <new>"), "no known result: something <new>"),
         (dict(result="unknown"), "no known result"),
