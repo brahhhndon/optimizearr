@@ -2993,16 +2993,48 @@ def hdr_rows(model, items, files):
     return rows, kinds
 
 
+def picture_notes(model, n, files):
+    """1.3.0 (M3-5): what the video of a Managed library's files under 4K is, where the name doesn't say it, so no format can
+    see it: {"bits10": x264 files that are 10-bit, "hdr": files with HDR}, each {"count", "titles", "ids"}, or {}. Facts,
+    never a score. Anime is left out: 10-bit x264 is usual there"""
+    conf = model.inst(n) or {}
+    if conf.get("mode") != "tiered" or is_4k_conf(n, conf):
+        return {}
+    rx, out = re.compile(model.rx("hdr"), re.I), {}
+    for it, f in files:
+        mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+        res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+        if res >= 2160 or str(it.get("seriesType") or "").lower() == "anime":
+            continue
+        names = " ".join((os.path.basename(str(f.get("relativePath") or f.get("path") or "")), str(f.get("sceneName") or "")))
+        for k, hit in (("bits10", file_codec(f) == "x264" and mi.get("videoBitDepth") == 10 and not re.search(r"10[ ._-]?bit|hi10", names, re.I)),
+                       ("hdr", bool(str(mi.get("videoDynamicRangeType") or "").strip()) and not rx.search(names))):
+            if hit:
+                v = out.setdefault(k, {"count": 0, "titles": [], "ids": []})
+                v["count"] += 1
+                v["ids"] = (v["ids"] + [f.get("id")])[:500]
+                t = str(it.get("title") or "?")[:200]
+                if t not in v["titles"] and len(v["titles"]) < 20:
+                    v["titles"].append(t)
+    return out
+
+
 def cmd_hdr_audit(model, args):
     """read-only, protected libraries included: what the 2160p files are and which look wrong"""
     banner(model, "hdr-audit")
     clients = connect(model, args.only)
     need_an_answer(model, clients)
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
-    total = 0
+    total, notes = 0, {}
     for n, (cli, app, ver) in clients.items():
         items = cli.get("/movie" if app == "radarr" else "/series") or []
-        rows, kinds = hdr_rows(model, items, iter_files(cli, app, items))
+        files = list(iter_files(cli, app, items))
+        rows, kinds = hdr_rows(model, items, files)
+        note = picture_notes(model, n, files)
+        if note:
+            notes[n] = note
+            print(f"\n{n}: {(note.get('bits10') or {}).get('count', 0)} x264 file(s) in 10-bit and "
+                  f"{(note.get('hdr') or {}).get('count', 0)} file(s) with HDR whose name doesn't say so")
         if not sum(kinds.values()) and not rows:          # a 1080p file held as 2160p is a row, not a 4K file
             continue
         out["instances"][n] = {"app": app, "ranges": dict(kinds), "rows": rows[:500]}
@@ -3013,7 +3045,10 @@ def cmd_hdr_audit(model, args):
         for (t, sn, rg, pr), c in list(grouped.items())[:30]:
             print(f"  {t}{' S%02d' % sn if sn is not None else ''} [{rg}]{f' x{c}' if c > 1 else ''} {pr}")
     down = libs_not_read(model)
-    kept = keep_last(model, last_report(model, "hdr-audit.json"), out["instances"], down)
+    last = last_report(model, "hdr-audit.json")
+    kept = keep_last(model, last, out["instances"], down)
+    old = last.get("notes") if isinstance(last, dict) and isinstance(last.get("notes"), dict) else {}
+    out["notes"] = dict({n: old[n] for n in down if n in old}, **notes)
     total += sum(len(v.get("rows") or []) for v in kept.values())
     write_json_atomic(state_path(model, "hdr-audit.json"), out)
     print(f"\nHDR AUDIT: {total} 2160p file(s) to look at" + not_read_words(down, kept))

@@ -188,7 +188,9 @@ def title_files_table(res, files, back, libs):
         out.append(f"<tr><td><span class=t>{wrap_name(f.get('name') or '?')}</span><div class=mut>{_e(' · '.join(bits))}"
                    f"</div>{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}{tfas}</td>"
                    f"<td>{quality_pill(f.get('quality'))}</td><td>{codec_pill(f.get('codec'))}"
-                   f"{codec_detail(f.get('codec'), f.get('video'))}</td><td class=tfa>{_e(f.get('audio'))}"
+                   f"{codec_detail(f.get('codec'), f.get('video'))}"
+                   # 1.3.0: said beside x264 only: there it is unusual, and most TVs can't play it directly
+                   f"{'<div class=mut>10-bit</div>' if f.get('codec') == 'x264' and f.get('bits') == 10 else ''}</td><td class=tfa>{_e(f.get('audio'))}"
                    f"<div class=mut>{_e(langs)}</div></td>"
                    f"<td class=tfa title='{_e(', '.join(subs)[:600])}'>{_e(lang_words(subs) if subs else 'none')}</td>"
                    f"<td class=tgrp>{group_html(f.get('group'))}</td><td class=num>{score_pill(f.get('score'))}</td>"

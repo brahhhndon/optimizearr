@@ -17038,6 +17038,14 @@ class Service(PushRetry):
                 it_["info"] = True
             if rl and rl["ok"]:
                 items[-1]["reslabel"] = [rl["res"], len(rl["files"])]   # the section's Set all N to 1080p…
+        for n, v in sorted(((self.report("hdr") or {}).get("notes") or {}).items()):
+            for k, what, fix in PICTURE_NOTES if self._act_ok(n) and isinstance(v, dict) else ():
+                x = v.get(k) if isinstance(v.get(k), dict) else {}
+                c, ts = _int(x.get("count")), _strs(x.get("titles"))
+                if c and ts:
+                    it_ = add("hdr", n, f"note-{k}", f"{plural(c, 'file')} {what}", ", ".join(ts[:5]) + (" …" if len(ts) > 5 else ""),
+                              fix, files=ts)
+                    it_["info"], it_["hide_for"] = True, hide_set([str(i) for i in _lst(x.get("ids"))])
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):

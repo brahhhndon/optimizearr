@@ -2844,6 +2844,14 @@ FIX_TABS = collections.OrderedDict([
                                      "config"))),
     ("storage", ("Storage ideas", ("storage", "unmanaged", "watch", "torrents", "lists"))),
 ])
+# 1.3.0 (M3-5): a Managed library's files under 4K whose name leaves out what the video is (arrtool picture_notes)
+PICTURE_NOTES = (
+    ("bits10", "with 10-bit x264 video", "Nothing is wrong, and no score changes: Radarr and Sonarr score names, and these names don't "
+     "say it. Many TVs and phones can't play 10-bit x264 directly, so your media server converts it. Replace one only if it "
+     "plays badly."),
+    ("hdr", "under 4K with HDR that their names don't say", "Nothing is wrong, and no score changes: Radarr and Sonarr score names, and "
+     "these names leave HDR out. On a TV without HDR the colors can look pale. Put the HDR kind in the app's naming format, "
+     "then rename these files, and the formats see it."))
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # 1.1.3 (the owner, 2026-12-22): lists of things that are true of the library and need nothing from the owner. They
 # stay on To fix with their buttons, last on their tab, but no number counts them: the menu badge, the tabs, Status,
