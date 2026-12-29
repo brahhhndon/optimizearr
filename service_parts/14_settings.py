@@ -5111,8 +5111,8 @@ RULE_DEFAULT_CARDS = ("queue_clean", "quarantine", "integrity_scan", "detect_del
 # K16: each starts with a capital, as every help line under a field does
 QC_CATEGORY_HINT = {
     "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
-    "slow": "Still downloading too slowly or for too long, by its speed over an hour. Set a limit too: Slow: time left "
-            "over (days) here, or slow_min_kbps or slow_max_hours in the config. With none, nothing counts as slow. After "
+    "slow": "Still downloading too slowly or for too long, by its speed over an hour. It needs at least one of the three Slow "
+            "limits above. After "
             "strikes: only a good speed starts them again. Nearly done is left alone. A slow torrent is then blocklisted and "
             "searched again, unless you turn that off below",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
@@ -5195,6 +5195,9 @@ INTEGRATION_EDITORS = {
         ("reset_on_progress", "bool", "Progress resets strikes", None),
         ("min_progress_reset_pct", "int", "Progress to reset strikes (%)", (0, 100)),
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
+        # 1.3.0 (F3-5): the other two limits, which only the config file had
+        ("slow_min_kbps", "int", "Slow: under (KB/s)", (0, 1000000)),
+        ("slow_max_hours", "int", "Slow: still downloading after (hours)", (0, 8760)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
         ("never_above_percent", "int", "Leave alone past (% done)", (0, 100)),
@@ -5315,6 +5318,10 @@ INTEGRATION_FIELD_HELP = {
                                                "means only a good speed does.",
     ("queue_clean", "slow_days"): "A download counts as slow when its time left, also at its speed over an hour, is "
                                   "over this many days (0 = off).",
+    ("queue_clean", "slow_min_kbps"): "A download counts as slow when its speed over an hour is under this, and what is left "
+                                      "would take over 2 hours more (0 = off).",
+    ("queue_clean", "slow_max_hours"): "A download counts as slow when it is still downloading this long after the grab, and "
+                                       "at its speed needs as long again (0 = off).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "
                                        "activity (0 = no extra wait).",
     ("queue_clean", "never_above_percent"): "A stuck torrent this far along or further is never removed from its client (0 = no "
@@ -5365,7 +5372,7 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
 # a long card's fields in groups: (heading, its fields' keys), in order
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
     ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
-                                         "slow_days", "stall_min_days",
+                                         "slow_days", "slow_min_kbps", "slow_max_hours", "stall_min_days",
                                          "ignore_above_gb", "never_above_percent", "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",
@@ -5818,6 +5825,12 @@ def integration_mutation(f, cfg):
             if _sections_has((cur or {}).get("sections"), ref) and not _sections_has(new.get("sections"), ref):
                 raise ValueError(f"{title}: {ref} is Leaving Soon's library for {', '.join(insts)}: keep it ticked, "
                                  "or take it out of Leaving Soon first (Settings → Rules → Leaving Soon)")
+    slow_ = ("slow_days", "slow_min_kbps", "slow_max_hours")
+    if name == "queue_clean" and _edit_get(new, "categories.slow") is True and not any(new.get(k) for k in slow_) and \
+            set(changed) & {"categories.slow", *slow_}:
+        # 1.3.0 (F3-5): it would be on and never find one (a config that already is so can still save its other rules)
+        raise ValueError("Remove: slow needs a limit, or nothing counts as slow: fill in Slow: time left over (days), Slow: under "
+                         "(KB/s) or Slow: still downloading after (hours), or leave slow off")
     # one variable, one consumer: a key saved for it would go to every address that names it
     block_key_env_check(cfg, name, cur, new, changed, filled)
     if any(k == "url" for k, *_ in fields) and not new.get("url"):

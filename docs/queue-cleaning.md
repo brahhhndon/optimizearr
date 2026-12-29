@@ -70,7 +70,8 @@ When the other torrents have a peer only now and then, a dead one can stay liste
 
 ## Slow downloads
 
-Off by default. Turn **slow** on and set at least one of these; a download goes only when it is slow by one of them:
+Off by default. Turn **slow** on and set at least one of these (Settings → Rules → Queue cleaning has a field for each); a
+download goes only when it is slow by one of them:
 
 - `slow_min_kbps`: its average speed is under this many KB/s, and what is left would take over 2 hours more.
 - `slow_max_hours`: it is still downloading this long after the grab, and at its speed it needs as long again.

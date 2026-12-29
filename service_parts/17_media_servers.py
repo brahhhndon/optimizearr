@@ -2024,8 +2024,7 @@ def _config_labels():
     return labels
 
 
-QC_EXTRA_WORDS = {"slow_min_kbps": "Slow: under this speed", "slow_window_minutes": "Slow: speed measured over (minutes)",
-                  "slow_max_hours": "Slow: still downloading after (hours)",
+QC_EXTRA_WORDS = {"slow_window_minutes": "Slow: speed measured over (minutes)",
                   "categories.metadata_stuck": "Remove: stuck fetching metadata",
                   "categories.low_availability": "Remove: low availability"}
 
