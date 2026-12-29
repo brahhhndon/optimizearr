@@ -349,11 +349,13 @@ class Night(C.ServiceBase):
             return S.run_why_words("audit", {"why": why, "rc": 2}, libs)
         one = "STOP: not found / not reachable: radarr-4k (connection refused)"
         self.assertEqual(said(one), "radarr-4k isn't answering: is it running?")
-        self.assertEqual(said(one, ()), "It isn't answering: is it running?")
+        plain = "ERROR radarr-4k: <urlopen error [Errno 61] Connection refused>"        # no word before the name says it is one
+        self.assertEqual(said(plain, ()), "It isn't answering: is it running?")
+        self.assertEqual(said(plain), "radarr-4k isn't answering: is it running?")
         self.assertEqual(said("STOP: not reachable: radarr (connection refused), sonarr (connection refused)"),
                          "radarr (and sonarr) isn't answering: is it running?")
         self.assertEqual(said("STOP: http://radarr:7878: connection refused"), "It isn't answering: is it running?")
-        rec = {"n": {"failed": [1, "2026-12-15T02:00:00"]}, "failed": [{"at": "2026-12-15T02:00:00", "rc": 2, "why": one}]}
+        rec = {"n": {"failed": [1, "2026-12-15T02:00:00"]}, "failed": [{"at": "2026-12-15T02:00:00", "rc": 2, "why": plain}]}
         for j in ({"night": {"2026-12-14": rec}}, {"runs": [dict(rec["failed"][0], kind="failed")]}):
             rows, _a, _b = S.overnight_events([], {"audit": j}, [], datetime.datetime(2026, 12, 15, 9, 0), libs=("radarr-4k",))
             self.assertEqual([r["change"] for r in rows], ["radarr-4k isn't answering: is it running?"])

@@ -279,9 +279,11 @@ class Activity(unittest.TestCase):
         self.assertNotIn("see the searches", h)
         self.assertIn("<span class='pill p-mut'>searched</span>", h)
         self.assertIn("<span class='pill p-run'>grabbed</span> Dune.<wbr>2021.<wbr>x265-GRP", h)
-        # 1.2.0: the night in four lines, then the window and what the list holds in a fold, all in the list's card
-        self.assertRegex(h, r"<section class=hist><p><span class=ln>.*?</p><details class=hmore><summary>From [^<]*</summary>"
-                            r"<p class=mut><span class=ln>.*?</p></details>(<div class='qf sortp'>.*?</div>)?<table")
+        # 1.2.0: the night in four lines, then the window and what the list holds in a fold; 1.3.0 (X1-5): in a card
+        # of its own, first on the page
+        self.assertRegex(h, r"<section id=night><h2>Last night</h2><p><span class=ln>.*?</p><details class=hmore><summary>From [^<]*"
+                            r"</summary><p class=mut><span class=ln>.*?</p></details></section>.*<section class=hist>"
+                            r"(<div class='qf sortp'>.*?</div>)?<table")
 
     def test_empty_states_and_tab_names(self):
         self.assertEqual(S.HISTORY_EMPTY["apply"][0], "No applies yet")
@@ -470,7 +472,7 @@ class LastNightInFourLines(unittest.TestCase):
         # a number that is empty now (an old link) says so, with the way back
         h = self.page(night, ev, only="downgraded")
         self.assertIn("Nothing matches these filters", h)
-        self.assertIn("href='/activity?kind=overnight'>Show all</a></p></section>", h)      # in the card, once
+        self.assertEqual(h.count("href='/activity?kind=overnight'>Show all</a></p>"), 1)
         self.assertNotIn("Only the lines behind one number", h)
 
     def test_other_tabs_stay_as_they_were(self):

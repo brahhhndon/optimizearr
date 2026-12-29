@@ -121,7 +121,7 @@ class RoundTrip(SCF.Base):
         S.integration_mutation({"block": "queue_clean", "categories.slow": "on", "strikes": "4"},
                                {"queue_clean": {"categories": {"slow": True}}})[0](c)
         self.assertEqual(c["queue_clean"]["strikes"], 4)
-        h = S._integration_card("queue_clean", {"slow_max_hours": 48}, False)
+        h = S._integration_card("queue_clean", {"slow_max_hours": 48}, None, None)
         self.assertIn("Slow: under (KB/s) <input name='slow_min_kbps'", h)
         self.assertIn("name='slow_max_hours' value='48'", h)
 

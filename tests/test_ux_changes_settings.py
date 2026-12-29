@@ -268,7 +268,7 @@ class ScheduleFolds(unittest.TestCase):
     def test_two_jobs_that_belong_together_are_one_entry(self):
         """1.3.0 (I6-7): the date snapshot sits with the date fix it is for, the two tag jobs together; every job keeps its own
         tick, time and address, and the folds count both"""
-        v = sched_view()
+        v = sched_view(blocks={"qbit": {}, "plex": {}})
         v["jobs"] = {n: {"enabled": True, "every_hours": 6} for n in (
             "plex-check", "plex-snapshot", "plex-addedat", "qbit-tag", "qbit-signals")}
         h = S.render_config_tab("schedule", v, True)
@@ -283,7 +283,7 @@ class ScheduleFolds(unittest.TestCase):
             self.assertEqual(h.count(f"name='en_{n}'"), 1, n)
             self.assertEqual(h.count(f"name='every_{n}'"), 1, n)
         self.assertIn("1 can change your apps", writers)                       # the snapshot only reads
-        self.assertIn(", and Plex date snapshot (Writers). Nothing", folds["Media server"])     # Run these now still runs it
+        self.assertIn(", and Plex dates snapshot (Writers). Nothing", folds["Media server"])     # Run these now still runs it
         for a, (b, _name, _w) in S.SCHEDULE_PAIRS.items():
             self.assertEqual(S.JOB_ORDER.index(b), S.JOB_ORDER.index(a) + 1)
         del v["jobs"]["plex-addedat"]                                          # alone: an entry of its own, in its own fold
