@@ -2428,7 +2428,7 @@ class Service(PushRetry):
     # -- the upgrade search
     def sweep_alive(self):
         p = self.sweep["proc"]
-        return p is not None and p.poll() is None
+        return p is not None and proc_ended(p) is None
 
     def on_sweep_line(self, line):
         now = self.clock()
@@ -2486,7 +2486,7 @@ class Service(PushRetry):
         sw = self.sweep
         p = sw["proc"]
         if p is not None:
-            rc = p.poll()
+            rc = proc_ended(p)                 # under the lock its reader needs: never waited for here (C10-3)
             if rc is None:
                 # not while Report only is on: the search is being stopped for that, not held by the check
                 if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on():

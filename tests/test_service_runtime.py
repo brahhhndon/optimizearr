@@ -1,7 +1,7 @@
 """The service's runtime under stress: config reloads, child processes, notifications, proxies, the page's commands.
 Each test is one failure mode from the deep review of f2f807c. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, http.client, io, json, os, subprocess, sys, threading, time, unittest, urllib.parse, urllib.request
+import datetime, http.client, io, json, os, subprocess, sys, threading, time, types, unittest, urllib.parse, urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -167,6 +167,47 @@ class ChildProcess(unittest.TestCase):
         self.assertFalse(p.t.is_alive())
         self.assertTrue(p.p.stdout.closed)
         self.assertEqual(len(p.snapshot()), 400)
+
+    def test_the_searchs_end_waits_for_its_last_lines_and_holds_no_lock(self):
+        """1.3.0 (C10-3): the reader needs the service's lock for each line; the exit was taken while holding it"""
+        lock, seen, go = threading.RLock(), [], threading.Event()
+
+        def on_line(x):
+            go.wait(20)
+            with lock:
+                seen.append(x)
+        p = S.Proc([sys.executable, "-c", "print('one'); print('STOP: the reason')"], io.StringIO(), on_line)
+        p.p.wait(30)
+        with lock:
+            go.set()
+            t0 = time.monotonic()
+            self.assertIsNone(S.proc_ended(p))
+            self.assertLess(time.monotonic() - t0, 2)
+        p.t.join(20)
+        self.assertEqual((S.proc_ended(p), seen[-1]), (0, "STOP: the reason"))
+        # something keeps the pipe open: the exit counts after a minute
+        p.t = types.SimpleNamespace(is_alive=lambda: True)
+        self.assertIsNone(p.ended())
+        p.exit_at -= S.PROC_READ_END + 1
+        self.assertEqual(p.ended(), 0)
+
+    def test_the_service_takes_the_searchs_exit_on_a_later_tick(self):
+        c = C.ServiceBase()
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        svc = c.service({})
+        p = C.FakeProc()
+        p.poll = lambda: self.fail("poll() waits for the reader")
+        p.lines, got = ["STOP: the reason"], [None, 2]
+        p.ended = lambda: got[0]
+        svc.sweep["proc"] = p
+        svc._sweep_poll(svc.clock())
+        self.assertIs(svc.sweep["proc"], p)
+        self.assertTrue(svc.sweep_alive())
+        got[0] = 2
+        svc._sweep_poll(svc.clock())
+        self.assertIsNone(svc.sweep["proc"])
+        self.assertIn("the reason", svc.sweep["blocked"])
 
     def test_an_abort_reaps_the_child_and_keeps_its_last_lines(self):
         r = S.Runner([sys.executable, "-c", "import sys, time; print('started', flush=True); time.sleep(60)"])

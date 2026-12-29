@@ -3764,6 +3764,14 @@ def end_child(p, wait):
             continue
 
 
+PROC_READ_END = 60                  # seconds an ended child's output may still be read before its exit counts anyway
+
+
+def proc_ended(p):
+    """a Proc's exit code without waiting for it (Proc.ended), or None while it runs"""
+    return p.ended() if hasattr(p, "ended") else p.poll()
+
+
 class Proc:
     """a running arrtool subprocess whose output goes to a RotatingLog (and to on_line)"""
 
@@ -3830,6 +3838,15 @@ class Proc:
         if rc is not None:
             self.t.join(5)
         return rc
+
+    def ended(self):
+        """1.3.0 (C10-3): poll() for a caller that holds a lock: never waits. The exit counts once the reader has the
+        last lines (it may need that lock for them), or PROC_READ_END seconds later if something keeps the pipe open"""
+        rc = self.p.poll()
+        if rc is None or not self.t.is_alive():
+            return rc
+        self.exit_at = getattr(self, "exit_at", None) or time.monotonic()
+        return rc if time.monotonic() - self.exit_at > PROC_READ_END else None
 
 
 # how often Runner.run asks should_abort while an arrtool run is going (the wait itself ends when the child exits)
