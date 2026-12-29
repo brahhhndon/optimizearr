@@ -71,6 +71,9 @@ the container: [install.md](install.md).
 
 ## Private addresses
 
+The cache takes at most 256 connections at once, 128 of them from one address, and a request has 20 seconds to arrive
+whole (since 1.3.0). How long a solve takes doesn't count. Past a limit the answer is 503.
+
 The cache only fetches, and only asks the solver for, public `http`/`https` sites. A request for a URL whose host resolves to a loopback, private (10.x, 172.16–31.x, 192.168.x), link-local (169.254.x, cloud metadata), CGNAT or other non-public address gets HTTP 400 without reaching the solver, and its own cookie checks don't follow redirects to such addresses or to non-http schemes. Those checks also look at the address they actually connect to, so a site whose name answers with a public address first and a private one later (DNS rebinding) is still refused. A cookie Cloudflare marked `Secure` is never sent over plain `http`. This keeps anyone on your LAN from using port 8191 to read your other containers or your router. Indexer sites are public, so nothing changes for Prowlarr. The limit is on the sites requested, not on the solver: `solver_url` can be a container name or LAN address as before.
 
 If you really do run an indexer on your own network behind a solver, turn the check off with `"allow_private_targets": true` in the `cloudflare` block (or the environment variable `ALLOW_PRIVATE_TARGETS=1` on the container) and restart.
