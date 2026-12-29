@@ -389,6 +389,15 @@ class LastNightInFourLines(unittest.TestCase):
             {"at": f"2026-12-15T0{i}:30:00", "rc": 0, "kind": "ok"} for i in (1, 2, 3)]}})
         self.assertIn("Jobs: 1 worked, none failed. Done by jobs: 1 line.", self.said(self.page(night)))
 
+    def test_the_answer_comes_first(self):
+        """1.3.0 (X1-5): on a phone, twelve controls stood before it"""
+        for kw in ({}, {"only": "files"}, {"q": "zzz"}, {"night": S.overnight_events([], {}, [], NIGHT_NOW)}):
+            h = self.page(**kw)
+            self.assertLess(h.index("<section id=night><h2>Last night</h2>"), h.index("class='qf kinds'"), kw)
+            self.assertLess(h.index("came in" if "zzz" not in str(kw) else "No file matches"), h.index("class='qf kinds'"), kw)
+            self.assertEqual(h.count("what this list holds"), 1)
+        self.assertNotIn("id=night", self.page(kind=""))
+
     def test_an_empty_night(self):
         night = S.overnight_events([], {}, [], NIGHT_NOW)
         h = self.page(night)

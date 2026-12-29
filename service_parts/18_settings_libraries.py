@@ -3404,7 +3404,6 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                               [n for n in (libs or {}) if FIX_LIB_RX.match(str(n))],
                               keep=dict({"kind": kind, "only": only}, **({"sort": sort, "dir": d} if sort else {})),
                               placeholder="filter by what, type or result"))
-    lead_in = ""                          # a line inside the rows' card, above the table (Overnight's window)
     if kind == "overnight" and n_start:
         z = zone_name()
         # 1.0.10 (36): the window, what it holds and how it differs from All entries: a line each
@@ -3419,6 +3418,8 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
                    "<span class=ln>A job's runs that worked are one row each night. All entries holds these rows "
                    "too.</span></p></details>")
+        # 1.3.0 (X1-5): the answer first, then the tabs and the filter
+        out.insert(0, "<section id=night><h2>Last night</h2>" + lead_in + "</section>")
         out.append(zone_note("These hours"))
     if kind == "write":
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
@@ -3447,13 +3448,13 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                        "be put back.</p></section>")
     elif not shown and (q or lib or only):
         none = nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""), f" in {lib}" if lib and q else "")
-        out.append("<section class=hist>" + lead_in + none + "</section>" if lead_in else none)
+        out.append(none)
     elif not shown:
         h2, words = HISTORY_EMPTY.get(kind, HISTORY_EMPTY[""])
         out.append(f"<section class=empty><h2>{_e(h2)}</h2><p>{words if isinstance(words, Html) else _e(words)}</p>"
-                   + lead_in + "</section>")
+                   "</section>")
     else:
-        out.append("<section class=hist>" + lead_in + "<table><tr>" + sort_th("when", "when", sort or "when", d, href)
+        out.append("<section class=hist><table><tr>" + sort_th("when", "when", sort or "when", d, href)
                    + sort_th("type", "type", sort, d, href) + "<th>what</th><th>result</th></tr>"
                    + "".join(history_unit_html(u, now, libs, runs_listed) for u in shown) + "</table>")
         out.append(pager(lambda n: page_url("/activity", kind=kind, page=n, **keep), pg, pages))
