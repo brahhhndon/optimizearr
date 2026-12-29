@@ -589,6 +589,42 @@ class WhatStopsIt(unittest.TestCase):
         self.assertIs(self.ask("sonarr", self.show(1, 900, fix), mm=on, file=file)["upgrade"], True)
         self.assertIs(self.ask("sonarr", self.show(1, 900, fix, seriesType="anime"), mm=on, file=dict(file, releaseGroup="NOVA"))["upgrade"], True)
 
+    def test_the_language_of_a_radarr_profile(self):
+        def ask(want, langs, own=(1, "English"), title="", app="radarr"):
+            say = lambda x: {"id": x[0], "name": x[1]} if x else None                                       # noqa: E731
+            live = self.movie(originalLanguage=say(own)) if app == "radarr" else self.show(1, originalLanguage=say(own))
+            got = self.ask(app, dict(live, languages=[say(x) for x in langs], title=title), prof={"language": say(want)})
+            self.assertIs(got["upgrade"], got["why"] != "language")
+            return got["words"] if got["why"] == "language" else None
+        en, de, fr, orig = (1, "English"), (4, "German"), (2, "French"), (-2, "Original")
+        alone = " By quality and score alone it would count as an upgrade."
+        self.assertEqual(ask(orig, [de]), "By its name this release is in German, and this profile wants English, the original language of the "
+                                          "movie, so Radarr refuses it." + alone)
+        self.assertEqual(ask(en, [de, fr]), "By its name this release is in German and French, and this profile wants English, so Radarr "
+                                            "refuses it." + alone)
+        # the right one, any, or something that wasn't read: nothing is said
+        for want, langs, own in ((orig, [en], en), (orig, [de, en], en), (orig, [de], de), (en, [en], de), ((-1, "Any"), [de], en), (None, [de], en),
+                                 (orig, [], en), (orig, [(0, "Unknown")], en), (orig, [de, None], en), (orig, [de], None), (orig, [de], (0, "Unknown"))):
+            self.assertIsNone(ask(want, langs, own), (want, langs, own))
+        self.assertIsNone(ask(orig, [de], app="sonarr"))                    # Sonarr's profiles have no language
+
+    def test_a_multi_name_may_hold_more_languages(self):
+        live = dict(self.movie(originalLanguage={"id": 1, "name": "English"}), languages=[{"id": 2, "name": "French"}])
+        prof = dict(ReleaseOverFile.PROF, language={"id": -2, "name": "Original"})
+        file = {"id": 70, "quality": self.quality(), "customFormatScore": 1895}
+        cli = type("Cli", (), {"get": staticmethod(lambda p: [prof] if p == "/qualityprofile" else [file])})()
+        self.assertIs(T.explain_file(cli, "radarr", live, "A.Film.2020.FRENCH.1080p.BluRay-X")["upgrade"], False)
+        self.assertIs(T.explain_file(cli, "radarr", live, "A.Film.2020.MULTi.FRENCH.1080p.BluRay-X")["upgrade"], True)
+
+    def test_a_refusal_waits_for_no_apply_but_the_language_can(self):
+        model = T.Model(config_path=I.CONFIG)
+        b = T.Builder(model, "radarr")
+        R = dict(b.build(), profile_language_any=True)
+        prof = dict(copy.deepcopy(ReleaseOverFile.PROF), name="HD Bluray + WEB", language={"id": -2, "name": "Original"}, formatItems=[
+            {"format": i, "name": n, "score": s} for i, (n, s) in enumerate(R["scores"].items())])
+        self.assertTrue(T.explain_waits(b, R, prof, "language"))
+        self.assertFalse(T.explain_waits(b, dict(R, profile_language_any=False), prof, "language"))
+
     def test_a_season_that_has_not_all_aired(self):
         def day(hours):
             return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + hours * 3600))

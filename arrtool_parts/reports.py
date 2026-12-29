@@ -3014,7 +3014,7 @@ def _explain_file_words(who, prof, new, old, up, why):
     return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
 
 
-def explain_stops(cli, app, live, propers=()):
+def explain_stops(cli, app, live, propers=(), prof=None, title=""):
     """1.3.0 (C5): what keeps the app from taking a release that its quality and score would let in, by what was read
     already -> [(kind, why, a sentence)]. kind: "no" (the app refuses it, whatever the scores), "self" (not by itself) or
     "maybe" (that hangs on something not read here). propers: for each file that a newer proper of the same quality would
@@ -3028,6 +3028,17 @@ def explain_stops(cli, app, live, propers=()):
         out.append(("no", "several seasons", "This pack holds several seasons, and Sonarr refuses those."))
     if info.get("isSplitEpisode") is True:
         out.append(("no", "part of an episode", "This is only a part of an episode, and Sonarr refuses those."))
+    # Radarr's LanguageSpecification. Said only when every language was read (0: Radarr's "Unknown"); for a MULTi name an indexer's
+    # own setting can add languages that /parse doesn't know
+    def lang(x):
+        return (x["id"], str(x.get("name") or "another language")) if isinstance(x, dict) and _cf_int(x.get("id")) else (0, "")
+    want, got = lang((prof or {}).get("language")), [lang(x) for x in live.get("languages") or []] if app == "radarr" else []
+    own = want[0] == -2
+    want = lang(it.get("originalLanguage")) if own else want
+    if want[0] > 0 and got and all(i > 0 for i, _n in got) and want[0] not in [i for i, _n in got] and not re.search(
+            r"\bmulti\b", title, re.I):
+        out.append(("no", "language", f"By its name this release is in {' and '.join(n for _i, n in got)}, and this profile wants {want[1]}"
+                    f"{', the original language of the movie' if own else ''}, so Radarr refuses it."))
     late = sum(1 for e in eps if _explain_not_aired(e.get("airDateUtc"))) if info.get("fullSeason") else 0
     if late:
         what = f"{late} of the {len(eps)} episodes in this season pack {'has' if late == 1 else 'have'} not aired yet or {'has' if late == 1 else 'have'} no date"
@@ -3161,7 +3172,7 @@ def explain_file(cli, app, live, title=""):
     def done(up, why, words):
         """the answer by quality and score, and what stops the app all the same (explain_stops): said only for a yes or
         an open answer"""
-        stops = explain_stops(cli, app, live, fixes) if up is not False else []
+        stops = explain_stops(cli, app, live, fixes, prof, title) if up is not False else []
         if up and app == "sonarr" and not info.get("fullSeason") and not any(k == "no" for k, _y, _w in stops):
             more = explain_other_episodes(cli, live)     # the one read more, only when the answer would be yes
             if more:
@@ -3231,6 +3242,8 @@ def explain_waits(b, R, prof, why):
         then = copy.deepcopy(prof)
         scores, th, fields = profile_target(R, then, b)
         apply_profile(then, scores, th, fields, R)
+        if why == "language":
+            return (then.get("language") or {}).get("id") != (prof.get("language") or {}).get("id")
         if any(then.get(k) != prof.get(k) for k in ("upgradeAllowed", "cutoff", "items", "minFormatScore")):
             return True
         have = {fi.get("name") for fi in prof.get("formatItems") or []}
