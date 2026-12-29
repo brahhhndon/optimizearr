@@ -647,6 +647,45 @@ class TrashWatch(RV.Base):
         finally:
             T.fetch_url = orig
 
+    def test_an_outage_keeps_the_differences(self):
+        """1.3.0 (F11-2): with a changed condition kept from an earlier run, a run that read nothing said "nothing new" and
+        lost every difference; one list that failed lost its own rows"""
+        def files(rx):
+            def get(url):
+                app, name = url.split("/json/")[1].split("/cf/")
+                specs = {"lq": [{"name": "ZZBAD", "implementation": "ReleaseGroupSpecification", "negate": False}],
+                         "upscaled": [{"name": "Upscaled", "implementation": "ReleaseTitleSpecification", "negate": False,
+                                       "fields": {"value": rx}}]}.get(name[:-5])
+                if specs is None:
+                    raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+                return json.dumps({"specifications": specs}).encode()
+            return get
+
+        def no_lq(url):
+            if url.endswith("/lq.json"):
+                raise OSError("no network")
+            return files("b")(url)
+
+        def down(url):
+            raise OSError("no network")
+
+        def rep():
+            with open(os.path.join(self.model.state_dir, "trash-watch.json")) as fh:
+                return json.load(fh)
+
+        def kinds():
+            return {r["group"]: r["kind"] for r in rep()["rows"] if r["kind"] in ("new_lq", "regex_changed")}
+        want = {"ZZBAD": "new_lq", "radarr/upscaled: Upscaled": "regex_changed", "sonarr/upscaled: Upscaled": "regex_changed"}
+        for fetch in (files("a"), files("b"), no_lq):
+            with mock.patch.object(T, "fetch_url", fetch):
+                rc, out = self.run_cmd(T.cmd_trash_watch)
+        self.assertEqual((rc, kinds()), (0, want), out)
+        self.assertIn("radarr/lq: no network (compared as last read)", rep()["notes"])
+        before = rep()
+        with mock.patch.object(T, "fetch_url", down), self.assertRaisesRegex(T.Abort, "could not read"):
+            self.run_cmd(T.cmd_trash_watch)
+        self.assertEqual(rep(), before)
+
     def test_unreachable_lists_stop(self):
         orig = T.fetch_url
 

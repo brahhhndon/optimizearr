@@ -239,9 +239,21 @@ def group_files_owned(model, rows):
         r["files"] = n.get(str(r.get("group") or "").lower(), 0)
 
 
-def trash_watch(model, fetch=None, info=None):
+def trash_last_doc(specs):
+    """a TRaSH format rebuilt from the values the last report kept of it ({spec name: _trash_value}), for a list that
+    can't be read now: its groups and title patterns are compared as they were"""
+    out = []
+    for nm, v in (specs if isinstance(specs, dict) else {}).items():
+        m = re.match(r"(\w+)( NOT)?: (.*)\Z", str(v), re.S)
+        if m and (m[3] != "None" or m[1] == "ReleaseGroupSpecification"):
+            out.append({"name": str(nm), "implementation": m[1], "negate": bool(m[2]), "fields": {"value": m[3]}})
+    return {"specifications": out}
+
+
+def trash_watch(model, fetch=None, info=None, last=None):
     """-> (rows, notes). info (optional dict) receives "specs" {app/file: {spec name: value}} and "gone" [app/file
-    that answered 404], for the run-to-run value diff in cmd_trash_watch"""
+    that answered 404], for the run-to-run value diff in cmd_trash_watch. last: the specs of the last report: a list that
+    can't be read is compared as it was then, and its note says so (it isn't in info: nothing was read)"""
     fetch = fetch or fetch_url
     info = info if info is not None else {}
     d = model.d
@@ -249,6 +261,18 @@ def trash_watch(model, fetch=None, info=None):
     ours_lq = {g.lower() for g in d["lq_groups"] + d["lq_soft"] + (d.get("no_group_names") or [])}
     found = {"lq": {}, "tier": {}}
     specs, gone, notes, docs = {}, [], [], {}
+
+    def take(kind, key, doc):
+        docs[key] = doc
+        if kind in found:
+            for g in trash_groups(doc):
+                found[kind].setdefault(g, set()).add(key)
+
+    def not_read(kind, key, why):
+        old = trash_last_doc((last or {}).get(key))
+        if old["specifications"]:
+            take(kind, key, old)
+        notes.append(f"{key}: {why}" + (" (compared as last read)" if old["specifications"] else ""))
     for app in ("radarr", "sonarr"):
         for kind, names in TRASH_FILES.items():
             for nm in names:
@@ -259,16 +283,13 @@ def trash_watch(model, fetch=None, info=None):
                     if e.code == 404:
                         gone.append(key)
                     else:
-                        notes.append(f"{key}: HTTP {e.code}")
+                        not_read(kind, key, f"HTTP {e.code}")
                     continue
                 except (OSError, ValueError) as e:
-                    notes.append(f"{key}: {e}")
+                    not_read(kind, key, e)
                     continue
-                docs[key] = doc
                 specs[key] = {str(sp.get("name") or "?"): _trash_value(sp) for sp in doc.get("specifications") or []}
-                if kind in found:
-                    for g in trash_groups(doc):
-                        found[kind].setdefault(g, set()).add(key)
+                take(kind, key, doc)
     info.update(specs=specs, gone=gone)
     rows = []
     for g, src in sorted(found["lq"].items(), key=lambda x: x[0].lower()):
@@ -384,7 +405,6 @@ def trash_acknowledged(model, row):
 def cmd_trash_watch(model, args):
     banner(model, "trash-watch")
     info = {}
-    rows, notes = trash_watch(model, info=info)
     sp = state_path(model, "trash-watch.json")
     try:
         with open(sp) as fh:
@@ -393,6 +413,10 @@ def cmd_trash_watch(model, args):
         prev_specs = prev_rep.get("specs") if isinstance(prev_rep.get("specs"), dict) else None
     except (OSError, ValueError):
         seen, prev_specs, prev_rep = None, None, {}
+    rows, notes = trash_watch(model, info=info, last=prev_specs)
+    # nothing read: the last report stays as it is, and the job says it failed (the rows kept from it are no answer)
+    if notes and not info["specs"] and not info["gone"]:
+        die("trash-watch: could not read the TRaSH lists: " + "; ".join(notes[:3]))
     rows += trash_value_kept(trash_value_rows(prev_specs, info["specs"], info["gone"]),
                              prev_rep.get("rows") if isinstance(prev_rep.get("rows"), list) else None)
     group_files_owned(model, rows)
