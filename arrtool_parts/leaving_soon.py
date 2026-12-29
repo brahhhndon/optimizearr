@@ -350,16 +350,37 @@ def ls_hold_over(h, now_ts):
     return bool(_ts((h or {}).get("over"))) and h["over"] <= now_ts
 
 
+def ls_forgotten(e, now_ts):
+    """whether an entry is dropped from the state: LS_FORGET_DAYS after it left the collection. One that Leaving Soon
+    unmonitored stays listed (Past the grace period) while its files exist (1.3.0): its days count from gone_at (ls_note_gone)"""
+    if e.get("status") == "in":
+        return False
+    since = e.get("gone_at") if e.get("status") == "unmonitored" and not e.get("deleted_at") else e.get("left_at")
+    return now_ts - (_ts(since) or now_ts) >= LS_FORGET_DAYS * 86400
+
+
+def ls_note_gone(app, entries, items, now_ts):
+    """the unmonitored entries whose files are gone, or that somebody monitors again: gone_at, when that was first seen"""
+    for k, e in entries.items():
+        if e.get("status") != "unmonitored" or e.get("deleted_at"):
+            continue
+        it = items.get(k)
+        if it and _has_copy(app, it) and not (ls_monitored_seasons(it, e.get("unmonitored_seasons") or e["seasons"]) if "seasons" in e
+                                              else it.get("monitored")):
+            e.pop("gone_at", None)
+        else:
+            e.setdefault("gone_at", int(now_ts))
+
+
 def write_ls_state(model, updates, now_ts=None):
     """merged per instance: a run limited by --only (or a plan's apply) rewrites only its own instances. Titles that
-    left the collection are forgotten after LS_FORGET_DAYS, holds after LS_HOLD_DAYS. A hold that ends is first only
+    left the collection are forgotten after LS_FORGET_DAYS (ls_forgotten), holds after LS_HOLD_DAYS. A hold that ends is first only
     marked (1.2.11, W3-3): it counts for nobody from then on, but a clock that ran ahead can be put right"""
     now_ts = now_ts or time.time()
     st = read_ls_state(model)
     for n, v in updates.items():
         v = dict(v)
-        v["entries"] = {k: e for k, e in (v.get("entries") or {}).items()
-                        if e.get("status") == "in" or now_ts - (_ts(e.get("left_at")) or now_ts) < LS_FORGET_DAYS * 86400}
+        v["entries"] = {k: e for k, e in (v.get("entries") or {}).items() if not ls_forgotten(e, now_ts)}
         held = {}
         for k, h in (v.get("held") or {}).items():
             h = dict(h or {})
@@ -1481,6 +1502,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     e.update(status=status, left_at=int(now_ts), left_why=why)
                     keep()
                 rep["removed"].append({"title": e.get("title"), "year": e.get("year"), "why": why})
+            ls_note_gone(c.get("app"), entries, c.get("items") or {}, now_ts)
             # stay
             for k, e in entries.items():
                 if e.get("status") == "in" and k in c["cands"]:

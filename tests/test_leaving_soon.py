@@ -663,6 +663,47 @@ class Sync(Base):
         write(NOW + 62 * DAY)
         self.assertIsNone(held())
 
+    def test_an_unmonitored_title_stays_listed_while_its_file_exists(self):
+        """1.3.0 (F13-7): it dropped off Past the grace period 60 days after it left the collection, without a word"""
+        self.run_ls(apply=True)
+        path = os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)
+        entries = lambda: self.state()["instances"]["radarr"]["entries"]                    # noqa: E731
+
+        def put(**kw):
+            st = self.state()
+            st["instances"]["radarr"]["entries"]["tmdb:101"].update(kw)
+            I.wjson(path, st)
+        for c in self.plex.collections.values():
+            c["members"] = [x for x in c["members"] if x not in ("11", "12")]
+        put(status="unmonitored", entered=NOW - 100 * DAY, deadline=NOW - 80 * DAY, unmonitored_at=NOW - 79 * DAY,
+            left_at=NOW - 78 * DAY)
+        st = self.state()
+        st["instances"]["radarr"]["entries"]["tmdb:102"].update(status="removed", left_at=NOW - 78 * DAY)
+        I.wjson(path, st)
+        it = next(x for x in self.radarr.items if x["tmdbId"] == 101)
+        it["monitored"] = False
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, entries()["tmdb:101"]["status"]), (0, "unmonitored"), out)
+        self.assertNotIn("gone_at", entries()["tmdb:101"])
+        rep = T.load_json(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_REPORT), "report")
+        lib = next(x for x in rep["libraries"] if x["instance"] == "radarr")
+        self.assertIn("tmdb:101", [x["key"] for x in lib["past_grace"]])
+        self.assertNotEqual((entries().get("tmdb:102") or {}).get("status"), "removed")     # taken out: 60 days, as before
+        files = list(self.radarr.files)
+        no_file = lambda gone: (it.update(hasFile=not gone),                                # noqa: E731
+                                setattr(self.radarr, "files", [f for f in files if not gone or f["movieId"] != 1]))
+        no_file(True)                                                                       # its file is gone: 60 days from now
+        self.run_ls(apply=True)
+        self.assertGreaterEqual(entries()["tmdb:101"]["gone_at"], NOW)
+        no_file(False)                                                                      # back: the count starts over
+        self.run_ls(apply=True)
+        self.assertNotIn("gone_at", entries()["tmdb:101"])
+        no_file(True)
+        self.run_ls(apply=True)
+        put(gone_at=NOW - 61 * DAY)
+        self.run_ls(apply=True)
+        self.assertNotIn("tmdb:101", entries())
+
     def test_two_runs_with_the_clock_ahead_keep_the_hold(self):
         """1.3.0 (library-3): the first run ends the hold, the second puts the title in. The clock is right again: it is out"""
         self.run_ls(apply=True)
