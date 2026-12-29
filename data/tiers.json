@@ -7,20 +7,23 @@
   "x264": "[xh][ ._-]?264|\\bAVC\\b",
   "x265_encode_text": "\\bx[ ._-]?265\\b",
   "h265_text": "\\bh[ ._-]?265\\b|\\bHEVC\\b",
-  "hdr": "(?<![A-Za-z0-9])((dv(5|p[578])?|dovi(p?[578])?)(hdr(10(P(lus)?)?)?)?|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?|vivid)?|pq|hlg)(?![A-Za-z0-9])",
+  "hdr": "(?<![A-Za-z0-9])((hdr(10(P(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ ._-]?v(ision)?)(hdr(10(P(lus)?)?|vivid)?)?|hdr(10(P(lus)?)?|vivid)?|(pq|hlg)(10)?)(?![A-Za-z0-9])",
   "season_pack_title": "^(?!.*\\bS\\d{1,4}[ ._-]?E\\d{1,4}\\b).*\\b(?:S\\d{1,4}|Season[ ._-]?\\d{1,4})\\b",
   "edition": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*(?<!-)\\bhybrid(?:\\b|\\d)",
-  "foreign": "[Ѐ-ӿ]{2}|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב",
+  "_foreign_multi": "1.3.0 (S13-5): MULTi says nothing about which languages are in it, so the format Foreign dub refuses it for every title. The anime pack leaves it out (multi_ok): there it means Japanese and more. rus_ukr: a dub only where the title's own language is another one, so it stands in Not original language, which asks the app for that.",
+  "foreign_multi": "\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)",
+  "rus_ukr": "\\b(Rus|Ukr)\\b",
+  "foreign": "[Ѐ-ӿ]{2}|\\b[MDAL]VO\\b|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב",
   "lang3": "ITA|GER|FRE|FRA|SPA|ESP|LAT|POR|POL|RUS|UKR|HIN|TAM|TEL|CZE|HUN|TUR|DUT|NLD|SWE|DAN|NOR|FIN|JPN|JAP|KOR|CHI|CHN|HEB|ARA|THA|VIE",
-  "lang_words": "(?:GERM|BULGARI|BRAZILI|KORE|ITALI|RUSSI|UKRAINI|HUNGARI|NORWEGI|ROMANI|INDONESI|PERSI)AN|SLOVAK|CATALAN|(?:TRUE)?FRENCH|VF[FQ2I]|(?:SPAN|POL|TURK|FLEM|SWED|DAN|FINN)ISH|(?:CHIN|JAPAN|PORTUGU|VIETNAM|CANTON)ESE|LATINO|CASTELLANO|DUBLADO|HINDI|TAMIL|TELUGU|CZECH|DUTCH|NORDIC|MANDARIN|HEBREW|ARABIC|THAI|DEUTSCH|ESPA[NÑ]OL|KANNADA|MALAYALAM|MARATHI|BENGALI|PUNJABI|GUJARATI|BHOJPURI|URDU|VLAAMS",
+  "lang_words": "(?:GERM|KORE|(?:BULGAR|BRAZIL|ITAL|RUSS|UKRAIN|HUNGAR|NORWEG|ROMAN|INDONES|PERS)I)AN|SLOVAK|CATALAN|(?:TRUE)?FRENCH|VF[FQ2I]|(?:SPAN|POL|TURK|FLEM|SWED|DAN|FINN)ISH|(?:CHIN|JAPAN|PORTUGU|VIETNAM|CANTON)ESE|LATINO|CASTELLANO|DUBLADO|HINDI|TAMIL|TELUGU|CZECH|DUTCH|NORDIC|MANDARIN|HEBREW|ARABIC|THAI|DEUTSCH|ESPA.OL|KANNADA|MALAYALAM|MARATHI|BENGALI|PUNJABI|GUJARATI|BHOJPURI|URDU|VLAAMS",
   "lang_dual_originals": "JAPANESE|KOREAN|CHINESE|MANDARIN|CANTONESE",
-  "lang_marks": "DL|DUBBED|\\d{3,4}p|WEB(?:-?(?:DL|Rip))?|Blu-?Ray|BDRip|BRRip|HDTV|DVDRip|HDLight|UHD(?:BD)?|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|ML|ANiME|DV|TELESYNC|(?:MIC|LINE)[ ._-]*DUBBED|US[ ._-]+UHD(?:BD)?|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG|MULTi|INTERNAL|UNCUT|DIRECTORS|COMPLETE",
-  "lang_mark_tracks": "AC3|E-?AC-?3|DDP?|DD\\+|DTS(?:-?HD?)?D?|TrueHDD?|AAC|E?AC3D|DUAL",
+  "lang_marks": "\\d+p|WEB-?(?:DL|Rip)?|Blu-?Ray|(?:B[DR]|DVD|HD)Rip|HD(?:TV|Light|TS|CAM|R)|[xH]\\.?26[45]|[DLM][DL]|T[CS]|CAM|ANiME|DV|TELESYNC|(?:(?:MIC|LINE).?)?DUBBED|(?:US.)?UHD(?:BD)?|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|10bit|HQ|ORG|MULTi|INTERNAL|UNCUT|DIRECTORS|COMPLETE",
+  "lang_mark_tracks": "E?-?AC-?3D?|DD[P+]?|DTS(?:-?[HX]D?)?D?|TrueHDD?|AAC|DUAL",
   "lang_mark_sounds": "MP3|OPUSD?|ATMOS|FLAC|L?PCM|[257]\\.[01]",
   "sound_track": "(?:(?:E-?)?AC-?3|DDP?A?|AAC|HE|FLAC|OPUS|DTS(?:HD|-?X|-?ES)?|TrueHD|ATMOS|MP3|L?PCM|HD|MA|HRA|DUAL|AUDIO|AND)(?:\\d[ .]\\d(?!\\d))?|\\d[ .]\\d(?!\\d)",
   "english_track": "\\bENG(?:LISH)?\\b(?![\\W_]+(?:[A-Z]{3}[\\W_]+){0,2}[A-Z]{0,5}SUB)",
   "dual_tag": "\\b\\d{3,4}p\\b.*?\\bDUAL\\b|\\bDUAL[ ._-]+(?:AUDIO|\\d{3,4}p|WEB|Blu-?Ray)\\b",
-  "audio_description": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bDVS\\b|(?:(?<=\\b[12]\\d{3}[ ._-]\\d\\d[ ._-]\\d\\d[ ._-])|(?<![ ._-]\\d\\d[ ._-])(?<![ ._-]\\d{3}[ ._-]))\\b(?-i:AD)\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)",
+  "audio_description": "\\b(with[ ._-]+)?audio[ ._-]?descri(?:ption|bed)\\b|\\bdescriptive[ ._-]?(audio|video)\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bDVS\\b|(?:(?<=\\b[12]\\d{3}[ ._-]\\d\\d[ ._-]\\d\\d[ ._-])|(?<![ ._-]\\d\\d[ ._-])(?<![ ._-]\\d{3}[ ._-]))\\b(?-i:AD)\\b(?=[ ._-]+(?:(?:REPACK|PROPER|INTERNAL)\\d?[ ._-]+)?\\d{3,4}p\\b)",
   "suspicious": "\\.(?:exe|lnk|scr|bat|cmd|msi|vbs|ps1|jar|apk|hta)$|\\b(?:password(?:ed)?[ ._-]?protected|codec[ ._-]?(?:pack[ ._-]?)?required|install[ ._-]?codec|wmv[ ._-]?codec)\\b",
   "ai_upscale": "\\b(?:Blu-?ray|BDRip|WEB(?:[ ._-]?(?:DL|Rip))?|DVD(?:Rip)?|HDTV)[ ._-]+AI\\b|\\bAI[ ._-]?(?:upscaled?|enhanced?|remaster(?:ed)?)\\b|\\bUpscaled\\b|\\bUpscale[ ._-]?(?:UHD|\\d{3,4}p)\\b|-RW(?:\\.[a-z0-9]{2,4})?$|\\b(?:UpRez|AIU(?:PS|P|S)|GuyZo|BR-GuyZo|The[ ._-]?Upscaler)\\b|\\b(?:Upscale)?Re-?graded?\\b|\\b(?:\\d{3,4}p|UHD)[ ._-]+UPS(?:UHD)?\\b|\\b[12]\\d{3}[ ._-]+UPS(?:UHD)?[ ._-]+(?:\\d{3,4}p|UHD)\\b|(?<=\\b[12]\\d{3}\\b).*\\bUPSUHD\\b|\\bUpscaled?[ ._-]?UHD\\b|(?<=\\b[12]\\d{3}\\b).*\\bUpscaled?\\b",
   "polish_voiceover": "\\bLEKTOR\\b|\\bDUBBING[ ._-]?PL\\b|\\bPL[ ._-]?SUBS?\\b|\\bNAPISY(?:[ ._-]?PL)?\\b|\\bPL[ ._-]?DUB\\b|\\bPL[ ._-]AI\\b",
@@ -34,20 +37,22 @@
   "repack_any": "\\b(?:Repack|Proper|Rerip)\\d?\\b",
   "multi_episode": "\\bS\\d+E\\d+(?:-?E\\d+|-\\d+)",
   "multi_season": "\\bS\\d{1,4}[ ._-]*(?:-|to|thru)[ ._-]*S?\\d{1,4}\\b(?![ ._-]?E\\d)|\\bSeasons?[ ._-]?\\d{1,4}[ ._-]*(?:-|to|thru)[ ._-]*\\d{1,4}\\b|\\bComplete[ ._-](?:Series|Collection)\\b",
-  "tracker_suffix": "(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}",
+  "tracker_suffix": "(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD| ?UIndex\\.org ?)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}",
   "extras": "^(?!.*[ \\[]QxR\\]?\\s*$)(?:(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b[12]\\d{3}\\b(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b(?![ ._-]*\\((?:480|576|720|1080|2160)p\\b)|.*?\\b(?:480|576|720|1080|2160)[pi]\\b.*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(?:Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Special[ ._-]Features?|Featurettes?)\\b)"
  },
  "ai_dub_template": "(?:\\b(?:{codes}|ENG)[ ._-]+AI\\b(?![ ._-]*(?:upscal|enhanc|remaster|regrad))|\\bAI[ ._-]?(?:DUB(?:BED|BING|S)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO)\\b|\\b(?:DUB(?:BED|BING)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO|DUBBING)[ ._-]?(?:AI|IA|KI)\\b|\\bKI[ ._-]?(?:SYNCHRO|DUB|VERTONUNG)\\b|\\bIA[ ._-]?(?:DOBLAJE|DOBLADO|DOUBLAGE|DUBLAGEM|DOPPIAGGIO|DUB)\\b)",
  "lang_code_tag_template": "(?:(?<!\\bENG[ ._-])\\b(?:{codes})\\b(?=[ ._-]+(?:(?:AI|DUB(?:BED)?|LEKTOR)[ ._-]+)?(?:\\d{{3,4}}p|WEB|Blu-?Ray|BDRip|BRRip|HDTV|DL|DUAL|AC3|DD|DDP|DTS|AAC|E-?AC-?3|Opus|FLAC|TrueHD|x26[45]|H\\.?26[45]|HDRip|HDTS|HDCAM|TS|CAM|TC|MD|LD|AC3D|REPACK\\d?|PROPER|EXTENDED|UNRATED|REMASTERED|HEVC|AVC|HDR|10bit|HQ|ORG))|\\b\\d{{3,4}}p\\b.*[ ._](?:{codes})-[A-Za-z0-9]+(?:\\.[A-Za-z0-9]{{2,4}})?$|\\b(?:DLMux|BDMux|WEBMux)\\b)",
  "_lang_beside_english": "1.1.6: Japanese, Korean or Chinese (lang_dual_originals) with English beside it as a sound track of its own is dual audio, not a foreign dub: Dual audio (extra language) takes these conditions, Not original language leaves them out. Any other language beside English may be a dub of an English or a Japanese title, so it stays Not original language. In several short ones, since an importer may refuse a regex over 1000 characters.",
- "lang_tag_template": "\\b(?:{langs})(?=[ ._-]+(?:{marks}|{tracks}|(?:{sounds})(?!.*\\b(?:ENG(?:LISH)?|DUAL[ ._-]?AUDIO)\\b))(?![A-Za-z]))",
+  "_lang_tag_between": "1.3.0 (C2-3): what may stand between a language and the release word it is judged by (lang_marks), filled into lang_tag_template per app. Movies: any one or two words (German.DC.1080p, German.Special.Edition.1080p), but none that is about subtitles or English, and no year: in The.German.Doctor.2013.1080p it is a title. Series: only known words, as an episode's name stands in that place. The filled condition must stay one regex of at most 900 characters (tools/generate.py).",
+  "lang_tag_between": {"radarr": "(?:(?!\\w*SUB|VO|ENG|[HC]C|FORC|\\d{4}\\b)\\w+[ ._-]){0,2}", "sonarr": "(?:(?:DC|WS|FS|SYNCED|RE(?:AL|AD|RIP)|NFO)[ ._-]){0,2}"},
+ "lang_tag_template": "\\b({langs})(?=[ ._-]+{between}(?:{marks}|{tracks}|(?:{sounds})(?!.*\\b(?:ENG(?:LISH)?|DUAL.?AUDIO)\\b))(?![A-Z]))",
  "lang_beside_english": [
   ["Then English", "\\b(?:{origs})(?=[ ._-]+(?:{tracks})(?![A-Za-z]))(?:[\\W_]+(?:{track}))+[\\W_]+{eng}"],
   ["English first, a sound format after", "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{origs})(?=[ ._-]+(?:{tracks})(?![A-Za-z]))"],
   ["English first, a release word after", "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{origs})(?=[ ._-]+(?:{marks})(?![A-Za-z]))"]
  ],
  "lang_beside_english_sound": ["Dual audio, a plain sound format after", "(?:\\bDUAL[ ._-]?AUDIO\\b.*|\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{langs})(?=[ ._-]+(?:{sounds})(?![A-Za-z]))"],
- "dual3_template": "(?:\\b(?:ENG[ ._+-]+(?:{l3})|(?:{l3})[ ._+-]+(?:ENG|{l3}))\\b|\\b\\d{{3,4}}p\\b.*?(?<!-)\\b(?:{l3})\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b|双语|雙語|\\[[^\\]]*\\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\\b[^\\]]*[+&,][^\\]]*\\]|\\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\\b(?=[ ._-]+(?:\\d{{3,4}}p|WEB|Blu-?Ray|HDTV|BDRip)))",
+ "dual3_template": "(?:\\b(?:ENG[ ._+-]+(?:{l3})|(?:{l3})[ ._+-]+(?:ENG|{l3}))\\b|\\b\\d{{3,4}}p\\b.*?(?<!-)\\b(?:{l3})\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b|双语|雙語|\\[[^\\[\\]]*\\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\\b[^\\]+&,]*[+&,][^\\]]*\\]|\\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\\b(?=[ ._-]+(?:\\d{{3,4}}p|WEB|Blu-?Ray|HDTV|BDRip)))",
  "risky_names": [
   "SEV",
   "SAMPA",
@@ -1687,6 +1692,10 @@
    "-WhiteRev\\b"
   ],
   [
+   "RePACKPOST",
+   "-RePACKPOST\\b"
+  ],
+  [
    "xpost",
    "-xpost\\b"
   ],
@@ -1705,12 +1714,12 @@
  ],
  "_lq_titles_note": "group-like LQ title entries (TURG, Asiimov, EniaHD, POOTLED, RGzsRutracker, BEN THE MEN, CREATiVE24, SicFoI, EVO, HHWEB) match only as the last word of a name, before nothing but brackets, tracker tags or an extension, so a folder or a word mid-title no longer marks a file LQ (checked against 85k grab-history names: none lost). Site and watermark tags (1XBET, MegaPeer, Feranki1980, jennaortega, R&H, READ NOTE...) still match anywhere. The blanket SicFoI block stays. AI upscale -600 -> -1000 (-2000 since the floor went to -1000: the same releases pass). MA +10 over the other top services below 2160p (Dictionarry op 431), under the 100-point upgrade gap. Usenet obfuscated re-posts (TRaSH's list) score -25 like the other last-resort formats: below a group no list knows (0), above the -1000 floor, so taken only when nothing else exists. No re-upload penalty: seeds matter more than the uploader. Corpus fixes: Apple TV+ / Disney+ / Paramount+ followed by a space now match; bare 'Disney' and 'Roku' count only right before WEB (titles like 'How Disney Built America' or 'Natsume Yuujinchou Roku' no longer do); iT matches Radarr's '[iT] [WEBDL-1080p]' file names; 'UpscaledUHD' and a plain 'Upscale' after the year are AI upscales. HINDI is no LQ title word any more: it blocked Hindi-original films; a Hindi dub of another film is 'Not original language'. 'CM4v' is named CMv4, like its regex.",
  "packs": {
-  "_about": "Opt-in preset packs (docs/tiers.md, \"4K and anime packs\"). Off unless an instance in mode addon names one with \"pack\": \"uhd\" or \"anime\". Formats, conditions and trash_ids are TRaSH Guides' (MIT, LICENSES/TRaSH-Guides-MIT.txt), copied unchanged; scores are TRaSH's except the ones whose why starts with POLICY. Spec rows: [kind, name, value, negate, required]; a source value is a name (webdl, webrip, bluray, bluray_raw, dvd, tv) arrtool maps to each app's id.",
+  "_about": "Opt-in preset packs (docs/tiers.md, \"4K and anime packs\"). Off unless an instance in mode addon names one with \"pack\": \"uhd\" or \"anime\". Formats, conditions and trash_ids are TRaSH Guides' (MIT, LICENSES/TRaSH-Guides-MIT.txt), copied unchanged except for the HDR and Dolby Vision names in one word (DVHDR10, DVP5, HDRVivid: 1.3.0) and ZigZag's own spelling (tests/trash-kept.json); scores are TRaSH's except the ones whose why starts with POLICY. Spec rows: [kind, name, value, negate, required]; a source value is a name (webdl, webrip, bluray, bluray_raw, dvd, tv) arrtool maps to each app's id.",
   "uhd": {
    "label": "4K: 2160p HDR / Dolby Vision / Atmos",
    "status": "draft",
    "apps": ["radarr", "sonarr"],
-   "source": "TRaSH-Guides/Guides@a4a5b72: docs/json/{app}/cf/*.json, profiles 'UHD Bluray + WEB' and 'Remux + WEB 2160p' (docs/json/{app}/quality-profiles), cf-groups hdr-formats-*, audio-formats",
+   "source": "TRaSH-Guides/Guides@51ee012: docs/json/{app}/cf/*.json, profiles 'UHD Bluray + WEB' and 'Remux + WEB 2160p' (docs/json/{app}/quality-profiles), cf-groups hdr-formats-*, audio-formats",
    "guards": ["Foreign dub (RU/UA)", "Dual audio (extra language)", "Dual audio (English title)", "Not original language", "Polish voice-over (block)", "Language code tag (not original)", "AI dub (block)"],
    "thresholds": {"minFormatScore": 0, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 25},
    "_thresholds_why": "TRaSH: 0 / 10000 / 1. minUpgradeFormatScore 25 here: a group tier (50 apart) or a repack (25+) upgrades, audio alone (at most 20) never re-downloads a 4K file.",
@@ -1835,6 +1844,7 @@
       ["source", "Not WEBDL", "webdl", true, true],
       ["source", "Not WEBRIP", "webrip", true, true],
       ["resolution", "2160p", 2160, false, true],
+      ["group", "ATELiER", "^(ATELiER)$", false, false],
       ["group", "CtrlHD", "^(CtrlHD)$", false, false],
       ["group", "MainFrame", "^(MainFrame)$", false, false],
       ["group", "DON", "^(DON)$", false, false],
@@ -1948,6 +1958,7 @@
      "trash": {"file": "docs/json/{app}/cf/web-tier-02.json", "trash_id": {"radarr": "403816d65392c79236dcb6dd591aeda4", "sonarr": "58790d4e2fdcd9733aa7ae68ba2bb503"}, "score": 1650},
      "specs_by_app": {
       "radarr": [
+       ["group", "CHORTLE", "^(CHORTLE)$", false, false],
        ["group", "dB", "^(dB)$", false, false],
        ["group", "Flights", "^(Flights)$", false, false],
        ["group", "MiU", "^(MiU)$", false, false],
@@ -2065,7 +2076,7 @@
      "why": "TRaSH default: DV (with an HDR10/HDR10+ layer) above plain HDR, crosses group tiers on purpose",
      "trash": {"file": "docs/json/{app}/cf/dv-boost.json", "trash_id": {"radarr": "b337d6812e06c200ec9a2d3cfa9d20a7", "sonarr": "7c3a61a9c6cb04f52f1544be6d44a026"}, "score": 1000},
      "specs": [
-      ["title", "DV", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, false]
+      ["title", "DV", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, false]
      ]
     },
     {
@@ -2075,12 +2086,12 @@
      "why": "TRaSH default: any HDR (HDR10, HDR10+, DV with HDR10 fallback, HLG, PQ)",
      "trash": {"file": "docs/json/{app}/cf/hdr.json", "trash_id": {"radarr": "493b6d1dbec3c3364c59d7607f7e3405", "sonarr": "505d871304820ba7106b693be6fe4a9e"}, "score": 500},
      "specs": [
-      ["title", "DV With HDR10 fallback", "^(?=.*\\b(dv|dovi|dolby[ .]?v(ision)?)\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))", false, false],
-      ["title", "HDR", "\\b(HDR)\\b", false, false],
-      ["title", "HDR10", "\\b(HDR10(?![+]|P(lus)?))", false, false],
-      ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false],
-      ["title", "HLG", "\\b(HLG)\\b", false, false],
-      ["title", "PQ", "\\b(PQ)\\b", false, false],
+      ["title", "DV With HDR10 fallback", "^(?=.*\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))", false, false],
+      ["title", "HDR", "\\b(HDR(Vivid|dv|dovi|dolby[ .]?v(ision)?)?|(dv|dovi|dolby[ .]?v(ision)?)HDR(Vivid)?|(dvp|dovip?)[78])\\b", false, false],
+      ["title", "HDR10", "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?![+]|P(lus)?))", false, false],
+      ["title", "HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?=[+]|P(lus)?))", false, false],
+      ["title", "HLG", "\\bHLG(10)?\\b", false, false],
+      ["title", "PQ", "\\bPQ(10)?\\b", false, false],
       ["title", "RlsGrp (Missing HDR)", "^(?=.*\\b(FraMeSToR|HQMUX|SiCFoI)\\b)(?=.*\\b(2160p)\\b)(?!.*\\b(HDR10([+]|P(lus)?)))(?!.*\\b(SDR)\\b).*", false, false]
      ]
     },
@@ -2091,7 +2102,7 @@
      "why": "TRaSH default: HDR10+ a little above HDR10",
      "trash": {"file": "docs/json/{app}/cf/hdr10plus-boost.json", "trash_id": {"radarr": "caa37d0df9c348912df1fb1d88f9273a", "sonarr": "0c4b99df9206d2cfac3c05ab897dd62a"}, "score": 100},
      "specs": [
-      ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false]
+      ["title", "HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?=[+]|P(lus)?))", false, false]
      ]
     },
     {
@@ -2103,8 +2114,8 @@
      "specs": [
       ["resolution", "2160p", 2160, false, true],
       ["title", "MP4 in the release name", "\\bMP4\\b(?!(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?$)", false, true],
-      ["title", "HDR or Dolby Vision", "\\bHDR(\\b|10)|\\bPQ\\b|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, true],
-      ["title", "Not HLG", "\\bHLG\\b", true, true]
+      ["title", "HDR or Dolby Vision", "\\bHDR(\\b|10|Vivid)|\\bPQ(10)?\\b|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, true],
+      ["title", "Not HLG", "\\bHLG(10)?\\b", true, true]
      ]
     },
     {
@@ -2115,19 +2126,19 @@
      "trash": {"file": "docs/json/{app}/cf/dv-wo-hdr-fallback.json", "trash_id": {"radarr": "923b6abef9b17f937fab56cfcf89e1f1", "sonarr": "9b27ab6498ec0f31a3353992e19434ca"}, "score": -10000},
      "specs_by_app": {
       "radarr": [
-       ["title", "Dolby Vision", "\\b(dv|dovi|dolby[ .]?V(ision)?)\\b", false, true],
+       ["title", "Dolby Vision", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, true],
        ["source", "WEBDL", "webdl", false, false],
        ["source", "WEBRIP", "webrip", false, false],
        ["group", "Not RlsGrp", "\\b(Flights)\\b", true, true],
-       ["title", "Not HDR", "\\bHDR(\\b|\\d)", true, true],
+       ["title", "Not HDR", "\\bHDR(\\b|\\d|Vivid|dv|dovi|dolby[ .]?v(ision)?)|\\b(dv|dovi|dolby[ .]?v(ision)?)HDR|\\b(dvp|dovip?)[78]\\b", true, true],
        ["title", "Not Hulu", "\\b(hulu)\\b", true, true]
       ],
       "sonarr": [
-       ["title", "Dolby Vision", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, true],
+       ["title", "Dolby Vision", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, true],
        ["source", "WEBDL", "webdl", false, false],
        ["source", "WEBRIP", "webrip", false, false],
        ["group", "Not RlsGrp", "\\b(Flights)\\b", true, true],
-       ["title", "Not HDR", "\\bHDR(\\b|\\d)", true, true],
+       ["title", "Not HDR", "\\bHDR(\\b|\\d|Vivid|dv|dovi|dolby[ .]?v(ision)?)|\\b(dv|dovi|dolby[ .]?v(ision)?)HDR|\\b(dvp|dovip?)[78]\\b", true, true],
        ["title", "Not Hulu", "\\b(hulu)\\b", true, true]
       ]
      }
@@ -2139,10 +2150,10 @@
      "why": "POLICY: TRaSH -10000. Here -500 cancels the +500 HDR gives HLG, so an HLG-only release ranks like SDR instead of being refused (mostly BBC/broadcast 4K, often the only 4K there is)",
      "trash": {"file": "docs/json/{app}/cf/hlg.json", "trash_id": {"radarr": "9364dd386c9b4a1100dde8264690add7", "sonarr": "17e889ce13117940092308f48b48b45b"}, "score": -10000},
      "specs": [
-      ["title", "HLG", "\\b(HLG)\\b", false, true],
-      ["title", "Not HDR10+", "\\bHDR10(\\+|P(lus)?\\b)", true, true],
-      ["title", "Not HDR10", "\\bHDR10(?!\\+|Plus)\\b", true, true],
-      ["title", "Not PQ", "\\b(PQ)\\b", true, true]
+      ["title", "HLG", "\\bHLG(10)?\\b", false, true],
+      ["title", "Not HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?HDR10(\\+|P(lus)?(dv|dovi|dolby[ .]?v(ision)?)?\\b)", true, true],
+      ["title", "Not HDR10", "\\b(dv|dovi|dolby[ .]?v(ision)?)?HDR10(?!\\+|Plus)(dv|dovi|dolby[ .]?v(ision)?)?\\b", true, true],
+      ["title", "Not PQ", "\\bPQ(10)?\\b", true, true]
      ]
     },
     {
@@ -2154,14 +2165,14 @@
      "specs_by_app": {
       "radarr": [
        ["resolution", "2160p", 2160, false, true],
-       ["title", "HDR Formats", "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)", true, false],
+       ["title", "HDR Formats", "\\bHDR(\\b|\\d|Vivid)|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\bPQ(10)?\\b|\\bHLG(\\b|\\d)", true, false],
        ["title", "SDR", "\\bSDR\\b", false, false],
        ["source", "Not WEBDL", "webdl", true, true],
        ["source", "Not WEBRIP", "webrip", true, true]
       ],
       "sonarr": [
        ["resolution", "2160p", 2160, false, true],
-       ["title", "HDR Formats", "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)", true, false],
+       ["title", "HDR Formats", "\\bHDR(\\b|\\d|Vivid)|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\bPQ(10)?\\b|\\bHLG(\\b|\\d)", true, false],
        ["title", "SDR", "\\bSDR\\b", false, false],
        ["source", "Not WEBDL", "webdl", true, true],
        ["source", "Not WEBRip", "webrip", true, true]
@@ -2186,8 +2197,8 @@
       ["group", "VD0N", "^(VD0N)$", false, false],
       ["group", "VECTOR", "^(VECTOR)$", false, false],
       ["group", "VisionXpert", "^(VisionXpert)$", false, false],
-      ["title", "DV", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, false],
-      ["title", "HDR10+", "\\bHDR10(\\+|P(lus)?\\b)", false, false]
+      ["title", "DV", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, false],
+      ["title", "HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?HDR10(\\+|P(lus)?(dv|dovi|dolby[ .]?v(ision)?)?\\b)", false, false]
      ]
     },
     {
@@ -2381,9 +2392,10 @@
    "label": "Anime (TRaSH anime tiers: BD and web groups, versions, LQ/raws)",
    "status": "draft",
    "apps": ["radarr", "sonarr"],
-   "source": "TRaSH-Guides/Guides@a4a5b72: docs/json/{app}/cf/*.json, profile '[Anime] Remux-1080p' (score sets anime-radarr / anime-sonarr), cf-groups release-groups-anime, required-anime-versions, optional-anime-optional",
+   "source": "TRaSH-Guides/Guides@51ee012: docs/json/{app}/cf/*.json, profile '[Anime] Remux-1080p' (score sets anime-radarr / anime-sonarr), cf-groups release-groups-anime, required-anime-versions, optional-anime-optional",
    "guards": ["Foreign dub (RU/UA)", "Not original language"],
-   "_guards_why": "The dual-audio and language-code guards of the 1080p tiers would score a Japanese + English (dual audio) anime release -2000 or -10000; anime keeps only the RU/UA dub and wrong-language (GERMAN, FRENCH ...) guards.",
+   "multi_ok": true,
+   "_guards_why": "The dual-audio and language-code guards of the 1080p tiers would score a Japanese + English (dual audio) anime release -2000 or -10000; anime keeps only the RU/UA dub (without its MULTi) and wrong-language (GERMAN, FRENCH, Rus ...) guards.",
    "thresholds": {"minFormatScore": -1000, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 1},
    "_thresholds_why": "TRaSH: 100 / 10000 / 1. minFormatScore -1000 here (TRaSH 100 grabs only ranked groups), as in the 1080p tiers: an unranked release is still better than nothing, and a last-resort format (AV1 -500, v0 -51) still lets it through, while the -10000 blocks never pass. minUpgradeFormatScore 1 so a v2 replaces v1.",
    "checks": {

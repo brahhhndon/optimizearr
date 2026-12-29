@@ -126,6 +126,15 @@
       }
     },
     {
+      "name": "RePACKPOST",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": false,
+      "fields": {
+        "value": "-RePACKPOST\\b"
+      }
+    },
+    {
       "name": "xpost",
       "implementation": "ReleaseTitleSpecification",
       "negate": false,

@@ -12,7 +12,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "^(?=.*\\b(dv|dovi|dolby[ .]?v(ision)?)\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))"
+        "value": "^(?=.*\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))"
       }
     },
     {
@@ -21,7 +21,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(HDR)\\b"
+        "value": "\\b(HDR(Vivid|dv|dovi|dolby[ .]?v(ision)?)?|(dv|dovi|dolby[ .]?v(ision)?)HDR(Vivid)?|(dvp|dovip?)[78])\\b"
       }
     },
     {
@@ -30,7 +30,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(HDR10(?![+]|P(lus)?))"
+        "value": "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?![+]|P(lus)?))"
       }
     },
     {
@@ -39,7 +39,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(HDR10(?=[+]|P(lus)?))"
+        "value": "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?=[+]|P(lus)?))"
       }
     },
     {
@@ -48,7 +48,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(HLG)\\b"
+        "value": "\\bHLG(10)?\\b"
       }
     },
     {
@@ -57,7 +57,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(PQ)\\b"
+        "value": "\\bPQ(10)?\\b"
       }
     },
     {

@@ -8,7 +8,7 @@ TRaSH Guides (https://github.com/TRaSH-Guides/Guides), MIT License, Copyright (c
   anyone who copies the generated files on their own.
   data/trash-formats.json is a copy of TRaSH's non-tier custom formats (HDR, audio, streaming services, language),
   their cf-groups, conflicts.json and quality-size presets from docs/json/{radarr,sonarr} at TRaSH Guides commit
-  d65a3014a7e46ca11a22d6f528dc92f7a9c2638d (2026-12-08), made by tools/vendor_trash.py (only the regex101 links and
+  51ee0123f6375f2fcf4d2eaf87441bcce6cf08ae (2026-12-27), made by tools/vendor_trash.py (only the regex101 links and
   score sets are dropped, the default score is kept). It is refreshed only by a reviewed commit, never fetched.
   tests/corpus/trash.json holds the test names from the regex101 page each TRaSH custom format links (the TRaSH
   maintainers' own test strings, published with the guide): factual release names, used only as test input.

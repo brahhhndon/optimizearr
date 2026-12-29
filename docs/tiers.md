@@ -27,7 +27,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 3. **Keep what's already good, and rank new releases on merit.** A big x264 *file* you already own from a group the lists don't know keeps Large x264 (2450), above x265 Tier 7, so a 12 GB encode isn't swapped for a mid-tier 2 GB x265. A listed x264 *file* you own counts as if it were in the size sweet spot (`x264 kept`), so it is not swapped for another listed group's. A new *release* from an unknown group is ranked on merit: one fixed lift (1200), under every listed group and over Tier 8. Owned files never score lower than before, except a file whose extension `File on disk` does not list (for example `.mts`): it scores as a release would. The Lossless profile variant goes further.
 4. **Block, don't just lower.** Wrong-language dubs, 3D, Hi10P x264 and known-bad groups get −10000 (HDR/DV on 1080p −20000), so they are never grabbed. The language guards assume an English library: `features.language_guards: false` turns them off for one that isn't (docs/FAQ.md).
 5. **Files must carry codec and group in their names.** Otherwise files can't be scored like releases. See diagnostics.md.
-6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by the id tag of a file name format (`[tmdbid-…]`, `{imdb-…}`, `{tvdb-…}`) and by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
+6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by the id tag of a file name format (`[tmdbid-…]`, `{imdb-…}`, `{tvdb-…}`) and by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, `[ UIndex.org ]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
 
 ## x265 ladder
 
@@ -407,12 +407,14 @@ How a pack library behaves:
   never the "a block stays a block" check.
 - **Language guards.** The pack lists which of the 1080p language guards it keeps (`guards`). `uhd` keeps all of them
   (the dual-audio and language-code blocks only with `features.language_blocks`). `anime` keeps only `Foreign dub
-  (RU/UA)` and `Not original language`: the dual-audio guard would score a Japanese + English release -2000.
+  (RU/UA)`, without its `MULTi`, and `Not original language`: the dual-audio guard would score a Japanese + English
+  release -2000.
 - **`verify`** runs the pack's own parser titles (`packs.<pack>.verify`) through the arr's `/parse`, on top of the guard
   cases, and checks the pack's promises (`packs.<pack>.checks`, see below) on the live profiles. Pack formats are not
   x265 tiers: the upgrade search, `what-if` and the mis-scored-file reports don't rank by them.
-- **Sources.** Formats, conditions, regexes and `trash_id`s are copied unchanged from TRaSH-Guides/Guides at commit
-  `a4a5b72` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
+- **Sources.** Formats, conditions, regexes and `trash_id`s are copied from TRaSH-Guides/Guides, unchanged except for the
+  HDR and Dolby Vision names below and one group's typing slip (`tests/trash-kept.json` lists both), at commit
+  `51ee012` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
   TRaSH `trash_id` per app and TRaSH's score. `tools/generate.py` also writes the pack formats to
   `dist/packs/<pack>/docs/json/<app>/cf/`. Those generated files carry their own `trash_id`, named after the pack (md5 of `arr-tiers:<app>:pack:<pack>:<name>`), not TRaSH's: a pack's `Repack/Proper` or `Remux Tier 01` differs from the main set's or another pack's format of that name, so two definitions never share an id.
 
@@ -440,6 +442,9 @@ profile's quality order, not by these scores), **then audio and repacks** as tie
   fallback)` -10000 refuses a DV WEB release with no HDR10 layer (profile 5, wrong colors on a player without DV);
   Hulu (whose DV WEB keeps HDR10) and Flights are excepted, as in TRaSH. `DV (Disk)` (FraMeSToR DV remuxes) is not
   included.
+- **Names in one word** (1.3.0, not in TRaSH). `DVHDR10`, `HDR10DV`, `DoViHDR`, `HDRVivid`, `PQ10` and `HLG10` count like the
+  same words apart. `DVP5`, `DV5` and `DoVi5` name profile 5, so a WEB release with one is refused; `DVP7`, `DVP8` and `DoVi8`
+  name a profile with an HDR10 layer.
 - **HDR10+ / HDR10 / HLG / PQ.** `HDR` +500 for any of them, `HDR10+ Boost` +100 on top. `HLG` matches HLG without
   HDR10/HDR10+/PQ.
 - **SDR at 2160p.** `SDR (no WEBDL)` -10000 refuses SDR UHD Bluray encodes and remuxes but allows an SDR 2160p WEB-DL

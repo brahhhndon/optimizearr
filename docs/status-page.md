@@ -1330,7 +1330,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   the formats expect. It takes up to 50 names at once and prints them as test fixtures. **Explain → sandbox**
   (`/explain?sandbox=1`) shows which of this tool's formats match and the total score per profile without asking an
   arr; a regex of your own is tested against the same names (in a separate process with a 3-second limit). Explain
-  falls back to this tool's own scoring when the arr can't be asked. A name no rank matches says **no rank matched**
+  falls back to this tool's own scoring when the arr can't be asked. As Radarr does, it scores a movie release without
+  the movie's name, so a word in the title counts only for the file. A name no rank matches says **no rank matched**
   with a link to place its group in What if. Radarr/Sonarr scores a name only for a title in its library, so a name
   it can't tie to one of its titles scores 0 there although the formats match; Explain says so once above the
   libraries, naming the app, and each such library's verdict adds "(not in this library, so Radarr says 0)".
