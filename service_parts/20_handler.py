@@ -1450,10 +1450,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_media(d, self.service.flash.get(q.get("msg", ""), ""),
                                                 self.service.flash.get(q.get("error", ""), "")),
                               "text/html; charset=utf-8")
-        if path == "/dict":
-            return self._send(200, render_dict(self.service.report("dict"), self.service.flash.get(q.get("msg", ""), ""),
-                                               self.service.flash.get(q.get("error", ""), ""),
-                                               lambda r, v=self.service.guide_views(): v("dict", r)),
+        if path in ("/trash", "/dict"):               # one page since 1.3.0: both addresses stay
+            return self._send(200, render_guides(self.service.report("trash"), self.service.report("dict"),
+                                                 sorted(self.service.trash_ack_choices()[1]),
+                                                 self.service.flash.get(q.get("msg", ""), ""),
+                                                 self.service.flash.get(q.get("error", ""), ""), q.get("open"),
+                                                 self.service.guide_views(), path[1:]),
                               "text/html; charset=utf-8")
         if path in ("/leaving-soon", "/api/leaving-soon"):
             d = self.service.leaving_soon_page(names=self._owner)
@@ -1822,7 +1824,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold(),
                                                         self.service.libs()),
                               "text/html; charset=utf-8")
-        if path in ("/queue", "/upgrades", "/trash", "/api/queue", "/api/upgrades", "/api/trash",
+        if path in ("/queue", "/upgrades", "/api/queue", "/api/upgrades", "/api/trash",
                     "/api/import-check"):
             kind = path.rsplit("/", 1)[1]
             rep = self.service.report(kind)
@@ -1855,7 +1857,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                removing=hold_ is None)))
             elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
                 body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
-            elif kind == "upgrades":
+            else:
                 rep, bar = filter_upgrades(rep, q) if isinstance(rep, dict) else (rep, "")
                 bar = rem + bar
                 body = render_upgrades(rep, bar, self.service.safe_overlay_choices(), self.service.libs(),
@@ -1865,11 +1867,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                        loops=upgrades_loops_tally(self.service, q),
                                        beside=self.service.safe_space_beside(lib=q.get("lib") if q.get("lib") in
                                                                               self.service.libs() else None))
-            else:
-                body = render_trash(rep, sorted(self.service.trash_ack_choices()[1]),
-                                    self.service.flash.get(q.get("msg", ""), ""),
-                                    self.service.flash.get(q.get("error", ""), ""), q.get("open"),
-                                    lambda r, v=self.service.guide_views(): v("trash", r))
             return self._send(200, body, "text/html; charset=utf-8")
         if path == "/explain" and q.get("sandbox") == "1":
             libs = sorted((self.service.cfg.get("instances") or {}))

@@ -4301,6 +4301,8 @@ SCHEDULE_DOWNLOADS = ("usenet-audit", "torrent-audit", "import-check", "qbit-tag
 _DATES_WORDS = "Two jobs that need each other: the first notes the dates, the second puts them back after an upgrade."
 SCHEDULE_PAIRS = {"plex-snapshot": ("plex-addedat", "Keep the original date added in Plex", _DATES_WORDS),
                   "media-snapshot": ("media-addedat", "Keep the original date added in Jellyfin or Emby", _DATES_WORDS),
+                  "trash-watch": ("dict-watch", "Other guides", "One job for each guide, so one being down doesn't stop "
+                                  "the other. Both only read."),
                   "qbit-tag": ("qbit-signals", "Tag torrents", "Two jobs, each with its own ticks. They only add tags.")}
 
 

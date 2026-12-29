@@ -228,7 +228,7 @@ Pages that belong together are one hub with tabs across the top:
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Mis-scored files · Naming fix · Not in your language |
 | Trends | Trends · Weekly report |
-| Ladder | Ladder · Groups · Your ranks and formats · What if · Explain a release · Other guides (TRaSH compare · Dictionarry · Templates) |
+| Ladder | Ladder · Groups · Your ranks and formats · What if · Explain a release · Other guides (TRaSH and Dictionarry · Templates) |
 | Styles | Styles · Titles by style |
 | Profiles | Profiles · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
@@ -270,7 +270,8 @@ A few things work the same on every page:
   open the same tab, Settings → Libraries (Keys is empty on an Unraid connection, where the keys are found on their
   own), and so does a bare `/settings` link (Help, an old bookmark; a refusal about a key still opens Keys, at its
   row). The header names any job running now.
-- **Find a title** (the header search, `/find`; a title's pasted Radarr, Sonarr, TMDb or TVDb address works too) searches every title the audit read, plus the matching rows on To
+- **Find a title** (the header search, `/find`; a title's pasted Radarr, Sonarr, TMDb or TVDb address works too)
+  searches every title the audit read, plus the matching rows on To
   fix, Queue, Upgrades, Mis-scored files and Wanted. Each word you type must start a word of the title: "the" finds
   *The Thing* but not *Brotherhood*; accents and punctuation don't count ("butthead" finds *Butt-Head*, "amelie"
   finds *Amélie*). A To fix row found by its details says what matched (*matched “PixelForge” in its details*). It
@@ -640,7 +641,7 @@ Dictionarry differences, and titles that never find anything.
   file now scores at least the copy it replaced, says *Probably fine*, with no filled button, and is filed (not counted
   in "to do"). The title page's *Open on To fix →* lands on the row (its library is in the address, so the library To
   fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps, Command line fold
-  and folded list). **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to
+  and folded list). **Differences from TRaSH** leaves out what Ladder → Other guides answers "nothing to
   do" for, and *Review on TRaSH* opens its section. Each TRaSH and Dictionarry row also says what the other guide thinks
   (1.1.3). When one agrees with you, or the two disagree, it is a note with no button. A rank you never moved is called
   Optimizearr's, not yours (1.2.3). A staged group says **Staged**
@@ -931,7 +932,7 @@ profiles or scores"), with how to change that (change the type from Read only on
 Apply changes links there from under its table.
 
 **What a rank move writes.** Moving a release group to another rank (staged on the Ladder only, since 1.1.2: its
-**Move a release group**, Suggested ranks or Ranks in use, all on its Groups tab; What if, TRaSH compare, Dictionarry and
+**Move a release group**, Suggested ranks or Ranks in use, all on its Groups tab; What if, Other guides and
 **Stage: block this group** on To fix link there with the move filled in) saves only the move, in `/config/rank-moves.json`, laid on top of the tiers
 that come with the image whenever they load: the rank, regex and score fixes in later releases still reach every
 group you didn't move, and your move wins for the groups you did. **Ranks in use** (Ladder → Groups) lists each
@@ -1339,17 +1340,19 @@ back to the page it was opened from and its library (with a **disk use →** lin
   ones; when the config has both), the library holding the title first, with a link to explain it in every library.
   A name that is neither clearly (no year and no episode mark, such as an absolute-numbered `Show.1071`, or a year
   with only an `NxNN` a movie title can have) is explained in every library.
-- **TRaSH compare:** where your group lists differ from TRaSH Guides', with buttons to stage a group as LQ or as an
+- **Other guides** (`/trash`, and `/dict` with Dictionarry's rows first): one page, each row labeled with its guide.
+  A guide with no check yet doesn't hide the other.
+  **TRaSH**: where your group lists differ from TRaSH Guides', with buttons to stage a group as LQ or as an
   x264 rank, and **I disagree on purpose** on every row (and on its To fix row): it stages adding the row to
   `trash_watch.acknowledged`, so it stops being listed once you plan and Apply. The **Acknowledged** list at the
   bottom has **Un-acknowledge** for each entry.
-- **Dictionarry** (`/dict`): where Dictionarry's group lists differ from yours (dict-watch): a group it bans that you
+  **Dictionarry**: where its group lists differ from yours (dict-watch): a group it bans that you
   rank → **Stage: block this group**; a group it ranks that you list as Low quality (LQ) → the x264 rank it gives, or **Stage: no rank (0 points)**
   when it gives none, which takes the group out of every list, its x264 ranks too. Each row says what TRaSH says as well
   (and the TRaSH rows what Dictionarry says). When one of the two agrees with you, or they disagree with each other, the row
   is a note: no button, not counted. A group both rate differently from you comes first. A staged group says **Staged** and
   isn't counted. Each row has **Open What if →** to see the move first,
-  and **yours:** names the rank in effect as the Ladder does. On both pages a row
+  and **yours:** names the rank in effect as the Ladder does. A row
   says how many of your files are from the group, once the check has run on 1.1.3.
 - **Profiles** (`/profiles`): each library's live quality, delay and (Sonarr) release profiles, from the last Apps
   check, next to what the config sets and what is staged, with the raw JSON folded below; each quality's min /

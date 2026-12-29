@@ -4202,7 +4202,7 @@ class Service(PushRetry):
         key, on = str(edit.get("key") or "").lower()[:80], edit.get("on") in (True, "1", "on", "true")
         listed, acked = self.trash_ack_choices()
         if on and key not in listed:
-            raise ValueError("that difference is not on the TRaSH page any more: run the TRaSH check again")
+            raise ValueError("that difference is not on Other guides any more: run the TRaSH check again")
         if not on and key not in acked:
             raise ValueError("that entry is not in trash_watch.acknowledged")
         return {"kind": "ack", "key": key, "on": on}
@@ -17352,12 +17352,12 @@ class Service(PushRetry):
                 it_ = add("trash", None, key, str(r.get("group")),
                           (f"{lbl_}: " if lbl_ else "") + rank_named_note(r, kind_ if not lbl_ else ""),
                           GUIDE_STAGED_FIX if vw["staged"] else GUIDE_NOTE_FIX if vw["note"] else
-                          "Open it on the TRaSH page: it shows TRaSH's tier beside yours and, for a rank, links "
+                          "Open it on Other guides: it shows TRaSH's tier beside yours and, for a rank, links "
                           "to the Ladder with the move filled in. Or, if you disagree on purpose, stage I disagree "
                           "on purpose: it stops being listed.",
                           link="/changes" if vw["staged"] else
                           (page_url("/trash", open=f"t-{kind_}") + f"#t-{kind_}") if kind_ in TRASH_KIND_LABELS
-                          else "/trash", go="Open Changes" if vw["staged"] else "Open on the TRaSH page",
+                          else "/trash", go="Open Changes" if vw["staged"] else "Open on Other guides",
                           stage={"action": TRASH_ACK_POST, "fields": {"key": key, "on": "1"},
                                  "label": "I disagree on purpose"}
                           if TRASH_ACK_RX.match(key) and not vw["staged"] else None)

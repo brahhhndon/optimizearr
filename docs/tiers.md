@@ -623,7 +623,7 @@ in the ways below. They are not the same, and which one you use is your call:
 |---|---|---|
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
-| **Move a group to another rank:** **Move a release group** on the Ladder (see it first on **What if**, or `arrtool.py what-if --move GROUP=TIER`), then Run plan and Apply. Suggested ranks (on the Ladder) stage the same kind of move; What if, Ranks, TRaSH compare, Dictionarry and To fix's **Stage: block this group** link to the Ladder with the move filled in (1.1.2: the Ladder is the only place a rank change is staged) | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Move a group to another rank:** **Move a release group** on the Ladder (see it first on **What if**, or `arrtool.py what-if --move GROUP=TIER`), then Run plan and Apply. Suggested ranks (on the Ladder) stage the same kind of move; What if, Ranks, Other guides and To fix's **Stage: block this group** link to the Ladder with the move filled in (1.1.2: the Ladder is the only place a rank change is staged) | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
 | **Place a whole x265 rank in one library:** ▲, ▼ or Move on its row on the Ladder, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`, `{"qxr": "slot:sartre"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
 | **Move a group in one library only:** the same, with **in LIBRARY only** in the Ladder's Move a release group list (the Ladder's own library is picked first; What if's list fills it in), or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
@@ -703,7 +703,7 @@ How it works, and why it is safe:
   `Builder`, which takes its library's data, so plan, apply, verify and drift change only that library. The
   library-aware reads that decide something (verify's invariants and parser cases, the audit's mis-scored files, the
   queue review and queue clean, the upgrade search's minimum rank) use the library's data too. Pages that show the one
-  ladder (TRaSH compare, Dictionarry) show the ranks every library uses; Ranks in use lists each library move.
+  ladder (Other guides) show the ranks every library uses; Ranks in use lists each library move.
 - **A library move wins in its library.** A move for every library never takes a library's own move out, and a
   library move never changes the move for every library. **Stage: every library's rank** on Ranks in use takes a
   library's move out.

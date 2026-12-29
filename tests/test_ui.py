@@ -98,8 +98,8 @@ class Layout(unittest.TestCase):
                       "</summary><div class=sub><a href='/ladder' aria-current=page>Ladder</a><a href='/styles/about'>"
                       "Styles</a><a href='/profiles'>Profiles</a>", nav)
         self.assertEqual(nav.count("aria-current"), 1)
-        tabs = S.hub_tabs("TRaSH lists")
-        self.assertIn("<a href='/trash' aria-current=page>TRaSH compare</a>", tabs)
+        tabs = S.hub_tabs("Other guides")
+        self.assertIn("<a href='/trash' aria-current=page>TRaSH and Dictionarry</a>", tabs)
         self.assertIn("<a href='/explain'>Explain a release</a>", tabs)
         self.assertIn("<a href='/templates'>Templates</a>", tabs)
         self.assertIn("<a href='/ladder' aria-current=page>Ladder</a>", S.nav_html("/what-if"))
@@ -365,7 +365,7 @@ class Pages(C.ServiceBase):
             "reencode": [{"title": "R", "name": "r.mkv", "group": "G"}]}}})
         pages = {"fix": S.render_fix(svc.fix_items()),
                  "queue": S.render_queue(svc.report("queue"), "report only", "cmd"),
-                 "trash": S.render_trash(svc.report("trash")),
+                 "trash": S.render_guides(svc.report("trash"), None),
                  "mismatches": S.render_mismatches(svc.mismatches(), lambda *a: [])}
         for name, html in pages.items():
             tables = re.findall(r"<table[^>]*>", html)

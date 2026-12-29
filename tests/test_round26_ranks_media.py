@@ -24,11 +24,11 @@ PHONE = "(max-width:760px)"
 
 class HubIntros(unittest.TestCase):
     def test_h2_dictionarry_has_about_and_toolbar(self):
-        self.assertIn("Dictionarry lists", S.PAGE_INTRO)
-        self.assertIn(("/changes", "Changes", "changes"), S.PAGE_TOOLS["Dictionarry lists"])
-        h = S.render_dict(None)
+        self.assertIn("Other guides", S.PAGE_INTRO)
+        self.assertIn(("/changes", "Changes", "changes"), S.PAGE_TOOLS["Other guides"])
+        h = S.render_guides(None, None)
         self.assertIn("<details class=intro>", h)
-        self.assertIn("Where Dictionarry&#x27;s release-group lists differ", h)
+        self.assertIn("Where TRaSH&#x27;s and Dictionarry&#x27;s release-group lists differ", h)
 
     def test_h2_every_ranks_profiles_media_tab_has_an_intro(self):
         for hub, _name, tabs in S.HUB_TABS:

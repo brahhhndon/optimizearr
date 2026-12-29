@@ -260,11 +260,11 @@ class FillsIn(unittest.TestCase):
         with mock.patch.object(S, "JOB_INFO_FN", lambda n: {"enabled": True, "queued": True}):
             body = S.empty_state("No TRaSH compare yet", "x", "trash-watch", "/trash")
             self.assertIn("fills in when it finishes", body)
-            self.assertIn("http-equiv=refresh content=15", S.page("TRaSH lists", body))
+            self.assertIn("http-equiv=refresh content=15", S.page("Other guides", body))
             self.assertIn("runs as soon as", S.render_status_audit(None, {"queued": True}))
             self.assertNotIn("runs nightly", S.render_status_audit(None, {"queued": True}))
         with mock.patch.object(S, "JOB_INFO_FN", lambda n: {"enabled": True, "next": None}):
-            self.assertNotIn("http-equiv=refresh", S.page("TRaSH lists", S.empty_state("t", "x", "trash-watch")))
+            self.assertNotIn("http-equiv=refresh", S.page("Other guides", S.empty_state("t", "x", "trash-watch")))
 
 
 class Stale(unittest.TestCase):

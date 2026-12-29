@@ -3765,31 +3765,19 @@ def guide_staged_html(view):
     return f"<a class='pill' href='/changes'>Staged: {_e(staged_rank_words(view['staged']))}, waits for Apply</a>"
 
 
-def render_dict(rep, note="", err="", view=None):
-    """/dict: where Dictionarry's group lists disagree with yours (dict-watch), each row with a Stage button that
-    stages the move on Changes, like the TRaSH tab. Read-only otherwise. view(row): guide_view's answer for it"""
-    rows = [r for r in rep.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("group"), str)] \
-        if isinstance(rep, dict) and isinstance(rep.get("rows"), list) else None
-    if rows is None:
-        return page("Dictionarry lists", empty_state("No Dictionarry check yet", "Where Dictionarry's release-group "
-                                                     "lists disagree with yours, with a button to stage each change.",
-                                                     "dict-watch", "/dict"))
-    out = [flash_html(note, err),
-           f"<p class=mut>Dictionarry's release-group lists, checked "
-           f"{when_text(rep.get('at')) if rep.get('at') else 'never'}. Report only: stage a change here, then plan "
-           "and apply it on the Changes page. <b>Open What if</b> shows what a move does to your files first.</p>"]
-    for x in _strs(rep.get("notes")):
-        out.append(f"<p class=warn>{_e(x)}</p>")
+def guide_dict_sections(rows, view):
+    """the Other guides page's sections from Dictionarry's rows (dict-watch), each row with a link that opens the Ladder
+    with the move filled in. view(row): guide_view's answer for it"""
+    out = []
     for kind, label in DICT_LABELS:
         sel = [r for r in rows if r.get("kind") == kind]
         if not sel:
             continue
-        views = {id(r): (view(r) if view else guide_view("dict", r, guide_verdicts(None, rep))) for r in sel}
+        views = {id(r): view(r) for r in sel}
         todo = sum(1 for r in sel if not views[id(r)]["note"] and not views[id(r)]["staged"])
-        out.append(f"<section><h2>{_e(label)} · {len(sel)}</h2>" +
-                   (f"<p class=mut>{todo or 'None'} to decide. The rest are staged, moved since the check, or a guide "
-                    "backs you.</p>" if todo < len(sel) else "") +
-                   "<table><tr><th>group</th><th>difference</th><th>stage</th></tr>")
+        body = [(f"<p class=mut>{todo or 'None'} to decide. The rest are staged, moved since the check, or a guide "
+                 "backs you.</p>" if todo < len(sel) else "") +
+                "<table><tr><th>Group</th><th>Difference</th><th>What to do</th></tr>"]
         for r in guide_order(sel, views)[:300]:
             vw = views[id(r)]
             st = guide_stage(r, vw)
@@ -3802,17 +3790,20 @@ def render_dict(rep, note="", err="", view=None):
                     page_url("/what-if", group=r["group"])
                 btn += f" <a class='small nw' href='{_e(wi)}'>Open What if →</a>"
             ours = rank_in_effect(r.get("ours"))
-            out.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
-                       f"<td>{_e(r.get('note') or '')}" +
-                       (f"<div class=mut>yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in ours)))}"
-                        "</div>" if ours else "")
-                       + (f"<div>{_e(' '.join(vw['words']))}</div>" if vw["words"] else "")
-                       + f"</td><td>{btn}</td></tr>")
-        out.append("</table>" + (DICT_NONE_NOTE if any(v["tier"] == "none" for v in views.values()) else "") +
-                   "</section>")
-    if not rows:
-        out.append("<section class=ok>Your lists agree with Dictionarry's.</section>")
-    return page("Dictionarry lists", "".join(out))
+            body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])} {guide_pill('dict')}</td>"
+                        f"<td>{_e(r.get('note') or '')}" +
+                        (f"<div class=mut>yours: {_e(', '.join(dict.fromkeys(rank_pos_words([x]) for x in ours)))}"
+                         "</div>" if ours else "")
+                        + (f"<div>{_e(' '.join(vw['words']))}</div>" if vw["words"] else "")
+                        + f"</td><td>{btn}</td></tr>")
+        body.append("</table>" + (DICT_NONE_NOTE if any(v["tier"] == "none" for v in views.values()) else ""))
+        out.append(fold_section(f"d-{kind}", _e(label), "".join(body), len(sel)))
+    return out or ["<section class=ok>Your lists agree with Dictionarry's.</section>"]
+
+
+def guide_pill(src):
+    """the label on a row of Other guides: which guide says it"""
+    return f"<span class='pill p-mut'>{_e(GUIDE_NAMES[src])}</span>"
 
 
 # what to do about a TRaSH difference that has no Stage button ({w}: its What if address)
@@ -3840,21 +3831,43 @@ TRASH_NOTHING_TO_DO = frozenset(("regex_changed", "spec_added", "spec_removed", 
 TRASH_OPEN_RX = re.compile(r"^t-[a-z_]{1,30}\Z")
 
 
-def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None):
-    """/trash: TRaSH's lists against yours, each row with its Stage button and "I disagree on purpose" (both staged
-    on Changes), and the config's acknowledged differences with Un-acknowledge. view(row): guide_view's answer"""
-    rep = clean_report("trash", rep) if rep else None
-    if not rep:
-        return page("TRaSH lists", empty_state("No TRaSH check yet", "Where TRaSH Guides' release-group lists "
-                                               "disagree with yours, with a button to stage each change.",
-                                               "trash-watch", "/trash"))
-    out = [flash_html(note, err),
-           f"<p class=mut>TRaSH Guides' low-quality and x264 tier lists, checked "
-           f"{when_text(rep.get('at')) if rep.get('at') else 'never'}. Report only: stage a change here, then plan "
-           "and apply it on the Changes page. <b>I disagree on purpose</b> stages the row so it stops being listed "
-           "here and on To fix.</p>"]
-    for note in _strs(rep.get("notes")):
-        out.append(f"<p class=warn>{_e(note)}</p>")
+def render_guides(trash, dct, ack_list=None, note="", err="", open_kind=None, view=None, first="trash"):
+    """/trash and /dict, one page since 1.3.0: where TRaSH's (trash-watch) and Dictionarry's (dict-watch) lists differ
+    from yours, each row labeled with its guide. TRaSH's rows have "I disagree on purpose", and the config's acknowledged
+    differences Un-acknowledge. view(guide, row): guide_view's answer. first: the guide on top (/dict: Dictionarry's)"""
+    trash = clean_report("trash", trash) if trash else None
+    rows = [r for r in dct.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("group"), str)] \
+        if isinstance(dct, dict) and isinstance(dct.get("rows"), list) else None
+    if view is None:
+        said = guide_verdicts(trash, dct)
+
+        def view(src, r):
+            return guide_view(src, r, said)
+    parts = {"trash": guide_trash_sections(trash, ack_list, open_kind, lambda r: view("trash", r)) if trash else
+             [empty_state("No TRaSH check yet", "Where TRaSH Guides' release-group lists disagree with yours, with a "
+                          "button to stage each change.", "trash-watch", "/trash")],
+             "dict": guide_dict_sections(rows, lambda r: view("dict", r)) if rows is not None else
+             [empty_state("No Dictionarry check yet", "Where Dictionarry's release-group lists disagree with yours, "
+                          "with a button to stage each change.", "dict-watch", "/dict")]}
+    order = ("dict", "trash") if first == "dict" else ("trash", "dict")
+    out = [flash_html(note, err)]
+    if trash or rows is not None:
+        when = [f"{GUIDE_NAMES[s]}'s {'low-quality and x264 tier lists' if s == 'trash' else 'release-group lists'}, checked "
+                f"{when_text(rep.get('at')) if rep.get('at') else 'never'}."
+                for s, rep in (("trash", trash), ("dict", dct if rows is not None else None)) if rep]
+        out.append(f"<p class=mut>{' '.join(when)} Report only: stage a change here, then plan and apply it on the Changes "
+                   "page. <b>Open What if</b> shows what a move does to your files first." +
+                   (" <b>I disagree on purpose</b> stages the row so it stops being listed here and on To fix." if trash
+                    else "") + "</p>")
+    for s in order:
+        rep = trash if s == "trash" else dct if rows is not None else None
+        out += [f"<p class=warn>{GUIDE_NAMES[s]}: {_e(x)}</p>" for x in _strs((rep or {}).get("notes"))]
+    return page("Other guides", "".join(out + [x for s in order for x in parts[s]]))
+
+
+def guide_trash_sections(rep, ack_list, open_kind, view):
+    """the Other guides page's sections from TRaSH's rows (trash-watch) and the acknowledged differences"""
+    out = []
     labels = tuple(TRASH_KIND_LABELS.items())
     # ?open=t-<kind> (a To fix link): that section opens, as the first one with rows does
     open_kind = open_kind if isinstance(open_kind, str) and TRASH_OPEN_RX.match(open_kind) else None
@@ -3868,7 +3881,7 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None)
         if not rows:
             continue
         rows.sort(key=lambda r: not r.get("new"))           # what's new first
-        views = {id(r): (view(r) if view else guide_view("trash", r, guide_verdicts(rep, None))) for r in rows}
+        views = {id(r): view(r) for r in rows}
         rows = guide_order(rows, views)                     # what asks for nothing last
         body = ["<table><tr><th>Group</th><th>Difference</th><th>What to do</th></tr>"]
         for r in rows[:300]:
@@ -3879,8 +3892,8 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None)
                 guide_staged_html(vw) if vw["staged"] else ""
             btn = btn or TRASH_KIND_NEXT.get(kind, "").replace("{w}", _e(page_url("/what-if", group=r["group"])))
             key = f"{kind}:{r['group'].lower()}"
-            btn += trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
-            body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])}</td>"
+            btn += " " + trash_ack_form(key, True) if TRASH_ACK_RX.match(key) else ""
+            body.append(f"<tr><td>{'<b>new</b> ' if r.get('new') else ''}{_e(r['group'])} {guide_pill('trash')}</td>"
                         f"<td>{'TRaSH changed this ' + when_text(r['at']) + ': ' if kind in TRASH_NOTHING_TO_DO and r.get('at') else ''}"
                         f"{_e(r.get('note') or '')}<div class=mut>TRaSH: {_e(', '.join(_strs(r.get('trash'))))}" +
                         # R19-11: the ranks in words, as the Dictionarry rows say them ("x264 Tier 3", not a list key)
@@ -3901,7 +3914,7 @@ def render_trash(rep, ack_list=None, note="", err="", open_kind=None, view=None)
                    "TRaSH check lists it again.</p><table><tr><th>entry</th><th><span class=sr>Actions</span></th></tr>" +
                    "".join(f"<tr><td>{_e(k)}</td><td>{trash_ack_form(k, False)}</td></tr>" for k in ack_list[:300])
                    + "</table></section>")
-    return page("TRaSH lists", "".join(out))
+    return out
 
 
 # an app's own health checks that are optional hardening, not a fault: recent Radarr, Sonarr, Lidarr and Prowlarr
