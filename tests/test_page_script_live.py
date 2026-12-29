@@ -357,5 +357,29 @@ class Filter(Live):
         self.assertEqual(dict(PAGE.posts[0][1])["back"], "/fix?tab=problems")
 
 
+class Library(Live):
+    PICK = FILTERS.replace("value='made-up'", "value='made-up' selected")
+
+    def test_the_library_on_show_is_in_the_tabs_own_address(self):
+        self.open("/fix?tab=problems#one", body=self.PICK + section("one", [fix_row("a1")], True))
+        self.assertEqual(self.ev("location.search + location.hash"), "?lib=made-up&tab=problems#one")
+        self.ev("location.reload()")
+        self.assertTrue(self.until("performance.getEntriesByType('navigation')[0].type === 'reload'"))
+        self.assertEqual(PAGE.gets[-1], "/fix?lib=made-up&tab=problems")
+        self.open("/fix", body=FILTERS)
+        self.assertEqual(self.ev("location.search"), "?lib=")
+        self.open("/fix?lib=other", body=self.PICK)
+        self.assertEqual(self.ev("location.search"), "?lib=other")
+        # a page that remembers no library keeps its address
+        self.open("/wanted", body=self.PICK)
+        self.assertEqual(self.ev("location.search"), "")
+
+    def test_the_pages_are_the_ones_that_remember_a_library(self):
+        with open(os.path.join(ROOT, "ui", "js", "lib", "quick-table.mjs"), encoding="utf-8") as fh:
+            src = fh.read()
+        got = json.loads(src.split("LIB_PAGES = Object.freeze(", 1)[1].split(")", 1)[0])
+        self.assertEqual(sorted(got), sorted(S.LIB_MEMORY))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1179,7 +1179,8 @@ Storage's Space hogs and Copies side by side, and Indexers (every section: healt
 and Release groups) have the same text box (`q=`, up to 100 characters); a filter that finds nothing says Nothing
 matches, with Show all (To fix keeps every tab while a search is on, so the search reaches the other tabs too). Pages,
 sort headings, downloads and a button's way back keep it. Storage, To fix, Queue, Upgrades and Mis-scored files
-remember their library filter in a cookie (an empty `lib=` clears it).
+remember their library filter in a cookie (an empty `lib=` clears it). With script on, the library on show is also put
+  in the tab's own address, so a reload shows the same one whatever another tab picked since (1.3.0).
 
 ## Title pages
 

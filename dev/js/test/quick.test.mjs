@@ -35,6 +35,7 @@ import {
   linkDir,
   parseNumber,
   rowMatches,
+  searchWithLib,
   searchWithQ,
   sortKey,
 } from "../../../ui/js/lib/quick-table.mjs";
@@ -257,7 +258,17 @@ test("cr2 M10: a sort link keeps the words typed in the filter, not the ones the
   assert.equal(hrefWithQ("/upgrades?q=old&sort=date&dir=asc", ""), "/upgrades?sort=date&dir=asc");
   assert.equal(hrefWithQ("/upgrades?sort=date#titles", "?q=a+b"), "/upgrades?sort=date&q=a+b#titles");
   assert.equal(hrefWithQ("/upgrades?q=x", ""), "/upgrades");
+  // 1.3.0 (X9-2): and the library the address names, "every library" too; the link's own wins
+  assert.equal(hrefWithQ("/upgrades?sort=date", "?lib=made-up"), "/upgrades?sort=date&lib=made-up");
+  assert.equal(hrefWithQ("/upgrades?sort=date", "?lib="), "/upgrades?sort=date&lib=");
+  assert.equal(hrefWithQ("/upgrades?lib=a&sort=date", "?lib=b"), "/upgrades?lib=a&sort=date");
   assert.equal(flipDir(hrefWithQ("/u?sort=size&dir=asc", "?q=dune")), "/u?sort=size&dir=desc&q=dune");
+});
+
+test("X9-2: the library on show goes in the address, once", () => {
+  assert.equal(searchWithLib("", "made-up"), "?lib=made-up");
+  assert.equal(searchWithLib("?tab=problems&q=a+b", ""), "?lib=&tab=problems&q=a+b");
+  assert.equal(searchWithLib("?tab=problems&lib=", "made-up"), null);
 });
 
 test("cr2 H8: ticks the filter hides take no room under the cap", () => {
