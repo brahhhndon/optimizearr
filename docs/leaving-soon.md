@@ -176,6 +176,8 @@ collection in Plex, Jellyfin or Emby is held out for 30 days or until that libra
 and one that came out because someone played or requested it after it entered.
 Choosing another Plex library is no such hold: titles that still match start again there with new days, and the old library's
 collection stays as it is until you delete it in Plex.
+Two libraries can use one Plex library (an HD and a 4K Radarr): each has its own titles and days, and a title leaves the
+collection when neither has it there any more.
 The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles

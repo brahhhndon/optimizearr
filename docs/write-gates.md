@@ -1815,7 +1815,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   (never a smart one). Jellyfin/Emby: `POST /Collections?Name=&Ids=` (and `IsLocked=false`),
   `POST`/`DELETE /Collections/<id>/Items?Ids=<one>`. Each journaled, a redirected write refused. It never deletes a
   media-server item or the collection, never touches an item the owner put in (status "owner": never taken out,
-  never unmonitored), holds out a title the owner took out, and skips a provider id two items share ("ambiguous").
+  never unmonitored), holds out a title the owner took out, takes a title two of
+  its libraries share out only when neither has it in (1.3.0, `ls_wanted_elsewhere`), and skips a provider id two items share ("ambiguous").
   Show the owner the dry run first; the job (`service.jobs.leaving-soon.enabled`) and `leaving_soon.enabled` are
   the owner's to turn on. Jellyfin/Emby collections apply to libraries whose server is `jellyfin` or `emby` (a
   library's `"server"`, which the page always writes; a hand-written library without one uses the default: Plex when

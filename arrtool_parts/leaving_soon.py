@@ -1391,6 +1391,26 @@ def ls_hand_over(model, conf, done, comps, seerr, now_ts):
     write_ls_state(model, {n: v for n, (v, _, _) in done.items()}, now_ts)
 
 
+def ls_wanted_elsewhere(model, pc, conf, comp, st, updates, own, n, sec):
+    """1.3.0 (F13-3): the item ids of library n's collection that another Leaving Soon library has in it (an HD and a 4K
+    Radarr on one Plex library): this tool's own, not the owner's, and taken out only when no library wants them. From this
+    run's state of a library done already, else the last one's, and the adds of a run that was stopped before it was saved"""
+    out, title = set(), conf["collection"]
+    for m in conf["libraries"]:
+        if m == n or ls_server(conf, m) != ls_server(conf, n) or model.protected(m):
+            continue
+        v = updates.get(m) or st["instances"].get(m) or {}
+        at_sec = comp[m]["section"]["key"] if m in comp else v.get("section")
+        if not isinstance(pc, MediaServerClient) and str(at_sec) != str(sec["key"]):
+            continue
+        for k, e in (v.get("entries") or {}).items():
+            if isinstance(e, dict) and e.get("status") == "in":
+                out |= {e.get("rk"), (((comp.get(m) or {}).get("plex") or {}).get(k) or {}).get("rk")}
+        out |= {rk for (i, _k, t), (at, op, rk) in own.items() if m not in updates and i == m and t in (title, None) and op == "add"
+                and at > (_ts(v.get("synced_at")) or 0)}
+    return {str(x) for x in out if x}
+
+
 def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, log=print, save=None, done=None):
     """the collection changes for each instance in comp -> (state updates, per-instance report). With apply, Plex is
     written (journaled); without, nothing is. Only titles this tool put in the collection are ever taken out.
@@ -1432,6 +1452,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # a write newer than the last whole run: that run was stopped before its state was saved
             mine = {k: w for (i, k, t), w in sorted(own.items(), key=lambda x: x[1][0])      # the newest one last
                     if i == n and t in (title, None) and w[0] > (_ts(old.get("synced_at")) or 0)}
+            shared = ls_wanted_elsewhere(model, pc, conf, comp, st, updates, own, n, isec)
+            stays = 0                     # titles that leave this library's list but not the collection
             keep = lambda: save and apply and save(n, dict(old, section=isec["key"], section_title=isec["title"],  # noqa: E731
                                                            entries=entries, held=held))
             rep = {"instance": n, "section": isec["title"], "added": [], "removed": [], "kept": [], "waiting": 0,
@@ -1478,7 +1500,9 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if e.get("status") != "owner":
                     continue
                 cur = (c["plex"].get(k) or {}).get("rk")
-                if {e.get("rk"), cur} & members:
+                if {e.get("rk"), cur} & members & shared:
+                    entries.pop(k)             # until 1.2.12 another library's title was taken for the owner's
+                elif {e.get("rk"), cur} & members:
                     rep["owner"].append(e.get("title"))
                 else:
                     entries.pop(k)             # after a change of library too: the owner's own, not the tool's to add there
@@ -1504,7 +1528,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     continue
                 why = c["why"].get(k) or "no longer in Radarr/Sonarr"
                 rk = next((x for x in (e.get("rk"), (c["plex"].get(k) or {}).get("rk")) if x and x in members), None)
-                if rk:
+                stays += rk in shared
+                if rk and rk not in shared:
                     if apply:
                         ok = _ls_remove(pc, journal, col, rk, ls_op="remove", instance_name=n, key=k,
                                         title=e.get("title"), entered=e.get("entered"), collection=title, why=why)
@@ -1544,10 +1569,13 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # in the collection already, by this tool's own add in a run that was stopped: taken over, its days start now
             # (new holds no title that is in or the owner's; an older entry of one that left before doesn't count)
             ours = {r["key"] for r in new if r["rk"] in members and mine.get(r["key"], ())[1:] == ("add", r["rk"])}
+            if stays:
+                c.setdefault("notes", []).append(f"{plural_n(stays, 'title')} left Leaving Soon here and stay{'s' * (stays == 1)} in the "
+                                                 f"collection: another library in Leaving Soon has {'it' if stays == 1 else 'them'} there too.")
             # a candidate already in the collection that this tool didn't put there: the owner's, left alone
-            owners = [r for r in new if r["rk"] in members and r["key"] not in ours]
+            owners = [r for r in new if r["rk"] in members - shared and r["key"] not in ours]
             back = [r for r in new if r["key"] in ours]
-            new = [r for r in new if r["rk"] not in members]          # one pass: list.remove in a loop was O(n²)
+            new = [r for r in new if r["key"] not in ours and r["rk"] not in members - shared]   # one pass: list.remove was O(n²)
             for r in owners:
                 if apply:
                     entries[r["key"]] = {"title": r["title"], "year": r["year"], "id": r["id"], "rk": r["rk"],
@@ -1562,7 +1590,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             rep["waiting"] += held_back
             just = {r["key"] for r in new} | ours
             for i, r in enumerate(back + new):
-                if apply and r["key"] not in ours:
+                if apply and r["rk"] not in members:
                     if unsure_create and col is None:
                         rep["failed"].append(f"{len(back + new) - i} title(s) not sent: making the collection had no "
                                              "clear answer, and a second one must not be made. The next run looks first")

@@ -543,6 +543,73 @@ class UnclearAdds(Base):
         self.assertEqual(self.plex.members(), {"11"}, out)
 
 
+class TwoLibraries(Base):
+    """1.3.0 (F13-3): an HD and a 4K Radarr on one Plex library. The second one's title was called the owner's"""
+
+    def setUp(self):
+        super().setUp()
+        libs = self.cfg["leaving_soon"]["libraries"]
+        libs["radarr"] = {"section": "Movies", "watched_more_than_days": 365}
+        self.cfg["leaving_soon"]["libraries"] = {"radarr": libs["radarr"], "radarr-disney": dict(libs["radarr"])}
+        self.write_cfg()
+        self.second = T.MemArr("radarr", profiles=self.radarr.profiles, items=[movie(1, "Alpha", 101, 400)],
+                               files=[{"id": 101, "movieId": 1, "size": 5e9, "path": "/uhd/1.mkv"}])
+
+    def clients(self):
+        return dict(super().clients(), **{"radarr-disney": (self.second, "radarr", "5.0.0")})
+
+    def entry(self, n):
+        return (self.state()["instances"][n]["entries"].get("tmdb:101") or {}).get("status")
+
+    def test_each_has_its_own_entry_and_the_last_one_takes_it_out(self):
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.entry("radarr"), self.entry("radarr-disney")), (0, "in", "in"), out)
+        adds = [w for w in self.plex.writes if "11" in str(w)]
+        self.assertEqual(len(adds), 1, adds)                                                # one write for one item
+        self.assertEqual([x["owner"] for x in self.report()["libraries"] if x.get("owner")], [])
+        self.radarr.items[0]["monitored"] = False                                           # it leaves the first library's list
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.entry("radarr"), self.entry("radarr-disney")), (0, "removed", "in"), out)
+        self.assertIn("11", self.plex.members("Leaving Soon", "1"))
+        self.assertIn("1 title left Leaving Soon here and stays in the collection: another library in Leaving Soon has it", out)
+        self.second.items[0]["monitored"] = False
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.entry("radarr-disney")), (0, "removed"), out)
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_both_leave_in_one_run(self):
+        self.run_ls(apply=True)
+        self.radarr.items[0]["monitored"] = self.second.items[0]["monitored"] = False
+        self.run_ls(apply=True)
+        self.assertEqual((self.entry("radarr"), self.entry("radarr-disney")), ("removed", "removed"))
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_a_run_for_one_library_knows_the_others_and_an_old_owner_entry_ends(self):
+        self.run_ls(apply=True, only=["radarr"])
+        st = self.state()
+        st["instances"]["radarr-disney"] = {"synced_at": NOW - DAY, "held": {}, "section": "1", "entries": {
+            "tmdb:101": {"title": "Alpha", "id": 1, "rk": "11", "status": "owner", "seen": NOW - DAY}}}
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        rc, out = self.run_ls(apply=True, only=["radarr-disney"])
+        self.assertEqual((rc, self.entry("radarr-disney")), (0, "in"), out)
+
+    def test_the_owners_own_title_stays_the_owners_for_both(self):
+        self.plex.collections["890"] = {"title": "Leaving Soon", "section": "1", "smart": False, "members": ["11"]}
+        self.run_ls(apply=True)
+        self.assertEqual((self.entry("radarr"), self.entry("radarr-disney")), ("owner", "owner"))
+        self.radarr.items[0]["monitored"] = self.second.items[0]["monitored"] = False
+        self.run_ls(apply=True)
+        self.assertIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_a_title_taken_out_by_hand_is_held_for_both(self):
+        self.run_ls(apply=True)
+        next(iter(self.plex.collections.values()))["members"].remove("11")
+        self.run_ls(apply=True)
+        for n in ("radarr", "radarr-disney"):
+            self.assertIn("tmdb:101", self.state()["instances"][n]["held"], n)
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+
 class Sync(Base):
     def test_apply_creates_the_collection_and_records_entry(self):
         rc, out = self.run_ls(apply=True)
