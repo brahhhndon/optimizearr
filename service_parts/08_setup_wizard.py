@@ -80,6 +80,7 @@ WIZ_LOGIN_BLOCKS = ("qbit",)
 WIZ_LOGIN_ENVS = {"qbit": {"user_env": "QBIT_USER", "pass_env": "QBIT_PASSWORD"}}
 HOST_HINT_TTL = 600
 WIZARD_MANUAL_MAX = WIZARD_LIBS_MAX
+WIZARD_AT_ONCE = 4              # step 2's key tests and pings side by side
 WIZARD_TRACKERS_MAX = 50
 _WIZ_STEP_RX = re.compile(r"[1-7]\Z")
 _WIZ_TEXT_RX = re.compile(r"[^\x00-\x1f\x7f]{1,100}\Z")

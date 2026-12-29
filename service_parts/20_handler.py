@@ -4406,12 +4406,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 lk = svc.wizard_lib_keys()
                 good, bad = [], []
                 tests, bases = dict(state.get("keytest") or {}), dict(state.get("bases") or {})
+                todo = []
                 for n in names:
                     v = str(f.get(f"key~{n}") or "").strip()
                     if not v and (lk.get(n) or {}).get("state") in (None, "unset", "moved"):
                         bad.append(f"{n}: paste its API key first, then Save and test.")
-                        continue
-                    ok, words, url = svc.wizard_key_test(n, v, draft)
+                    else:
+                        todo.append((n, v))
+                for (n, v), (ok, words, url) in zip(todo, svc.wizard_key_tests(todo, draft) if todo else ()):
                     bases.pop(n, None)
                     if svc.wizard_found.get(n):
                         bases[n] = {"from": url, "to": svc.wizard_found[n]}
@@ -4514,9 +4516,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
                         svc.cfg or {}, wizard_draft_urls(draft, svc.cfg or {}))).items()}
                     warned = set(state.get("warned") or [])
-                    quiet = [(n, u, s) for n, u in sorted(urls.items()) if u and _url_ok(u) and n not in gone
-                             and wiz_plain_address(u) and wiz_plain_address(u) not in warned
-                             for s in [svc.url_ping(u)] if s != 200]
+                    ask = [(n, u) for n, u in sorted(urls.items()) if u and _url_ok(u) and n not in gone
+                           and wiz_plain_address(u) and wiz_plain_address(u) not in warned]
+                    with concurrent.futures.ThreadPoolExecutor(WIZARD_AT_ONCE) as ex:
+                        quiet = [(n, u, s) for (n, u), s in zip(ask, ex.map(svc.url_ping, [u for _n, u in ask])) if s != 200]
                     if quiet:
                         found = {n: {"from": u, "to": b} for n, u, s in quiet if s in (301, 302, 303, 307, 308)
                                  for b in [svc.url_base(u)] if b}

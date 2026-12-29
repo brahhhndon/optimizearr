@@ -2,7 +2,7 @@
 lists every key still missing, a missing key is named as a Settings → Keys slot (never "export"), and fixing a key
 lets the checks run again at once. Offline: every arrtool the page would start is stubbed.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, datetime, http.server, io, json, os, re, subprocess, sys, tempfile, threading, types, unittest
+import contextlib, datetime, http.server, io, json, os, re, subprocess, sys, tempfile, threading, time, types, unittest
 import urllib.parse
 from unittest import mock
 
@@ -327,6 +327,50 @@ class UrlBaseLeftOut(KeysBase):
                          ("http://u:p@10.0.0.5:7878/radarr", True)):
             b = S.wizard_clean({"bases": {"radarr": {"from": TYPED, "to": to}}}).get("bases")
             self.assertEqual(b, {"radarr": {"from": TYPED, "to": TYPED + "/radarr"}} if kept else None, to)
+
+
+class SideBySide(KeysBase):
+    """1.3.0 (F14-7): one app that hangs doesn't hold up the others, and never more than four at once"""
+    def test_keys_and_pings(self):
+        for i in range(6):
+            self.go(go="addhand", new_name=f"lib-{i}", new_app="radarr", new_url=f"http://10.0.0.9:{7900 + i}")
+        now_, most, lock, four = [0], [0], threading.Lock(), threading.Barrier(4)
+
+        def busy():
+            with lock:
+                now_[0] += 1
+                most[0] = max(most[0], now_[0])
+            if sum(calls) < 4:
+                calls.append(1)
+                four.wait(20)                                   # passes only when four are out at the same time
+            time.sleep(.02)
+            with lock:
+                now_[0] -= 1
+        calls = []
+
+        def key(args, *a, **k):
+            busy()
+            bad = "LIB_3_API_KEY" in args
+            return subprocess.CompletedProcess(args, int(bad), "FAILED Radarr: refused\n" if bad else "OK Radarr\n", "")
+        self.svc.key_runner = key
+        _, _, h = self.go(go="next", **{f"key~lib-{i}": f"{i}" * 32 for i in range(6)})
+        self.assertIn("step=2&error=", h["Location"])
+        self.assertEqual(most[0], 4)
+        self.assertEqual({n: v["ok"] for n, v in self.svc.wizard_current()[0]["keytest"].items()},
+                         {f"lib-{i}": i != 3 for i in range(6) if i != 3})
+        kept = self.store()["keys"]                             # each key under its own library, the refused one not kept
+        self.assertEqual({e: v["value"][:1] for e, v in kept.items()}, {f"LIB_{i}_API_KEY": str(i) for i in range(6) if i != 3})
+        self.assertFalse(self.svc.key_test_lock.locked())
+        calls.clear()
+        most[0] = 0
+
+        def ping(u):
+            busy()
+            return 200
+        self.svc.url_ping = ping
+        _, _, h = self.go(go="next")
+        self.assertIn("step=3", h["Location"])
+        self.assertEqual(most[0], 4)
 
 
 class HandAddedKey(KeysBase):

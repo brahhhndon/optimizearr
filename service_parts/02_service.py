@@ -6025,13 +6025,14 @@ class Service(PushRetry):
                 self.save()
         return f"Test sent to the {NOTIFY_TYPE_WORDS.get(kind, kind)} target."
 
-    def test_key(self, env, draft=None, manual=None):
+    def test_key(self, env, draft=None, manual=None, held=False):
         """arrtool test-key in a subprocess (saved keys load there): one read per service -> (ok, lines). draft: the
         wizard's typed addresses ({library: address}), tested there instead of the config's; manual: a library added
-        by hand on the wizard's step 2 (arrtool's --draft-lib: in that run's config only)"""
+        by hand on the wizard's step 2 (arrtool's --draft-lib: in that run's config only). held: the caller has the
+        lock (wizard_key_tests)"""
         if env not in {s["env"] for s in arrtool.secret_slots(wizard_cfg(self.cfg, None, [manual] if manual else None))}:
             raise ValueError("that is not a key this config uses")
-        if not self.key_test_lock.acquire(blocking=False):
+        if not held and not self.key_test_lock.acquire(blocking=False):
             raise ValueError(KEY_TEST_BUSY)
         try:
             r = self.key_runner([sys.executable, ARRTOOL] + self.flags() + ["test-key", env] + draft_url_args(draft)
@@ -6039,7 +6040,8 @@ class Service(PushRetry):
         except subprocess.TimeoutExpired:
             return False, [KEY_TEST_TIMEOUT]
         finally:
-            self.key_test_lock.release()
+            if not held:
+                self.key_test_lock.release()
         lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE] for x in (r.stdout or "").splitlines()
                  if x.strip().startswith(("OK", "FAILED", "SAVED", "ADDRESS", "TEST KEY"))]
         if r.returncode not in (0, 1) and not lines:
@@ -10459,7 +10461,21 @@ class Service(PushRetry):
                       "base": (state.get("bases") or {}).get(n)}
         return out
 
-    def wizard_key_test(self, name, value, draft):
+    def wizard_key_tests(self, todo, draft):
+        """1.3.0 (F14-7): step 2's keys ([(library, typed key)]), at most WIZARD_AT_ONCE at a time, so one app that hangs doesn't
+        hold up the others -> [wizard_key_test's answer], in their order. The first one that raised raises here, once all
+        have ended. Two that share a variable go one after the other"""
+        if not self.key_test_lock.acquire(blocking=False):
+            raise ValueError(KEY_TEST_BUSY)
+        try:
+            envs = [(wizard_manual(draft, self.cfg or {}, n) or {}).get("env") or self.key_env_for("arr", n) for n, _v in todo]
+            with concurrent.futures.ThreadPoolExecutor(WIZARD_AT_ONCE if len(set(envs)) == len(envs) else 1) as ex:
+                runs = [ex.submit(self.wizard_key_test, n, v, draft, held=True) for n, v in todo]
+            return [r.result() for r in runs]
+        finally:
+            self.key_test_lock.release()
+
+    def wizard_key_test(self, name, value, draft, held=False):
         """step 2's Save and test for one library: the typed key (if any) saved for the address typed for it,
         then tested at that address. -> (ok, words, address tested)"""
         urls = wizard_draft_urls(draft, self.cfg or {})
@@ -10476,10 +10492,11 @@ class Service(PushRetry):
                 prev = copy.deepcopy(((self._store().get("keys") or {}).get(env)))
                 live = arrtool.saved_key_state(self.cfg or {}, self._store(), env) == "saved"
             self.save_key(env, value, draft=urls, **({"manual": man} if man else {}))
-        ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}))
+        ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}), held=held)
         words = key_test_words(lines)
         at = next((x.split(None, 1)[1] for x in lines if re.match(r"ADDRESS http", x)), "") if not ok else ""
-        self.wizard_found = dict(self.wizard_found, **{name: at})
+        with self.lock:                      # several at once (wizard_key_tests)
+            self.wizard_found = dict(self.wizard_found, **{name: at})
         if value and not ok:
             with self.secrets_lock:
                 d = self._store()
