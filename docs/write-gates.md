@@ -1717,10 +1717,11 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
   downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** and To fix's
-  **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back) and a
-  webhook's **Remove…** (each described in its own section). Amber, no tick box (1.0.6: the change can be put right
-  again): Changes to apply's **Discard staged changes…**, Keys' **Remove…**, a webhook's **Rotate…**, the viewer
-  token's **Rotate…** and Login's **Log out everywhere…**.
+  **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back; each
+  described in its own section). Red, no tick box: a webhook's **Remove…** (making a new one puts it right, but its
+  address must then be changed in the app too). Amber, no tick box (1.0.6: the change can be put right again):
+  Changes to apply's **Discard staged changes…**, Keys' **Remove…**, a webhook's **Rotate…**, the viewer token's
+  **Rotate…** and Login's **Log out everywhere…**.
 
 ## Restore and rename from the page
 

@@ -5569,12 +5569,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             svc.activity_backups(), name, [inst]), inst)] if w) + restore_dry_run_html(text, inst)
                     + "<p class='warn rcnote'>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
                                                                       else None, after_apply=pre_apply, lines=True)
-                    + "</p>"
-                    "<p>A backup of the library as it is now is taken first. The upgrade search is held until the "
-                    "config check passes again, which needs your config to match the restored library (see above).</p>"
-                    "<p><b>Undo:</b> restore the backup it takes first (a Restore… button for it appears on Undo an "
-                    "apply after the run).</p>",
-                    RESTORE_POST, meta, f"Restore {inst}", "/backups", danger=True, check=restore_understood(text)),
+                    + "</p>",
+                    RESTORE_POST, meta, f"Restore {inst}", "/backups", danger=True, check=restore_understood(text),
+                    does=f"A backup of {_e(inst)} as it is now is taken first, then the values listed below go back. The upgrade "
+                         "search is held until the config check passes again, which needs your config to match the restored "
+                         "library (see below).",
+                    keeps="Your movies and shows, every other library and Optimizearr's own settings. No quality profile is "
+                          "deleted.",
+                    undo="restore the backup it takes first (a Restore… button for it appears on Undo an apply after the "
+                         "run)."),
                     "text/html; charset=utf-8")
             if f.get("understood") != "1":
                 raise ValueError("tick that you read the dry run: nothing was restored")
