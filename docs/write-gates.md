@@ -1045,7 +1045,8 @@ everywhere.
   page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row
   (Ignore, or **Hide selected for 30 days** / **Hide selected for good**, on a
   section of rows that sum up several things **Hide selected until something new**, on
-  up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
+  up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, or `show` (1.3.0: **Show the ticked again**,
+  and with `undo=` the message's Undo of the last ten presses, both only end a Hide), never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
   breaks up, and its Show again brings them back too), note that qBittorrent's upload cap is on purpose (the same
@@ -3162,7 +3163,8 @@ rule at the top of this file.
   6) the page with the support bundle's form (About) load no script (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in `service_parts/19_ui_extras.py`, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
     may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
-    page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
+    page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected; 1.3.0: with
+    `days=show` only with a well-formed `undo=`, its own Undo),
     `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
     `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons
