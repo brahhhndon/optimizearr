@@ -170,6 +170,8 @@ section.lprev p{margin:.3rem 0}
 
 /** ---- the Groups tab, and Your ranks and formats */
 :is(.lmove,.ladds,.lpreset) h2{margin:.2rem 0 .3rem;font-size:var(--fs-card)}
+/** 1.3.0: Move a release group's two buttons wrap together */
+.lmgo{display:inline-flex;flex-wrap:wrap;gap:.5rem}
 .ledit :is(.ladds,.lpreset,.lscores,.wipo:not(:empty),#lgroups,#legacy,#suggested-ranks,#ranks-in-use,details.lsug){margin-top:.8rem}
 .lmove form.frow{display:flex;flex-wrap:wrap;gap:.35rem .6rem;align-items:center}
 .lmove form.frow .ctl{display:flex;flex-wrap:wrap;gap:.35rem .5rem;align-items:center}

@@ -2972,8 +2972,8 @@ def _ladder_move(v, flash=""):
             f"<datalist id=lmgroups>{''.join(f'<option value={chr(39)}{_e(g)}{chr(39)}>' for g in known_groups())}</datalist><label class=lmto>"
             f"<span class=mut>to</span><select name=tier required aria-label='rank (best first)'>{opts}</select></label>"
             f"{whatif_lib_select(m['libs'], m['one'], name='library', here=lib)}</span>"
-            "<button class=sec formaction='/what-if' formmethod=get>What would change</button>"
-            "<button class=pri aria-label='Stage the group move'>Stage move</button></form>")
+            "<span class=lmgo><button class=sec formaction='/what-if' formmethod=get>What would change</button>"
+            "<button class=pri aria-label='Stage the group move'>Stage move</button></span></form>")
     out = [f"<section id={LADDER_MOVE_ID} class=lmove data-oa=whatif aria-label='Move a release group'><h2>Move a release group</h2>",
            flash,
            f"<p class=mut>Gives one release group a new rank: in {_e(lib)} only, or in every library (one "
