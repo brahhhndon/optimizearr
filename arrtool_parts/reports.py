@@ -673,6 +673,15 @@ def own_scored_formats(live, foreign):
     return out
 
 
+def snapshot_hours(it, f):
+    """a file's running time in hours, or None when it isn't known: MediaInfo's, else a movie's own runtime (a Sonarr file
+    can hold several episodes, so a series' runtime says nothing about it)"""
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    rt = it.get("runtime") if f.get("seasonNumber") is None else None
+    h = runtime_hours({"runTime": str(mi.get("runTime") or "")}, rt if _plain_int(rt) and rt > 0 else 0)
+    return round(h, 3) if h > 0.05 else None
+
+
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
     # 1.2.10 (M2-2): a file of a season that isn't monitored isn't searched for, though its show is monitored
@@ -687,6 +696,9 @@ def snapshot_file(it, f, profiles):
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": False if off else it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
+    hours = snapshot_hours(it, f)
+    if hours:
+        row["hours"] = hours           # 1.3.0 (M5-4): the Estimate compares GB per hour; without a time it can't
     if f.get("qualityCutoffNotMet") is True:
         row["low_q"] = True            # 1.2.11 (M2-2): the arr wants it in a better quality, whatever it scores
     if f.get("dateAdded"):
@@ -1977,11 +1989,36 @@ def finish_group(line, score, lane, low_q, left, classes, streak):
     return "asked" if streak >= FINISH_ASKED else "can"
 
 
+def estimate_change(cands, target):
+    """what replacing cands by files like target would save, by GB per hour at the same resolution (1.3.0, M5-4: the plain
+    sizes took short files for small ones) -> (GB or None, files it covers, their GB, files it measured from). A
+    resolution counts with SIMULATE_MIN_SAMPLE files of a known running time on each side; the others are left out"""
+    def by_res(rows):
+        out = collections.defaultdict(list)
+        for r in rows:
+            h = r.get("hours")
+            if isinstance(h, (int, float)) and not isinstance(h, bool) and 0 < h < float("inf") and r["size"] > 0:
+                out[r["res"]].append(r)
+        return out
+
+    def rate(rows):
+        return _median([r["size"] / r["hours"] for r in rows])
+    src, tgt = by_res(cands), by_res(target)
+    saved = size = files = 0
+    for res, rows in src.items():
+        if len(rows) >= SIMULATE_MIN_SAMPLE and len(tgt.get(res) or ()) >= SIMULATE_MIN_SAMPLE:
+            files, had = files + len(rows), sum(r["size"] for r in rows)
+            size += had
+            saved += had * (1 - rate(tgt[res]) / rate(rows))
+    most = max((len(tgt.get(res) or ()) for res in src), default=0)
+    return round(saved / 1e9, 1) if files else None, files, round(size / 1e9, 1), most
+
+
 def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
-    from the owner's own files (median size per tier, per library). An estimate: no arr is called, nothing changes,
-    and a lane's GB is "unknown" when either side has fewer than SIMULATE_MIN_SAMPLE files."""
+    from the owner's own files (GB per hour at the same resolution, per library: estimate_change). An estimate: no arr is
+    called, nothing changes, and a lane's GB is "unknown" when either side has fewer than SIMULATE_MIN_SAMPLE files."""
     state_dir = state_dir or model.state_dir
     plan, notes, bad_snap = None, [], False
     try:
@@ -2111,30 +2148,28 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             if lane and left:
                 unmon_files += 1
                 lane = None
-            rows.append({"label": label, "size": f["size"], "lane": lane, "x265": label in R["tier_cf"].values(),
+            rows.append({"label": label, "size": f["size"], "hours": f.get("hours"), "res": f.get("res"), "lane": lane,
+                         "x265": label in R["tier_cf"].values(),
                          "done": score >= (stop if stop is not None else cutoff) if isinstance(cutoff, int) else False})
         by_tier = collections.defaultdict(list)
         for r in rows:
             by_tier[r["label"]].append(r["size"])
-        x265_sizes = [r["size"] for r in rows if r["x265"]]
+        x265 = [r for r in rows if r["x265"]]
         lanes = {}
         x264, low = ([r for r in rows if r["lane"] == ln] for ln in ("x264", "cf_score"))
-        good = [r["size"] for r in rows if r["x265"] and r["done"]]
-        for lane, cands, target in (("x264", x264, x265_sizes), ("cf_score", low, good)):
-            gb = None
-            src = [r["size"] for r in cands]
-            if len(src) >= SIMULATE_MIN_SAMPLE and len(target) >= SIMULATE_MIN_SAMPLE:
-                ratio = _median(target) / _median(src) if _median(src) else None
-                if ratio is not None:
-                    gb = round(sum(src) * (1 - ratio) / 1e9, 1)
+        good = [r for r in x265 if r["done"]]
+        for lane, cands, target in (("x264", x264, x265), ("cf_score", low, good)):
+            gb, covers, covers_gb, measured = estimate_change(cands, target)
             lanes[lane] = {"files": len(cands), "size_gb": round(sum(r["size"] for r in cands) / 1e9, 1),
-                           "est_saved_gb": gb, "target_files": len(target)}
+                           "est_saved_gb": gb, "target_files": measured,
+                           # the files the change is worked out for, and what they weigh now
+                           "est_files": covers, "est_size_gb": covers_gb}
         lanes["cutoff"] = lanes["missing"] = {"files": None, "size_gb": None, "est_saved_gb": None}
         out["instances"][n] = {
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
             # what the GB estimate measures from (x265 files at a ranked tier) and what it leaves out
             # (unmon_files: they would be taken, but the search never looks for them)
-            "ranked_x265": len(x265_sizes), "noup_files": noup_files, "unmon_files": unmon_files,
+            "ranked_x265": len(x265), "noup_files": noup_files, "unmon_files": unmon_files,
             # files each of the owner's formats holds at the score where upgrades stop (None: can't be told), and
             # the formats no score here counts
             "own_holds": None if own_missing or plan is None else own_holds_count(
@@ -2181,7 +2216,7 @@ def cmd_simulate(model, args):
         print("  tier mix (files, median size):")
         for m in res["mix"][:15]:
             print(f"    {m['files']:>6}  {m['median_gb']:>6.2f} GB  {m['tier']}")
-        print("  upgrade candidates per lane (est. GB saved from your own median sizes; unknown under "
+        print("  upgrade candidates per lane (est. GB saved from your own GB per hour at the same resolution; unknown under "
               f"{SIMULATE_MIN_SAMPLE} files a side):")
         if res.get("noup_files"):
             print(f"  {res['noup_files']} file(s) on profiles with upgrades off (not turned on by this config) are "
@@ -2195,7 +2230,9 @@ def cmd_simulate(model, args):
                 print(f"    {lane:<9} unknown (the audit snapshot holds files, not {lane} titles; see search-report)")
                 continue
             est = "unknown" if ln["est_saved_gb"] is None else f"~{ln['est_saved_gb']} GB"
-            print(f"    {lane:<9} {ln['files']:>6} files, {ln['size_gb']} GB now, est. saved {est}")
+            print(f"    {lane:<9} {ln['files']:>6} files, {ln['size_gb']} GB now, est. saved {est}"
+                  + (f" for {ln['est_files']} of them" if ln["est_saved_gb"] is not None and ln["est_files"] < ln["files"]
+                     else ""))
     print(f"\n{SIMULATE_LABEL} only: real releases differ in size, and the sweep searches a few titles a day.")
     return 0
 
@@ -2810,10 +2847,15 @@ def release_over_file(prof, new, old, propers):
     if fixed and not how:
         return None, "propers"
     if how and how != "doNotPrefer":           # a newer proper or repack of the very same quality
-        if how == "doNotUpgrade":
-            return False, "propers off"
-        return (False, "repack") if new["repack"] and (
-            not new["group"] or new["group"].lower() != old["group"].lower()) else (True, "proper")
+        # every search lets a plain proper through; what the app does by itself (its setting, the file's age) is explain_stops'
+        if new["repack"]:
+            if how == "doNotUpgrade":
+                return False, "repack off"
+            if not new["group"] or new["group"].lower() != old["group"].lower():
+                return False, "repack"
+        if new.get("anime") and (not new["group"] or new["group"] != old["group"]):
+            return False, "anime"                        # AnimeVersionUpgradeSpecification (Sonarr, a series of the type Anime)
+        return True, "propers off" if how == "doNotUpgrade" else "proper"
     if prof.get("upgradeAllowed") is False:
         return False, "off"
     under = place[old["quality"]] < cut
@@ -2989,12 +3031,15 @@ def _explain_file_words(who, prof, new, old, up, why):
     if why == "quality":
         so = "counts as" if up else "isn't"
         return f"Your file is {oq}, this is {nq}: it {so} an upgrade. The better quality counts first, whatever the scores."
-    if why == "proper":
+    if why in ("proper", "propers off"):
         if not up:
             return "Your file is the newer proper or repack: this isn't an upgrade."
         return "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores."
-    if why == "propers off":
-        return f"This is a newer proper or repack of what you have, but {who} is set not to upgrade to those by itself."
+    if why == "repack off":
+        return f"This is a newer repack of what you have, but {who} is set not to upgrade to those, in a search neither."
+    if why == "anime":
+        return (f"This is a newer version from {new['group'] or 'an unknown group'}, your file is from {old['group'] or 'an unknown group'}: "
+                "for an anime series Sonarr takes one only from the same group.")
     if why == "repack":
         return (f"This is a repack from {new['group'] or 'an unknown group'}, your file is from {old['group'] or 'an unknown group'}: "
                 f"{who} takes a repack only from the same group.")
@@ -3008,10 +3053,100 @@ def _explain_file_words(who, prof, new, old, up, why):
     return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
 
 
+def explain_stops(cli, app, live, propers=(), prof=None, title=""):
+    """1.3.0 (C5): what keeps the app from taking a release that its quality and score would let in, by what was read
+    already -> [(kind, why, a sentence)]. kind: "no" (the app refuses it, whatever the scores), "self" (not by itself) or
+    "maybe" (that hangs on something not read here). propers: for each file that a newer proper of the same quality would
+    replace (why, when the file was added)"""
+    info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
+    who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
+    eps = [e for e in live.get("episodes") or [] if isinstance(e, dict)] if app == "sonarr" else []
+    out, off = [], sum(1 for e in eps if e.get("monitored") is False)
+    # MultiSeasonSpecification, SplitEpisodeSpecification, FullSeasonSpecification
+    if info.get("isMultiSeason") is True:
+        out.append(("no", "several seasons", "This pack holds several seasons, and Sonarr refuses those."))
+    if info.get("isSplitEpisode") is True:
+        out.append(("no", "part of an episode", "This is only a part of an episode, and Sonarr refuses those."))
+    # Radarr's LanguageSpecification. Said only when every language was read (0: Radarr's "Unknown"); for a MULTi name an indexer's
+    # own setting can add languages that /parse doesn't know
+    def lang(x):
+        return (x["id"], str(x.get("name") or "another language")) if isinstance(x, dict) and _cf_int(x.get("id")) else (0, "")
+    want, got = lang((prof or {}).get("language")), [lang(x) for x in live.get("languages") or []] if app == "radarr" else []
+    own = want[0] == -2
+    want = lang(it.get("originalLanguage")) if own else want
+    if want[0] > 0 and got and all(i > 0 for i, _n in got) and want[0] not in [i for i, _n in got] and not re.search(
+            r"\bmulti\b", title, re.I):
+        out.append(("no", "language", f"By its name this release is in {' and '.join(n for _i, n in got)}, and this profile wants {want[1]}"
+                    f"{', the original language of the movie' if own else ''}, so Radarr refuses it."))
+    late = sum(1 for e in eps if _explain_not_aired(e.get("airDateUtc"))) if info.get("fullSeason") else 0
+    if late:
+        what = f"{late} of the {len(eps)} episodes in this season pack {'has' if late == 1 else 'have'} not aired yet or {'has' if late == 1 else 'have'} no date"
+        out.append(("no", "not aired", f"{what}, so Sonarr refuses the pack.") if _sonarr_4(cli) else
+                   ("maybe", "not aired", f"{what}: Sonarr refuses such a pack, unless (from version 5) a release profile of yours allows it."))
+    # MonitoredMovieSpecification, MonitoredEpisodeSpecification: one episode that isn't is enough for the whole release
+    if it.get("monitored") is False or off:
+        what = (f"This {'movie' if app == 'radarr' else 'series'} isn't" if it.get("monitored") is False else
+                "This episode isn't" if len(eps) == 1 else f"{off} of its {len(eps)} episodes {'is not' if off == 1 else 'are not'}")
+        out.append(("self", "monitored", f"{what} monitored, so {who} won't take it by itself."))
+    # ProperSpecification: a search takes a plain proper; from the indexers' new releases it needs the setting and a file no older than 7 days
+    if any(why == "propers off" for why, _at in propers):
+        out.append(("self", "propers off", f"{who} is set not to upgrade to propers by itself, but a search can still take it."))
+    elif propers:
+        try:
+            days = int((time.time() - min(datetime.datetime.fromisoformat(at).timestamp() for _why, at in propers)) // 86400)
+        except (TypeError, ValueError):
+            days = None
+        if days is None:
+            out.append(("maybe", "old file?", f"{who} takes a proper by itself only for a file added in the last 7 days, and it didn't say "
+                        "when yours was. A search can still take it."))
+        elif days >= 7:                                  # the app counts from its own midnight: on the eighth day it can go either way
+            out.append(("self" if days > 7 else "maybe", "old file", f"{who} takes a proper by itself only for a file added in the last 7 "
+                        f"days (yours: {days} days ago). A search can still take it."))
+    return out
+
+
+def _sonarr_4(cli):
+    """is this Sonarr known to be older than 5? Not when its version isn't known"""
+    ver = str(getattr(cli, "version", None) or "")
+    return ver[:1].isdigit() and not sonarr_5(ver)
+
+
+def _explain_not_aired(at):
+    """does Sonarr count an episode with this airDateUtc as not aired yet: over 24 hours ahead, or none (it leaves an empty one
+    out of its answer)? A date that can't be read says nothing"""
+    try:
+        return not at or datetime.datetime.fromisoformat(at).timestamp() > time.time() + 86400
+    except (TypeError, ValueError):
+        return False
+
+
+def explain_other_episodes(cli, live):
+    """1.3.0 (C5-1): the episodes that the files this release would replace hold and the release doesn't, as ["S01E02", ...];
+    None when that can't be told. Sonarr refuses such a release (SameEpisodesSpecification). One GET"""
+    eps = [e for e in live.get("episodes") or [] if isinstance(e, dict)]
+    ids = {e["episodeFileId"] for e in eps if _cf_int(e.get("episodeFileId")) and e["episodeFileId"] > 0}
+    show, seasons = (live.get("series") or {}).get("id"), {e.get("seasonNumber") for e in eps}
+    if not ids:
+        return []
+    if len(ids) > 1 and (len(seasons) > 1 or not all(_cf_int(s) for s in seasons)):
+        return None                                      # a file holds episodes of one season, and one read covers one season
+    try:
+        rows = cli.get(f"/episode?episodeFileId={min(ids)}" if len(ids) == 1 else
+                       f"/episode?seriesId={show}&seasonNumber={min(seasons)}")
+        held = {e["id"]: e for e in rows if e["seriesId"] == show and e.get("episodeFileId") in ids}
+    except Exception:                                    # noqa: BLE001  only an Explain line
+        return None
+    mine = {e.get("id"): e for e in eps}
+    if any(e.get("episodeFileId") in ids and i not in held for i, e in mine.items()):
+        return None                                      # it doesn't even name the release's own: not an answer to go by
+    return [f"S{_int0(e.get('seasonNumber')):02}E{_int0(e.get('episodeNumber')):02}" for e in sorted(
+        held.values(), key=lambda e: (_int0(e.get("seasonNumber")), _int0(e.get("episodeNumber")))) if e["id"] not in mine]
+
+
 def explain_file(cli, app, live, title=""):
-    """1.2.5 (F9-7): would this release replace the file you have? live: the /parse answer that names the title. Reads its
+    """1.2.5 (F9-7): would this release replace the file you have, by itself? live: the /parse answer that names the title. Reads its
     file(s) and the profiles, and the propers setting and the formats (for points by size) only when they decide. -> {"upgrade": True, False or None, "why",
-    "words", "read_at"} and for several episodes {"episodes", "upgrades", "missing"}"""
+    "words", "read_at"}, for several episodes {"episodes", "upgrades", "missing"}, and "stops" (explain_stops: why each)"""
     who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     out = {"read_at": int(time.time())}
@@ -3033,6 +3168,7 @@ def explain_file(cli, app, live, title=""):
     if prof is None:
         return cant(f"{who} didn't give the title's quality profile.")
     new = _explain_side(info.get("quality"), live.get("customFormatScore"), info.get("releaseGroup"))
+    new["anime"] = app == "sonarr" and str(it.get("seriesType") or "").lower() == "anime"
     if app == "radarr":
         eps, path = [None], f"/moviefile?movieId={it.get('id')}"
     else:
@@ -3072,44 +3208,70 @@ def explain_file(cli, app, live, title=""):
             return new, up, why
         by_file = old is not None and at(lo, minFormatScore=lo)[0] is not at(hi, minFormatScore=lo)[0]
         return dict(new, span=(lo, hi), by_file=by_file), None, "size"
-    rows = []
+    def done(up, why, words):
+        """the answer by quality and score, and what stops the app all the same (explain_stops): said only for a yes or
+        an open answer"""
+        stops = explain_stops(cli, app, live, fixes, prof, title) if up is not False else []
+        if up and app == "sonarr" and not info.get("fullSeason") and not any(k == "no" for k, _y, _w in stops):
+            more = explain_other_episodes(cli, live)     # the one read more, only when the answer would be yes
+            if more:
+                stops.append(("no", "more episodes", f"Your file also holds {', '.join(more[:3])}{' and more' if len(more) > 3 else ''}, "
+                              "so Sonarr refuses a release without it."))
+            elif more is None:
+                stops.append(("maybe", "more episodes?", "Can't tell if your file holds other episodes too: then Sonarr refuses this."))
+        no = next((s for s in stops if s[0] == "no"), None)
+        if no:                                           # said first, and alone: no score changes it
+            also = " By quality and score alone it would count as an upgrade." if up and why != "no file" else ""
+            return dict(out, upgrade=False, why=no[1], words=no[2] + also, stops=[no[1]])
+        if not stops:
+            return dict(out, upgrade=up, why=why, words=words)
+        if up and any(k == "self" for k, _y, _w in stops):
+            up = False
+        return dict(out, upgrade=up and None, why=why, words=" ".join([words, *(w for _k, _y, w in stops)]),
+                    stops=[y for _k, y, _w in stops])
+    rows, fixes = [], []
     for i in eps:
         f = files.get(i)
         old = _explain_side(f.get("quality"), f.get("customFormatScore"), f.get("releaseGroup")) if f else None
         # a file Sonarr names but didn't give: nothing is known of it, and that isn't "no file"
         rows.append((old, *(answer(old) if f or not i else (new, None, "file"))))
+        if rows[-1][2] and rows[-1][3] in ("proper", "propers off") and old["quality"] == new["quality"]:
+            fixes.append((rows[-1][3], f.get("dateAdded")))
     # what the app refuses for the whole release, whatever its other episodes: said once
-    whole = ("release", "not allowed", "minimum", "propers off", "repack", "formats")
+    whole = ("release", "not allowed", "minimum", "repack off", "repack", "anime", "formats")
     old, new, up, why = next((r for r in rows if r[3] in whole), rows[0])
     if len(rows) == 1 or why in whole:
-        return dict(out, upgrade=up, why=why, words=_explain_file_words(who, prof, new, old, up, why))
+        return done(up, why, _explain_file_words(who, prof, new, old, up, why))
     ups, unsure, none = (sum(1 for r in rows if t(r)) for t in (
         lambda r: r[2] is True, lambda r: r[2] is None, lambda r: r[3] == "no file"))
     out.update(episodes=len(rows), upgrades=ups, missing=none)
     sized = sum(1 for r in rows if r[3] == "size")
     if sized == len(rows):
-        return dict(out, upgrade=None, why="size", words=(
-            f"Can't tell without the release's size: for each of its {sized} episodes the points for size can change the answer."))
+        return done(None, "size",
+                    f"Can't tell without the release's size: for each of its {sized} episodes the points for size can change the answer.")
     tell = f" Can't tell for {unsure} of them{", as its size is not known" if sized == unsure else ""}." if unsure else ""
     gone = f" You have no file for {none} of those." if none else ""
     if none == len(rows):
-        return dict(out, upgrade=True, why="no file", words=f"You have no file for any of its {none} episodes yet.")
+        return done(True, "no file", f"You have no file for any of its {none} episodes yet.")
     if ups == len(rows):
-        return dict(out, upgrade=True, why="episodes", words=f"Counts as an upgrade for all {ups} episodes.{gone}")
+        return done(True, "episodes", f"Counts as an upgrade for all {ups} episodes.{gone}")
     if not ups and not unsure:
-        return dict(out, upgrade=False, why="episodes", words=f"It isn't an upgrade for any of its {len(rows)} episodes.")
-    if info.get("fullSeason"):                           # 4.0.20 refuses the pack for one such episode; later ones have a setting
-        return dict(out, upgrade=None, why="episodes", words=(
+        return done(False, "episodes", f"It isn't an upgrade for any of its {len(rows)} episodes.")
+    four = _sonarr_4(cli)                                # it refuses the pack for one such episode; 5 has a setting for it
+    if info.get("fullSeason") and not four:
+        return done(None, "episodes", (
             f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell} Because of the others Sonarr may refuse the "
             "whole pack: that depends on its version and settings."))
     if ups + unsure == len(rows):
-        return dict(out, upgrade=None, why="episodes", words=f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
-    return dict(out, upgrade=False, why="episodes", words=(
-        f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}"))
+        return done(None, "episodes", f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
+    return done(False, "episodes", f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses "
+                f"{'the whole pack' if info.get('fullSeason') else 'it'}.{tell}")
 
 
+# explain_stops' plain refusals: no Apply of this tool changes them
+EXPLAIN_REFUSED = ("several seasons", "part of an episode", "not aired", "more episodes")
 # explain_file's answers that hang on no score: quality, a proper or repack, or no file to compare with
-EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack")
+EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack off", "repack", "anime")
 
 
 def explain_waits(b, R, prof, why):
@@ -3121,6 +3283,8 @@ def explain_waits(b, R, prof, why):
         then = copy.deepcopy(prof)
         scores, th, fields = profile_target(R, then, b)
         apply_profile(then, scores, th, fields, R)
+        if why == "language":
+            return (then.get("language") or {}).get("id") != (prof.get("language") or {}).get("id")
         if any(then.get(k) != prof.get(k) for k in ("upgradeAllowed", "cutoff", "items", "minFormatScore")):
             return True
         have = {fi.get("name") for fi in prof.get("formatItems") or []}
@@ -3156,7 +3320,7 @@ def explain_title(model, n, cli, app, title, file=True):
         out["mismatch"] = sorted(set(got) & managed ^ exp)
         at = (live.get("movie") or live.get("series") or {}).get("qualityProfileId")
         prof = next((p for p in _explain_profiles(cli) if p.get("id") == at), None) if out.get("file") else None
-        if prof and prof.get("name") and prof.get("items") and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
+        if prof and prof.get("name") and prof.get("items") and out["file"]["why"] not in ("unread", *EXPLAIN_REFUSED) and explain_waits(b, R, prof, out["file"]["why"]):
             out["file"].update(waits=True, words="It depends on the Apply: this library has changes that wait for one, and they "
                                "can change the answer. Before it: " + out["file"]["words"])
         elif prof and cfg["mode"] == "tiered" and out["file"]["why"] in ("goal", "score goal") and not left_out_4k(cfg, prof) and (
@@ -3252,7 +3416,7 @@ def _print_explain(res):
             continue
         print(f"\n## {r['instance']}  group: {r['parsed_group'] or '(none parsed)'}")
         if r.get("file"):
-            print(f"  your file {r['file']['words']} (By quality and score only.)")
+            print(f"  your file {r['file']['words']} (Not checked: size limits, delays, release profiles, the queue and the blocklist.)")
         print(f"  live      {r['live']['score']!s:>6}  {', '.join(r['live']['formats']) or '(no formats)'}")
         if "expected" in r:
             e = r["expected"]

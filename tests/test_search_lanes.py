@@ -275,6 +275,24 @@ class PreviewProbe(RV.Base):
         n = T.note_near_misses(store, "k", [rel("Movie.2020.1080p.WEB.x264-NTb", 100, False, ["x"])], self.model, 1)
         self.assertEqual((n, store), ([], {}))
 
+    def test_near_misses_one_reason_and_none_left_over(self):
+        """1.3.0 (F5-5)"""
+        store = {"other": {"at": "x"}}
+        why = "Existing file on disk has a equal or higher Custom Format score: "
+        rels = [rel(f"Movie.2020.1080p.WEB.x264-G{i}", i, False, [f"{why}{3000 + i}", f"{why}{i}", "720p is not wanted"]) for i in range(3)]
+        T.note_near_misses(store, "k", rels, self.model, 0)
+        self.assertEqual(store["k"]["reasons"], [(why + "…", 3), ("720p is not wanted", 3)])
+        self.assertEqual(store["k"]["top"][0]["rejections"][0], why + "3002")               # each release keeps its own words
+        T.note_near_misses(store, "k", [rel("Movie.2020.1080p.WEB.x264-G", 1, True, [])], self.model, 0)
+        self.assertEqual(list(store), ["other"])
+
+    def test_the_kind_of_a_rejection(self):
+        for said, kind in (("Score 3,000 is under 3.500.", "Score … is under …."), ("5.2 GB is larger than maximum allowed 4GB", "… GB is larger than maximum allowed …GB"),
+                           ("Bluray-1080p x265 v2 isn't wanted", "Bluray-1080p x265 v2 isn't wanted"), ("score of -20", "score of …"),
+                           ("Older than 12/24/2026 03:00", "Older than … …"), ("", "")):
+            self.assertEqual(T.rejection_kind(said), kind)
+            self.assertEqual(T.rejection_kind(kind), kind)
+
 
 # ---------------------------------------------------------------- quiet hours, budget, guard fallback
 class Guards(RV.Base):

@@ -2236,9 +2236,11 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
         out.append(f"<p>File: {_e(f)}" + (f" <span class=mut>(the best-ranked group scores "
                                            f"{_e(f'{pb:,}' if isinstance(pb, int) else pb)} in this profile)</span>"
                                            if pb is not None else "") + "</p>")
-    notes = _strs(t.get("notes"))
+    # 1.3.0 (F9-8): a title off the list has its reason in the sentence already
+    notes = [n for n in why_notes_grouped(_strs(t.get("notes")))
+             if t.get("targets") or n != str(t.get("verdict") or "").removeprefix("not a sweep target: ")]
     if notes:
-        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in why_notes_grouped(notes)) + "</ul>")
+        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in notes) + "</ul>")
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     if tg:
         out.append("<details class=wndet><summary>Details</summary>")
@@ -2278,7 +2280,8 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
                     f"{search_result_html(h)}</li>" for h in hist[:20]) + \
                     "</ul></details>"
             nm = x.get("near_miss") if isinstance(x.get("near_miss"), dict) else None
-            near = "<span class=mut>none</span>"
+            near = ("<span class=mut title='Radarr/Sonarr ran its searches and keeps no list of what it refused. Optimizearr has one only from a "
+                    "search whose releases it read itself'>not recorded</span>")
             if nm:
                 top = [r for r in nm.get("top") or [] if isinstance(r, dict)] if isinstance(nm.get("top"), list) \
                     else []
@@ -2427,6 +2430,35 @@ def why_off_list_words(t, link=True):
     return "there is nothing to upgrade or fetch under the current rules"
 
 
+# 1.3.0 (F9-5): what to do about each reason a title is off the list (arrtool's own words for it), the first that fits
+_WHY_KINDS_HREF = f"<a href='{schedule_href('sweep')}-pace'>Settings → Schedule</a>"
+_WHY_OFF_STEPS = tuple((re.compile(rx), step) for rx, step in (
+    (r"a protected library|the sweep only searches tiered", "Nothing to do, unless you want another kind of library: "
+     "<a href='/settings?tab=libraries'>Settings → Libraries</a>."),
+    (r"lane, which is off|lane is off \(", f"To have it searched, give that kind of search a daily number on {_WHY_KINDS_HREF}."),
+    (r"has upgrades turned off", "To let better copies in, turn Upgrades Allowed on for that profile on <a href='/profiles'>Profiles</a>."),
+    (r"is a Keep variant", "Nothing to do if you want to keep this copy. Otherwise give it another profile in Radarr or Sonarr."),
+    (r"in the library's delete_profiles", ""),                       # these words end with their own step
+    (r"tags couldn't be read|gave no scores? for|could not read", "Check again later. If it stays, see <a href='/apps'>Apps</a>."),
+    (r"none of the tags", "To have it searched, give it one of those tags in Radarr or Sonarr."),
+    (r"a tag in sweep\.", "To have it searched, take that tag off in Radarr or Sonarr."),
+    (r"scores no x265 tier", "To have better copies looked for, tick its profile under "
+     "<a href='/settings?tab=libraries'>Settings → Libraries</a>."),
+    (r"still score as unknown", "Rename them first: <a href='/naming'>Naming fix</a>."),
+    (r"specials?\b.*sweep\.skip_specials", "Nothing to do, unless you want specials searched too (a setting in the config file)."),
+    (r"season \d+: not monitored|season \d+: the series isn't monitored|its season is no longer", "To have it searched, monitor it in Sonarr."),
+    (r"left to RSS", "Nothing to do: Radarr and Sonarr take new releases by themselves, and the search follows after those days."),
+    (r"not released yet|not aired yet", "Nothing to do until it is out."),
+    (r"at or above the best tier|is under sweep\.cf_score_min_gain|nothing to upgrade or fetch", "Nothing to do."),
+))
+
+
+def why_off_list_step(t):
+    """what to do about the reason why_off_list_words gives, as HTML; "" when that ends with its own step"""
+    said = str(t.get("verdict") or "") or " ".join(_strs(t.get("notes"))[:1])
+    return next((step for rx, step in _WHY_OFF_STEPS if rx.search(said)), "Its title page says what you can change.")
+
+
 _WHY_EPS_RX = re.compile(r"\((\d{1,5}) episode\(s\)\)")
 
 
@@ -2456,8 +2488,7 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
     if not tg:
         why = why_off_list_words(t, link=not (state or {}).get("stop_lib"))      # the title page's own words end with it
         return (f"<p class=pans><span class=ln>It isn't on the upgrade search's list: {why}.</span>"
-                + (f" <span class=ln>{unmon}</span>" if unmon else "") + (f" <span class=ln>{close}</span>" if close
-                                                                        else "") + "</p>")
+                + "".join(f" <span class=ln>{x}</span>" for x in (unmon, close or ("" if unmon else why_off_list_step(t))) if x) + "</p>")
     x = next((y for y in tg if y.get("queued")), None) or next((y for y in tg if not y.get("skip")), None) or tg[0]
     bits = []
     where = f"Season {x['season']}" if x.get("season") not in (None, "") else "It"
@@ -2478,17 +2509,17 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
             # 1.0.6 L5: how many episodes the season lacks, not only its place in the Missing line
             bits.append(f"{where} has {plural(miss, 'missing episode')}.")
         pl = x.get("plan") if isinstance(x.get("plan"), dict) else {}
-        pos, per = pl.get("position"), x.get("lane_per_day")
+        pos = pl.get("position")
+        per = min((c for c in (x.get("lane_per_day"), x.get("all_per_day")) if isinstance(c, int) and c > 0), default=0)
         if idle and not x.get("skip"):
             if not state or idle not in " ".join(state["words"]):
                 bits.append(f"{_e(idle)} See <a href='/search'>Upgrade search</a>.")
         elif isinstance(pos, int) and pos > 0 and not x.get("skip"):
             of = f" of {_int(pl.get('eligible')):,}" if pl.get("eligible") is not None else ""
             nxt = ""
-            if isinstance(per, int) and per > 0:
+            if per:                              # the other kinds use the overall limit too: it can only take longer
                 d = -(-pos // per)
-                nxt = (", so the next try is about today or tomorrow" if d <= 1
-                       else f", so the next try is in about {d} days")
+                nxt = f", so the next try is {'today or tomorrow' if d <= 1 else f'in about {d:,} days'} at the earliest"
             bits.append(f"It's {_e(ordinal(pos))}{of} in the “{_e(sweep_lane_words(x.get('lane')))}” line{nxt}.")
         elif x.get("skip"):
             sk = str(x["skip"])

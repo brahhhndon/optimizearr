@@ -284,15 +284,14 @@ def whatif_lead(r, group, tier):
         kept, held = min(tot["f_kept"], tot["f_down"]), tot["f_held"]
         k = tot["f_down"] - kept
         them = "it" if k == 1 and not kept else f"{k:,} of them" if kept else "them"
-        who_ = "it was" if k == 1 else f"{tot['f_unread']:,} of them were"
         then = (f". No better score replaces {'it' if kept == 1 else 'them'}: {'it is' if kept == 1 else 'they are'} still over "
                 "the line where upgrades stop, or in a profile that never upgrades" if kept and not k else "" if not k else
                 f". The upgrade search leaves {them} alone (its guards hold {them}), but RSS may still replace {them}"
                 if held >= k else f". The upgrade search and RSS may replace {them}" + (
                     f" (the search leaves {held:,} of them alone: its guards hold {'it' if held == 1 else 'them'})"
                     if held else "") + (
-                    f" (whether {who_} picked by hand, which the "
-                    "search leaves alone, isn't known until the next audit and search preview)" if tot["f_unread"] else ""))
+                    f". {'It' if k == 1 else 'Some'} may be picked by hand, and the search leaves "
+                    f"{'it' if k == 1 else 'those'} alone: the next audit and search preview will tell" if tot["f_unread"] else ""))
         return (f"<p class=pans><b>This move makes {what('down')} score "
                 f"lower</b> (in {_e(', '.join(tot['libs_down']))}){then}. "
                 "Check the rank before you stage it.</p>")
@@ -302,7 +301,7 @@ def whatif_lead(r, group, tier):
     if tot["up"] and not tot["down"]:
         return (f"<p class=pans><b>This move makes {what('up')} score "
                 "higher</b>: they would be kept over releases they lose to today.</p>")
-    return (f"<p class=pans><b>Mixed: {tot['up']} score higher, {tot['down']} lower.</b> The tables below show "
+    return (f"<p class=pans><b>Mixed: {tot['up']:,} score higher, {tot['down']:,} lower.</b> The tables below show "
             "which.</p>")
 
 

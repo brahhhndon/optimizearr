@@ -2306,7 +2306,8 @@ def without_commentary(f, tracks):
     own = [a for a in au if not a.get("comment")]
     if not own or len(own) == len(au):
         return f
-    mi = dict(f.get("mediaInfo") or {}, audioStreams=None,
+    # 1.3.0 (F7-7): the count goes with the list, or the commentary counts as a track whose language isn't known
+    mi = dict(f.get("mediaInfo") or {}, audioStreams=None, audioStreamCount=len(own),
               audioLanguages="/".join(str(a.get("lang") or "und") for a in own))
     return dict(f, mediaInfo=mi)
 

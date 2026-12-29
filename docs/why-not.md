@@ -27,7 +27,8 @@ on To fix link to it. One card per match shows:
 - the answer in plain words, ending with what to do: "Nothing to do" only for a normal wait (searched lately, in
   line); a title you skipped names **Stop skipping**, one that isn't monitored names **Monitor…**, one waiting for
   the naming fix links it, and a title that isn't on the list says why (a Read only library, a library kind the
-  search skips, or the first rule that keeps it out). Config keys are on hover, not in the sentence.
+  search skips, or the first rule that keeps it out) and what you can do about it. A title in line says when its turn
+  comes at the earliest, by the daily limit that is reached first. Config keys are on hover, not in the sentence.
 
 Under the answer: **← Upgrade search**, **Check again** (the same lookup again) and the search's log. The command
 line's `WHY NOT` line keeps the tool's own verdict.
@@ -73,9 +74,15 @@ own against the same names. From a terminal: `arrtool.py explain --title A --tit
 **Would it replace your file?** For one release name, the library that holds the title answers first, in a sentence:
 "Your file scores 1,895. This release scores 4,860, so it counts as an upgrade." It compares in the app's own order:
 what the profile refuses, Upgrades Allowed, the goal, quality, proper or repack, then score. For a season pack it says
-for how many episodes. It goes by quality and score only: size limits, language, delays and the blocklist can still
-stop a release. An answer is kept for up to 10 minutes; the page then says when your file was read, with a link to read
-it again. The libraries that don't hold the title are folded under it. `--json` has the answer as `file`.
+for how many episodes; Sonarr 4 refuses the whole pack when one of them is no upgrade, Sonarr 5 has a setting for it.
+
+Some releases are refused whatever they score, and the answer says so (1.3.0): a pack of several seasons, a season that
+hasn't all aired, a part of an episode, a release without an episode that your file also holds, and in Radarr a language
+the profile doesn't want. A title that isn't monitored is never taken by itself. A proper is taken by itself only for a
+file added in the last 7 days, and only when the app is set to upgrade to propers; a search can still take it.
+
+Size limits, delays, release profiles, the queue and the blocklist aren't checked and can still stop a release. An answer
+is kept for up to 10 minutes; the page then says when your file was read, with a link to read it again. The libraries that don't hold the title are folded under it. `--json` has the answer as `file`.
 
 A name has no size, but Radarr and Sonarr also give points for size once they see the release. Explain reads the
 profile's formats that ask for a size and works out the lowest and highest score this release can have. When that could

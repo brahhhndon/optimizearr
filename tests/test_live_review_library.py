@@ -145,7 +145,17 @@ class WhatTheSearchesBrought(unittest.TestCase):
         h = beside(found(5, 45), 20, 200e9, 210e9)
         self.assertIn("5 of 50 searches here with a known result brought a better copy (10%)", h)
         self.assertIn("x265 replaced 20 x264 files in the last 30 days: 200 GB before, 210 GB after (5% larger). The "
-                      "estimate above goes by 37% smaller.", h)
+                      "estimate below goes by 37% smaller.", h)
+        up = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 20, "old_bytes": 200e9, "new_bytes": 100e9}}}}
+        few = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 19, "old_bytes": 200e9, "new_bytes": 100e9}}}}
+        for u, first in ((up, True), (few, False)):            # 1.3.0 (M5-4): real swaps lead once there are 20
+            h = S.render_simulate(sim, beside=S.estimate_beside(u))
+            self.assertEqual(h.index("What really happened here") < h.index("Would upgrade"), first)
+            self.assertEqual(h.count("What really happened here"), 1)
+        part = {"instances": {"radarr": {"mix": [], "lanes": {"x264": dict(lanes["x264"], est_files=30, est_size_gb=296.0)}}}}
+        h = words(S.render_simulate(part, beside=S.estimate_beside(up)))
+        self.assertIn("about 148 GB smaller for 30 of them", h)
+        self.assertIn("The estimate below goes by 50% smaller.", h)
         up = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 21, "unsized": 39, "old_bytes": 200e9, "new_bytes": 100e9}}}}
         self.assertIn("x265 replaced 60 x264 files in the last 30 days. Both sizes are known for 21 of them: 200 GB before",
                       words(S.render_simulate(sim, beside=S.estimate_beside(up))))
