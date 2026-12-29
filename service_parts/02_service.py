@@ -14198,6 +14198,10 @@ class Service(PushRetry):
                 if len(ids) > arrtool.SAFE_RENAME_MAX or not all(re.match(r"^\d{1,9}\Z", x) for x in ids):
                     raise ValueError("files: the file ids the rename preview listed")
                 args.append(f"--files={f['files']}")
+            if f.get("key"):
+                if not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                    raise ValueError("key: the fingerprint of the new names the confirm page showed")
+                args.append(f"--key={f['key']}")
         if do in ("snooze-series", "unsnooze-series"):
             # the whole series: one "library:id:*" key in the sweep's own state, never an arr call
             if app != "sonarr" or f.get("season"):
@@ -14469,17 +14473,17 @@ class Service(PushRetry):
         return done, refused
 
     def bulk_rename(self, picks):
-        """[(library, item, season, file ids)] from the confirm page: each one is the single Rename (act re-checks
+        """[(library, item, season, file ids, names' fingerprint)] from the confirm page: each one is the single Rename (act re-checks
         it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. -> the message"""
         ok, bad = 0, []
-        for n, item, season, files in picks[:BULK_RENAME_MAX]:
+        for n, item, season, files, *key in picks[:BULK_RENAME_MAX]:
             title = self._rename_title(n, item, season)
             if not files:
                 bad.append(f"{title}: no files")
                 continue
             try:
                 res = self.act({"do": "rename", "instance": n, "item": item, "season": season, "title": title,
-                                "files": files})
+                                "files": files, "key": "".join(key)})
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 bad.append(f"{title}: {arrtool.redact(e)}"[:200])
                 continue
@@ -14620,6 +14624,8 @@ class Service(PushRetry):
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
             raise ValueError("files: confirm the rename on its preview page first")
+        if do == "rename" and not f.get("key"):
+            raise ValueError("look at the new names on the confirm page first: nothing was renamed")
         if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":

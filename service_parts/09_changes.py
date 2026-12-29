@@ -4557,20 +4557,22 @@ def rename_btn(n, x, libs, seen, checked=False, fid="brename", parts=False, back
 
 BULK_RENAME_POST = "/mismatches/rename-bulk"
 BULK_RENAME_MAX = 10             # titles one "Rename selected…" may rename (each is the single Rename, previewed first)
-BULK_RENAME_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([1-9]\d{0,8})\|(\d{0,4})(?:\|(\d{1,9}(?:,\d{1,9})*))?\Z")
+BULK_RENAME_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([1-9]\d{0,8})\|(\d{0,4})(?:\|(\d{1,9}(?:,\d{1,9})*)(?:\|([0-9a-f]{16}))?)?\Z")
 
 
-def rename_pick(k, files=None):
-    """a bulk rename pick as one form value: library|item|season[|file ids]"""
-    return f"{k[0]}|{k[1]}|{'' if k[2] is None else k[2]}" + (f"|{','.join(str(i) for i in files)}" if files else "")
+def rename_pick(k, files=None, key=""):
+    """a bulk rename pick as one form value: library|item|season[|file ids[|fingerprint of their new names]]"""
+    return f"{k[0]}|{k[1]}|{'' if k[2] is None else k[2]}" + (f"|{','.join(str(i) for i in files)}" if files else "") \
+        + (f"|{key}" if files and key else "")
 
 
 def parse_rename_pick(v):
-    """library|item|season[|file ids] -> (library, item, season or "", file ids or ""), or ValueError"""
+    """library|item|season[|file ids[|fingerprint]] -> (library, item, season or "", file ids or "", fingerprint if any), or
+    ValueError"""
     m = BULK_RENAME_RX.match(v or "")
     if not m:
         raise ValueError("sel: a title the page listed")
-    return m.group(1), m.group(2), m.group(3), m.group(4) or ""
+    return (m.group(1), m.group(2), m.group(3), m.group(4) or "") + ((m.group(5),) if m.group(5) else ())
 
 
 # Rename selected… pressed with nothing ticked (the button shows grayed until a title is ticked)

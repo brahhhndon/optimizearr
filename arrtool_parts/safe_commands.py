@@ -703,6 +703,11 @@ def rename_preview(cli, app, item, season):
     return rows
 
 
+def rename_key(files):
+    """1.3.0: a fingerprint of a rename preview's files and their new names: the confirm sends it back"""
+    return hashlib.sha256(json.dumps(sorted([r["file"], str(r.get("new") or "")] for r in files)).encode()).hexdigest()[:16]
+
+
 def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
     """why the page's Remove from queue keeps this torrent in its client ("" = it may go): another torrent shares its
     files (same content path, save path + name, one inside the other, another client, hardlinked or symlinked

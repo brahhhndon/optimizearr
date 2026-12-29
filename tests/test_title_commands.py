@@ -3,7 +3,7 @@ Unblock, Rename one title, Plex refresh and date-added fix for one item, NZBGet 
 Unsnooze) and the Queue page's fresh state. Offline: the arr client's gates, cmd_act against fakes, the sweep and
 Leaving Soon state, and the page's /act route with a fake runner.
 Run: python3 -m unittest discover -s tests -v"""
-import io, json, os, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -278,6 +278,13 @@ class Act(unittest.TestCase):
         self.assertEqual(res["preview"]["files"], [{"file": 7, "old": "Old.mkv", "new": "New x265-GRP.mkv"}])
         self.run_act({"rad": (c, "radarr", "5.0")}, do="rename", instance="rad", files="7")
         self.assertEqual(writes(c), [("POST", "/command", {"name": "RenameFiles", "movieId": 12, "files": [7]})])
+        key = res["preview"]["key"]
+        other = [dict(prev[0], newPath="Something Else.mkv")]           # 1.3.0: the naming changed since the page
+        for now, sends in ((prev, 1), (other, 0)):
+            c = client(protect=False, records={"/rename?movieId=12": now})
+            with contextlib.nullcontext() if sends else self.assertRaises(T.Abort):
+                self.run_act({"rad": (c, "radarr", "5.0")}, do="rename", instance="rad", files="7", key=key)
+            self.assertEqual(len(writes(c)), sends)
         for files in ("7,8", "8", "", "7,x"):                           # not what the preview listed
             with self.assertRaises(T.Abort, msg=files):
                 self.run_act({"rad": (client(protect=False, records={"/rename?movieId=12": prev}), "radarr", "5.0")},
@@ -574,7 +581,13 @@ class Page(SC.Page):
         self.assertIn("New2.mkv", page)
         self.assertIn("name='files' value='7,8'", page)                 # from the preview, not the form
         self.assertNotIn("--files=666", " ".join(self.ran[-1]))
+        key = re.search(r"name='key' value='([0-9a-f]{16})'", page).group(1)
+        n = len(self.ran)
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", files="7,8"))
+        self.assertIn("error=", h["Location"])                            # without the names the page showed: nothing is sent
+        self.assertEqual(len(self.ran), n)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", files="7,8", key=key))
+        self.assertIn(f"--key={key}", self.ran[-1])
         self.assertEqual((code, h["Location"].split("?")[0]), (303, "/mismatches"))
         self.assertIn("--files=7,8", self.ran[-1])
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, instance="kr"))    # protected, no rename

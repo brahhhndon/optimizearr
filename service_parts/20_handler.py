@@ -3047,7 +3047,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 done, refused = svc.bulk_rename_preview([parse_rename_pick(v)[:3] for v in picks])
                 if not done:
                     raise ValueError("nothing to rename: " + ("; ".join(refused[:3]) or "the names already match"))
-                fields = {f"t{i}": rename_pick(k, [x.get("file") for x in fs]) for i, (k, _, fs) in enumerate(done)}
+                fields = {f"t{i}": rename_pick(k, [x.get("file") for x in fs], arrtool.rename_key(fs)) for i, (k, _, fs) in enumerate(done)}
                 if back != "/mismatches":
                     fields["back"] = back
                 self._readable = True
@@ -3164,7 +3164,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "import", "sweep-allow"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow", "rename"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -3189,7 +3189,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ids = [str(x.get("file")) for x in preview.get("files") or [] if isinstance(x, dict)]
                         if not ids:
                             raise ValueError("nothing to rename: the file names already match the naming format")
-                        f["files"] = ",".join(ids)
+                        f["files"], f["key"] = ",".join(ids), arrtool.rename_key(preview["files"])
                         svc.act_args(f)                      # the ids the arr listed pass the same checks
                     if do == "unblock":
                         f["after"] = ""

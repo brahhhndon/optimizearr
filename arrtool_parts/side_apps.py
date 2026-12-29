@@ -510,12 +510,13 @@ def cmd_act_send(model, args):
         if getattr(args, "preview", False):
             if len(prev) > SAFE_RENAME_MAX:
                 die(f"{len(prev)} files to rename: more than {SAFE_RENAME_MAX} at once; rename one season at a time")
-            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX]})
+            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX], "key": rename_key(prev)})
         want = [int(x) for x in str(getattr(args, "files", None) or "").split(",") if re.match(r"^\d{1,9}\Z", x)]
         if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
                 len(set(want)) != len(want):
             die("--files: the file ids the rename preview listed, comma-separated")
-        if sorted(want) != sorted(r["file"] for r in prev):
+        key = getattr(args, "key", None)                   # 1.3.0: the page's: the new names must be the ones it showed too
+        if sorted(want) != sorted(r["file"] for r in prev) or key is not None and key != rename_key(prev):
             die("Radarr/Sonarr's rename preview changed since you looked; look again")
         body = {"name": "RenameFiles", ("movieId" if app == "radarr" else "seriesId"): args.item, "files": want}
         cli.rename_ok = bool(model.rename_ok(n))           # the gate checks it again
