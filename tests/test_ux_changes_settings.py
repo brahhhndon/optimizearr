@@ -289,6 +289,13 @@ class ScheduleFolds(unittest.TestCase):
         del v["jobs"]["plex-addedat"]                                          # alone: an entry of its own, in its own fold
         self.assertNotIn("Keep the original date added in Plex", S.render_config_tab("schedule", v, True))
 
+    def test_a_time_of_your_own_names_the_default(self):
+        """1.3.0 (X4-2)"""
+        v = sched_view()
+        v["jobs"] = {"audit": {"at": "02:00"}, "verify": {"at": "03:30"}, "hdr-audit": {"every_hours": 6}}
+        h = S.render_config_tab("schedule", v, True)
+        self.assertEqual(re.findall(r"<div class=mut>(default: .*?)</div>", h), ["default: daily at 04:00", "default: every Sun at 06:00"])
+
     def test_under_an_hour_reads_in_minutes(self):
         self.assertIn("(15 min)", S.every_minutes(0.25))
         self.assertEqual(S.every_minutes(6), "")

@@ -2,7 +2,7 @@
 check's tick box, stat tiles, safety-check pills, glossary links from About boxes, the sticky bulk bar and Save row,
 and Leaving Soon's reason for a missing tick box. Offline.
 Run: python3 -m unittest tests.test_ux_finish -v"""
-import os, sys, unittest
+import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -18,15 +18,24 @@ class IntegrationWords(unittest.TestCase):
         off = S._integration_card("bazarr", None, None, None)
         rule = S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None, rule_on=True)
         # a rules block with settings but its writer off says so, not "On"
-        self.assertIn("Removals off · custom rules", S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None,
+        self.assertIn("Removals off · 1 rule changed", S._integration_card("queue_clean", {"stalled_strikes": 3}, None, None,
                                                                rule_on=False))
         # Leaving Soon's pill comes from both of its switches (ls_rule_state)
+        # 1.3.0 (X4-2): saved, but no value differs: not custom
+        for cur in ({"strikes": S.arrtool.QUEUE_CLEAN_DEFAULTS["strikes"]}, {"_note": "x", "apply": True}):
+            self.assertIn("Removals on · default rules", S._integration_card("queue_clean", cur, None, None, rule_on=True))
+        self.assertIn(">Default<", S._integration_card("quarantine", {"max_per_confirm": S.INTEGRATION_DEFAULTS["quarantine"][
+            "max_per_confirm"], "enabled": True}, None, None))
+        q = S._integration_card("quarantine", {"expire_days": 90}, None, None)
+        self.assertIn(">Custom · 1 changed<", q)
+        self.assertEqual(re.findall("<span class='mut dfl'>(.*?)</span>", q),
+                         [f"Default: {S.INTEGRATION_DEFAULTS['quarantine']['expire_days']}"])
         self.assertIn("On, deleting off", S._integration_card("leaving_soon", {"grace_days": 9}, None, None,
                                                               rule_on="on"))
         rule_off = S._integration_card("leaving_soon", None, None, None)
         self.assertIn("pill p-ok'>Configured", on)  # set up in the config; Apps says whether it answers
         self.assertIn("pill p-mut'>Not set up", off)
-        self.assertIn("pill p-ok'>Removals on · custom rules<", rule)
+        self.assertIn("pill p-ok'>Removals on · 1 rule changed<", rule)
         self.assertIn("pill p-mut'>Off<", rule_off)
         self.assertNotRegex(on + off, r"class='pill[^']*'>Set up<")   # Set up is the button's word, never a pill's
         self.assertIn("iact'>Set up</span>", off)

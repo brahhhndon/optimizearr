@@ -467,7 +467,10 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                 label.startswith("Variable with its ") else label
             out_rows.append(f"<label id='{_e(fid)}'>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                         f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
-                        + field_help(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
+                        + field_help(integration_field_help(name, key, kind, dv, local=local))
+                        # 1.3.0 (X4-2): the placeholder names the default only while the field is empty
+                        + (f"<span class='mut dfl'>Default: {dv:,}</span>" if kind == "int" and is_number(dv) and
+                           val is not None and str(val) != str(dv) else "") + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:
         # a long card's fields in groups, each under its own heading (every field lands in exactly one group)
         off = len(rows) - len(fields)
@@ -487,9 +490,12 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
     elif rule and cur:
         # live review (system-21): two pill families on Rules: on / off first for a card that acts (queue cleaning's
         # removals, Leaving Soon, Keep it fixed), Default / Custom for a card of limits
-        pill = ("<span class='pill p-ok'>Removals on · custom rules</span>" if rule_on else
-                "<span class='pill p-mut'>Removals off · custom rules</span>") if rule_on is not None else \
-            "<span class='pill p-ok'>Custom</span>"
+        # 1.3.0 (X4-2): custom only when a value differs from its default, with how many
+        n_ = len(rule_changes(name, cur))
+        own = f"{plural(n_, 'rule')} changed" if n_ else "default rules"
+        pill = (f"<span class='pill p-ok'>Removals on · {own}</span>" if rule_on else
+                f"<span class='pill p-mut'>Removals off · {own}</span>") if rule_on is not None else \
+            f"<span class='pill p-ok'>Custom · {n_} changed</span>" if n_ else "<span class='pill p-mut'>Default</span>"
     elif on and name in MS_SECTION_CARDS and not arrtool.plex_sections_conf(cur):
         # an address and no library picked: its date fix and snapshot save nothing yet (amber: a step to do)
         # "Connected" only when the last Apps check didn't fail (the address alone is no connection)
@@ -2069,6 +2075,15 @@ def integration_default(key):
     blk, _, rest = str(key or "").partition(".")
     d = _edit_get(INTEGRATION_DEFAULTS.get(blk) or {}, rest) if rest else None
     return None if d == "" or isinstance(d, dict) else d
+
+
+def rule_changes(name, cur):
+    """1.3.0 (X4-2): the settings of an Integrations or Rules block that differ from their defaults -> their keys. A value
+    with no known default counts when it holds something; notes (_…) and the writer switches, which say their own state, don't"""
+    d = _flat_config(INTEGRATION_DEFAULTS.get(name) or {})
+    return [k for k, v in sorted(_flat_config(cur if isinstance(cur, dict) else {}).items())
+            if k and not any(p.startswith("_") for p in k.split(".")) and (name, k) not in WRITER_SWITCH_KEYS
+            and (v != d[k] if k in d else v not in (None, "", [], {}, False))]
 
 
 def no_default(key):

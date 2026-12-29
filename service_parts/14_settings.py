@@ -956,6 +956,14 @@ def split_state_line(on, job, jobs, what="Switch"):
             + (". It changes things only with both on." if on != (jon and not half) else "") + "</span>")
 
 
+def sched_when_words(spec):
+    """when a job runs, in words: "daily at 04:00", "every Sun at 06:00", every so many hours, or its cron line's"""
+    wd = str(spec.get("weekday") or "")[:3].title()
+    return (cron_words(str(spec["cron"])) if spec.get("cron") else
+            every_hours_words(spec.get("every_hours") or 6) if "every_hours" in spec else
+            f"{'every ' + wd if wd else 'daily'} at {spec.get('at') or '04:00'}")
+
+
 def torrent_switch_list(sw, auth=True, jobs=None, rules=None):
     """rules: how many category rules are saved (None: not known). 1.3.0 (I6-3): with none, category moves has no button to turn
     it on, only the words that say why. C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
@@ -4599,10 +4607,12 @@ def _render_config_tab(tab, v, auth):
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
+                chosen = sched_when_words(spec)
+                # 1.3.0 (X4-2): its own time, beside one of the owner's
+                usual = sched_when_words(DEFAULTS["jobs"].get(n) or {})
+                usual = f"<div class=mut>default: {_e(usual)}</div>" if n in DEFAULTS["jobs"] and usual != chosen else ""
                 crons = str(spec.get("cron") or "")
                 wd = str(spec.get("weekday") or "")[:3].lower()
-                chosen = (cron_words(crons) if crons else every_hours_words(spec.get("every_hours") or 6) if every
-                          else f"{'every ' + wd.title() if wd else 'daily'} at {spec.get('at') or '04:00'}")
                 kind_t = tv(f"kind_{n}", "cron" if crons else "every" if every else "at")
                 kind_every = kind_t == "every"
                 wd_t = tv(f"wd_{n}", wd)
@@ -4633,7 +4643,7 @@ def _render_config_tab(tab, v, auth):
                         f"> cron <input name='cron_{n}' value='{_e(cron_t)}' size=14 maxlength=80 class=cron "
                         f"spellcheck=false autocomplete=off aria-label='{lbl}: cron line'{was(f'cron_{n}', crons)}>"
                         "</label>" + field_help(CRON_HELP, block=True)
-                        + job_limit_field(n, spec, typed) + ferr + "</details>")
+                        + job_limit_field(n, spec, typed) + ferr + "</details>" + usual)
             extra = ""
             if n == "queue-clean":
                 qc_t = ("qc_apply" in typed) if typed else bool(spec.get("apply"))
