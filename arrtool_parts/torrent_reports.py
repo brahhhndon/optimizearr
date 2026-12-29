@@ -1149,24 +1149,33 @@ def recycle_bins_total(rep, lib=None):
     not known (no folder check yet, or no bin it could measure). at: when they were measured. missing: the libraries
     whose bin could not be measured. part: the folder check stopped early or couldn't read all of a bin, so it is at least
     this much. Two libraries
-    on one folder, or a bin inside another's, count once. lib: that one's only"""
+    on one folder, or a bin inside another's, count once. lib: that one's only. 1.3.0 (F8-4): a file counts once under any
+    path (again_gb), and "linked" is there when some have a hardlink outside the bins: those bytes are not in "bytes"."""
     fs = rep.get("fs") if isinstance(rep, dict) and isinstance(rep.get("fs"), dict) else {}
     kept = fs.get("kept_at")
     out = {"bytes": None, "at": None, "missing": [], "part": bool(fs.get("stopped"))}
     if fs.get("ran") is False and not kept:
         return out
-    got = {}
+    got, once, linked, once_seen = {}, 0, 0, False
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0      # noqa: E731
     for n, b in sorted((fs.get("recycle_bins") if isinstance(fs.get("recycle_bins"), dict) else {}).items()):
         if not isinstance(b, dict) or (lib and n != lib):
             continue
         if isinstance(b.get("gb"), (int, float)) and not isinstance(b["gb"], bool):
-            got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
+            if "again_gb" in b:
+                once += b["gb"] - (0 if lib else num(b["again_gb"]))
+                linked += num(b.get("linked_gb")) - (0 if lib else num(b.get("again_linked_gb")))
+                once_seen = True
+            else:                                       # a report from before 1.3.0: by the apps' paths
+                got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
             out["part"] = out["part"] or b.get("part") is True
         else:
             out["missing"].append(str(n))
-    if got:
-        out["bytes"] = round(sum(g for p, g in got.items() if not any(p != q and p.startswith(q) for q in got)) * 1e9)
+    if got or once_seen:
+        out["bytes"] = round((once + sum(g for p, g in got.items() if not any(p != q and p.startswith(q) for q in got))) * 1e9)
         out["at"] = kept or rep.get("at")
+    if linked > 0:
+        out["linked"] = round(linked * 1e9)
     return out
 
 
@@ -1204,7 +1213,8 @@ def recycle_bins_words(b):
         return "not known (the Storage check hasn't measured one)"
     more = f", not measured for {', '.join(b['missing'][:6])}" if b.get("missing") else ""
     day = _day_words(b["at"]) if b.get("at") else "day not known"
-    return f"{'at least ' if b.get('part') else ''}{fmt_bytes_signed(b['bytes'])} ({day}{more})"
+    also = f", and {fmt_bytes_signed(b['linked'])} that emptying them won't free: it is also linked elsewhere" if b.get("linked") else ""
+    return f"{'at least ' if b.get('part') else ''}{fmt_bytes_signed(b['bytes'])} ({day}{more}){also}"
 
 
 def space_beside_short(sb, days):

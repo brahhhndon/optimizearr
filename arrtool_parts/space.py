@@ -261,8 +261,10 @@ def space_steps(reps, conf, now_ts=None):
     s = step("bins", st, walked, missing=b["missing"], least=b["part"])
     if not s["state"]:
         s["bytes"] = size(b["bytes"])
-        s["n"] = sum(_num(dct(x).get("files")) or 0 for x in dct(fs.get("recycle_bins")).values())
+        s["n"] = sum((_num(dct(x).get("files")) or 0) - (_num(dct(x).get("again_files")) or 0) for x in dct(fs.get("recycle_bins")).values())
         done(s, off=never)
+        if s["state"] == "empty" and b.get("linked"):
+            s["state"] = "ok"                    # its files are all linked elsewhere: it holds some, and frees nothing
         if s["state"] == "empty" and b["bytes"] is None:
             s["state"] = "unknown"               # no bin set, or none that could be measured
 

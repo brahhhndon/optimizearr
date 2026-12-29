@@ -1630,7 +1630,10 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
                         seen.add(lp)
                         rep["not_linked"].append({"instance": n, "path": lp, "torrent": p,
                                                   "gb": round(st.st_size / 1e9, 2)})
-    # recycle bins
+    # recycle bins. 1.3.0 (F8-4): each file (inode) once, by the folder entries that hold it, so a bin two apps share, also
+    # under two paths, isn't counted twice; and one with a hardlink outside the bins apart: emptying the bin frees none of it
+    walked, entries, dirs = {}, collections.defaultdict(set), {}      # bin -> {inode: size}; inode -> its entries in the bins
+    links = {}
     for n, d in sorted(per.items()):
         rb = d.get("recycle_bin")
         if not rb or d.get("error"):
@@ -1645,18 +1648,40 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
         if not os.path.isdir(lr):
             rep["recycle_bins"][n] = {"path": rb, "note": f"{lr} is not a folder here: not measured"}
             continue
-        size, count, oldest = 0, 0, None
+        if os.path.islink(lr):                       # the walk never enters one: that isn't an empty bin
+            rep["recycle_bins"][n] = {"path": rb, "note": f"{lr} is a symlink here: not measured"}
+            continue
+        count, oldest, mine = 0, None, {}
         for p, st in w.files(lr, lambda name: name.lower() in _USENET_DIR_NAMES):
-            size += st.st_size
             count += 1
             oldest = st.st_mtime if oldest is None else min(oldest, st.st_mtime)
-        rep["recycle_bins"][n] = {"path": rb, "gb": round(size / 1e9, 2), "files": count,
+            ino, up = (st.st_dev, st.st_ino), os.path.dirname(p)
+            if up not in dirs:
+                try:
+                    ds = os.stat(up)
+                    dirs[up] = (ds.st_dev, ds.st_ino)
+                except OSError:
+                    dirs[up] = up
+            mine[ino], links[ino] = st.st_size, st.st_nlink
+            entries[ino].add((dirs[up], os.path.basename(p)))
+        walked[n] = mine
+        rep["recycle_bins"][n] = {"path": rb, "gb": 0.0, "files": count,
                                   "oldest_days": round((now_ts - oldest) / 86400) if oldest is not None else None}
         shut = [x for x in w.unread if _path_under(x, os.path.normpath(lr))]
         if shut and not count:                       # 1.2.6: nothing of it could be read: that isn't an empty bin
             rep["recycle_bins"][n] = {"path": rb, "note": "couldn't be read: not measured"}
         elif shut:
             rep["recycle_bins"][n]["part"] = True
+    told = set()
+    for n, mine in walked.items():
+        b = rep["recycle_bins"][n]
+        if "gb" not in b:
+            continue
+        gb = lambda inos: round(sum(mine[i] for i in inos) / 1e9, 2)      # noqa: E731
+        out_ = {i for i in mine if links[i] > len(entries[i])}
+        b.update(gb=gb(mine.keys() - out_), linked_gb=gb(out_), again_gb=gb((mine.keys() - out_) & told),
+                 again_linked_gb=gb(out_ & told), again_files=len(mine.keys() & told))
+        told |= mine.keys()
     rep["files_seen"] = w.seen
     if w.unread:
         rep["unread"], rep["unread_count"] = list(w.unread)[:UNREAD_MAX], len(w.unread)
@@ -2321,7 +2346,9 @@ def cmd_storage_audit(model, args):
                 print(f"  RECYCLE BIN {n}: {b['path']} {b['note']}")
             else:
                 print(f"  RECYCLE BIN {n}: {'at least ' if b.get('part') else ''}{b['gb']:.1f} GB in {b['files']} file(s)"
-                      + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else ""))
+                      + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else "")
+                      + (f"; {b['linked_gb']:.1f} GB more is also linked outside the bins, so emptying it frees none of that"
+                         if b.get("linked_gb") else ""))
         for note in f["notes"]:
             print(f"  note: {note}")
         if f["stopped"]:
