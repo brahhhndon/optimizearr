@@ -1010,7 +1010,9 @@ def side_sub_reader(model):
                 continue
             if {"forced", "foreign"} & set(tags):
                 continue            # only signs and foreign lines: not a subtitle for the whole film
-            out |= set([t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:])
+            said = [t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:]
+            # 1.3.0: "hi" is "hearing impaired" beside a language, and Hindi when no other tag names one
+            out |= set(said or (["hi"] if "hi" in tags else []))
         return out
     return langs
 

@@ -88,6 +88,15 @@ class Disk(unittest.TestCase):
         self.assertIsNone(look({}, {"movieId": 1, "path": "/data/usenet/complete/F.mkv"}))
         self.assertEqual(look({}, {"movieId": 1, "path": "/data/m/Two/A.mkv"}), set())
 
+    def test_hi_alone_is_hindi(self):
+        """1.3.0 (F12-7): beside a language it is "hearing impaired" """
+        self.put("m/A.mkv", "m/A.hi.srt", "m/B.mkv", "m/B.en.hi.srt", "m/C.mkv", "m/C.hi.forced.srt", "m/D.mkv", "m/D.sdh.srt")
+        look = T.side_sub_reader(model(self.tmp, storage={"path_map": {"/data": self.tmp}}))
+        got = [look({}, {"movieId": 1, "path": f"/data/m/{x}.mkv"}) for x in "ABCD"]
+        self.assertEqual(got, [{"hi"}, {"en"}, set(), set()])
+        self.assertTrue(T._lang_hit(got[0], T._lang_set(["Hindi"])))
+        self.assertFalse(T._lang_hit(got[0], T._lang_set(["English"])))
+
     def test_a_forced_only_file_is_no_subtitle_for_the_whole_film(self):
         self.put("tv/Harbor/S01E01.mkv", "tv/Harbor/S01E01.en.forced.srt", "tv/Harbor/S01E02.mkv",
                  "tv/Harbor/S01E02.en.forced.srt", "tv/Harbor/S01E02.en.srt")
