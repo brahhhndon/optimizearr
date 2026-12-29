@@ -111,6 +111,20 @@ class UpgradeTitles(unittest.TestCase):
         self.assertTrue(body.startswith("library,title,imported_local,change,release"))
         self.assertIn("text/csv", ctype)
 
+    def test_a_lost_lossless_sound_is_said(self):
+        """1.3.0 (M3-2): the row named what went only when the rank stayed the same"""
+        rep = upgrades_report(rows=[
+            {"title": t, "item": i, "date": "2026-12-04T08:00:00Z", "change": "up", "score": 3700, "old_score": 1800,
+             "tier": "x265 Tier 2", "old_tier": "x264 Tier 1", "lost": lost, "gained": gained}
+            for i, (t, lost, gained) in enumerate((("Alpha", ["Audio lossless", "x264"], ["Audio surround"]), ("Bravo", ["x264"], []),
+                                                   ("Charlie", ["Audio lossless"], ["Audio lossless"]), ("Delta", None, "x")), 1)])
+        self.assertEqual([r["title"] for r in S.upgrade_title_rows(rep, {"show": "sound"}, self.NOW)[0]], ["Alpha"])
+        h = S.render_upgrade_titles(rep, {}, LIBS, self.NOW)
+        self.assertEqual(h.count("<div class=mut>was lossless sound</div>"), 1)
+        self.assertIn("show=sound#titles'>Lost lossless sound</a>", h)
+        self.assertIn("<a href='/styles/about'>Styles</a>", S.render_upgrade_titles(rep, {"show": "sound"}, LIBS, self.NOW))
+        self.assertTrue(S.UPGRADES_BACK_RX.match("/upgrades?show=sound&sort=title"))
+
     def test_a_row_with_no_number_is_last_either_way(self):
         gb = {"Alpha": 3, "Bravo": -9, "Charlie": None, "Delta": 1}
         rep = upgrades_report(rows=[{"title": t, "item": i, "date": "2026-12-04T08:00:00Z", "change": "up",

@@ -1050,7 +1050,7 @@ backups, where Optimizearr's own settings are kept.
   matters is in a **Why does this happen?** fold. **Imports** lists one row per import the report keeps (each library's
   newest 50; every import is in the arr's Activity → History): the first 10 show, the rest of the first 25 fold, and
   **Show all** lists them all. It has Any time / Last 24 h / Last 7 days and Every
-  import / Replaced with worse / File grew filters, sortable columns and a CSV/JSON download in plain values (*upgrade*,
+  import / Replaced with worse / File grew / Lost lossless sound filters, sortable columns and a CSV/JSON download in plain values (*upgrade*,
   *downgrade*, *same score*, *unknown*, *first copy*; local times; a *looping* yes/no column). **Per library** folds
   hold each library's numbers (what the words mean is said once, above the folds): space saved by replacements on one
   line ("27.4 GB (7 days) · 118.6 GB (30 days)") with the real upgrades apart from the rest (a file that grew is

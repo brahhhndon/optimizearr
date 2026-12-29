@@ -1750,7 +1750,7 @@ def filter_upgrades(rep, q):
 
 # Upgrades' per-title table: every import the report kept ("recent", newest 50 per library), filtered and sorted
 UPGRADE_WITHIN = {"24h": 1, "7d": 7}
-UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew"}
+UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew", "sound": "Lost lossless sound"}
 UPGRADE_SORTS = {"date": lambda r: r["date"], "title": lambda r: r["title"].lower(),
                  "score": lambda r: r["score_delta"] or 0, "size": lambda r: r["size_delta_gb"] or 0}
 UPGRADE_SORT_BLANK = {"score": "score_delta", "size": "size_delta_gb"}     # a row without it is last either way
@@ -1762,6 +1762,12 @@ UPGRADE_EXPORT_COLS = (("library", "instance"), ("title", "title"), ("imported_l
 # an import's change as the download says it (the report's own values are up / down / same / ? / new)
 UPGRADE_CHANGE_WORDS = {"up": "upgrade", "down": "downgrade", "same": "same score", "?": "unknown",
                         "new": "first copy"}
+
+
+def lost_lossless(r):
+    """1.3.0 (M3-2): the file that was replaced had lossless sound and the new one hasn't, by the app's own formats (a
+    recent_upgrades_feed row). A fact beside the row, never a To fix row: an x265 file often comes without it"""
+    return "Audio lossless" in (r.get("lost") or ()) and "Audio lossless" not in (r.get("gained") or ())
 
 
 def upgrade_export_rows(rows, rep):
@@ -1803,6 +1809,8 @@ def upgrade_title_rows(rep, q, now=None):
         rows = [r for r in rows if r.get("change") == "down" or (r.get("score_delta") or 0) < 0]
     elif show == "grew":
         rows = [r for r in rows if (r.get("size_delta_gb") or 0) > 0]
+    elif show == "sound":
+        rows = [r for r in rows if lost_lossless(r)]
     rows = [r for r in rows if (not q.get("lib") or r["instance"] == q["lib"]) and
             _match(q.get("q"), r["title"], r["release"])]
     rows.sort(key=UPGRADE_SORTS[sort], reverse=dd == "desc")
@@ -1844,11 +1852,12 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     pills = ("<div class='qf sub' role=navigation aria-label='When'>" + "".join(
         [link("Any time", within=None), link("Last 24 h", within="24h"), link("Last 7 days", within="7d")]) +
         "</div><div class='qf sub' role=navigation aria-label='Kind'>" + "".join(
-        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew")]) + "</div>")
+        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew"),
+         link("Lost lossless sound", show="sound")]) + "</div>")
 
     def href(key, d):
         return page_url("/upgrades", **dict(keep, within=within or None, show=show or None, sort=key, dir=d)) + "#titles"
-    head = {"down": "Replaced with worse", "grew": "Files that grew"}.get(show, "Imports")
+    head = {"down": "Replaced with worse", "grew": "Files that grew", "sound": "Replaced a file with lossless sound"}.get(show, "Imports")
     days = _int(rep.get("days")) if isinstance(rep, dict) else 0
     insts_ = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
     total = sum(_int(r.get("imports")) for r in insts_.values() if isinstance(r, dict))
@@ -1873,6 +1882,9 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                           if any(upgrade_flagged(r) for r in insts_.values()) else "")
                        if show == "down" and n_down > len(rows) else "") + "</p>")
     out = [f"<section id=titles>{h2}{kept}{pills}"]
+    if show == "sound" and rows:
+        out.append("<p class=mut>The old file had lossless sound (TrueHD, DTS-HD MA, FLAC), the new one hasn't. A Radarr library "
+                   "can keep such movies on a Lossless copy: see <a href='/styles/about'>Styles</a>.</p>")
     if not rows:
         out.append("<p class=mut>No import matches these filters.</p></section>")
         return "".join(out)
@@ -1906,7 +1918,8 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
             # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
             f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}"
-            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "") + "</td>"
+            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "")
+            + ("<div class=mut>was lossless sound</div>" if lost_lossless(r) else "") + "</td>"
             "<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"

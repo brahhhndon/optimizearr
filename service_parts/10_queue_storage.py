@@ -302,7 +302,7 @@ def queue_remove_landing(back, loc):
 # R14-F6: Upgrades as filtered (its text, library, kind, when, show and sort), a row button's way back; the order
 # upgrades_back_base writes them in, percent-encoded values only
 UPGRADES_BACK_RX = re.compile(r"^/upgrades\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
-                              r"(&?kind=(?:real|legacy))?(&?within=(?:24h|7d))?(&?show=(?:down|grew))?"
+                              r"(&?kind=(?:real|legacy))?(&?within=(?:24h|7d))?(&?show=(?:down|grew|sound))?"
                               r"(&?sort=[a-z]{1,20})?(&?dir=(?:asc|desc))?(&?all=1)?\Z")
 
 
@@ -3362,7 +3362,7 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None, bes
     if filt.get("q"):
         where = f" in {_e(filt['lib'])}" if filt.get("lib") else ""
         n_imp = len(upgrade_title_rows(rep, {"q": filt["q"], "lib": filt.get("lib") or ""}, now)[0])
-        pills = [w for w in ({"down": "replaced with worse", "grew": "files that grew"}.get(filt.get("show"), ""),
+        pills = [w for w in ({"down": "replaced with worse", "grew": "files that grew", "sound": "lossless sound lost"}.get(filt.get("show"), ""),
                              {"24h": "in the last 24 h", "7d": "in the last 7 days"}.get(filt.get("within"), "")) if w]
         if pills:
             n_shown = len(upgrade_title_rows(rep, filt, now)[0])
