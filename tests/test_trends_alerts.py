@@ -447,11 +447,10 @@ class Weekly(C.ServiceBase):
                 self.clock.t = datetime.datetime(2026, 12, *now)
                 svc.cfg["notify"] = {"base_url": "http://tower:8484", "weekly_at": due}
                 svc.last_weekly = "2026-11-30T09:00:00"
-                with mock.patch.object(S, "render_weekly", side_effect=lambda x: seen.append(x) or "") as _:
-                    seen = []
-                    svc._maybe_weekly(self.clock.t)
-                self.assertEqual(seen[0]["week"], week)
-                v = seen[0]["libraries"]["radarr"]
+                svc._maybe_weekly(self.clock.t)
+                with open(os.path.join(self.state, "reports", f"{week}.json")) as fh:
+                    v = json.load(fh)["libraries"]["radarr"]
+                os.remove(fh.name)
                 self.assertEqual((v["cutoff_now"], v["cutoff_7d"]), cuts)
                 self.assertIn(f"/report/weekly?week={week}", got[-1])
         now = datetime.datetime(2026, 12, 7, 8, 30)
