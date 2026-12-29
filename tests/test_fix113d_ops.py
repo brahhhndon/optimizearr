@@ -254,7 +254,7 @@ class Weekly(C.ServiceBase):
         d = svc.weekly_data()
         said = " | ".join(d["robots"])
         self.assertRegex(said, r"9 untracked files, 0 not hardlinked, in the report\. On To fix: 1 row\b")
-        self.assertRegex(said, r"7 for Keep, in the report\.")
+        self.assertRegex(said, r"keeping 7 titles and shrinking none, in the report\.")
 
     def test_a_lower_score_has_one_word(self):
         self.assertEqual(dict(S.UPGRADE_KIND_WORDS)["down"], "scored lower")

@@ -2077,7 +2077,7 @@ PAGE_INTRO = {
                           "from Stage.",
                           "Open What if to see what a move does to your files, then stage the ones you agree with."),
     "Plex": ("Where Plex, Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
-             "Most clear with a library scan in Plex. Each row says which. Buttons that change Plex ask first."),
+             "A library scan in Plex clears most rows. Each row says which. Buttons that change Plex ask first."),
     "Leaving Soon": ("Titles your Leaving Soon rules put in the media server's Leaving Soon collection, which "
                      "everyone on that server can see. After the grace period, plan offers to unmonitor them. "
                      "Nothing is deleted unless you turn Delete on and then delete each title yourself, behind a "

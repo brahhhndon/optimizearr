@@ -318,7 +318,7 @@ class StorageWatch(Hub):
         self.assertIsNone(next(i for i in wa if i["what"] == "UHD")["overlay"])
         robots = " | ".join(svc.weekly_data()["robots"])
         self.assertIn("storage: 1 duplicate, 1 untracked file, 1 not hardlinked", robots)
-        self.assertIn("watch history: 1 for Efficient (about 20.5 GB), 1 for Keep", robots)
+        self.assertIn("watch history suggests keeping 1 title and shrinking 1 (about 20.5 GB)", robots)
         for j in ("storage-audit", "watch-audit"):
             self.assertIn(j, S.RUN_NOW)
             self.assertNotIn("--apply", S.JOB_ARGS[j])

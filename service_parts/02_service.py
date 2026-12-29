@@ -16393,8 +16393,10 @@ class Service(PushRetry):
         if wat and isinstance(wat.get("totals"), dict):
             t = wat["totals"]
             n_w = _int(fixc.get("watch")) + _int(fixc.get("keep"))
-            robots.append(f"watch history: {_int(t.get('efficient'))} for Efficient "
-                          f"(about {t.get('gb_reclaimable')} GB), {_int(t.get('keep'))} for Keep"
+            # 1.3.0 (X10-6): "watch history: 0 for Efficient (about 0.0 GB), 169 for Keep" was no sentence
+            n_e, n_k = _int(t.get("efficient")), _int(t.get("keep"))
+            robots.append(f"watch history suggests keeping {plural(n_k, 'title') if n_k else 'none'} and "
+                          + (f"shrinking {n_e:,} (about {t.get('gb_reclaimable')} GB)" if n_e else "shrinking none")
                           + (f", in the report. On To fix: {plural(n_w, 'row')}" if n_w else ""))
             links.append("")
         sc = self.report("scorecard") or {}
