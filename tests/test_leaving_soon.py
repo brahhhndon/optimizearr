@@ -605,6 +605,44 @@ class Sync(Base):
         self.assertIn("played", st["tmdb:101"]["left_why"])
         self.assertIn("requested", st["tmdb:102"]["left_why"])
 
+    def test_a_play_or_a_request_takes_it_out_whatever_the_rules_look_at(self):
+        """1.3.0 (F13-2): a tag schedule doesn't look at plays, and none of the form's own rules at requests"""
+        self.cfg["leaving_soon"]["libraries"]["radarr"] = {"section": "Movies", "tag_schedules": {"7d": 7},
+                                                           "never_played_added_more_than_days": 180}
+        self.write_cfg()
+        tagged = mock.patch.object(T, "ls_tag_schedule", lambda it, lib, extra: ("7d", 7.0) if it.get("tmdbId") == 101 else None)
+        tagged.start()
+        self.addCleanup(tagged.stop)
+        self.run_ls(apply=True)
+        self.assertLessEqual({"11", "12", "14"}, self.plex.members("Leaving Soon", "1"))
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:104"]["status"], "in")    # asked for before that
+        self.plex.items["13"]["lastViewedAt"] = NOW - 900 * DAY          # so that Plex's history still goes back far enough
+        self.plex.items["11"]["lastViewedAt"] = int(time.time()) + 5
+        self.seerr[("movie", 102)] = {"last": int(time.time()) + 5, "by": {"bob"}}
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        inst = self.state()["instances"]["radarr"]
+        self.assertEqual([inst["entries"][k]["left_why"] for k in ("tmdb:101", "tmdb:102")],
+                         ["played since it entered Leaving Soon", "requested in Seerr since it entered Leaving Soon"])
+        self.assertIn("14", self.plex.members("Leaving Soon", "1"))
+        self.run_ls(apply=True)                                         # held, so it isn't put straight back with new days
+        self.assertFalse({"11", "12"} & self.plex.members("Leaving Soon", "1"))
+
+    def test_seerr_is_read_only_when_it_is_set_up(self):
+        lib = self.cfg["leaving_soon"]["libraries"]["radarr"]
+        for k in ("not_requested_within_days", "keep_requested_by"):
+            lib.pop(k)
+        for block, want in ((self.cfg["seerr"], 1), (None, 0)):
+            self.cfg.pop("seerr", None)
+            if block:
+                self.cfg["seerr"] = block
+            self.write_cfg()
+            m = self.model()
+            with mock.patch.dict(os.environ, {"SEERR_API_KEY": "k" * 20}), \
+                    mock.patch.object(T, "ls_seerr_index", return_value={}) as read:
+                _w, seerr = T._leaving_soon_inputs(m, T.leaving_soon_conf(m), ["radarr"], NOW)
+            self.assertEqual((read.call_count, seerr is None), (want, not want))
+
     def test_owner_items_are_never_touched_and_hand_removal_is_held(self):
         self.run_ls(apply=True)
         col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")

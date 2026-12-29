@@ -465,6 +465,17 @@ def _ls_seerr(seerr, app, it):
     return a or b
 
 
+def ls_saved_since(e, d):
+    """why an entry leaves although it still matches the rules ('' when it doesn't): someone played it, or requested it in
+    Seerr, after it entered (1.3.0, F13-2). d: its candidate row; "asked" is None without a request, 0 for one with no date"""
+    at = _ts(e.get("entered"))
+    if at and d.get("last") and d["last"] > at:
+        return "played since it entered Leaving Soon"
+    if d.get("asked") == 0:
+        return "requested in Seerr, date unknown"
+    return "requested in Seerr since it entered Leaving Soon" if at and d.get("asked") and d["asked"] > at else ""
+
+
 def ls_plex_section(pc, sec):
     """-> {state key: {"rk", "title", "last" (lastViewedAt), "added"}} for the section's movies or shows"""
     if isinstance(pc, MediaServerClient):
@@ -1174,6 +1185,9 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         want = opts.get("deletable")
         dk = True if want is True else set((want or {}).get(n) or ())
         cands, why, byk, dels = {}, {}, {}, {}
+
+        def row(k, it, reason, sk):
+            return dict(ls_cand_row(k, it, plex, reason, sk, extra), asked=(_ls_seerr(seerr, app, it) or {}).get("last"))   # noqa: B023
         for it in items:
             k = ls_key(app, it)
             if not k:
@@ -1186,7 +1200,7 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
             if tr is not None:
                 extra["_trace"] = None
             if ok:
-                cands[k] = ls_cand_row(k, it, plex, reason, sk, extra)
+                cands[k] = row(k, it, reason, sk)
                 cands[k]["hours"] = ls_item_hours(app, it, cands[k].get("seasons"))
                 cands[k]["variant"] = _overlay_variant(model, n, app, it) or \
                     variant_of(profiles.get(it.get("qualityProfileId")) or "") or ""
@@ -1200,12 +1214,13 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
                     ok2, r2, sk2 = ls_judge(model, n, app, it, profiles, lib, plex, watch, seerr, now_ts, window,
                                             dict(extra, ignore_monitored=True))
                     if ok2:
-                        dels[k] = ls_cand_row(k, it, plex, r2, sk2, extra)
+                        dels[k] = row(k, it, r2, sk2)
         nid = (getattr(pc, "no_ids", None) or {}).get(sec["key"])
         out[n] = {"section": sec, "cands": cands, "why": why, "items": byk, "plex": plex, "app": app,
                   "no_ids": f"{nid[2]} {nid[1]} in {LS_LABEL[ls_server(conf, n)]} (never matched, so never in the collection)"
                   if nid and nid[2] else "", "del_cands": dels, "notes": extra.get("notes") or [],
-                  "free_pct": extra.get("free_pct"), "lib": lib, "extra": extra, "profiles": profiles}
+                  "free_pct": extra.get("free_pct"), "lib": lib, "extra": extra, "profiles": profiles,
+                  "seerr": seerr is not None}
     return out
 
 
@@ -1343,14 +1358,6 @@ def ls_by_date(rows):
         f"; and {len(rows) - LS_SAID_MAX} more" if len(rows) > LS_SAID_MAX else "")
 
 
-def ls_play_saves(lib, rows):
-    """does a play take every one of these titles out again? Not one that is in by its tag (tag_schedules)"""
-    return bool(rows) and all(
-        lib.get("exclude_played_within_days") or x.get("rule") in ("watched_more_than_days",
-                                                                   "never_played_added_more_than_days")
-        or not x.get("rule") and not lib.get("tag_schedules") for x in rows)
-
-
 def ls_said_row(k, e):
     return {"key": k, "title": e.get("title"), "deadline": e.get("deadline"), "seasons": e.get("seasons") or [],
             "rule": e.get("rule") or ""}
@@ -1440,6 +1447,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if (entries.get(k) or {}).get("status") == "in" and k not in kept and h.get("rules") == rh and not ls_hold_over(h, now_ts):
                     c["cands"].pop(k, None)
                     c["why"][k] = f"held out ({h.get('why') or 'taken out of the collection'})"
+            # played or requested since it entered: out, whatever the rules say, and held, or a rule that doesn't look at
+            # plays or requests would put it straight back
+            for k, e in entries.items():
+                w = ls_saved_since(e, c["cands"][k]) if e.get("status") == "in" and k in c["cands"] else ""
+                if w:
+                    c["cands"].pop(k)
+                    c["why"][k] = w
+                    held[k] = {"at": int(now_ts), "rules": rh, "why": w}
             # titles in the collection that left it by hand (or the collection was deleted): held, not re-added
             for k, e in entries.items():
                 if e.get("status") != "in":
@@ -1591,7 +1606,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 members = set(now_members)
             # what a notice says: the titles that entered and weren't said yet (an earlier run may have been cut off), and
             # those near their deadline. Which season leaves, and each title's own date
-            keeps = lambda rows: " A title someone watches before that stays." if ls_play_saves(lib, rows) else ""  # noqa: E731
+            keeps = f" A title someone watches {'or requests in Seerr ' * bool(c.get('seerr'))}before that stays."     # ls_saved_since
             # (a per_season show none of whose seasons matches any more is in none: nothing of it leaves)
             said = {k: e for k, e in entries.items() if e.get("status") == "in" and e.get("seasons") != []}
             rep["entered"] = [ls_said_row(k, e) for k, e in said.items() if e.get("unsaid")]
@@ -1602,13 +1617,13 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                                         + (f" To stage as Efficient after {_day(small[0])}"
                                            + (" at the earliest." if _day(small[0]) != _day(small[-1]) else ".")
                                            if shrink and small else "")
-                                        + keeps(rep["entered"]))
+                                        + keeps)
             dk = {id(e): k for k, e in entries.items()}
             rep["due"] = [ls_said_row(dk[id(e)], e) for e in ls_due_warnings(said, just, warns, now_ts, False)]
             if rep["due"]:
                 rep["due_lines"].append(f"{plural_n(len(rep['due']), 'title')} in {title!r} in {isec['title']} "
                                         f"leave{'s' if len(rep['due']) == 1 else ''} soon, {ls_by_date(rep['due'])}."
-                                        + keeps(rep["due"]) + ("" if ls_delete_conf(conf.get("delete"))["enabled"] else
+                                        + keeps + ("" if ls_delete_conf(conf.get("delete"))["enabled"] else
                                                                " Nothing is deleted."))
             rep["shrink_lines"] = []
             sh = [e for k, e in said.items() if _ts(e.get("shrink_at")) and
@@ -1806,15 +1821,16 @@ def ls_print_preview(report, show=0):
 
 
 def _leaving_soon_inputs(model, conf, names, now_ts, fresh=False):
-    """watch history (Tautulli, when configured; fresh: read now, never from the cache) and Seerr requests (when a rule
-    needs them). A source a rule needs that can't be read stops the run: no title enters or leaves on half the facts."""
+    """watch history (Tautulli, when configured; fresh: read now, never from the cache) and Seerr requests (when configured,
+    1.3.0: one takes a title out again, ls_saved_since). A source that can't be read stops the run: no title enters or
+    leaves on half the facts."""
     watch = None
     if model.c.get("tautulli"):
         watch = watch_stats(model, ls_window(conf, model), now_ts, fresh)
     seerr = None
     if any(conf["libraries"][n].get("not_requested_within_days") or conf["libraries"][n].get("keep_requested_by")
            or conf["libraries"][n].get("keep_until_requester_watched") for n in names) or \
-            (model.c.get("seerr") and ls_requester_names(model)):
+            model.c.get("seerr"):
         sc = SideClient("Seerr", model.c["seerr"], header="X-Api-Key")
         seerr = ls_seerr_index(sc)
     return watch, seerr
@@ -1833,23 +1849,19 @@ def ls_requester_lines(names, conf, report, comps, seerr):
     out = []
     for nm in names:
         low = nm.strip().lower()
-        got, played, asked = [], [], []
+        got = []
         for n, rep in report.items():
             c = comps.get(n) or {}
-            lib = (conf.get("libraries") or {}).get(n) or {}
             for x in list(rep.get("entered") or []) + list(rep.get("due") or []):
                 it = (c.get("items") or {}).get(x.get("key"))
                 rq = _ls_seerr(seerr, c.get("app"), it) if it else None
                 if rq and low in rq["by"] and x.get("title") not in [g.get("title") for g in got]:
                     got.append(x)
-                    played.append(ls_play_saves(lib, [x]))
-                    asked.append(bool(lib.get("not_requested_within_days")))
         if got:
             one = len(got) == 1
-            stays = " or ".join(["watched"] * all(played) + ["requested again"] * all(asked))
             out.append((_ls_user_hash(nm), f"{plural_n(len(got), 'title')} you requested {'is' if one else 'are'} in "
                                            f"{conf['collection']!r} and leave{'s' if one else ''} {ls_by_date(got)}."
-                                           + (f" A title that is {stays} before that stays." if stays else "")))
+                                           " A title that is watched or requested again before that stays."))
     return out
 
 
@@ -3376,7 +3388,7 @@ def ls_entry_seasons(e, d):
 
 def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
     """why Leaving Soon's delete must not touch this title now ('' when it may): past the grace period, still a
-    candidate, not played since it entered, not Keep, not held out, not the owner's, not a protected library"""
+    candidate, not played or requested since it entered, not Keep, not held out, not the owner's, not a protected library"""
     if model.protected(n) and not conf["delete"]["allow_protected"]:
         return "a protected (Read only) library: Leaving Soon never deletes there"
     if not isinstance(e, dict):
@@ -3400,8 +3412,9 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
         return f"no longer matches the rules ({w})" if w and w != "not monitored" else "no longer matches the rules"
     if e.get("id") is not None and d.get("id") != e.get("id"):
         return "Radarr/Sonarr's id for it changed"
-    if d.get("last") and _ts(e.get("entered")) and d["last"] > e["entered"]:
-        return "played since it entered Leaving Soon"
+    w = ls_saved_since(e, d)
+    if w:
+        return w
     if ls_entry_seasons(e, d) == []:
         return "its seasons no longer match"
     return ""

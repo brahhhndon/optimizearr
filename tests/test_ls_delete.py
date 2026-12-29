@@ -1053,6 +1053,20 @@ class SecondServerPlex(SecondServer):
         self.assertEqual(T.ls_uncounted_plays(dict(self.cfg, tautulli={"url": "http://t"})), [])
 
 
+class RequestedSince(F.LsBase):
+    """1.3.0 (F13-2): no rule here looks at requests"""
+
+    def test_a_request_after_it_entered_stops_its_delete(self):
+        for last, why in ((NOW - DAY, "requested in Seerr since it entered Leaving Soon"), (0, "requested in Seerr, date unknown")):
+            self.seerr = {("movie", 101): {"last": last, "by": {"ann"}}, ("movie", 102): {"last": NOW - 30 * DAY, "by": {"ann"}}}
+            _rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+            self.assertEqual([r["key"] for r in res["preview"]["rows"]], ["tmdb:102"])
+            self.assertEqual(res["preview"]["refused"][0]["why"], why)
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn(why, res)
+
+
 class KeepsNothing(F.LsBase):
     """1.2.8 (L3-9): a label, collection or tag the rules keep titles by that is gone keeps nothing, and that is said"""
 
@@ -1687,6 +1701,13 @@ class Render(unittest.TestCase):
         self.assertIn(f"action='{S.LS_DELETE_POST}'", html)
         self.assertIn("Clear in Seerr…", html)                              # Bravo was unmonitored by plan
         assert_scripts_ok(self, html)
+
+    def test_a_request_is_named_only_with_seerr(self):
+        """1.3.0 (F13-2)"""
+        self.assertIn("Watching a title, or requesting it in Seerr, takes it out again at the next sync.", self.page(True))
+        html = self.page(True, seerr=False)
+        self.assertIn("Watching a title takes it out again at the next sync.", html)
+        self.assertNotIn("requesting", html)
 
     def test_no_seerr_no_clear_button(self):
         self.assertNotIn("Clear in Seerr…", self.page(True, seerr=False))

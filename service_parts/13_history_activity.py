@@ -1647,9 +1647,11 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"added .+", "added too recently"),
     (r"its file came N d ago .+", "its file came too recently"),
     (r"played, date unknown", "played, but the media server keeps no date"),
+    (r"played since it entered Leaving Soon", "played after it entered"),
     (r"played .+", "played recently"),
     (r"requested in Seerr, date unknown", "requested in Seerr, but the date isn't known"),
     (r"requested in Seerr N d ago", "requested recently"),
+    (r"requested in Seerr since it entered Leaving Soon", "requested after it entered"),
     (r"requested by .+", "requested by someone whose requests stay"),
     (r"size unknown \(min_size_gb\)", "its size isn't known"),
     (r"N GB, under min_size_gb N", "smaller than your smallest size"),
@@ -2081,7 +2083,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          (d.get("delete") or {}).get("enabled") else
          "Nothing is deleted while Delete is off (it's off now). With Delete on, you still delete each title "
          "yourself, on a confirm page, after its grace period. The collection itself is never deleted.",
-         "Watching or requesting a title takes it out again at the next sync" + (
+         ("Watching a title, or requesting it in Seerr, takes it out again at the next sync" if d.get("seerr") else
+          "Watching a title takes it out again at the next sync") + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
              if d.get("plex_owner_plays_only") else
              " (a play on a server whose watch history isn't read doesn't count, see above)." if d.get("uncounted") else "."),

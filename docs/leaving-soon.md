@@ -3,8 +3,8 @@
 Clear out what nobody watches without surprising anyone. Titles that match your rules (not played in a year, never
 played since they were added, the disk filling up, …) go into a **Leaving Soon** collection in Plex, Jellyfin or
 Emby for a grace period, so the household can see them and watch or request them; a household notification channel
-can tell them ([notifications.md](notifications.md#leaving-soon-for-the-household)). A title watched or requested in
-the meantime comes back out. When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
+can tell them ([notifications.md](notifications.md#leaving-soon-for-the-household)). A title someone watches in the
+meantime comes back out, and so does one requested in Seerr when a `seerr` block is set, whatever your rules look at. When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
 `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr, with every check `apply` already makes.
 
 > **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
@@ -56,7 +56,8 @@ below are the same settings in the config file.
    title to a library you never filled, or take it out there. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
    episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
-3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
+3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`. With it set, a request newer than
+   the day a title entered takes it out again, so every run and every delete reads Seerr, and stops when it can't.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
 ```json
@@ -171,7 +172,8 @@ python3 arrtool.py apply <plan file>
 or gone since). It only ever takes out titles it put in: one you added by hand stays. So does one it added itself when an
 older copy of `/config` came back since, for it no longer knows it: take it out by hand, and it is held out like any other. The state is saved after each
 title, and a title an interrupted run added is known from its journal, so it never counts as yours. A title you take out of the
-collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
+collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out,
+and one that came out because someone played or requested it after it entered.
 Choosing another Plex library is no such hold: titles that still match start again there with new days, and the old library's
 collection stays as it is until you delete it in Plex.
 The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
@@ -209,7 +211,7 @@ with its size and path, the total, each arr's Recycle Bin (`GET /config/mediaman
 can't be undone".
 
 Each title is checked when the confirm page is built and again in arrtool right before its delete (the record read
-again, its tags read again): still a candidate by the rules, past its grace period, not played since it entered, not
+again, its tags read again): still a candidate by the rules, past its grace period, not played or requested in Seerr since it entered, not
 in Keep or tagged with a keep tag, not held, not one you added, and its folder used by no other library (every other
 Radarr or Sonarr is read; one that doesn't answer stops the title). When another library's file isn't where its app says,
 the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →

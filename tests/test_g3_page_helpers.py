@@ -49,6 +49,13 @@ class LsEnableConfirm(unittest.TestCase):
         self.assertIn("After the grace period (14 days)",                       # none set: the default period
                       S.ls_enable_confirm_text("on", {"leaving_soon": {"grace_days": 0}}))
 
+    def test_it_says_what_takes_a_title_out_again(self):
+        """1.3.0 (F13-2): not "recently requested titles are left out", which no rule of the form sees to"""
+        t = S.ls_enable_confirm_text("on", {})
+        self.assertIn("A title that someone plays after it entered is taken out again at the next sync.", t)
+        self.assertNotIn("request", t)
+        self.assertIn("someone plays, or requests in Seerr, after it", S.ls_enable_confirm_text("on", {"seerr": {"url": "http://s"}}))
+
     def test_it_says_whether_the_job_is_on_and_never_says_it_wrote_anything_now(self):
         off = S.ls_enable_confirm_text("on", {})
         self.assertIn("it is off: turn it on on Settings → Schedule", off)
