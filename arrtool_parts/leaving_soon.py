@@ -1186,8 +1186,8 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         dk = True if want is True else set((want or {}).get(n) or ())
         cands, why, byk, dels = {}, {}, {}, {}
 
-        def row(k, it, reason, sk):
-            return dict(ls_cand_row(k, it, plex, reason, sk, extra), asked=(_ls_seerr(seerr, app, it) or {}).get("last"))   # noqa: B023
+        def row(k, it, reason, sk, ex=extra):
+            return dict(ls_cand_row(k, it, plex, reason, sk, ex), asked=(_ls_seerr(seerr, app, it) or {}).get("last"))   # noqa: B023
         for it in items:
             k = ls_key(app, it)
             if not k:
@@ -1215,8 +1215,12 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
                                             dict(extra, ignore_monitored=True))
                     if ok2:
                         dels[k] = row(k, it, r2, sk2)
+        base = conf["libraries"][n]
+        stays = {} if not base.get("disk_tiers") else ls_tier_stays(
+            lambda it, rules, ex: ls_judge(model, n, app, it, profiles, rules, plex, watch, seerr, now_ts, window, ex), base,        # noqa: B023
+            {k: (e, byk[k], cands.get(k)) for k, e in ((opts.get("entries") or {}).get(n) or {}).items() if k in byk}, extra, plex, row)
         nid = (getattr(pc, "no_ids", None) or {}).get(sec["key"])
-        out[n] = {"section": sec, "cands": cands, "why": why, "items": byk, "plex": plex, "app": app,
+        out[n] = {"section": sec, "stays": stays, "tier": ls_disk_tier(base, extra.get("free_pct")), "cands": cands, "why": why, "items": byk, "plex": plex, "app": app,
                   "no_ids": f"{nid[2]} {nid[1]} in {LS_LABEL[ls_server(conf, n)]} (never matched, so never in the collection)"
                   if nid and nid[2] else "", "del_cands": dels, "notes": extra.get("notes") or [],
                   "free_pct": extra.get("free_pct"), "lib": lib, "extra": extra, "profiles": profiles,
@@ -1463,6 +1467,13 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # matches enters anew
             other_lib = not isinstance(pc, MediaServerClient) and old.get("section") and str(old["section"]) != str(isec["key"])
             left_there = 0
+            # still matching only by the disk tier it entered under: stays with its date, and waits (leaving_soon_unmonitor)
+            waits = {k: r for k, r in (c.get("stays") or {}).items() if k not in kept and (entries.get(k) or {}).get("status") == "in"}
+            c["cands"].update(waits)
+            for k, e in entries.items():
+                e.pop("tier_wait", None)
+                if k in waits:
+                    e["tier_wait"] = waits[k]["wait"]
             # in the collection by a run whose clock was ahead, so that its hold looked over (1.3.0): the hold still
             # stands, so it is out again
             for k, h in held.items():
@@ -1543,6 +1554,13 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     keep()
                 rep["removed"].append({"title": e.get("title"), "year": e.get("year"), "why": why})
             ls_note_gone(c.get("app"), entries, c.get("items") or {}, now_ts)
+            n_wait = sum(1 for e in entries.values() if e.get("status") == "in" and e.get("tier_wait"))
+            if n_wait:
+                c.setdefault("notes", []).append(
+                    f"disk_tiers: {plural_n(n_wait, 'title')} matched, in whole or for some seasons, only while the disk was fuller. "
+                    f"Until free space is {LS_TIER_SLACK} points over that line, or while it can't be read, "
+                    f"{'it stays' if n_wait == 1 else 'they stay'} in the collection with the same date, and that part isn't "
+                    "unmonitored or deleted.")
             # stay
             for k, e in entries.items():
                 if e.get("status") == "in" and k in c["cands"]:
@@ -1613,6 +1631,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                                          "unsaid": True}           # until its notice was handed over (ls_hand_over)
                     if shrink is not None:
                         entries[r["key"]]["shrink_at"] = int(now_ts + shrink)     # efficient_first: stage Efficient
+                    if lib.get("disk_tiers"):
+                        entries[r["key"]]["tier"] = list(c.get("tier") or ()) or None       # ls_entry_tier
                     if r.get("seasons"):
                         entries[r["key"]]["seasons"] = list(r["seasons"])     # per_season: only these seasons
                     # a hold that is over by a clock that ran ahead can be put right (W3-3), so it stays until write_ls_state
@@ -1667,7 +1687,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                                  "key": k, "id": e.get("id"),
                                  "deadline": e.get("deadline"), "reason": e.get("reason"),
                                  "rule": (c["cands"].get(k) or {}).get("rule") or e.get("rule") or "",
-                                 "due": bool(_ts(e.get("deadline")) and e["deadline"] <= now_ts),
+                                 "due": bool(_ts(e.get("deadline")) and e["deadline"] <= now_ts and e.get("tier_wait") is not True),
                                  "shrink_at": e.get("shrink_at"),
                                  "shrink": bool(_ts(e.get("shrink_at")) and e["shrink_at"] <= now_ts <
                                                 (_ts(e.get("deadline")) or 0)),
@@ -2156,12 +2176,14 @@ def _leaving_soon_run(model, args, conf, names):
         print(f"LEAVING SOON: stopped, nothing changed: {', '.join(missing)} could not be read")
         write_ls_report(model, args, now_ts, conf, {}, error=f"{', '.join(missing)} not read")
         return 1
-    dkeys = ls_due_keys(read_ls_state(model), names, now_ts)     # past the grace period: judged for the delete too
+    was = read_ls_state(model)
+    dkeys = ls_due_keys(was, names, now_ts)     # past the grace period: judged for the delete too
+    inside = {n: {k: e for k, e in ((was["instances"].get(n) or {}).get("entries") or {}).items() if e.get("status") == "in"} for n in names}
     try:
         watch, seerr = _leaving_soon_inputs(model, conf, names, now_ts)
         more = _ls_more_inputs(model, conf, names, now_ts)
         comps = collections.OrderedDict((srv, leaving_soon_compute(model, clients, pcs[srv], conf, ns, now_ts, watch,
-                                                                   seerr, {"deletable": dkeys, "more": more}))
+                                                                   seerr, {"deletable": dkeys, "more": more, "entries": inside}))
                                         for srv, ns in groups.items())
     except RuntimeError as e:
         print(f"LEAVING SOON: stopped, nothing changed: {redact(e)}")
@@ -2633,7 +2655,8 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
         # monitored again since an Apply unmonitored it (by hand, or by Undo's Restore…): kept, as its delete has it
         ours = e.get("unmonitored_seasons") if isinstance(e.get("unmonitored_seasons"), list) else \
             e.get("seasons") if e.get("unmonitored_at") else []
-        if e.get("unmonitored_at") and "seasons" not in e:
+        wait = e.get("tier_wait") or []             # it matches only by the disk tier it entered under (ls_tier_stays)
+        if e.get("unmonitored_at") and "seasons" not in e or wait is True:
             continue
         h = held.get(k) or {}
         if h.get("keep") or h and h.get("rules") == rh and not ls_hold_over(h, now_ts):     # Keep on the page, or held: never offered
@@ -2644,7 +2667,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
                "entered": e.get("entered"), "deadline": e.get("deadline"), "reason": e.get("reason")}
         if "seasons" in e and app == "sonarr":
             # per_season: only the entry's seasons that are still monitored; the series itself stays monitored
-            row["seasons"] = ls_monitored_seasons(it, [s for s in e["seasons"] if s not in (ours or [])])
+            row["seasons"] = ls_monitored_seasons(it, [s for s in e["seasons"] if s not in (ours or []) and s not in wait])
             if not row["seasons"]:
                 continue
         rows.append(row)
@@ -2945,21 +2968,68 @@ def ls_free_space(cli):
     return min(pcts)[1:] if pcts else None
 
 
-def ls_disk_tier_lib(lib, pct, notes):
-    """disk_tiers [[X, Y], ...]: below X % free the library's day rules become Y days (the tightest tier that applies;
-    never longer than the library's own rule). Unknown free space: the normal rules."""
-    tiers = sorted((float(t[0]), float(t[1])) for t in lib.get("disk_tiers") or [])
-    if pct is None:
-        notes.append("disk_tiers: free space unknown (Radarr/Sonarr's /diskspace has no disk for the root folder); the "
-                     "normal rules apply")
-        return lib
-    hit = next(((x, y) for x, y in tiers if pct < x), None)
-    if not hit:
-        return lib
+LS_TIER_SLACK = 2              # % free above its tier's line before a title that entered below it is judged without the tier
+
+
+def ls_disk_tier(lib, pct):
+    """the tightest of the library's disk_tiers that applies at pct % free: (X, Y), or None"""
+    return next(((x, y) for x, y in sorted((float(t[0]), float(t[1])) for t in lib.get("disk_tiers") or [])
+                 if pct is not None and pct < x), None)
+
+
+def ls_tier_days(lib, tier):
+    """the library's rules with that tier's days"""
     out = dict(lib)
     for k in ("watched_more_than_days", "never_played_added_more_than_days"):
         if out.get(k):
-            out[k] = min(float(out[k]), hit[1])
+            out[k] = min(float(out[k]), tier[1])
+    return out
+
+
+def ls_entry_tier(lib, e, pct):
+    """the tier an entry is still judged by (1.3.0, F13-6), or None: the one it entered under, until free space is
+    LS_TIER_SLACK points over its line, and as long as free space can't be read. An entry from before 1.3.0 doesn't say:
+    the tightest one while free space can't be read. A tier that is no longer in the config is none"""
+    tiers = [(float(t[0]), float(t[1])) for t in lib.get("disk_tiers") or []]
+    if "tier" not in e:
+        return min(tiers, default=None) if pct is None else None
+    t = tuple(float(x) for x in e["tier"] or ())
+    return t if t in tiers and (pct is None or pct < t[0] + LS_TIER_SLACK) else None
+
+
+def ls_tier_stays(judge, lib, entries, extra, plex, row):
+    """the entries that still match only by the tier they entered under (ls_entry_tier) -> {key: their row, "wait": True, or
+    the seasons only the tier matches}. They stay in the collection with their date; nothing of them is unmonitored or
+    deleted until today's rules match again. lib: the library's own rules; judge(item, rules, extra) and row as in compute"""
+    out = {}
+    for k, (e, it, cand) in entries.items():
+        tier = ls_entry_tier(lib, e, extra.get("free_pct"))
+        if not tier or cand and not cand.get("seasons"):
+            continue
+        ex = dict(extra, _seasons={}, _last={}, _rule={}, _trace=None)
+        ok, reason, sk = judge(it, ls_tier_days(lib, tier), ex)
+        if not ok:
+            continue
+        r = row(k, it, reason, sk, ex)
+        more = [s for s in r.get("seasons") or [] if s not in cand["seasons"]] if cand else True
+        if more:
+            if cand:                    # today's seasons and these: the row's play is the newer of the two
+                r = dict(r, seasons=sorted({*cand["seasons"], *more}), last=max(r["last"] or 0, cand["last"] or 0) or None)
+            out[k] = dict(r, wait=more)
+    return out
+
+
+def ls_disk_tier_lib(lib, pct, notes):
+    """disk_tiers [[X, Y], ...]: below X % free the library's day rules become Y days (the tightest tier that applies;
+    never longer than the library's own rule). Unknown free space: the normal rules."""
+    if pct is None:
+        notes.append("disk_tiers: free space unknown (Radarr/Sonarr's /diskspace has no disk for the root folder); the "
+                     "normal rules apply, and titles already in Leaving Soon stay as they are")
+        return lib
+    hit = ls_disk_tier(lib, pct)
+    if not hit:
+        return lib
+    out = ls_tier_days(lib, hit)
     notes.append(f"disk_tiers: {pct:g}% free is below {hit[0]:g}%: the rules use {hit[1]:g} days")
     return out
 
@@ -3435,6 +3505,8 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
     if h and not ls_hold_over(h, now_ts):
         return f"held out ({h.get('why') or 'taken out of the collection'})"
     d = (comp.get("del_cands") or {}).get(k)
+    if not d and e.get("tier_wait"):
+        return "it matches only by the disk tier it entered under, and free space is over that line now or can't be read"
     if not d:
         w = (comp.get("why") or {}).get(k)
         return f"no longer matches the rules ({w})" if w and w != "not monitored" else "no longer matches the rules"

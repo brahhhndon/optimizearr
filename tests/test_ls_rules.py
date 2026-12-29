@@ -212,6 +212,75 @@ class DiskTiers(Judge):
         self.assertIn("free space unknown", extra["notes"][0])
 
 
+class TierStays(F.LsBase):
+    """1.3.0 (F13-6): a title in by a disk tier, while free space moves around that tier's line"""
+
+    def setUp(self):
+        super().setUp()
+        lib = self.cfg["leaving_soon"]["libraries"]["radarr"]
+        lib["disk_tiers"] = [[10, 30]]
+        self.write_cfg()
+        self.plex.items["11"]["lastViewedAt"] = NOW - 100 * DAY             # Alpha matches only below 10 % free
+        self.entries["radarr"] = {}
+        self.save_state()
+
+    def sync(self, free):
+        self.radarr.disks = [] if free is None else [{"path": "/movies", "totalSpace": 1000, "freeSpace": free * 10}]
+        rc, _res, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        self.out = out
+        return self.state()["instances"]["radarr"]["entries"].get("tmdb:101") or {}
+
+    def test_it_stays_with_its_date_until_free_space_is_clearly_over_the_line(self):
+        e = self.sync(9.9)
+        self.assertEqual((e["status"], e["tier"], e.get("tier_wait")), ("in", [10.0, 30.0], None))
+        date = e["deadline"]
+        for free in (10.1, None, 11.9):
+            e = self.sync(free)
+            self.assertEqual((e["status"], e["deadline"], e.get("tier_wait")), ("in", date, True), free)
+            self.assertIn("1 title matched, in whole or for some seasons, only while the disk was fuller", self.out)
+            self.assertIn("11", self.plex.members("Leaving Soon", "1"))
+        e = self.sync(9.9)
+        self.assertEqual((e["deadline"], "tier_wait" in e), (date, False))
+        self.assertEqual(self.sync(12)["status"], "removed")
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_nothing_of_it_is_unmonitored_or_deleted_meanwhile(self):
+        self.sync(9.9)
+        for free, offered in ((10.1, ["tmdb:102"]), (None, ["tmdb:102"]), (9.9, ["tmdb:101", "tmdb:102"])):
+            self.sync(free)
+            st = self.state()
+            for k in ("tmdb:101", "tmdb:102"):
+                st["instances"]["radarr"]["entries"][k].update(entered=NOW - 20 * DAY, deadline=NOW - 6 * DAY)
+            F.I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+            rows, notes = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", {"items": self.radarr.items})
+            self.assertEqual((sorted(r["key"] for r in rows), notes), (offered, []), free)
+            _rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+            self.assertEqual(sorted(r["key"] for r in res["preview"]["rows"]), offered, free)
+            if len(offered) == 1:
+                self.assertIn("only by the disk tier it entered under", res["preview"]["refused"][0]["why"])
+
+    def test_a_play_still_takes_it_out(self):
+        self.sync(9.9)
+        self.plex.items["11"]["lastViewedAt"] = int(F.time.time()) + 5
+        self.assertEqual(self.sync(10.1)["status"], "removed")
+
+    def test_which_tier_an_entry_is_judged_by(self):
+        lib = {"disk_tiers": [[5, 15], [10, 30]]}
+        for e, pct, want in (({"tier": [10, 30]}, 9, (10, 30)), ({"tier": [10, 30]}, 11.9, (10, 30)), ({"tier": [10, 30]}, 12, None),
+                             ({"tier": [10, 30]}, None, (10, 30)), ({"tier": [20, 60]}, 9, None), ({"tier": None}, None, None),
+                             ({}, None, (5, 15)), ({}, 11, None)):
+            self.assertEqual(T.ls_entry_tier(lib, e, pct), want, (e, pct))
+
+    def test_of_a_show_kept_by_season_only_the_seasons_of_the_tier_wait(self):
+        lib, e = {"disk_tiers": [[10, 30]], "watched_more_than_days": 365}, {"tier": [10, 30], "seasons": [1, 2]}
+        judge = lambda it, rules, ex: (rules["watched_more_than_days"] == 30, "r", 1)                       # noqa: E731
+        row = lambda k, it, r, sk, ex: {"key": k, "seasons": [1, 2], "last": 5}                             # noqa: E731
+        got = T.ls_tier_stays(judge, lib, {"tvdb:1": (e, {}, {"seasons": [1], "last": 9})}, {"free_pct": 10.5}, {}, row)
+        self.assertEqual(got, {"tvdb:1": {"key": "tvdb:1", "seasons": [1, 2], "last": 9, "wait": [2]}})
+        self.assertEqual(T.ls_tier_stays(judge, lib, {"tvdb:1": (e, {}, {"seasons": [1, 2], "last": 9})}, {"free_pct": 10.5}, {}, row), {})
+
+
 class KeepTags(Judge):
     def test_default_keep_and_custom_tags(self):
         self.radarr.tags = [{"id": 1, "label": "Keep"}, {"id": 2, "label": "kids"}, {"id": 3, "label": "forever"}]

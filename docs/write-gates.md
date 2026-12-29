@@ -1903,6 +1903,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   a delete that failed for any reason, so after a 404 the request (or the title's media entry) is read once more: still
   there, or not readable, is said and the rest isn't sent (1.1.8). Seerr is otherwise only read. While another library
   still has the title with a file, or can't be read, only this library's kind of request (4K or not) goes and the media entry stays.
+- A title that is in by a disk tier stays in the collection until free space is 2 points over that tier's line, or while it
+  can't be read (1.3.0, `ls_tier_stays`), but is unmonitored or deleted only while today's rules match it (`tier_wait`).
 - The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
   `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
   `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,

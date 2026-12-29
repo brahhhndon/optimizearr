@@ -282,7 +282,9 @@ Per library, each optional, and it only reads:
 
 - `disk_tiers`: `[[5, 15], [10, 30], [20, 60]]` means below 5 % free on the disk under the library's root folders (the
   arr's `/rootfolder` and `/diskspace`) the day rules become 15 days, below 10 % 30 days, below 20 % 60 days; never
-  longer than the rule itself. Unknown free space: the normal rules.
+  longer than the rule itself. Unknown free space: the normal rules. A title that came in by such a step stays, with its
+  date, until free space is 2 points over that step's line (12 % for the 10 % step), or while free space can't be read.
+  Meanwhile nothing of it is unmonitored or deleted: that needs the rules of the day to match.
 - `keep_tags` (default `["keep"]`): an arr tag with one of these names (any case) keeps a title out. `[]` turns it off.
 - `skip_favorites`: a movie or series any Jellyfin/Emby user marked a favorite (a season or episode counts for its
   series) stays out. Plex watchlists are not read; the page says so.
