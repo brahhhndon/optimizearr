@@ -1,0 +1,14 @@
+{
+ "_what": "Pack formats of data/tiers.json that differ from TRaSH's on purpose (tools/trash_diff.py). theirs: TRaSH's side as it was judged",
+ "formats": [
+  {
+   "pack": "anime",
+   "format": "Anime Web Tier 05",
+   "why": "TRaSH's condition has a typing slip (-ZigZab) and misses the group ZigZag",
+   "theirs": {
+    "radarr": "f100aa99eb0d",
+    "sonarr": "3df19c499d70"
+   }
+  }
+ ]
+}
