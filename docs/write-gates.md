@@ -1815,7 +1815,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   (never a smart one). Jellyfin/Emby: `POST /Collections?Name=&Ids=` (and `IsLocked=false`),
   `POST`/`DELETE /Collections/<id>/Items?Ids=<one>`. Each journaled, a redirected write refused. It never deletes a
   media-server item or the collection, never touches an item the owner put in (status "owner": never taken out,
-  never unmonitored), holds out a title the owner took out, and skips a provider id two items share ("ambiguous").
+  never unmonitored), holds out a title the owner took out, takes a title two of
+  its libraries share out only when neither has it in (1.3.0, `ls_wanted_elsewhere`), and skips a provider id two items share ("ambiguous").
   Show the owner the dry run first; the job (`service.jobs.leaving-soon.enabled`) and `leaving_soon.enabled` are
   the owner's to turn on. Jellyfin/Emby collections apply to libraries whose server is `jellyfin` or `emby` (a
   library's `"server"`, which the page always writes; a hand-written library without one uses the default: Plex when
@@ -1844,7 +1845,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). The confirm sends only the titles it lists for deletion, and for a `per_season` library
   only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Of a
-  whole title it sends the size: another size at the press, or right before the delete, refuses it (1.2.11). Off until the owner sets
+  whole title it sends the size, and of each season its size (1.3.0): another size at the press, or right before the delete, refuses the
+  title (1.2.11). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
   - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
@@ -1854,7 +1856,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     own `--understood` for every delete. **Turn delete off…** is one plain save. Undo: Turn delete off.
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
-    server and Tautulli), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
+    server and Tautulli), not requested in Seerr since it entered (1.3.0, `ls_saved_since`: with a `seerr` block, whatever
+    the rules look at; a request without a date counts, and a Seerr that can't be read stops the sync and the delete), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
     unmonitored it (until the next sync, which gives it a new grace period; after that it can be deleted though it is monitored, 1.2.11. Press
     Keep to hold it for good), and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
@@ -1870,8 +1873,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`). That makes
     `plex.watch_history`, `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off, the default is
     on, and nothing but false counts as off. A Plex that is left out is still asked for its sessions right before each delete
-    (`ls_playing_on_plex`): a title playing there is refused, and no answer, or an error, refuses nothing. A server that lists no library
-    or no title stops the delete too.
+    (`ls_playing_on_plex`): a title playing there is refused, and no answer, or an error, refuses nothing. A server that lists no library,
+    or one movie or TV library of it that lists no title (1.3.0), stops the delete too.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
@@ -1901,6 +1904,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   a delete that failed for any reason, so after a 404 the request (or the title's media entry) is read once more: still
   there, or not readable, is said and the rest isn't sent (1.1.8). Seerr is otherwise only read. While another library
   still has the title with a file, or can't be read, only this library's kind of request (4K or not) goes and the media entry stays.
+- A title that is in by a disk tier stays in the collection until free space is 2 points over that tier's line, or while it
+  can't be read (1.3.0, `ls_tier_stays`), but is unmonitored or deleted only while today's rules match it (`tier_wait`).
 - The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
   `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
   `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,

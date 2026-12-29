@@ -1634,6 +1634,7 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"no file", "no file yet"),
     (r"in Keep", LS_REASON_WORDS["in Keep"]),
     (r"kept \(Keep on the Leaving Soon page\)", "kept on this page"),
+    (r"held out \(.+\)", "held out: taken out of the collection, or its run was undone"),
     (r"tagged .+ in Radarr/Sonarr", "has a tag that keeps it"),
     (r"it has a tag Radarr/Sonarr gives no name for, so a keep tag can't be ruled out",
      "has a tag Radarr/Sonarr gives no name for, so it may be one that keeps it"),
@@ -1646,9 +1647,11 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"added .+", "added too recently"),
     (r"its file came N d ago .+", "its file came too recently"),
     (r"played, date unknown", "played, but the media server keeps no date"),
+    (r"played since it entered Leaving Soon", "played after it entered"),
     (r"played .+", "played recently"),
     (r"requested in Seerr, date unknown", "requested in Seerr, but the date isn't known"),
     (r"requested in Seerr N d ago", "requested recently"),
+    (r"requested in Seerr since it entered Leaving Soon", "requested after it entered"),
     (r"requested by .+", "requested by someone whose requests stay"),
     (r"size unknown \(min_size_gb\)", "its size isn't known"),
     (r"N GB, under min_size_gb N", "smaller than your smallest size"),
@@ -2080,7 +2083,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          (d.get("delete") or {}).get("enabled") else
          "Nothing is deleted while Delete is off (it's off now). With Delete on, you still delete each title "
          "yourself, on a confirm page, after its grace period. The collection itself is never deleted.",
-         "Watching or requesting a title takes it out again at the next sync" + (
+         ("Watching a title, or requesting it in Seerr, takes it out again at the next sync" if d.get("seerr") else
+          "Watching a title takes it out again at the next sync") + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
              if d.get("plex_owner_plays_only") else
              " (a play on a server whose watch history isn't read doesn't count, see above)." if d.get("uncounted") else "."),
@@ -2757,9 +2761,10 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         # gone by then (a collection that couldn't be read just now), and nobody confirmed that one
         sels = [f"{r['instance']}:{r['key']}" for r in p.get("rows") or [] if r.get("instance") and r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
-    if op != "seerr":           # and of a title kept by season only the seasons listed here, of a whole one its size
+    sizes = lambda r: {str(k): str(v)[5:] for k, v in (r.get("season_sizes") or {}).items()}         # noqa: E731  (JSON's keys are text)
+    if op != "seerr":           # and of a title kept by season only the seasons listed here, each with its size, of a whole one its size
         inputs += "".join(f"<input type=hidden name=seasons value='{_e(r['instance'])}:{_e(r['key'])}="
-                          + (",".join(str(_int(s)) for s in r["seasons"]) if r.get("seasons") else arrtool.ls_size_shown(r.get("size")))
+                          + (",".join(f"{_int(s)}:{sizes(r).get(str(s)) or 'unknown'}" for s in r["seasons"]) if r.get("seasons") else arrtool.ls_size_shown(r.get("size")))
                           + "'>" for r in p.get("rows") or [] if r.get("instance") and r.get("key"))
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"

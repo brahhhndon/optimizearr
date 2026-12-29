@@ -3,8 +3,9 @@
 Clear out what nobody watches without surprising anyone. Titles that match your rules (not played in a year, never
 played since they were added, the disk filling up, …) go into a **Leaving Soon** collection in Plex, Jellyfin or
 Emby for a grace period, so the household can see them and watch or request them; a household notification channel
-can tell them ([notifications.md](notifications.md#leaving-soon-for-the-household)). A title watched or requested in
-the meantime comes back out. When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
+can tell them ([notifications.md](notifications.md#leaving-soon-for-the-household)). A title someone watches in the
+meantime comes back out, and so does one requested in Seerr when a `seerr` block is set, whatever your rules look at.
+When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
 `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr, with every check `apply` already makes.
 
 > **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
@@ -51,10 +52,13 @@ below are the same settings in the config file.
    has still count, but only when the title has the same name in Plex as in Radarr or Sonarr, and the sync still stops when
    Tautulli can't be read. Plays from before you set up Tautulli are known only to Plex, so they no longer count. Right before
    each delete Plex is still asked what is playing: a title playing there at that moment is not deleted. A Plex that doesn't
-   answer within 5 seconds, or answers with an error, stops nothing. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
+   answer within 5 seconds, or answers with an error, stops nothing. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library, or one
+   movie or TV library there that lists no title, stops them too, since its disk may be away: the message names the library. Add a
+   title to a library you never filled, or take it out there. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
    episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
-3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
+3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`. With it set, a request newer than
+   the day a title entered takes it out again, so every run and every delete reads Seerr, and stops when it can't.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
 ```json
@@ -169,9 +173,12 @@ python3 arrtool.py apply <plan file>
 or gone since). It only ever takes out titles it put in: one you added by hand stays. So does one it added itself when an
 older copy of `/config` came back since, for it no longer knows it: take it out by hand, and it is held out like any other. The state is saved after each
 title, and a title an interrupted run added is known from its journal, so it never counts as yours. A title you take out of the
-collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
+collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out,
+and one that came out because someone played or requested it after it entered.
 Choosing another Plex library is no such hold: titles that still match start again there with new days, and the old library's
 collection stays as it is until you delete it in Plex.
+Two libraries can use one Plex library (an HD and a 4K Radarr): each has its own titles and days, and a title leaves the
+collection when neither has it there any more.
 The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
@@ -207,13 +214,15 @@ with its size and path, the total, each arr's Recycle Bin (`GET /config/mediaman
 can't be undone".
 
 Each title is checked when the confirm page is built and again in arrtool right before its delete (the record read
-again, its tags read again): still a candidate by the rules, past its grace period, not played since it entered, not
+again, its tags read again): still a candidate by the rules, past its grace period, not played or requested in Seerr since it entered, not
 in Keep or tagged with a keep tag, not held, not one you added, and its folder used by no other library (every other
 Radarr or Sonarr is read; one that doesn't answer stops the title). When another library's file isn't where its app says,
 the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →
 Path). If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
 (`storage.path_map`) a renamed title folder isn't noticed. A whole title whose size changed while the confirm page was open
-(a better copy came in) is skipped too: open the page again. A title that fails is skipped with the reason; the
+(a better copy came in) is skipped too, and so is a series kept by season when one of the seasons listed there changed size:
+open the page again. A Radarr or Sonarr that runs on Windows gives paths such as `D:\Movies`; the checks need Unix paths, so
+none of its whole titles is deleted from here. A title that fails is skipped with the reason; the
 others go on.
 
 | Library | Call |
@@ -276,10 +285,13 @@ Per library, each optional, and it only reads:
 
 - `disk_tiers`: `[[5, 15], [10, 30], [20, 60]]` means below 5 % free on the disk under the library's root folders (the
   arr's `/rootfolder` and `/diskspace`) the day rules become 15 days, below 10 % 30 days, below 20 % 60 days; never
-  longer than the rule itself. Unknown free space: the normal rules.
+  longer than the rule itself. Unknown free space: the normal rules. A title that came in by such a step stays, with its
+  date, until free space is 2 points over that step's line (12 % for the 10 % step), or while free space can't be read.
+  Meanwhile nothing of it is unmonitored or deleted: that needs the rules of the day to match.
 - `keep_tags` (default `["keep"]`): an arr tag with one of these names (any case) keeps a title out. `[]` turns it off.
-- `skip_favorites`: a movie or series any Jellyfin/Emby user marked a favorite (a season or episode counts for its
-  series) stays out. Plex watchlists are not read; the page says so.
+- `skip_favorites`: a movie or series any user marked a favorite (a season or episode counts for its series) on the
+  library's own Jellyfin or Emby stays out. A favorite on another media server of yours doesn't count, though a
+  play there does. Plex watchlists are not read; the page says so.
 - `skip_requested_days` / `skip_requesters`: other names for `not_requested_within_days` / `keep_requested_by`.
 - `per_season` (Sonarr): each season with files is judged on its own (its newest episode file's date added, the
   season's own last play in Plex or Jellyfin/Emby; a Tautulli play counts for every season; specials never). The

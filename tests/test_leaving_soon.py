@@ -543,6 +543,73 @@ class UnclearAdds(Base):
         self.assertEqual(self.plex.members(), {"11"}, out)
 
 
+class TwoLibraries(Base):
+    """1.3.0 (F13-3): an HD and a 4K Radarr on one Plex library. The second one's title was called the owner's"""
+
+    def setUp(self):
+        super().setUp()
+        libs = self.cfg["leaving_soon"]["libraries"]
+        libs["radarr"] = {"section": "Movies", "watched_more_than_days": 365}
+        self.cfg["leaving_soon"]["libraries"] = {"radarr": libs["radarr"], "radarr-disney": dict(libs["radarr"])}
+        self.write_cfg()
+        self.second = T.MemArr("radarr", profiles=self.radarr.profiles, items=[movie(1, "Alpha", 101, 400)],
+                               files=[{"id": 101, "movieId": 1, "size": 5e9, "path": "/uhd/1.mkv"}])
+
+    def clients(self):
+        return dict(super().clients(), **{"radarr-disney": (self.second, "radarr", "5.0.0")})
+
+    def entry(self, n):
+        return (self.state()["instances"][n]["entries"].get("tmdb:101") or {}).get("status")
+
+    def test_each_has_its_own_entry_and_the_last_one_takes_it_out(self):
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.entry("radarr"), self.entry("radarr-disney")), (0, "in", "in"), out)
+        adds = [w for w in self.plex.writes if "11" in str(w)]
+        self.assertEqual(len(adds), 1, adds)                                                # one write for one item
+        self.assertEqual([x["owner"] for x in self.report()["libraries"] if x.get("owner")], [])
+        self.radarr.items[0]["monitored"] = False                                           # it leaves the first library's list
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.entry("radarr"), self.entry("radarr-disney")), (0, "removed", "in"), out)
+        self.assertIn("11", self.plex.members("Leaving Soon", "1"))
+        self.assertIn("1 title left Leaving Soon here and stays in the collection: another library in Leaving Soon has it", out)
+        self.second.items[0]["monitored"] = False
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.entry("radarr-disney")), (0, "removed"), out)
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_both_leave_in_one_run(self):
+        self.run_ls(apply=True)
+        self.radarr.items[0]["monitored"] = self.second.items[0]["monitored"] = False
+        self.run_ls(apply=True)
+        self.assertEqual((self.entry("radarr"), self.entry("radarr-disney")), ("removed", "removed"))
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_a_run_for_one_library_knows_the_others_and_an_old_owner_entry_ends(self):
+        self.run_ls(apply=True, only=["radarr"])
+        st = self.state()
+        st["instances"]["radarr-disney"] = {"synced_at": NOW - DAY, "held": {}, "section": "1", "entries": {
+            "tmdb:101": {"title": "Alpha", "id": 1, "rk": "11", "status": "owner", "seen": NOW - DAY}}}
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        rc, out = self.run_ls(apply=True, only=["radarr-disney"])
+        self.assertEqual((rc, self.entry("radarr-disney")), (0, "in"), out)
+
+    def test_the_owners_own_title_stays_the_owners_for_both(self):
+        self.plex.collections["890"] = {"title": "Leaving Soon", "section": "1", "smart": False, "members": ["11"]}
+        self.run_ls(apply=True)
+        self.assertEqual((self.entry("radarr"), self.entry("radarr-disney")), ("owner", "owner"))
+        self.radarr.items[0]["monitored"] = self.second.items[0]["monitored"] = False
+        self.run_ls(apply=True)
+        self.assertIn("11", self.plex.members("Leaving Soon", "1"))
+
+    def test_a_title_taken_out_by_hand_is_held_for_both(self):
+        self.run_ls(apply=True)
+        next(iter(self.plex.collections.values()))["members"].remove("11")
+        self.run_ls(apply=True)
+        for n in ("radarr", "radarr-disney"):
+            self.assertIn("tmdb:101", self.state()["instances"][n]["held"], n)
+        self.assertNotIn("11", self.plex.members("Leaving Soon", "1"))
+
+
 class Sync(Base):
     def test_apply_creates_the_collection_and_records_entry(self):
         rc, out = self.run_ls(apply=True)
@@ -605,6 +672,44 @@ class Sync(Base):
         self.assertIn("played", st["tmdb:101"]["left_why"])
         self.assertIn("requested", st["tmdb:102"]["left_why"])
 
+    def test_a_play_or_a_request_takes_it_out_whatever_the_rules_look_at(self):
+        """1.3.0 (F13-2): a tag schedule doesn't look at plays, and none of the form's own rules at requests"""
+        self.cfg["leaving_soon"]["libraries"]["radarr"] = {"section": "Movies", "tag_schedules": {"7d": 7},
+                                                           "never_played_added_more_than_days": 180}
+        self.write_cfg()
+        tagged = mock.patch.object(T, "ls_tag_schedule", lambda it, lib, extra: ("7d", 7.0) if it.get("tmdbId") == 101 else None)
+        tagged.start()
+        self.addCleanup(tagged.stop)
+        self.run_ls(apply=True)
+        self.assertLessEqual({"11", "12", "14"}, self.plex.members("Leaving Soon", "1"))
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:104"]["status"], "in")    # asked for before that
+        self.plex.items["13"]["lastViewedAt"] = NOW - 900 * DAY          # so that Plex's history still goes back far enough
+        self.plex.items["11"]["lastViewedAt"] = int(time.time()) + 5
+        self.seerr[("movie", 102)] = {"last": int(time.time()) + 5, "by": {"bob"}}
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        inst = self.state()["instances"]["radarr"]
+        self.assertEqual([inst["entries"][k]["left_why"] for k in ("tmdb:101", "tmdb:102")],
+                         ["played since it entered Leaving Soon", "requested in Seerr since it entered Leaving Soon"])
+        self.assertIn("14", self.plex.members("Leaving Soon", "1"))
+        self.run_ls(apply=True)                                         # held, so it isn't put straight back with new days
+        self.assertFalse({"11", "12"} & self.plex.members("Leaving Soon", "1"))
+
+    def test_seerr_is_read_only_when_it_is_set_up(self):
+        lib = self.cfg["leaving_soon"]["libraries"]["radarr"]
+        for k in ("not_requested_within_days", "keep_requested_by"):
+            lib.pop(k)
+        for block, want in ((self.cfg["seerr"], 1), (None, 0)):
+            self.cfg.pop("seerr", None)
+            if block:
+                self.cfg["seerr"] = block
+            self.write_cfg()
+            m = self.model()
+            with mock.patch.dict(os.environ, {"SEERR_API_KEY": "k" * 20}), \
+                    mock.patch.object(T, "ls_seerr_index", return_value={}) as read:
+                _w, seerr = T._leaving_soon_inputs(m, T.leaving_soon_conf(m), ["radarr"], NOW)
+            self.assertEqual((read.call_count, seerr is None), (want, not want))
+
     def test_owner_items_are_never_touched_and_hand_removal_is_held(self):
         self.run_ls(apply=True)
         col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
@@ -662,6 +767,77 @@ class Sync(Base):
                                              {"del_cands": {"tmdb:102": {"id": 2}}}, NOW + 32 * DAY), "")
         write(NOW + 62 * DAY)
         self.assertIsNone(held())
+
+    def test_an_unmonitored_title_stays_listed_while_its_file_exists(self):
+        """1.3.0 (F13-7): it dropped off Past the grace period 60 days after it left the collection, without a word"""
+        self.run_ls(apply=True)
+        path = os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)
+        entries = lambda: self.state()["instances"]["radarr"]["entries"]                    # noqa: E731
+
+        def put(**kw):
+            st = self.state()
+            st["instances"]["radarr"]["entries"]["tmdb:101"].update(kw)
+            I.wjson(path, st)
+        for c in self.plex.collections.values():
+            c["members"] = [x for x in c["members"] if x not in ("11", "12")]
+        put(status="unmonitored", entered=NOW - 100 * DAY, deadline=NOW - 80 * DAY, unmonitored_at=NOW - 79 * DAY,
+            left_at=NOW - 78 * DAY)
+        st = self.state()
+        st["instances"]["radarr"]["entries"]["tmdb:102"].update(status="removed", left_at=NOW - 78 * DAY)
+        I.wjson(path, st)
+        it = next(x for x in self.radarr.items if x["tmdbId"] == 101)
+        it["monitored"] = False
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, entries()["tmdb:101"]["status"]), (0, "unmonitored"), out)
+        self.assertNotIn("gone_at", entries()["tmdb:101"])
+        rep = T.load_json(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_REPORT), "report")
+        lib = next(x for x in rep["libraries"] if x["instance"] == "radarr")
+        self.assertIn("tmdb:101", [x["key"] for x in lib["past_grace"]])
+        self.assertNotEqual((entries().get("tmdb:102") or {}).get("status"), "removed")     # taken out: 60 days, as before
+        files = list(self.radarr.files)
+        no_file = lambda gone: (it.update(hasFile=not gone),                                # noqa: E731
+                                setattr(self.radarr, "files", [f for f in files if not gone or f["movieId"] != 1]))
+        no_file(True)                                                                       # its file is gone: 60 days from now
+        self.run_ls(apply=True)
+        self.assertGreaterEqual(entries()["tmdb:101"]["gone_at"], NOW)
+        no_file(False)                                                                      # back: the count starts over
+        self.run_ls(apply=True)
+        self.assertNotIn("gone_at", entries()["tmdb:101"])
+        no_file(True)
+        self.run_ls(apply=True)
+        put(gone_at=NOW - 61 * DAY)
+        self.run_ls(apply=True)
+        self.assertNotIn("tmdb:101", entries())
+
+    def test_two_runs_with_the_clock_ahead_keep_the_hold(self):
+        """1.3.0 (library-3): the first run ends the hold, the second puts the title in. The clock is right again: it is out"""
+        self.run_ls(apply=True)
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].remove("12")
+        self.run_ls(apply=True)
+        with mock.patch.object(T.time, "time", lambda: NOW + 31 * DAY):
+            self.run_ls(apply=True)
+            self.run_ls(apply=True)
+        self.assertIn("12", self.plex.members("Leaving Soon", "1"))
+        inst = self.state()["instances"]["radarr"]
+        self.assertTrue(T.ls_hold_over(inst["held"]["tmdb:102"], NOW + 31 * DAY))
+        # until the next sync nothing of it is offered either
+        inst["entries"]["tmdb:102"].update(entered=NOW - 20 * DAY, deadline=NOW - 6 * DAY)
+        inst["synced_at"] = NOW
+        hold = inst["held"]["tmdb:102"]
+        for h, offered in (({}, True), ({"tmdb:102": hold}, False)):
+            st = self.state()
+            st["instances"]["radarr"] = dict(inst, held=h)
+            I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+            rows, _ = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", {"items": self.radarr.items}, NOW)
+            self.assertEqual("tmdb:102" in [r["key"] for r in rows], offered)
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:102"]
+        self.assertEqual((e["status"], e["left_why"]), ("removed", "held out (taken out in Plex)"))
+        self.run_ls(apply=True)
+        self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))
 
     def test_a_hold_that_ended_is_no_hold(self):
         self.run_ls(apply=True)

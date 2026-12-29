@@ -885,7 +885,9 @@ def ls_enable_confirm_text(want, cfg):
                      + "the next plan on Changes lists those titles to be unmonitored. Nothing changes in Radarr or "
                        "Sonarr until you apply it.",
                 keeps="Nothing is deleted: deleting has its own button and red confirm, and stays off. Titles marked "
-                      "Keep this copy, recently played or requested, and Read only libraries are left out.",
+                      "Keep this copy and Read only libraries are left out. A title that someone plays"
+                      + (", or requests in Seerr," if (cfg or {}).get("seerr") else "") + " after it entered is taken out "
+                      "again at the next sync.",
                 undo="turn it off here at any time; Leaving Soon → Undo takes out what a sync added.",
                 detail="<code>leaving_soon.enabled</code>. " + CONFIG_SAVED_DETAIL))
 
