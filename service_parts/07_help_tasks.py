@@ -492,7 +492,7 @@ def job_found_something(name, j):
 # not on every release, so a plain update leaves Status' numbers alone
 RESULTS_CHANGED_IN = "1.2.11"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.11"
+RESULTS_ASKED_IN = "1.2.12"
 
 
 def results_revision():
