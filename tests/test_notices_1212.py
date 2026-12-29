@@ -96,6 +96,16 @@ class TheRedRows(unittest.TestCase):
         self.assertEqual(declared("ol.todo>li:is(.bad,.warn,.prob):not(.th,.old)>.tdw", "padding-top"), ".1em")
 
 
+class TasksOnANarrowWindow(unittest.TestCase):
+    """761 to 919 px: Next was 12% of the table, less than "turn on →" and its padding (72 + 16 px), so the link ran into
+    Actions; on a touch screen Run now (92 + 16 px) ran out of Actions"""
+    def test_next_and_actions_hold_what_is_in_them(self):
+        self.assertEqual(declared("table.tasks:not(.toff) th:nth-child(5)", "width", "(min-width:761px) and (max-width:919px)"),
+                         "92px")
+        self.assertEqual(declared("table.tasks:not(.toff) th:nth-child(6)", "width",
+                                  "(min-width:761px) and (max-width:919px) and (pointer:coarse)"), "112px")
+
+
 JOBS = {"fleet": {"enabled": True, "last": SINCE, "rc": 1, "summary": "error: boom", "duration": 3},
         "audit": {"enabled": True, "last": SINCE, "rc": 0, "summary": "ok", "duration": 12, "running": True},
         "drift": {"enabled": True, "last": SINCE, "rc": 0, "summary": "ok", "queued": True},

@@ -67,6 +67,13 @@ section#matrix{container:mx/inline-size}
     gives its spare width to Result (150 px left about 88 px empty while Result wrapped to 13 lines); a row's run dots
     stay together on one line */
 @media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) th:nth-child(6){width:100px}}
+/** on a narrow window Next keeps the room for an off job's "turn on" link: 12% was less, and the link ran into Actions.
+    The room comes from Job, so Result stays as wide as it was */
+@media (min-width:761px) and (max-width:919px){table.tasks:not(.toff) th:nth-child(5){width:92px}
+table.tasks:not(.toff) th:nth-child(1){width:28%}}
+/** on a touch screen Run now is a bigger button, and Actions as much wider */
+@media (min-width:761px) and (max-width:919px) and (pointer:coarse){table.tasks:not(.toff) th:nth-child(6){width:112px}
+table.tasks:not(.toff) th:nth-child(1){width:26%}}
 table.tasks div.jlog>span.rdots{white-space:nowrap}
 
 /** ---- R2 S09-11: Status' "From before the update" row: its Check again button ends at the card's right edge */
