@@ -24,6 +24,11 @@ if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 
 
+def sentence(html):
+    """a counts line of Tasks without its styling (bold numbers and words, 1.2.12): the links and lists stay"""
+    return re.sub(r"</?(?:b|span)\b[^>]*>", "", html)
+
+
 # ---------------------------------------------------------------- CSS
 def _strip_comments(css):
     return re.sub(r"/\*.*?\*/", "", css, flags=re.S)

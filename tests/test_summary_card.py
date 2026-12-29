@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: E402,F401
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 
 AP = {"at": "2026-12-14T19:51:00", "rc": 0, "verify_rc": 0, "backup": "pre-apply-20261214-195100",
       "promoted": ["instances.json"]}
@@ -180,7 +181,7 @@ class TasksTally(unittest.TestCase):
                 "verify": {"enabled": True, "rc": 1, "summary": "boom", "fails": 1},
                 "fleet": {"enabled": True, "rc": 0, "summary": "ok"},
                 "posters": {"enabled": True}}
-        h = S.render_jobs(jobs, None, log_links=True)
+        h = sentence(S.render_jobs(jobs, None, log_links=True))
         m = re.search(r"<div class='sc jtally'><p class=mut data-count-on='4'>4 jobs on</p><ul class='sc-facts mut'>(.*?)</ul></div>", h)
         lis = re.findall(r"<li>(.*?)</li>", m.group(1))
         self.assertEqual(lis[0], "2 failing: " + S.job_label("audit")[0] + ", " + S.job_label("verify")[0]
@@ -193,9 +194,9 @@ class TasksTally(unittest.TestCase):
 
     def test_names_stop_at_the_cap_and_a_state_with_no_filter_is_not_linked(self):
         on = [(0, i, f"j{i}", {}, "held", "") for i in range(10)]
-        lines = S.tasks_tally_lines(on, {"held": 10})
+        lines = [sentence(x) for x in S.tasks_tally_lines(on, {"held": 10})]
         self.assertEqual(lines, ["10 held: j0, j1, j2, j3, j4, j5, j6, j7 and 2 more"])
-        one = S.tasks_tally_lines([(0, 0, "x", {}, "findings", "")], {"findings": 1})
+        one = [sentence(x) for x in S.tasks_tally_lines([(0, 0, "x", {}, "findings", "")], {"findings": 1})]
         self.assertEqual(one, ["1 with findings: x. <a href='/system/tasks?show=findings'>Show it</a>"])
         self.assertEqual(S.tasks_tally_lines([], {}), [])
 

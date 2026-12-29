@@ -8,6 +8,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_container as C  # noqa: E402
 from test_ui import Server, wj  # noqa: E402
 
@@ -321,7 +322,7 @@ class TasksAndLogs(unittest.TestCase):
                                                                               "summary": "HELD: x"}}
         h = S.render_jobs(jobs, None)
         self.assertIn("<p class=mut data-count-on='3'>3 jobs on</p><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
-                      "<li>1 not run yet</li></ul>", h)
+                      "<li>1 not run yet</li></ul>", sentence(h))
 
     def test_sweep_top_row(self):
         st = {"sweep": {"enabled": True, "state": "running", "reason": ""}, "sweep_day": {"searches": 12, "grabs": 2},

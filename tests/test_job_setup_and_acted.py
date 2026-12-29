@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_container as C  # noqa: E402
 
 
@@ -30,7 +31,7 @@ class Jobs(unittest.TestCase):
                 "fleet": {"enabled": True, "rc": 0, "summary": "ok"},
                 "integrity-scan": setup, "queue-clean": {"enabled": True, "rc": 0, "summary": "ok"},
                 "posters": {"enabled": True}}
-        h = S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0))
+        h = sentence(S.render_jobs(jobs, datetime.datetime(2026, 12, 13, 12, 0)))
         m = re.search(r"<p class=mut data-count-on='\d+'>(\d+) jobs on</p><ul class='sc-facts mut'>(.*?)</ul>", h)
         lines = re.findall(r"<li>(\d+) ", m.group(2))
         self.assertEqual(sum(int(x) for x in lines), int(m.group(1)))

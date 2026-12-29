@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 from test_search_lanes import FakeProwlarr, pix  # noqa: E402
 
@@ -309,7 +310,7 @@ class EmptyLibraryLocksOnlyItself(RV.Base):
         # R4-5: its link opens the list that shows the row, and the tally says it too
         self.assertIn("/system/tasks?show=all#job-verify", tiles)
         on = [(9, 0, "verify", {"rc": 0, "summary": line}, kind, pill), (9, 1, "audit", {"rc": 0}, "ok", "")]
-        self.assertEqual(S.tasks_tally_lines(on, {"ok": 2}), ["2 OK (Config check: 2 empty libraries not checked)"])
+        self.assertEqual([sentence(x) for x in S.tasks_tally_lines(on, {"ok": 2})], ["2 OK (Config check: 2 empty libraries not checked)"])
         self.assertEqual(S.verify_empty("VERIFY PASSED - sweep unlocked for this exact tool/data/config."), [])
 
 

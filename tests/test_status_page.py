@@ -35,6 +35,7 @@ ROOT = os.path.dirname(HERE)
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 import test_container as C  # noqa: E402
 import test_integration as I  # noqa: E402
 import test_recheck as R  # noqa: E402
@@ -1026,7 +1027,7 @@ class TasksAndTiles(unittest.TestCase):
         jobs = {n: {"rc": 0, "enabled": True, "old": True, "ood": "update", "summary": "ok", "last": "2026-12-22T03:00:00"}
                 for n in S.RUN_NOW[:8]}
         h = S.render_jobs(jobs, "2026-12-22T12:00:00", log_links=True, old_n=8, view=("", "", ""))
-        self.assertIn("8 out of date: <a href='/system/tasks?show=ood#jobs'>show them</a>.", h)
+        self.assertIn("8 out of date: <a href='/system/tasks?show=ood#jobs'>show them</a>.", sentence(h))
 
     def test_apps_tile_goes_where_its_number_is(self):
         def href(probs):
