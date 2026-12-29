@@ -2007,6 +2007,11 @@ item goes back through the same gate its run used (`plex_put_refusal`, `MediaSer
 Leaving Soon collection calls, and since 1.0.5 the arr's quality editor shape for a Set to 1080p… run), journaled as
 an undo (`…-undo-…` journal).
 
+Every undo reads its journal with one reader (`undo_journal`). A line that a crash or a full disk cut short is left out and
+named, whether it is the last one or has rows after it (1.3.0), and the rest is undone. A write that was started and has no
+outcome in the journal is named: it may have been applied. A line damaged in any other way stops the undo before anything
+is sent. A line counts as cut only when it starts as a journal row does and ends before that row does (`cut_row`).
+
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
 | Undo this run… | Media servers → Plex (newest run), Activity log (each `plex-addedat-*` journal) | `/undo/run` `journal=` | `plex-addedat --undo <journal> --page` (dry run), then `… --page --apply --understood` |
