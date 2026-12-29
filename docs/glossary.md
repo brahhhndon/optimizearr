@@ -28,7 +28,7 @@ Radarr/Sonarr's list of releases it must not grab again.
 
 ## Buttons (… asks first)
 
-A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
+A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
 
 ## Config check
 

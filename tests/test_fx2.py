@@ -252,5 +252,14 @@ class RisksAreNotRuledOut(unittest.TestCase):
         self.assertIn("usually keeps watch history: check it on the pilot", S.render_naming({"auth_on": True}))
 
 
+class ASearchCanReplaceAFile(unittest.TestCase):
+    """1.3.0 (X10-1): "None of those deletes anything" read as: my file is safe"""
+
+    def test_help_and_read_only_say_so(self):
+        self.assertIn("may download a better copy that replaces your file", dict(S.GLOSSARY)["Buttons (… asks first)"])
+        self.assertIn("a better copy that replaces your file", S.render_help({}))
+        self.assertIn("a better copy that replaces a file", S.KIND_DOES["protect"])
+
+
 if __name__ == "__main__":
     unittest.main()

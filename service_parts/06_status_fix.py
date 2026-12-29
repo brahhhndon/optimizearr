@@ -6964,8 +6964,8 @@ GLOSSARY = (
      "its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry "
      "run."),
     ("Buttons (… asks first)", "A button whose name ends in … shows what it will do on the next page (a preview) "
-     "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of "
-     "those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page "
+     "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They "
+     "delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page "
      "has no password yet, and these buttons reach Radarr and Sonarr)."),
     ("Upgrade search states", "Searching: it is searching now. Between runs: the last round finished and it starts "
      "again by itself at the time shown. Quiet hours: it goes on by itself when they end. Limit reached: it has used "

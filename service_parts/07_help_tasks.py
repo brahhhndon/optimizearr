@@ -56,8 +56,8 @@ def render_help():
     return page("Help", "<section id=start><p class=pans><b>New here?</b> <a href='/setup'>Setup</a> walks you "
                 "through it. The words every page uses are explained below.</p>"
                 "<p><b>Buttons:</b> a button whose name ends in … shows what it will do on the next page and asks "
-                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
-                "nothing. A gray button is off: the line at the top of its page says why. "
+                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days). It deletes "
+                "nothing itself, but a search may bring a better copy that replaces your file. A gray button is off: the line at the top of its page says why. "
                 "<a href='#buttons'>More under Buttons</a>.</p>"
                 # B11 (1.1.0 review): the keys, which only the page script adds
                 "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need JavaScript).<br>"
