@@ -1596,7 +1596,9 @@ FIX_BACKS = frozenset([f"/fix?tab={t}" for t in FIX_TABS] + [f"/fix?area={a}" fo
                       [f"/fix?tab={FIX_NEW_TAB}"])
 # Media servers' tabs by their own address, so a button on Jellyfin or Emby comes back to that tab, not to Plex
 MEDIA_TAB_BACKS = frozenset({"/media?server=plex", "/media?server=jellyfin", "/media?server=emby"})
-ACT_BACKS = FIX_BACKS | MEDIA_TAB_BACKS | {"/queue", "/upgrades", "/search", "/leaving-soon", "/plex", "/media",
+# U3-4 (1.3.0): the Undo list, with its Type filter (UNDO_TYPES' keys): a button pressed there comes back to it
+UNDO_BACKS = frozenset(["/undo"] + [f"/undo?type={k}" for k in ("button", "apply", "run", "fix", "files", "config")])
+ACT_BACKS = FIX_BACKS | MEDIA_TAB_BACKS | UNDO_BACKS | {"/queue", "/upgrades", "/search", "/leaving-soon", "/plex", "/media",
                                           "/mismatches", "/apps", "/indexers", "/fleet", "/scorecard"}
 # folder names a download client files torrents under (categories, roots): never matched as a torrent's own folder
 STORED_TWICE_GENERIC_RX = re.compile(r"(?i)^(movies?|films?|tv|tv[ -]?shows?|shows?|series|anime|music|books?|4k|uhd|"

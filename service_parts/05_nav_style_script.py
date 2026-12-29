@@ -23,8 +23,8 @@ NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mi
 NAV_END = (("/settings", "Settings"),)
 # the hubs: (sidebar path, its name, its tabs). A tab that isn't in the sidebar marks its hub's link there. A hub's own
 # page's tab has the hub's name (1.1.2: one name in the sidebar, the tab, the heading and the browser tab)
-HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"),
-                                                  ("/undo", "All undos"))),
+HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/undo", "All undos"),
+                                                  ("/backups", "Undo an apply"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"),
                                                   ("/language", "Not in your language"))),

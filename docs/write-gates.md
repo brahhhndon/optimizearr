@@ -3356,7 +3356,7 @@ rule at the top of this file.
   them to the viewer, and never give the comparison a search button.
   **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
   that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
-- **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
+- **Undo an apply** (`/backups`, Changes to apply's third tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
 - **All undos** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
   first, of every undo the app offers, each row saying what it undoes and when, with that undo's existing button (its
@@ -3364,11 +3364,12 @@ rule at the top of this file.
   Apply…** / **Undo this Restore…** (the Restore… form above, one library a button, for the backup it took first),
   **Undo this run…** of a run journal (`/undo/run`, the journal-undo gate below; a run whose undo runs only on the
   server shows its command, a run with no undo says "No undo" and why), the Apps fix buttons' **Undo…** (Apps →
-  Changed from this page: the same `/act` or config form, back to `/apps#changed`), To fix's **Undo…** of a torrent
-  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`, back to their To fix area),
+  Changed from this page: the same `/act` or config form), To fix's **Undo…** of a torrent
+  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`),
   and each config backup's **Roll back…** (`/settings/rollback`, off while Changes holds staged edits). The page
-  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write, no gate and no back
-  URL. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
+  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write and no gate. From 1.3.0
+  every button carries the list as its way back (`UNDO_BACKS`: `/undo`, or with its Type filter; nothing else is
+  accepted), so Cancel and a refusal return to it. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
   step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`); an Apply of two libraries
   or more gets one button that opens the library picker (Restore and rename from the page, above). An upgrade search
   run (`sweep-YYYYmmdd-HHMMSS.jsonl`, `SWEEP_RUN_JOURNAL_RX`) has no undo, and the list says so with no button and no

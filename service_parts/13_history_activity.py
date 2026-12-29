@@ -1539,7 +1539,7 @@ def undo_cmd(cmd, note="", summary="Show the command"):
             + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</details>")
 
 
-UNDO_EXTRA_BACKS = frozenset({"/activity"})     # an Undo pressed elsewhere than its own page comes back here
+UNDO_EXTRA_BACKS = frozenset({"/activity"}) | UNDO_BACKS   # an Undo pressed elsewhere than its own page comes back here
 UNDO_NOTHING_LS = "It only changed the collection, so there is nothing to undo."
 UNDO_JOURNAL_READ_MAX = 4 << 20                 # a bigger journal is never called empty (its button stays)
 

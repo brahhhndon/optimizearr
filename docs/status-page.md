@@ -224,7 +224,7 @@ Pages that belong together are one hub with tabs across the top:
 
 | Sidebar link | Tabs |
 |---|---|
-| Changes to apply | Changes to apply · Undo an apply · All undos |
+| Changes to apply | Changes to apply · All undos · Undo an apply |
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Mis-scored files · Naming fix · Not in your language |
 | Trends | Trends · Weekly report |
@@ -949,14 +949,15 @@ label is placed against the ranks and its score worked out for you. Each format 
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
 
-**All undos** (`/undo`, 1.1.2; the third tab) lists every undo the app offers, newest first: each
+**All undos** (`/undo`, 1.1.2; the second tab) lists every undo the app offers, newest first: each
 Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first; with two
 libraries or more, one button that opens a page to pick the library, then that library's dry run and confirm), each
 run's **Undo this run…** (or its command, or "No undo" and why), an upgrade search run's **Undo this search run…**
 while a download it started is still in the queue (its searches themselves can't be taken back; with nothing of it
 left downloading, as the last queue check saw it, the row says so),
 the Apps fix buttons' **Undo…**, To fix's **Undo…** and **Move back…**, and each config backup's **Roll back…**. A
-Type filter shows one kind at a time. Each button is the one on the undo's own page, with its own confirm. The
+Type filter shows one kind at a time. Each button is the one on the undo's own page, with its own confirm;
+Cancel comes back to this list. The
 Apply's card on Changes has **Undo this Apply…** too.
 
 **Undo this search run…** first runs a dry run that sends nothing: it matches the run's searches to Radarr/Sonarr's
@@ -970,7 +971,7 @@ download client with its files unless another torrent shares them; a Usenet down
 leaves the queue. Nothing is blocklisted and no new search starts. Undo: none; Radarr/Sonarr searches for those titles
 again only when asked.
 
-**Undo an apply** (`/backups`, the second tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
+**Undo an apply** (`/backups`, the third tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
 backup is one group, headed by what it was taken before ("Before the Apply 50 min ago: 5 changes in 2 libraries", the
 counts read from the apply log or journal kept beside it), with one line per library: **Compare with the next
 backup** and **Restore…**. The newest backup of a library has no Compare: nothing newer was saved, so its line says

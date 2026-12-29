@@ -133,7 +133,7 @@ nightly audit; the newest backup of each library, and its newest and oldest from
 
 ## Every undo
 
-From 1.1.2 the page lists them all in one place: **All undos** (`/undo`, the third tab of Changes to apply), newest first, each row with what it undoes, when, and its own button (which shows what goes
+From 1.1.2 the page lists them all in one place: **All undos** (`/undo`, the second tab of Changes to apply), newest first, each row with what it undoes, when, and its own button (which shows what goes
 back and asks first), or "No undo" and why.
 
 | What changed | Undo |

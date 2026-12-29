@@ -1643,8 +1643,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == UNDO_LIST_PATH:
             # 1.1.2 (decision 13): every undo in one list; each row's button is its own gate's (a confirm page first)
             svc = self.service
-            return self._send(200, render_undo_list(undo_list_rows(svc), now=iso(svc.clock()),
-                                                    kind=str(q.get("type") or "")[:20]),
+            kind = str(q.get("type") or "")[:20]
+            back = page_url(UNDO_LIST_PATH, type=kind or None)
+            rows = undo_list_rows(svc, back if back in UNDO_BACKS else UNDO_LIST_PATH)
+            return self._send(200, render_undo_list(rows, now=iso(svc.clock()), kind=kind),
                               "text/html; charset=utf-8")
         if path == SEARCH_UNDO_PATH:
             # Undo → Undo this search run… (the owner's approval of 2026-12-21): the run's dry run behind Working…,
@@ -4228,6 +4230,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         backup it made). The confirm page is in the danger style with a tick box the server checks too."""
         svc = self.service
         n, undo = f.get("instance", ""), f.get("section") == "stop_checking_undo"
+        back = f.get("back") if f.get("back") in UNDO_BACKS else ""      # pressed on the Undo list: back there
         try:
             if undo:
                 svc._stop_backup(n, f.get("backup", ""))
@@ -4261,8 +4264,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "detail": "The old settings are kept in <code>state/config-backups/instances-&lt;date-"
                                        "time&gt;.json</code> (the name is shown after)."}
                 return self._send(200, render_confirm(
-                    "Confirm", body, CONFIG_POST, {k: f[k] for k in ("section", "instance", "backup") if f.get(k)},
-                    "Put it back" if undo else f"Stop checking {n}", "/apps", danger=not undo,
+                    "Confirm", body, CONFIG_POST, {**{k: f[k] for k in ("section", "instance", "backup") if f.get(k)},
+                                                 **({"back": back} if back else {})},
+                    "Put it back" if undo else f"Stop checking {n}", back or "/apps", danger=not undo,
                     check=None if undo else stop_understood(n), **slots), "text/html; charset=utf-8")
             if undo:
                 msg = svc.stop_checking_undo(n, f.get("backup", ""))
@@ -4276,11 +4280,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             svc.recheck_after("section", f.get("section"), scope=n)
         except (ValueError, OSError) as e:
             if html_:
-                return self._send(303, "refused", extra={"Location": back_with("/apps", "error",
+                return self._send(303, "refused", extra={"Location": back_with(back or "/apps", "error",
                                                                                svc.flash_error(str(e)))})
             return self._send(400, f"{arrtool.redact(e)}\n")
         if html_:
-            return self._send(303, "ok", extra={"Location": back_with("/apps#changed", "msg", svc.flash_error(msg))})
+            return self._send(303, "ok", extra={"Location": back_with(back or "/apps#changed", "msg", svc.flash_error(msg))})
         return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
 
     def _wizard_post(self):
@@ -5355,6 +5359,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             f = self._form()
             tok = f.pop(CONFIRM_TOKEN_FIELD, "")
+            if path == ROLLBACK_POST and f.get("back") in UNDO_BACKS:
+                back = f["back"]                                     # U3-4 (1.3.0): pressed on the Undo list
             if not svc.auth_on():
                 raise ValueError("set a password first: this is only offered on a page that has a login")
             sure = f.get("confirmed") == "1"
@@ -5394,6 +5400,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     msg = "The viewer password was removed: viewer sessions have ended."
             elif path == ROLLBACK_POST:
                 name = f.get("backup", "")
+                keep = {"backup": name, **({"back": back} if back in UNDO_BACKS else {})}
                 if svc.pending_edits():
                     raise ValueError("a change is staged on Changes: apply or discard it first (a roll back leaves "
                                      "config/pending alone, so the two would overwrite each other)")
@@ -5412,10 +5419,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             raise ValueError("add confirmed=1 to do it: nothing was changed")
                         self._readable = True
                         return self._send(200, render_confirm(
-                            "Confirm", rollback_danger_text(name, n, on, words, arr), path, {"backup": name},
+                            "Confirm", rollback_danger_text(name, n, on, words, arr), path, keep,
                             "Roll back and turn them on", back, danger=True, check=SCHEDULE_UNDERSTOOD),
                             "text/html; charset=utf-8")
-                    return confirm(rollback_confirm(name, n, words, arr), {"backup": name},
+                    return confirm(rollback_confirm(name, n, words, arr), keep,
                                    f"Roll back to {backup_when_words(name)}")
                 msg = svc.config_rollback(name)
             elif path == MOVES_ROLLBACK_POST:
@@ -5572,6 +5579,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         name, inst = f.get("backup", ""), f.get("instance", "")
         meta = {"backup": name, "instance": inst}
+        back = f.get("back") if f.get("back") in UNDO_BACKS else ""      # U3-4: Cancel and a refusal go back there
         try:
             if not BACKUP_DIR_RX.match(name) or not arrtool.INSTANCE_NAME_RX.match(inst) or ".." in inst:
                 raise ValueError("pick a backup and a library from Undo an apply")
@@ -5591,7 +5599,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     + "<p class='warn rcnote'>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
                                                                       else None, after_apply=pre_apply, lines=True)
                     + "</p>",
-                    RESTORE_POST, meta, f"Restore {inst}", "/backups", danger=True, check=restore_understood(text),
+                    RESTORE_POST, {**meta, **({"back": back} if back else {})}, f"Restore {inst}",
+                    back or "/backups", danger=True, check=restore_understood(text),
                     does=f"A backup of {_e(inst)} as it is now is taken first, then the values listed below go back. The upgrade "
                          "search is held until the config check passes again, which needs your config to match the restored "
                          "library (see below).",
@@ -5606,7 +5615,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except BlockingIOError as e:
             return self._send(429, f"{arrtool.redact(e)}\n", extra={"Retry-After": "5"})
         except ValueError as e:
-            return self._send(303, "refused", extra={"Location": "/backups?error=" + svc.flash_error(str(e))})
+            return self._send(303, "refused", extra={"Location": back_with(back or "/backups", "error",
+                                                                           svc.flash_error(str(e)))})
         return self._send(303, "queued", extra={"Location": "/backups?done=1#restore"})
 
     def _naming_post(self):

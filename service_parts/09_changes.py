@@ -6296,7 +6296,7 @@ def undo_batch_iso(b):
 UNDO_APPLY_PICK_PATH = "/undo/apply"   # a GET (reads only): pick one library of an Apply; its form is Restore…'s own
 
 
-def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply"):
+def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply", back=""):
     """an Apply's (or a Restore's) undo: Restore… of the backup it took first (the Restore gate's own form: its first
     press shows the dry run on its danger confirm). One library: that form. More (live review core-19, the owner's
     approval of 2026-12-21): one "Undo this Apply…" link to UNDO_APPLY_PICK_PATH, where the owner picks the library;
@@ -6307,7 +6307,7 @@ def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply"):
     if not libs:
         return ""
     if len(libs) == 1 or all(n in protected for n in libs):
-        return restore_button(name, libs[0], protected, label=f"{label}…")
+        return restore_button(name, libs[0], protected, label=f"{label}…", back=back)
     return (f"<a class='btn sm undopick' href='{_e(page_url(UNDO_APPLY_PICK_PATH, backup=name))}'>{_e(label)}…</a> "
             f"<span class=mut>({len(libs)} libraries: you pick one)</span>")
 
@@ -6374,7 +6374,7 @@ def render_undo_apply_pick(backups, name, protected=()):
     sec = ["<section id=undo-pick><h2>Which library?</h2>"]
     if open_:
         sec.append(f"<form method=post action='{RESTORE_POST}'><input type=hidden name=backup value='{_e(name)}'>"
-                   f"<fieldset class=upicks><legend class=sr>Library</legend>{radios}</fieldset>"
+                   f"<input type=hidden name=back value='{UNDO_LIST_PATH}'><fieldset class=upicks><legend class=sr>Library</legend>{radios}</fieldset>"
                    "<p><button>Show what goes back…</button></p></form>")
     if shut:
         sec.append(f"<p class=mut>Read only, not put back from the page: {_e(', '.join(shut))}.</p>")
@@ -6527,7 +6527,7 @@ def config_note_words(note):
     return head + (f": {areas}" if areas else "") + (f" ({n})" if n else "")
 
 
-def undo_list_rows(svc):
+def undo_list_rows(svc, back=UNDO_LIST_PATH):
     """every undo the app offers, newest first: [{"at", "kind", "what", "undo" (html: the existing button or link, or
     "No undo: …"), "has" (bool: a button)}]. Reads only"""
     out = []
@@ -6549,9 +6549,9 @@ def undo_list_rows(svc):
         where = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
         what = (f"{'Apply' if apply_ else 'Restore'}: {plural(_int(det.get('changes')), 'change')}"
                 + (f" in {where}" if where else ""))
-        btn = undo_apply_buttons(name, libs, prot, "Undo this Apply" if apply_ else "Undo this Restore")
-        back = [n for n in libs if n not in prot]
-        also = later_applies_words(later_applies(backups, name, back), back[0] if len(back) == 1 else "the library you pick")
+        btn = undo_apply_buttons(name, libs, prot, "Undo this Apply" if apply_ else "Undo this Restore", back)
+        open_ = [n for n in libs if n not in prot]
+        also = later_applies_words(later_applies(backups, name, open_), open_[0] if len(open_) == 1 else "the library you pick")
         out.append({"at": _stamp_iso(name), "kind": "Apply" if apply_ else "Restore", "what": what,
                     "undo": (btn + f" <a class=nw href='/backups?show={_e(urllib.parse.quote(name))}#b-"
                              f"{_e(urllib.parse.quote(name))}'>its backup →</a>"
@@ -6577,7 +6577,7 @@ def undo_list_rows(svc):
         name = str(f.get("journal") or "")
         if name.startswith("actions-"):
             continue
-        btn = undo_button(name, back="/activity", path=f.get("path"))
+        btn = undo_button(name, back=back, path=f.get("path"))
         cmd = journal_undo(name, f.get("path"))
         sweep_run = bool(SWEEP_RUN_JOURNAL_RX.match(name))
         if sweep_run:
@@ -6617,7 +6617,7 @@ def undo_list_rows(svc):
             continue
         has = isinstance(r.get("undo"), dict)
         out.append({"at": str(r.get("at") or ""), "kind": "Apps fix", "what": _fix_recent_what(r),
-                    "undo": _fix_recent_cell(r) if has else
+                    "undo": _fix_recent_cell(r, back) if has else
                     f"<span class=mut>No undo: {_e(r.get('why') or 'change it back in the app')}</span>",
                     "has": has, "html": True})
     # 4. To fix: a torrent client change from the page (Undo…) and a quarantine move (Move back…)
@@ -6630,7 +6630,6 @@ def undo_list_rows(svc):
             if not isinstance(a, dict) or a.get("do") not in ("qbit-undo", "quarantine-undo"):
                 continue
             q = a["do"] == "quarantine-undo"
-            back = "/fix?area=storage" if q else "/fix?area=torrents"
             out.append({"at": undo_batch_iso(a.get("target")), "kind": "Quarantine" if q else "Torrents",
                         "what": _e(f"{i.get('what') or ''}: {i.get('detail') or ''}".strip(": ")),
                         "undo": act_form(a, back, "small"), "has": True, "html": True})
@@ -6642,7 +6641,7 @@ def undo_list_rows(svc):
         cb = []
     for r in cb:
         btn = ("<button disabled title='Off while Changes holds staged edits'>Roll back…</button>" if staged else
-               post_form(ROLLBACK_POST, {"backup": r["name"]}, "Roll back…", "small"))
+               post_form(ROLLBACK_POST, {"backup": r["name"], "back": back}, "Roll back…", "small"))
         out.append({"at": str(r.get("at") or ""), "kind": "Config save",
                     # core-19: "Schedule settings saved (1 change)", never "Settings save: Before a save: …"
                     "what": _e(config_note_words(r.get("summary"))),
