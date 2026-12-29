@@ -124,6 +124,8 @@ class Health(unittest.TestCase):
         self.assertNotIn("Try it last", fix["fix"])
         self.assertEqual([a["do"] for a in S.fleet_acts("prowlarr", "prowlarr", {"key": "indexer-slow", "ref": fix["ref"]})],
                          ["indexer-disable", "indexer-priority"])
+        self.assertEqual([a["do"] for a in S.indexer_health_acts({"id": 1, "flags": ["SLOW"], "enable": True, "priority": 25})],
+                         ["indexer-disable", "indexer-priority"])          # the same order on Indexers
         for src in (_testenv.service_source(), ):
             self.assertNotIn("is tried first)", src)
 
