@@ -40,5 +40,57 @@ class Gateway(unittest.TestCase):
         self.assertIn("something else answers", T.connect_error_words("GET /x: HTTP 200 <html>a 504 in its text</html>"))
 
 
+class LeftOut(FO.Case):
+    """168e"""
+
+    def apply(self, **changes):
+        path, plan, _out = self.plan()
+        plan.update(changes)
+        T.write_json_atomic(path, plan)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True, confirm_demotions=True)
+        self.assertEqual(rc, 0, out)
+        return next(x for x in out.splitlines() if x.startswith("APPLY OK"))
+
+    def two(self):
+        sonarr = self.clients["sonarr"]
+        self.arr({"x265 Prof": 3000})
+        self.clients["sonarr"] = sonarr
+        T.setup_done_mark(self.model, ["sonarr"])
+
+    def test_a_library_nothing_was_planned_for_is_named(self):
+        self.two()
+        line = self.apply()
+        self.assertIn(" Left out: radarr (nothing planned: see the plan). Next: ", line)
+        self.assertIn("Left out: radarr (nothing planned: see the plan).", S.apply_words(line))
+        self.assertIn("Left out: radarr (nothing planned: see the plan).", S.summary_text(line))
+        self.assertNotIn("nothing is left to apply", S.summary_text(line))
+
+    def test_a_library_that_did_not_answer_the_plan_is_named(self):
+        line = self.apply(unread=["tv"])
+        self.assertIn(" Left out: tv (it didn't answer when the plan was made). Next: ", line)
+
+    def test_the_plan_keeps_who_did_not_answer(self):
+        real = T.connect
+
+        def connect(model, *a, **kw):
+            out = real(model, *a, **kw)
+            model.unreachable = ["tv"]
+            return out
+        with mock.patch.object(T, "connect", connect):
+            self.assertEqual(self.plan()[1]["unread"], ["tv"])
+
+    def test_nothing_left_out_says_nothing(self):
+        self.assertNotIn("unread", self.plan()[1])
+        self.assertNotIn("Left out", self.apply())
+
+    def test_the_two_other_endings(self):
+        left = " Left out: tv (nothing planned: see the plan)."
+        kept = ("APPLY OK: invariants hold, and a re-plan only deletes 'Old one' (radarr), which the app kept." + left
+                + " Next: take it off the library's delete_profiles")
+        self.assertIn("didn't delete 'Old one' (radarr). Until", S.apply_words(kept))
+        self.assertTrue(S.apply_words(kept).endswith(left), S.apply_words(kept))
+        self.assertTrue(S.apply_words("APPLY OK (part 1 of 2: radarr): invariants hold." + left + " Next: x").endswith(left))
+
+
 if __name__ == "__main__":
     unittest.main()

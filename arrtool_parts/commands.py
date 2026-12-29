@@ -613,6 +613,8 @@ def cmd_plan(model, args):
     unread = [] if args.only else sorted(set(getattr(model, "unreachable", None) or []) | {
         n for n in (getattr(model, "connect_errors", None) or {}) if n in model.c["instances"]})
     plan["scored_deletes"] = scored_deletes(plan, all_profiles, unread)
+    if down:                           # 168e: apply names them; without the key, every library was read
+        plan["unread"] = sorted(down)
     print(describe_deletes(plan, len(all_profiles)))
     # 1.1.1 A1: the files on disk this plan would demote into upgrade targets (or that the check couldn't see)
     snap, snap_err = demotion_snapshot(model) if any(demotion_ops(r[2]) for r in dem_rows.values()) else (None, "")
@@ -1324,6 +1326,14 @@ def late_moves(after, planned, arrived, before, live):
     return [m for m in after.get("moves") or [] if (m["id"], m["from"], m["to"]) in known or m["id"] not in mine and new(m["id"])]
 
 
+def apply_left_out(plan):
+    """168e: APPLY OK's sentence for the libraries this Apply didn't touch though they are Managed: those nothing was
+    planned for (unproven formats, a profile that is gone) and those that didn't answer the plan. "" when there are none"""
+    out = [f"{n} (nothing planned: see the plan)" for n, i in plan["instances"].items() if i["ops"].get("unproven")]
+    out += [f"{n} (it didn't answer when the plan was made)" for n in plan.get("unread") or [] if isinstance(n, str)]
+    return f" Left out: {', '.join(out)}." if out else ""
+
+
 def cmd_apply(model, args):
     banner(model, "apply")
     report_only_gate("apply")          # before verified.json is dropped and a backup written for nothing
@@ -1537,18 +1547,19 @@ def cmd_apply(model, args):
                            **({"rollout_held": rollout_held} if rollout_held else {})))
     setup_done_mark(model, full)
     last_match_mark(model, matched)
+    left = apply_left_out(plan)
     if kept and part1:
         print(f"\nStill there: {', '.join(kept)}. The app didn't let {'it' if len(kept) == 1 else 'them'} go, and the config check "
               "fails until you take it off the library's delete_profiles or change what uses it")
     if kept and not part1:
-        print(f"\nAPPLY OK: invariants hold, and a re-plan only deletes {', '.join(kept)}, which the app kept. Next: take "
+        print(f"\nAPPLY OK: invariants hold, and a re-plan only deletes {', '.join(kept)}, which the app kept.{left} Next: take "
               f"{'it' if len(kept) == 1 else 'them'} off the library's delete_profiles")
         return 0
     if part1:
-        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
+        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold.{left} Next: python3 "
               f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it does the rest")
         return 0
-    print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
+    print(f"\nAPPLY OK: invariants hold and a re-plan is empty.{left} Next: python3 {os.path.basename(TOOL_PATH)} verify")
     return 0
 
 

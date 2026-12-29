@@ -151,8 +151,9 @@ PLAN_PART_WORDS = {"tool": "Optimizearr was updated", "rank data": "the rank dat
 
 # the last line apply printed, by what it says, in words (first match wins; the line itself stays in the fold under
 # "What Apply printed"). The page's own refusals ("refused: ...") already read as sentences
-APPLY_KEPT_RX = re.compile(r"(?:STOP:\s*)?APPLY OK: invariants hold, and a re-plan only deletes (.+), which the app kept\..*", re.S)
+APPLY_KEPT_RX = re.compile(r"(?:STOP:\s*)?APPLY OK: invariants hold, and a re-plan only deletes (.+?), which the app kept\..*", re.S)
 APPLY_OK_RX = re.compile(r"(?:STOP:\s*)?APPLY OK(?! \(part 1 of 2\b)\b")
+APPLY_LEFT_RX = re.compile(r"(?:STOP:\s*)?APPLY OK\b.*? Left out: (.+)\. Next: ", re.S)      # 168e: apply_left_out's sentence
 APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?APPLY OK \(part 1 of 2\b"), f"{PART1_DONE}. {PART1_NEXT}"),
     (APPLY_KEPT_RX, lambda m: f"Every change was made and read back, but the app didn't delete {m.group(1)}. Until you take it off "
@@ -186,7 +187,8 @@ def apply_words(summary):
     for rx, words in APPLY_WORDS:
         m = rx.match(t)
         if m:
-            return words(m) if callable(words) else words
+            left = APPLY_LEFT_RX.match(t)
+            return (words(m) if callable(words) else words) + (f" Left out: {left.group(1)}." if left else "")
     return summary_text(t)
 
 

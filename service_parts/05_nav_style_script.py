@@ -3950,6 +3950,8 @@ SUMMARY_PREFIXES = (
     (re.compile(r"APPLY OK: invariants hold, and a re-plan only deletes (.+), which the app kept\..*", re.S),
      lambda m: f"Applied, but the app didn't delete {m.group(1)}. Until you take it off the library's delete_profiles, or "
                "change what uses it, the config check fails."),
+    (re.compile(r"APPLY OK: invariants hold and a re-plan is empty\. Left out: (.+)\. Next: .*", re.S),
+     lambda m: f"Applied: every change of the plan is in place. Left out: {m.group(1)}."),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
