@@ -1297,7 +1297,8 @@ def _ladder_band(v):
 
 
 # round 2 (S03-05): a whole number from -20000 to 20000 (stage()'s range), or blank
-LADDER_SCORE_PATTERN = "-?(?:[0-9]{1,4}|1[0-9]{4}|20000)?"
+# 1.3.0 (F10-5): or as the page itself writes it, with a comma (typed_score)
+LADDER_SCORE_PATTERN = "-?(?:[0-9]{1,4}|1[0-9]{4}|20000|1?[0-9],[0-9]{3}|20,000)?"
 
 
 def _ladder_score_form(r, v, sc):
@@ -1310,17 +1311,30 @@ def _ladder_score_form(r, v, sc):
     hint = "Blank: back to its place" if mine else "Type a score of your own"
     return (f"<form class='inline lscore' method=post action='/changes/score'><input type=hidden name='instance' "
             f"value='{_e(lib)}'><input type=hidden name='key' value='{_e(k)}'><input type=hidden name='back' "
-            f"value='{LADDER_BACK}'><input name=value pattern='{LADDER_SCORE_PATTERN}' maxlength=6 size=6 "
+            f"value='{LADDER_BACK}'><input name=value pattern='{LADDER_SCORE_PATTERN}' maxlength=7 size=6 "
             f"value='{_int(sc) if isinstance(sc, int) else ''}' aria-label='Score of {_e(r['name'])}' title='{hint}'>"
             f"<button class=small aria-label='Stage this score for {_e(r['name'])}'>Set</button></form>")
 
 
-LADDER_OPT_GROUPS = (("above:", "Just above"), ("below:", "Just below"), ("with:", "Same level as (a tie)"))
+def ladder_place_list(opts):
+    """1.3.0 (F10-6): a Move list's choices as they are shown -> (the places, the ties), each best first. "just above
+    SEV" and "just below Prof" at one score are one place, named once: "between Prof and SEV", as a label's list says it"""
+    ties = [(t, re.sub(r"^with ", "same level as ", w), s) for t, w, s in opts if t.startswith("with:")]
+    ends = {side: {s: (t, w[len(f"just {side} "):]) for t, w, s in opts
+                   if t.startswith(side + ":") and w.startswith(f"just {side} ")} for side in ("above", "below")}
+    out = []
+    for t, w, s in opts:
+        if t.startswith("with:") or (t == ends["below"].get(s, (None,))[0] and s in ends["above"]):
+            continue
+        if t == ends["above"].get(s, (None,))[0] and s in ends["below"]:
+            w = f"between {ends['below'][s][1]} and {ends['above'][s][1]}"
+        out.append((t, w, s))
+    return sorted(out, key=lambda x: -_int(x[2])), ties
 
 
 def _ladder_place_form(action, fields, opts, r, name="place", every=False, line=None):
     """a row's Place list and button (the shape Organize sends); data-score on each choice for the page script's drag.
-    1.1.2: a rank's list in groups, just above, just below and (a tie, only when picked) same level as a named rank.
+    1.3.0: one list of places, then the ties in a group of their own (ladder_place_list).
     every: its own button, "Every library…", a GET to the Ladder's preview of the same place in every Managed library
     (the owner's decision 12 of 2026-12-21); it stages nothing. line: the score where upgrades stop (_ladder_main_line): a place on its other side says so"""
     sc = r["after"] if r.get("after") is not None else r.get("score")
@@ -1330,15 +1344,11 @@ def _ladder_place_form(action, fields, opts, r, name="place", every=False, line=
         over = "" if line is None or not isinstance(sc, int) or (s_ >= line) == (sc >= line) else \
             " · over the line" if s_ >= line else " · under the line"
         return f"<option value='{_e(t)}' data-score={_int(s_)}>{_e(w)} · {_e(fmt_n(s_))}{over}</option>"
-    plain = [o for o in opts if not any(o[0].startswith(p) for p, _ in LADDER_OPT_GROUPS)]
-    o = "".join(one(*x) for x in plain)
-    for pre, label in LADDER_OPT_GROUPS:
-        grp = [x for x in opts if x[0].startswith(pre)]
-        if grp:
-            # ranks-11 (1.1.2): each choice says its relation itself ("just above x265 Sartre · 4,700", "same level
-            # as x265 Sartre · 4,200"), so three lists of the same names read apart without their group's heading
-            o += f"<optgroup label='{_e(label)}'>" + "".join(
-                one(t, re.sub(r"^with ", "same level as ", w), s_) for t, w, s_ in grp) + "</optgroup>"
+    places, ties = ladder_place_list(opts)
+    o = "".join(one(*x) for x in places)
+    if ties:
+        # ranks-11 (1.1.2): each choice says its relation itself ("same level as x265 Sartre · 4,200")
+        o += "<optgroup label='Same level as (a tie)'>" + "".join(one(*x) for x in ties) + "</optgroup>"
     ev = (f"<button class='small lever' formaction='{LADDER_PATH}' formmethod=get name=every value=1 "
           f"aria-label='Preview this place for {_e(r['name'])} in every Managed library'>Every library…</button>"
           if every else "")

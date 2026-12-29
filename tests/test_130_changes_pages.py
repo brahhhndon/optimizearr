@@ -273,6 +273,57 @@ class UnknownGroup(LT.Pages):
         self.assertGreater(len(names), 100)
 
 
+class ScoreBox(LT.Pages):
+    """F10-5"""
+
+    def refused(self, key, value):
+        with self.assertRaises(ValueError) as cm:
+            self.svc.stage_ladder_score(key, "radarr", value)
+        self.assertEqual(self.svc.pending_edits(), [])
+        return str(cm.exception)
+
+    def test_a_low_score_names_the_limit_once(self):
+        sc = S.arrtool.Builder(self.svc.load_model(), "radarr").scores()
+        said = self.refused("tigole", "0")
+        self.assertEqual(said.count("x264 rank"), 1, said)
+        top = int(said.split("Type more than ")[1].split(".")[0].replace(",", ""))
+        self.assertTrue(said.endswith(f"Type more than {top:,}. Nothing was staged."), said)
+        self.assertGreaterEqual(top, sc["t1"])
+        self.svc.stage_ladder_score("tigole", "radarr", f"{top + 100:,}")             # and that works, comma and all
+        self.assertEqual(self.svc.pending_edits()[0]["value"], top + 100)
+
+    def test_a_high_x264_score_says_less(self):
+        sc = S.arrtool.Builder(self.svc.load_model(), "radarr").scores()
+        self.assertIn(f"Type less than {sc['tigole']:,}. Nothing was staged.", self.refused("t1", str(sc["tigole"])))
+
+    def test_only_a_well_written_comma_counts(self):
+        self.assertEqual([S.typed_score(x) for x in ("2,500", " -10,000 ", "25,00", "2.500", "")],
+                         ["2500", "-10000", "25,00", "2.500", ""])
+        self.assertIn("a whole number", self.refused("tigole", "25,00"))
+        for ok in ("2,500", "2500", "-10,000", "20,000", ""):
+            self.assertRegex(ok, "^(?:" + S.LADDER_SCORE_PATTERN + ")$")
+        for bad in ("20,001", "25,00", "2,5000"):
+            self.assertNotRegex(bad, "^(?:" + S.LADDER_SCORE_PATTERN + ")$")
+
+
+class PlaceList(unittest.TestCase):
+    """F10-6"""
+    OPTS = [("above:sev", "just above x265 SEV", 4700), ("below:prof", "just below x265 Prof", 4700), ("top", "top", 5700),
+            ("with:sev", "with x265 SEV", 4200), ("below:sev", "just below x265 SEV", 4100), ("default", "its default place", 4650)]
+
+    def test_one_place_is_named_once_and_ties_come_after(self):
+        places, ties = S.ladder_place_list(self.OPTS)
+        self.assertEqual(places, [("top", "top", 5700), ("above:sev", "between x265 Prof and x265 SEV", 4700),
+                                  ("default", "its default place", 4650), ("below:sev", "just below x265 SEV", 4100)])
+        self.assertEqual(ties, [("with:sev", "same level as x265 SEV", 4200)])
+
+    def test_the_form_has_one_list_and_one_group_of_ties(self):
+        h = S._ladder_place_form("/x", {}, self.OPTS, {"name": "R"})
+        self.assertEqual(h.count("<optgroup"), 1)
+        self.assertLess(h.index("just below x265 SEV"), h.index("<optgroup"))
+        self.assertNotIn("below:prof", h)
+
+
 class LadderCounts(RL.AC.Base):
     """1.3.0 (F10-2): the line where upgrades stop in the app isn't the config's yet"""
     config, files_are, fleet, page, ghosts, said = (getattr(RL.RealCounts, k) for k in (

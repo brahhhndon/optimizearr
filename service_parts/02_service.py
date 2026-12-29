@@ -3889,7 +3889,7 @@ class Service(PushRetry):
             v = edit.get("value")
             if v not in (None, ""):
                 try:
-                    v = int(v)
+                    v = int(typed_score(v))
                 except (TypeError, ValueError):
                     raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
                 if not -20000 <= v <= 20000:
@@ -3983,6 +3983,9 @@ class Service(PushRetry):
                 "tier gap" in str(e) else ""
             if w:
                 raise ValueError(w + " Nothing was staged.")
+            if getattr(e, "broken", None):         # F10-5 (1.3.0): the limit once, and what would do
+                raise ValueError("that change breaks a scoring rule: " + scoring_rule_words(
+                    e.broken, edit.get("key") if k == "score" else None) + ". Nothing was staged.") from None
             raise
         out = StagedEdits(edits)
         if k in ("score", "place", "ctier") and edit.get("instance"):
@@ -4942,7 +4945,9 @@ class Service(PushRetry):
         # are refused, so a config that already breaks one can still take an unrelated change
         new = broken - self._ladder_problems()
         if new:
-            raise ValueError("that change breaks a scoring rule: " + "; ".join(sorted(new)))
+            e = ValueError("that change breaks a scoring rule: " + scoring_rule_words(new))
+            e.broken = new
+            raise e
         # the tier data follows from the rank moves (or is the old copy, unchanged): the moves are compared, not it
         same_moves = _same_json(moves, live_moves)
         nothing = not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting)
@@ -11477,7 +11482,7 @@ class Service(PushRetry):
         if (model.inst(instance) or {}).get("mode") != "tiered":
             raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
                              "libraries keep their own scores. Nothing was staged.")
-        v = str(value if value is not None else "").strip()
+        v = typed_score(value if value is not None else "")
         if v and not re.match(r"^-?\d{1,5}\Z", v):
             raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your score. "
                              "Nothing was staged.")

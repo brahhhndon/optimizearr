@@ -107,6 +107,36 @@ def rank_place_refusal(f):
     return ""
 
 
+_X264_OVER_RX = re.compile(r"(?s)([^:]+): (?:style [^:]+: )?'(.+)' (-?\d+) is not below '(.+)' (-?\d+): an x264 release would .*\Z")
+
+
+def typed_score(v):
+    """1.3.0 (F10-5): a score as the owner typed it, without the commas the pages themselves write ("2,500" -> "2500");
+    any other text as it is, for the check after it"""
+    v = str(v).strip()
+    return v.replace(",", "") if re.match(r"-?\d{1,3}(?:,\d{3})+\Z", v) else v
+
+
+def scoring_rule_words(broken, key=None):
+    """1.3.0 (F10-5): the ladder's broken promises (tiered_score_invariants) in words, each once. One low score of x265
+    Tier 6 fails against every x264 rank: said as the one limit that counts, the best of them. key: the score that was
+    typed, so the words say what would do"""
+    by, rest = {}, []
+    for f in sorted(broken):
+        m = _X264_OVER_RX.match(f)
+        if m:
+            by.setdefault((m.group(1), m.group(4), int(m.group(5))), []).append((int(m.group(3)), m.group(2)))
+        else:
+            rest.append(f)
+    out = []
+    for (lib, tig, sc), xs in by.items():
+        top, name = max(xs)
+        do = (f". Type more than {fmt_n(top)}" if key == "tigole" else
+              f". Type less than {fmt_n(sc)}" if key in ("t1", "t2", "t3") else "")
+        out.append(f"{lib}: every x264 rank has to stay under {tig} ({fmt_n(sc)}), and {name} has {fmt_n(top)}{do}")
+    return "; ".join(dict.fromkeys(out + rest))
+
+
 def rank_place_options(model, lib, key):
     """[(place token, words, score)] the places shipped x265 rank `key` may take in Managed library lib, best first:
     at the top (over every rank, never under the until score), with each other rank (one per score; a rank that is
