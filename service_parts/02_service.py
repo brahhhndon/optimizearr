@@ -12888,6 +12888,11 @@ class Service(PushRetry):
                                if at and t > at and apps.get(lib) == "radarr"}
         if view == "space":
             out["space"] = self.space_steps()
+            # 1.3.0: the file rows of the 4K copies on the list, for their Delete this copy…; one deleted here since is off
+            sf = self.storage_files() or {}
+            gone = self.deleted_since(sf.get("at"))
+            on = {(t["lib"], t["item"]) for s in out["space"]["steps"] if s["id"] == "uhd" for t in s.get("titles") or ()} - gone
+            out["uhd_files"] = [r for r in sf.get("files") or () if (r.get("lib"), _int(r.get("item"))) in on] if on else []
             out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")

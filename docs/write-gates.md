@@ -3349,8 +3349,11 @@ rule at the top of this file.
   storage-audit also keeps dated copies of that list in `state/storage-copies`. `keep_storage_copy` is the only code that
   removes one. The download and the comparison with the current list (`/storage/copy`) are for the admin role only: never open
   them to the viewer, and never give the comparison a search button.
-  **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
-  that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
+  **Free up space** (`?view=space`, `space_steps`) adds up saved reports and lists the quarantine. Its one button is **Delete this
+  copy…** (1.3.0; approved by the owner on 2026-12-29) on a movie of its list of 4K copies nobody played: Copies' own form
+  (`delete_copy_form`), one file a press, with every check and the red confirm. It is there only when the file list has that very
+  file and the HD copy could be checked on the disk. Never give the page another button, a tick box, a bulk form or one for a
+  series. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
 - **All undos** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest

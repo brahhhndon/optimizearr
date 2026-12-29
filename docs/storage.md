@@ -57,7 +57,7 @@ already makes.
   torrents done seeding, titles kept in two libraries at the same resolution (the number **Copies side by side** has),
   Leaving Soon titles past their date, 4K copies nobody played, and x264 files the upgrade search could replace.
   A file counts once, in the first way that has it.
-  - It only adds up. Each way links to the page that has its button.
+  - It adds up. Each way links to the page that has its button.
   - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
     is deleted. Torrents and old files are the exceptions, because their links are checked: a linked one adds nothing.
   - **Already in the quarantine** is listed when you open the page. Only files older than the days you set add space. It
@@ -74,6 +74,8 @@ already makes.
       server's own last play counts too. Plex needs Tautulli beside it, and Tautulli needs Plex. Without one of the two,
       or with **Read watch history** off for Jellyfin or Emby, there is no list and the page says why.
     - Pairs that are left out are counted under the list, with the reason.
+    - A movie has **Compare →** (its place on Copies side by side) and **Delete this copy…**, the same button as there. It
+      deletes that one 4K file after its confirm page. A series is deleted in Sonarr.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess. Files the search leaves alone aren't counted: titles or seasons that aren't
     monitored, and files whose profile upgrades no further by score. The step says how many. (A storage check from before

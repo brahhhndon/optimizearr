@@ -1445,18 +1445,9 @@ def _storage_copies(d, q):
                                                            for n in names) + "</tr>"
 
             def act(r):
-                n = str(r.get("lib"))
-                if n not in libs or _int(r.get("item")) <= 0 or _int(r.get("file")) <= 0:
-                    return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
-                if isinstance(r.get("shared"), list) and r["shared"]:
-                    return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
                 # every copy's button has the red outline: each deletes a file (H2). The blue "lower score: N GB back"
                 # pill in the column head alone marks the suggested copy (the same gate and confirm page either way)
-                return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
-                                 "file": str(_int(r["file"])), "after": "unmonitor",
-                                 "title": f"{_row_title(r)} in {n}"[:200],
-                                 "path": short_path(r.get("path"))[:400], "fname": arrtool._base_name(r.get("path")),
-                                 "label": "Delete this copy…"}, back, "small")
+                return delete_copy_form(r, back, libs)
             body = (line("quality", lambda r: _e(r.get("quality") or "-")) +
                     line("codec", lambda r: codec_pill(r.get("codec")) + (f" <span class=mut>{_e(r.get('video'))}</span>"
                                                                      if codec_detail(r.get("codec"), r.get("video"))
