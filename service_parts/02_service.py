@@ -17671,10 +17671,15 @@ class Service(PushRetry):
     def writers_on(self):
         """1.2.7 (U6-1): the jobs that change things by themselves now, by name, for the footer: turned on, set up and not
         held back by Report only (job_write_state, as Tasks' badge)"""
-        cfg = self.cfg or {}
-        on = [job_label(n)[0] for n in JOB_ORDER if self.job_spec(n).get("enabled") is not False
-              and job_write_state(n, cfg)[0] is True and not self.job_waits_setup(n)]
-        return ["Upgrade search"] * bool(self.sweep_job_on() and not self.report_only_on()) + on
+        return [] if self.report_only_on() else [w for _n, w in self.writer_jobs_on()]
+
+    def writer_jobs_on(self):
+        """1.3.0 (X4-4): the same jobs as [(job, its name)], also while Report only holds them back: what its card lists. A
+        switch that only allows a button is no job, so it is never here"""
+        cfg = {k: v for k, v in (self.cfg or {}).items() if k != "report_only"}
+        return [("sweep", "Upgrade search")] * bool(self.sweep_job_on()) + [
+            (n, job_label(n)[0]) for n in JOB_ORDER if self.job_spec(n).get("enabled") is not False
+            and job_write_state(n, cfg)[0] is True and not self.job_waits_setup(n)]
 
     def sweep_job_on(self):
         """is the upgrade search turned on in the schedule"""

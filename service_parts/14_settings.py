@@ -150,7 +150,19 @@ def render_report_only_switch(v, auth):
             + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>"
             + "<p class='mut ronote'>Each job keeps its own setting, so turning report only off brings back exactly "
               "what was on.</p>"
+            + writer_jobs_line(v.get("writer_jobs"), on)
             + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
+
+
+def writer_jobs_line(jobs, held):
+    """1.3.0 (X4-4): the Report only card's line of the jobs that change things on their own now, each a link to its row on
+    Schedule. jobs: Service.writer_jobs_on; None: not known, so nothing is said"""
+    if jobs is None:
+        return ""
+    links = ", ".join(f"<a href='{schedule_href(n)}'>{_e(w)}</a>" for n, w in jobs)
+    return ("<p class=ronote>" + (("<b>Held now, on again when report only goes off:</b> " if held else
+                                   "<b>On now, without a press:</b> ") + links if links else
+                                  "<b>On now:</b> no job that changes things on its own.") + "</p>")
 
 
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one
@@ -3362,7 +3374,7 @@ def settings_view(svc):
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
-            "report_only": arrtool.report_only_conf_on(cfg),
+            "report_only": arrtool.report_only_conf_on(cfg), "writer_jobs": svc.writer_jobs_on(),
             "ignored": arrtool.ignored_conf(cfg) if not arrtool.ignored_downloads_errors(cfg) else {},
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
             "cfg_stamp": svc.drawn_stamp() if hasattr(svc, "drawn_stamp") else None,
