@@ -649,6 +649,8 @@ score none of its releases reaches gets a note: upgrades of the titles in it nev
 Each note names the releases and their scores. Formats of your own (`custom_formats`) aren't tried on the made-up names, and a
 line says so. A note never fails `verify`, never stops the upgrade search and sends no
 alert: your order may be on purpose. At most six are shown for a library. What `verify` failed on before still fails.
+**Ladder** shows a library's notes too, folded under its table and with your staged changes in them (1.3.0). **This is on
+purpose** puts a note away until its releases or scores change.
 
 After a rank move, **Ladder → Groups → Ranks in use** lists each of your moves with the image's rank for
 that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this

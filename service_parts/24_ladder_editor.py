@@ -977,6 +977,10 @@ def _ladder_compute(svc, model, lib):
         lv = ladder_levels(m_, lib)["levels"]
     except (arrtool.Abort, KeyError, TypeError, ValueError):
         lv = []
+    try:                                     # 1.3.0 (S14-7): what Config check notes about the order, as this page shows it
+        order_notes = [x[len(lib) + 2:] for x in arrtool.rank_notes(m_, lib, Rs)]
+    except Exception:                        # noqa: BLE001  a note can't stop the page it stands on
+        order_notes = None
     memo = {}
     steps = ladder_steps(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
     rank_opts = ladder_places_kept(m_, lib, {k: o for k, o in rank_opts.items() if o}, memo)
@@ -988,7 +992,7 @@ def _ladder_compute(svc, model, lib):
                  for r in here if r["kind"] == "own" or r["kind"] == "legacy" and not r.get("fixed")}
     return {"steps": steps, "row_steps": row_steps, "shifts": _ladder_shifts(m_, lib, steps),
             "stops": ladder_stop_scores(m_, lib, here, profs, memo),
-            "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
+            "order_notes": order_notes, "levels": lv, "level_of": {k: x[0] for x in lv for k in x}, "own": organizer_own(Rs, bs.custom_tiers()),
             "rows": rows, "cutoffs": cuts, "places": pl, "gap": L["gap"],
             "rank_opts": {k: o for k, o in rank_opts.items() if o},
             "rank_why": {r["key"]: rank_place_why(m_, lib, r["key"]) for r in rows
@@ -2386,6 +2390,36 @@ def _ladder_rest_html(v):
             "downloaded again.</p>")
 
 
+def order_note_id(lib, note):
+    """what "This is on purpose" is kept under: the note's own words, so another release or score is a new note"""
+    return f"{ORDER_NOTE_ID}{lib}:{hashlib.sha256(note.encode()).hexdigest()[:16]}"
+
+
+def _ladder_order_notes(v, flash=""):
+    """1.3.0 (S14-7): Config check's notes about the order of this library's ranks, folded, no badge: they never fail
+    anything. Each has This is on purpose (kept with To fix's hidden rows, state only); those are listed below the rest"""
+    lib, notes = v["library"], v.get("order_notes")
+    if notes is None:
+        return "<p class='mut lnote' id=lorder>The order of the ranks could not be looked at.</p>"
+    if not notes:
+        return f"<div id=lorder>{flash}</div>" if flash else ""
+    noted = [n for n in notes if order_note_id(lib, n) in (v.get("noted") or ())]
+    new = [n for n in notes if n not in noted]
+
+    def row(n, days, label):
+        act = "" if v.get("viewer") else "<div class=pline>" + post_form(
+            "/fix/ignore", {"id": order_note_id(lib, n), "days": days, "back": f"/ladder?lib={lib}&at=order#lorder"}, label,
+            "small", aria=f"{label}: {n[:120]}") + "</div>"
+        return f"<li>{_e(sentence(n))}.{act}</li>"
+    out = "<ul>" + "".join(row(n, "forever", "This is on purpose") for n in new) + "</ul>" if new else ""
+    if noted:
+        out += "<p><b>You said these are on purpose:</b></p><ul>" + "".join(row(n, "0", "Show it as a note again") for n in noted) + "</ul>"
+    title = plural(len(new), "note") + " about the order of these ranks" if new else \
+        f"The order of these ranks: {plural(len(noted), 'note')}, all on purpose"
+    return (f"<details id=lorder class=lband{' open' if flash else ''}><summary>{title}</summary>{flash}<p class=mut>Measured on "
+            "made-up releases, with your staged changes in it. A note stops nothing and sends no alert.</p>" + out + "</details>")
+
+
 def _ladder_careful(v):
     """1.1.3 (RANKS-1): the ranks a staged change takes under a line where upgrades stop, over the ladder and never
     folded away. 1.1.8: and the ties the staged changes make"""
@@ -2605,7 +2639,7 @@ def _ladder_scores(v):
             + f"<p><a href='{_e(page_url(LADDER_PATH, lib=lib))}'>Hide this table</a></p></section>")
 
 
-def _ladder_tab_html(v, flash_move="", flash_legacy=None):
+def _ladder_tab_html(v, flash_move="", flash_legacy=None, flash_order=""):
     """the shown tab's sections"""
     tab = v.get("tab") or LADDER_TABS[0][0]
     if tab == "groups":
@@ -2620,7 +2654,8 @@ def _ladder_tab_html(v, flash_move="", flash_legacy=None):
     lib = v["library"]
     return "".join([
         _ladder_preview_html(v), f"<div class=lcard><p class=llead>{_ladder_sentence(v)}</p>{_ladder_files_line(v)}</div>",
-        _ladder_band(v), _ladder_careful(v), _ladder_table(v), _ladder_scores(v), _ladder_old_anchors(v),
+        _ladder_band(v), _ladder_careful(v), _ladder_table(v), _ladder_scores(v), _ladder_order_notes(v, flash_order),
+        _ladder_old_anchors(v),
         "<div class=ltools>", _ladder_group_bar(v), help_list([], more=[
             f"A release of the same quality replaces a file only when it scores at least {fmt_n(v.get('gap'))} more, and "
             "only below the line where upgrades stop.",
@@ -2693,7 +2728,8 @@ def render_ladder(v, note="", err="", row=None, at=None):
     at_legacy = v["tab"] == "own" and at == "legacy" and bool((v.get("legacy") or {}).get("labels"))
     # 1.1.5: a press of the thresholds' form (th=1#lband): its result in the When upgrades stop card the address goes to
     at_band = bool(first and lib and v.get("th_open") and v.get("profiles") and (note or err)) and not (at_row or at_conv)
-    out = [] if at_row or at_move or at_conv or at_band or at_legacy else [flash_html(note, err)]
+    at_order = bool(first and lib and at == "order" and (note or err)) and not (at_row or at_conv or at_band)
+    out = [] if at_row or at_move or at_conv or at_band or at_legacy or at_order else [flash_html(note, err)]
     conv = _ladder_conversion(v or {}, flash_html(note, err) if at_conv else "")
     v["open_row"] = rid                      # row=: that row's fold is open, with the press's result in it
     if at_row:
@@ -2710,7 +2746,8 @@ def render_ladder(v, note="", err="", row=None, at=None):
     if v.get("stage_error"):
         out.append(f"<section class=warn><p>The staged changes can't be shown: {_e(v['stage_error'])}</p></section>")
     fl = v.get("files")
-    main = (conv + _ladder_tab_html(v, flash_html(note, err) if at_move else "", (note, err) if at_legacy else None)
+    main = (conv + _ladder_tab_html(v, flash_html(note, err) if at_move else "", (note, err) if at_legacy else None,
+                                    flash_html(note, err) if at_order else "")
             + _ladder_staged(v))
     out.append(f"<div class=ledit><div class=lmain>{main}</div></div>")
     counting = bool(fl and fl.get("counting") and not fl.get("count_error"))
@@ -2741,7 +2778,8 @@ def ladder_get(handler, q):
         # k= alone (Move the whole level) only ticks: the preview comes once a place is picked
         if v.get("library") and ("to" in q or q.get("every") == "1"):
             v = dict(v, preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
-        v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1", viewer=handler._viewer)
+        v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1", viewer=handler._viewer,
+                 noted=frozenset(svc.ignored or ()))
         if v.get("library"):
             # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
             # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing

@@ -2987,6 +2987,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                      "Queue mentions the upload cap again while downloads are stalled." if f["days"] == "0" else
                      "Noted: the upload cap is on purpose. Queue stops mentioning it, unless the cap changes. Nothing "
                      "changed in qBittorrent. Undo below, or later on Apps → Download clients.")
+            if f["id"].startswith(ORDER_NOTE_ID):       # 1.3.0 (S14-7): the Ladder's own words
+                words = ("The note is back on the list." if f["days"] == "0" else
+                         "Noted: this is on purpose. The note stays folded away until its releases or scores change.")
             review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
                 re.match(r"^\d{1,5}\Z", f.get("i", ""))
             # 1.2.7: the hidden row's place holds the next one; past the list's end the review is done
