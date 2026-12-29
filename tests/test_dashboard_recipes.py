@@ -57,6 +57,13 @@ class Known(C.ServiceBase):
         self.assertEqual({k: s[k] for k in self.KEYS}, dict(zip(self.KEYS, [0] * 5 + [now] * 3)))
         self.assertIn("\noptimizearr_queue_needs_you 0\n", svc.metrics())
 
+    def test_a_report_without_seven_days_is_not_known(self):
+        svc = self.service(jobs={})
+        now = self.fill(svc)
+        with open(os.path.join(self.cfg["state_dir"], "upgrades.json"), "w") as fh:
+            json.dump({"at": now, "instances": {"radarr": {"counts": {"up": 5}}}}, fh)
+        self.assertIsNone(svc.summary()["upgrades_7d"])
+
     def test_say(self):
         """M4-2: problems first, then what needs the owner, then the week; "all fine" only when it knows"""
         svc = self.service(jobs={})

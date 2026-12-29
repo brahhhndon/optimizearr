@@ -16046,7 +16046,9 @@ class Service(PushRetry):
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
         up = self.report("upgrades") or {}
-        ups = sum(upgrades_in_week(v) for v in (up.get("instances") or {}).values()) if up else None
+        known = [v for v in (up.get("instances") or {}).values() if isinstance(v, dict) and (
+            isinstance(v.get("counts_7d"), dict) or isinstance(v.get("space"), dict))]       # else no 7 days are in it
+        ups = sum(upgrades_in_week(v) for v in known) if known else None
         saved = [_int(v["space"]["30"].get("saved")) for v in (up.get("instances") or {}).values()
                  if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
         # G1 S2: the x265 share, mis-scored and cutoff counts over the scored libraries only, by the same function
