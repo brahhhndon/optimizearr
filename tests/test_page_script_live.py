@@ -19,7 +19,7 @@ except Exception:                            # noqa: BLE001
 
 PULSE = {"v": 1, "gen": "g0", "state": "s0", "running": None, "nav": {"links": {}, "groups": [], "mfix": None},
          "foot": [], "queue": [], "batch": None}
-KEYS = {"Enter": ("Enter", 13, "\r"), "Tab": ("Tab", 9, ""), "Escape": ("Escape", 27, ""),
+KEYS = {"End": ("End", 35, ""), "Enter": ("Enter", 13, "\r"), "Tab": ("Tab", 9, ""), "Escape": ("Escape", 27, ""),
         "ArrowDown": ("ArrowDown", 40, ""), "ArrowUp": ("ArrowUp", 38, "")}
 ALT, CTRL, META, SHIFT = 1, 2, 4, 8
 
@@ -485,6 +485,33 @@ class Messages(Live):
         for left in ("open", "open", ""):
             self.assertEqual(self.ev("H(true)"), left)
             self.ev("document.querySelector('.toast[data-hold]')?.remove()")
+
+
+class SchedulePreview(Live):
+    BODY = ("<form method=post action='/settings/schedule'><details class=when open><summary>When</summary>"
+            "<input type=radio name=kind_audit value=at checked><input name=at_audit id=at value='04:00'></details></form>")
+    NOTE = "document.querySelector('.when-preview').textContent"
+    API = "/ui/api/schedule-preview"
+
+    def test_no_old_answer_stands_beside_a_new_time(self):
+        PAGE.api[self.API] = (200, {"ok": True, "words": "daily at 04:00", "next": "tomorrow 04:00"})
+        self.open("/settings?tab=schedule", body=self.BODY)
+        self.assertTrue(self.until(self.NOTE + ".includes('daily at 04:00')"))
+        self.ev("document.getElementById('at').focus()")
+        self.key("End")
+        self.ch.call("Input.insertText", {"text": "5"}, session=True)
+        self.assertEqual(self.ev(self.NOTE), "")
+        # the check that can't be made says so, and says the save still checks it
+        PAGE.api[self.API] = (500, {})
+        self.ch.call("Input.insertText", {"text": "6"}, session=True)
+        self.assertEqual(self.until(self.NOTE), "Can't check this now. Save checks it.")
+        PAGE.api[self.API] = (401, {})
+        self.ch.call("Input.insertText", {"text": "7"}, session=True)
+        self.assertEqual(self.until(self.NOTE), "Your login has ended. Reload the page to log in again.")
+        PAGE.api[self.API] = (200, {"ok": True, "words": "daily at 05:00"})
+        self.ch.call("Input.insertText", {"text": "8"}, session=True)
+        self.assertTrue(self.until(self.NOTE + ".includes('daily at 05:00')"))
+        self.assertFalse(self.ev("document.querySelector('.when-preview').classList.contains('bad')"))
 
 
 if __name__ == "__main__":
