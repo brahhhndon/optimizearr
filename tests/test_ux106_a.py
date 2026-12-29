@@ -214,8 +214,9 @@ class ReadOnlyHelpers(unittest.TestCase):
         self.assertNotIn("chip", h)
 
     def test_template_filters_are_segmented_bars(self):
-        # the source/app and app/kind filters are two segmented bars each, not green-filled chips
-        self.assertIn("<div class=qfs><div class=qf aria-label='Source'>", SRC)
+        # the library/source/app (1.3.0: the library first) and app/kind filters are segmented bars, not green-filled chips
+        for n in ("Library", "Source"):
+            self.assertIn(f"\"<div class=qf aria-label='{n}'>\" + \"\".join(", SRC)
         self.assertIn("<div class=qfs><div class=qf aria-label='App'>", SRC)
         self.assertNotIn("<p class=chips>\" + \"\".join(chip(lb, sv", SRC)
 
