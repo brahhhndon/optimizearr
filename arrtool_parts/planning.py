@@ -2190,10 +2190,13 @@ def plan_instance(model, name, app, live, rollout_check=None):
             nb = dict(existing, **body)
             # 1.2.8: the owner's own tick in the app stays, unless the config asks for the switch
             nb[RENAME_SWITCH] = bool(existing.get(RENAME_SWITCH) or body.get(RENAME_SWITCH))
-            if norm(nb) != norm(existing):
+            # 1.3.0 (opt-1000 d): the switch alone is a change too, when the config asks for it and the app has it off
+            switch = nb[RENAME_SWITCH] and not existing.get(RENAME_SWITCH)
+            if norm(nb) != norm(existing) or switch:
                 # diff: what changes, by group, for the plan's text and Changes (part of what apply works out again)
                 ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb,
-                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases"))})
+                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases")) + (
+                                             ["Include Custom Format when Renaming: off -> on"] if switch else [])})
             if existing["name"] != target:
                 renames[existing["name"]] = target
     for n in sorted(own["claimed"] & set(beside)):
