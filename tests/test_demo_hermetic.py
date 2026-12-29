@@ -194,6 +194,11 @@ class DemoIsHermetic(unittest.TestCase):
             st, _, body = self.req(page)
             if st == 200:
                 bad += [(page, x[:160]) for x in page_lint(body)]
+                # 1.3.0 (X8-5): where a button says it comes back to is taken, never swapped for To fix
+                p = Forms()
+                p.feed(body)
+                bad += [(page, f"way back refused: {v}") for a, vals in p.forms if a == S.ACT_POST for n, v in vals
+                        if n == "back" and S.act_back(v) != v]
         self.assertEqual(bad, [])
 
     def test_a_search_that_finds_nothing_says_so(self):

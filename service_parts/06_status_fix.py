@@ -1605,7 +1605,9 @@ ACT_BACKS = FIX_BACKS | MEDIA_TAB_BACKS | {"/queue", "/upgrades", "/search", "/l
 STORED_TWICE_GENERIC_RX = re.compile(r"(?i)^(movies?|films?|tv|tv[ -]?shows?|shows?|series|anime|music|books?|4k|uhd|"
                                      r"complete[d]?|incomplete|downloads?|torrents?|data|media|seeding|seed|"
                                      r"radarr|sonarr|season ?\d{1,3}|s\d{1,3}|specials)\Z")
-FLEET_BACK_RX = re.compile(r"^/(?:apps|fleet)#(i-[A-Za-z0-9_.-]{1,100}|prowlarr|changed)\Z")    # an Apps section
+FLEET_BACK_RX = re.compile(r"^/(?:apps|fleet)#(i-[A-Za-z0-9_.-]{1,100}|prowlarr|other-apps|changed)\Z"
+                           r"|^/indexers#health\Z"                # a section of Apps, or Indexers' health,
+                           r"|^/queue#q-grab-loops\Z")            # or Queue's grab loops (Interactive Search there)
 
 
 # R2 (S08-03): a button inside a season comes back with that season open (&season=N)

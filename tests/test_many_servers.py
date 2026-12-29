@@ -171,6 +171,18 @@ class SweepGuard(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"HTTP 403 on /plain\Z"):
                 c.get("/plain")
 
+    def test_sabnzbd_refuses_a_proxy(self):
+        """1.3.0 (S12-3): SABnzbd 5.2's own words for a call through a proxy it doesn't trust, and what to do about it"""
+        lead = "External internet access denied - https://sabnzbd.org/access-denied - X-Forwarded-For received "
+        one = T.host_refused_hint(403, lead + "from 172.20.0.9, which is not in xff_trusted_hosts", "http://sab.example/")
+        self.assertIn("add 172.20.0.9 to xff_trusted_hosts in SABnzbd", one)
+        two = T.host_refused_hint(403, lead + "while verify_xff_header is off, turn it on and list 172.20.0.9 in xff_trusted_hosts", "")
+        self.assertIn("add the address of your proxy to xff_trusted_hosts", two)
+        self.assertEqual(T.host_refused_hint(403, "External internet access denied", "http://sab.example/"), "")
+        ew = S.error_words("SABnzbd: HTTP 403 on /api" + one)
+        self.assertIn("doesn't trust", ew.head)
+        self.assertNotIn("Settings → Keys", ew.head + ew.fix)
+
     def test_nzbget_servers(self):
         m = type("M", (), {"c": {"nzbget": [{"name": "nzbget", "url": "http://a:6789"},
                                             {"name": "nzbget2", "url": "http://b:6789"}]}})()

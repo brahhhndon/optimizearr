@@ -239,9 +239,21 @@ def group_files_owned(model, rows):
         r["files"] = n.get(str(r.get("group") or "").lower(), 0)
 
 
-def trash_watch(model, fetch=None, info=None):
+def trash_last_doc(specs):
+    """a TRaSH format rebuilt from the values the last report kept of it ({spec name: _trash_value}), for a list that
+    can't be read now: its groups and title patterns are compared as they were"""
+    out = []
+    for nm, v in (specs if isinstance(specs, dict) else {}).items():
+        m = re.match(r"(\w+)( NOT)?: (.*)\Z", str(v), re.S)
+        if m and (m[3] != "None" or m[1] == "ReleaseGroupSpecification"):
+            out.append({"name": str(nm), "implementation": m[1], "negate": bool(m[2]), "fields": {"value": m[3]}})
+    return {"specifications": out}
+
+
+def trash_watch(model, fetch=None, info=None, last=None):
     """-> (rows, notes). info (optional dict) receives "specs" {app/file: {spec name: value}} and "gone" [app/file
-    that answered 404], for the run-to-run value diff in cmd_trash_watch"""
+    that answered 404], for the run-to-run value diff in cmd_trash_watch. last: the specs of the last report: a list that
+    can't be read is compared as it was then, and its note says so (it isn't in info: nothing was read)"""
     fetch = fetch or fetch_url
     info = info if info is not None else {}
     d = model.d
@@ -249,6 +261,18 @@ def trash_watch(model, fetch=None, info=None):
     ours_lq = {g.lower() for g in d["lq_groups"] + d["lq_soft"] + (d.get("no_group_names") or [])}
     found = {"lq": {}, "tier": {}}
     specs, gone, notes, docs = {}, [], [], {}
+
+    def take(kind, key, doc):
+        docs[key] = doc
+        if kind in found:
+            for g in trash_groups(doc):
+                found[kind].setdefault(g, set()).add(key)
+
+    def not_read(kind, key, why):
+        old = trash_last_doc((last or {}).get(key))
+        if old["specifications"]:
+            take(kind, key, old)
+        notes.append(f"{key}: {why}" + (" (compared as last read)" if old["specifications"] else ""))
     for app in ("radarr", "sonarr"):
         for kind, names in TRASH_FILES.items():
             for nm in names:
@@ -259,16 +283,13 @@ def trash_watch(model, fetch=None, info=None):
                     if e.code == 404:
                         gone.append(key)
                     else:
-                        notes.append(f"{key}: HTTP {e.code}")
+                        not_read(kind, key, f"HTTP {e.code}")
                     continue
                 except (OSError, ValueError) as e:
-                    notes.append(f"{key}: {e}")
+                    not_read(kind, key, e)
                     continue
-                docs[key] = doc
                 specs[key] = {str(sp.get("name") or "?"): _trash_value(sp) for sp in doc.get("specifications") or []}
-                if kind in found:
-                    for g in trash_groups(doc):
-                        found[kind].setdefault(g, set()).add(key)
+                take(kind, key, doc)
     info.update(specs=specs, gone=gone)
     rows = []
     for g, src in sorted(found["lq"].items(), key=lambda x: x[0].lower()):
@@ -384,7 +405,6 @@ def trash_acknowledged(model, row):
 def cmd_trash_watch(model, args):
     banner(model, "trash-watch")
     info = {}
-    rows, notes = trash_watch(model, info=info)
     sp = state_path(model, "trash-watch.json")
     try:
         with open(sp) as fh:
@@ -393,6 +413,10 @@ def cmd_trash_watch(model, args):
         prev_specs = prev_rep.get("specs") if isinstance(prev_rep.get("specs"), dict) else None
     except (OSError, ValueError):
         seen, prev_specs, prev_rep = None, None, {}
+    rows, notes = trash_watch(model, info=info, last=prev_specs)
+    # nothing read: the last report stays as it is, and the job says it failed (the rows kept from it are no answer)
+    if notes and not info["specs"] and not info["gone"]:
+        die("trash-watch: could not read the TRaSH lists: " + "; ".join(notes[:3]))
     rows += trash_value_kept(trash_value_rows(prev_specs, info["specs"], info["gone"]),
                              prev_rep.get("rows") if isinstance(prev_rep.get("rows"), list) else None)
     group_files_owned(model, rows)
@@ -647,6 +671,7 @@ TEMPLATES_REPORT = "profile-templates.json"
 TRASH_QP_LIST = "https://api.github.com/repos/TRaSH-Guides/Guides/contents/docs/json/{app}/quality-profiles"
 TRASH_QP_RAW = "https://raw.githubusercontent.com/TRaSH-Guides/Guides/master/docs/json/{app}/quality-profiles/{name}"
 TRASH_QP_FILE_RX = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}\.json\Z")
+TRASH_QP_TEST = "base-profile.json"      # TRaSH's own test profile, not one to use
 DICT_SITE = "https://dictionarry.dev/"
 TEMPLATE_MAX_PER_APP = 80           # files per app per source: TRaSH has about 40
 TEMPLATE_MAX_ITEMS = 60             # entries in one template's quality list
@@ -713,7 +738,7 @@ def trash_templates(fetch=None):
             notes.append(f"TRaSH {app}: can't list the templates ({e})")
             continue
         names = sorted(str(x.get("name")) for x in listing if isinstance(x, dict) and x.get("type") == "file"
-                       and TRASH_QP_FILE_RX.match(str(x.get("name") or ""))) if isinstance(listing, list) else []
+                       and x.get("name") != TRASH_QP_TEST and TRASH_QP_FILE_RX.match(str(x.get("name") or ""))) if isinstance(listing, list) else []
         if len(names) > TEMPLATE_MAX_PER_APP:
             notes.append(f"TRaSH {app}: {len(names)} templates, only the first {TEMPLATE_MAX_PER_APP} read")
             names = names[:TEMPLATE_MAX_PER_APP]
@@ -1385,7 +1410,7 @@ LINT_READS = {
     "/config/importlist": ("import list settings", ("import-list-sync",)),
     "/importlist": ("import lists", ("import-list-sync",)),
     "/indexer": ("indexers", ("indexer-blocklist",)),
-    "/qualityprofile": ("quality profiles", ("cutoff-score",)),
+    "/qualityprofile": ("quality profiles", ("cutoff-score", "propers")),
     "/config/naming": ("naming", ("naming-space",)),
     "/downloadclient": ("download clients", ("delay-profile",)),
     "/delayprofile": ("delay profiles", ("delay-profile",)),
@@ -1475,6 +1500,24 @@ def cutoff_titles(findings, items):
                      ". No monitored title uses this profile, so it does nothing now")
 
 
+def repack_scorers(cfs, profiles):
+    """the ids of the quality profiles that score a Repack or Proper format above 0. Where none does, Do not Prefer would
+    leave nothing that takes a repack"""
+    ids = {c.get("id") for c in cfs if isinstance(c, dict) and re.search(r"repack|proper", c.get("name") or "", re.I)}
+    return [p.get("id") for p in profiles if isinstance(p, dict) and any(
+        isinstance(fi, dict) and fi.get("format") in ids and (fi.get("score") or 0) > 0 for fi in p.get("formatItems") or [])]
+
+
+def propers_titles(findings, items):
+    """the Propers warning only where a title uses a profile that scores a Repack or Proper format. items: the library's
+    titles; None when not read, then it stays"""
+    if not isinstance(items, list):
+        return
+    used = {x.get("qualityProfileId") for x in items if isinstance(x, dict)}
+    findings[:] = [f for f in findings if f.get("check") != "propers" or
+                   used & set((f.get("ref") or {}).get("profiles") or used)]
+
+
 def lint_instance(model, n, app, cli, now_ts=None, missed=None):
     """-> (findings, settings snapshot). Every read is defensive: a field this version lacks is "not checked", and
     missed (a dict) gets what couldn't be read (read_noted)."""
@@ -1502,12 +1545,12 @@ def lint_instance(model, n, app, cli, now_ts=None, missed=None):
             F.append(finding("warn", "recycle-bin", "no recycle bin: upgrades and deletes are permanent",
                              f"Set a folder of its own, e.g. /data/recycle/{n}/: Settings → Media Management → Recycling Bin"))
     cfs = read("/customformat", [])
-    if mm.get("downloadPropersAndRepacks") not in (None, "doNotPrefer") and \
-            any(re.search(r"repack|proper", c.get("name") or "", re.I) for c in cfs):
+    scoring = repack_scorers(cfs, read("/qualityprofile", []))
+    if mm.get("downloadPropersAndRepacks") not in (None, "doNotPrefer") and scoring:
         F.append(finding("warn", "propers", f"Propers and Repacks is '{arr_value_words(mm['downloadPropersAndRepacks'])}' while a "
                          "Repack/Proper format scores them: both act, and a repack can outrank a better release",
                          "Set Do not Prefer: Settings → Media Management → Propers and Repacks",
-                         ref={"value": str(mm["downloadPropersAndRepacks"])[:40]}))
+                         ref={"value": str(mm["downloadPropersAndRepacks"])[:40], "profiles": scoring}))
     # from Recyclarr / Profilarr: two formats with one name, and a size spec that can never match
     dup = [k for k, v in collections.Counter((c.get("name") or "").strip().lower() for c in cfs).items() if v > 1 and k]
     if dup:
@@ -2074,6 +2117,7 @@ def cmd_fleet(model, args):
         try:
             read = _safe_get(cli, "/movie" if app == "radarr" else "/series")
             cutoff_titles(r["findings"], read)
+            propers_titles(r["findings"], read)
             items = read or []
             r["matrix"] = matrix_row(app, cli, items, r.get("settings") or {})
             titles[n] = (app, items)
@@ -2120,6 +2164,7 @@ def cmd_fleet(model, args):
                                                                "Management → Recycling Bin"))
     # Lidarr, Readarr, Whisparr: read-only (health, version, naming and media-management settings)
     out["instances"].update(other_arrs(model, disc, args.only, skip, missed=missed))
+    out["instances"].update(other_arrs_not_found(prev_rep, out["instances"], args.only, skip, out["at"], missed))
     keep_unread(out["instances"], prev_rep, missed)
     out["drift"] = sibling_drift(out["instances"], fs.get("baseline"), model)
     out["coverage"] = []
@@ -2419,7 +2464,8 @@ def score_grabs(model, app, inst, recs, removed):
             d = r.get("data") or {}
             grabs[did] = {"instance": inst, "app": app, "at": r.get("date"), "title": r.get("sourceTitle") or "",
                           "indexer": re.sub(r"\s*\(Prowlarr\)$", "", str(d.get("indexer") or "?")),
-                          "group": d.get("releaseGroup") or _parse_ctx(r.get("sourceTitle") or "").get("group") or "?"}
+                          "group": d.get("releaseGroup") or _parse_ctx(r.get("sourceTitle") or "").get("group") or "?",
+                          "post_days": usenet_post_days(d)}
         elif et in ("downloadFolderImported", 3):
             imported.setdefault(did, r.get("date"))
         elif et in ("downloadFailed", 4):
@@ -2445,15 +2491,59 @@ def score_grabs(model, app, inst, recs, removed):
     return out
 
 
+# 1.3.0 (M3-3): Usenet grabs by the age of the post: an old post fails because the provider dropped it, not the indexer
+POST_AGE_FROM = (0, 365, 5 * 365, 10 * 365)      # days: under a year, 1 to 5, 5 to 10, older
+POST_AGE_MIN = 50                                # finished grabs before the page shows the table
+
+
+def usenet_post_days(data):
+    """a grab event's data -> the age in days of its Usenet post when it was grabbed; None for a torrent, or when the
+    event doesn't say (the apps write the age and the protocol, 1 for Usenet, as text)"""
+    if str(data.get("protocol") or "").lower() not in ("1", "usenet"):
+        return None
+    try:
+        days = float(data["age"]) if data.get("age") not in (None, "") else float(data["ageHours"]) / 24
+    except (KeyError, TypeError, ValueError):
+        return None
+    return days if 0 <= days < 36500 else None
+
+
+def post_age_table(rows):
+    """score_grabs rows -> {"finished", "rows": [{"from" (days), "grabs", "failed"}], "worse_from"}: the finished
+    Usenet grabs by post age. Failed: the download failed, or queue cleaning took it out as failed (any other removal
+    says nothing about the post and is left out). worse_from: the age from which posts fail more often than younger ones
+    by more than chance (their ranges don't overlap: success_range), else None"""
+    out = [{"from": d, "grabs": 0, "failed": 0} for d in POST_AGE_FROM]
+    for r in rows:
+        bad = r["result"] == "failed" or r.get("removed") == "failed_import"
+        if r.get("post_days") is None or not (bad or r["result"] == "imported"):
+            continue
+        b = [x for x in out if x["from"] <= r["post_days"]][-1]
+        b["grabs"] += 1
+        b["failed"] += bad
+    rng = [success_range({"resolved": b["grabs"], "success": 100 * b["failed"] / b["grabs"]}) if b["grabs"] else None
+           for b in out]
+    worse = next((out[i]["from"] for i in range(1, len(out)) if rng[i] and any(
+        y and y[1] < rng[i][0] for y in rng[:i])), None)
+    return {"finished": sum(b["grabs"] for b in out), "rows": out, "worse_from": worse}
+
+
+# 1.3.0: removals that say nothing about the indexer or the group: the owner's own rules, or files the download client
+# lost. They stay in the removed column and out of the share
+REMOVED_NOT_THEIRS = frozenset(("unmonitored", "policy", "orphan", "missing_files"))
+
+
 def scorecard_table(rows, key):
-    """per indexer or group: grabs, imported, failed, removed by category, success %, hours to import, x265 share"""
+    """per indexer or group: grabs, imported, failed, removed by category, success %, hours to import, x265 share.
+    resolved: the grabs the share counts (REMOVED_NOT_THEIRS left out)"""
     by = collections.defaultdict(list)
     for r in rows:
         by[r[key]].append(r)
     out = []
     for k, rs in by.items():
         c = collections.Counter(r["result"] for r in rs)
-        done = c["imported"] + c["failed"] + c["removed"]
+        done = c["imported"] + c["failed"] + sum(r["result"] == "removed" and r.get("removed") not in REMOVED_NOT_THEIRS
+                                                 for r in rs)
         hrs = [r["hours"] for r in rs if r.get("hours") is not None]
         out.append({key: k, "grabs": len(rs), "imported": c["imported"], "failed": c["failed"],
                     "removed": c["removed"], "pending": c["pending"],
@@ -2519,10 +2609,12 @@ def lq_candidates(model, grp_rows):
     for r in grp_rows:
         g = str(r["group"])
         bad = sum(v for k, v in r["removed_by"].items() if k in BAD_RELEASE)
+        # of every finished grab, also the removals the share leaves out: no group is a candidate for having fewer
+        done = r["resolved"] + sum(v for k, v in r["removed_by"].items() if k in REMOVED_NOT_THEIRS)
         if g == "?" or not_a_group(g) or g.lower() in lq or tier_rank_of_group(model, g) or bad < 3:
             continue
-        if bad / max(1, r["resolved"]) >= 0.5:
-            out.append(dict(r, bad=bad, why=f"{bad} of {r['resolved']} finished grabs removed as fake, malware or "
+        if bad / max(1, done) >= 0.5:
+            out.append(dict(r, bad=bad, why=f"{bad} of {done} finished grabs removed as fake, malware or "
                                             "unimportable"))
     return out
 
@@ -2532,6 +2624,9 @@ def lq_candidates(model, grp_rows):
 # SLOW (average response over fleet.slow_indexer_ms), ZERO-YIELD (queried but no grab in the window), FAILING (at
 # least fleet.failing_indexer_share of its queries failed) and DISABLED (Prowlarr backs it off until disabledTill).
 # With a cloudflare block, the Cloudflare cache's hosts in bypass or backoff sit next to the indexer they serve.
+# 1.3.0: with fewer queries than this in the window, an indexer isn't called failing or slow (INDEXER_MIN_QUERIES) or
+# without a grab (INDEXER_MIN_NO_GRAB): the row then says "too new to judge" ("few" True), and nothing is advised
+INDEXER_MIN_QUERIES, INDEXER_MIN_NO_GRAB = 20, 100
 INDEXER_HEALTH_DEFAULTS = {"slow_indexer_ms": 3000, "indexer_window_days": 30, "failing_indexer_share": 0.2}
 
 
@@ -2633,12 +2728,14 @@ def indexer_health(pcli, days=30, slow_ms=3000, fail_share=0.2, cf=None, now_ts=
         if row["enable"]:
             if row.get("disabled_till"):
                 row["flags"].append("DISABLED")
-            if row["fail_share"] is not None and row["fail_share"] >= fail_share:
-                row["flags"].append("FAILING")
-            if avg is not None and avg > slow_ms:
-                row["flags"].append("SLOW")
-            if tot > 0 and not row["grabs"]:
-                row["flags"].append("ZERO-YIELD")
+            for flag, on, least in (
+                    ("FAILING", row["fail_share"] is not None and row["fail_share"] >= fail_share, INDEXER_MIN_QUERIES),
+                    ("SLOW", avg is not None and avg > slow_ms, INDEXER_MIN_QUERIES),
+                    ("ZERO-YIELD", tot > 0 and not row["grabs"], INDEXER_MIN_NO_GRAB)):
+                if on and tot >= least:
+                    row["flags"].append(flag)
+                elif on:
+                    row["few"] = True
         out["rows"].append(row)
     out["rows"].sort(key=lambda r: (not r["enable"], -len(r["flags"]), str(r["name"]).lower()))
     out["cloudflare_unmatched"] = [c for c in cf_hosts if (c["host"], c["state"]) not in used]
@@ -2664,8 +2761,8 @@ def indexer_health_findings(ih):
                              "Indexers", ref=ref))
         if "SLOW" in fl:
             F.append(finding("info", "indexer-slow", f"{r['name']} answers in {r['avg_ms']:,.0f} ms on average (over "
-                             f"{ih.get('slow_ms'):,} ms)", "Try it last (a higher priority number) or disable it: every "
-                             "search waits for it", ref=ref))
+                             f"{ih.get('slow_ms'):,} ms)", "Disable it if searches take too long: every search waits "
+                             "for it. A priority only decides ties and makes no search faster", ref=ref))
         if "ZERO-YIELD" in fl:
             F.append(finding("info", "indexer-zero-yield", f"{r['name']}: {tot:,} queries and no grab in {d:g} days",
                              "Consider disabling it: it costs queries and finds nothing that gets taken", ref=ref))
@@ -2681,7 +2778,7 @@ def indexer_health_lines(ih):
          f"  {'indexer':24} {'avg ms':>7} {'queries':>8} {'rss':>6} {'grabs':>6} {'fail%':>6}  flags"]
     for r in ih["rows"]:
         fs, avg = r["fail_share"], r["avg_ms"]
-        fl = " ".join(r["flags"]) if r["enable"] else "off"
+        fl = " ".join(r["flags"] + (["too new to judge"] if r.get("few") and not r["flags"] else [])) if r["enable"] else "off"
         if r.get("disabled_till"):
             fl += f" until {r['disabled_till']}"
         for c in r["cloudflare"]:
@@ -2815,7 +2912,7 @@ def cmd_scorecard(model, args):
             r["stalls"] = stalls[r["indexer"]]
     cands = lq_candidates(model, grp)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "grabs": len(rows), "indexers": ix, "stalls_from": src,
-           "groups": grp[:300], "lq_candidates": cands}
+           "post_age": post_age_table(rows), "groups": grp[:300], "lq_candidates": cands}
     if ih is not None:
         out["indexer_health"] = ih
     write_json_atomic(state_path(model, "scorecard.json"), out)
@@ -2830,7 +2927,7 @@ def cmd_scorecard(model, args):
               f"{r['x265']:6} {rem[:18]:18} {pr}")
     moves = [r for r in ix if r["suggest"] is not None and r["suggest"] != r["priority"]]
     if moves:
-        print("  Suggested priorities (Prowlarr → Indexers → edit → Priority; lower is tried first). Nothing was "
+        print("  Suggested priorities (Prowlarr → Indexers → edit → Priority; lower wins a tie). Nothing was "
               "changed: " + ", ".join(f"{r['indexer']} {r['suggest']}" for r in moves))
     never = sorted((r for r in ix if r.get("stalls") and r["stalls"]["removed"] + (r["stalls"]["now"] or 0)),
                    key=lambda r: -(r["stalls"]["removed"] + (r["stalls"]["now"] or 0)))

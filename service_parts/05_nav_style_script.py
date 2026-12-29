@@ -44,7 +44,7 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
                                                  ("/system/about", "About and support"))),
             ("/queue", "Queue", (("/queue", "Queue"), ("/queue/strikes", "Strikes"))))
 # 1.1.5: a hub's tab that is several pages: its address (its first page's) -> the pages, a second row under the tabs
-SUB_TABS = {"/trash": ("Other guides", (("/trash", "TRaSH compare"), ("/dict", "Dictionarry"), ("/templates", "Templates")))}
+SUB_TABS = {"/trash": ("Other guides", (("/trash", "TRaSH and Dictionarry"), ("/templates", "Templates")))}
 SUB_OF = {u: top for top, (_, row) in SUB_TABS.items() for u, _ in row}
 
 
@@ -61,7 +61,7 @@ HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/
                   "Not in your language": "/language", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Ladder": "/ladder",
                   "Styles": "/styles/about", "Titles by style": "/styles",
-                  "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
+                  "Other guides": "/trash", "What if": "/what-if",
                   "Explain a release": "/explain", "Explain": "/explain", "Trends": "/trends",
                   "Weekly report": "/report/weekly", "Setup": "/setup", "Setup wizard": "/wizard",
                   "Recommended setup": "/setup/recommended",
@@ -223,6 +223,7 @@ NAV = NAV_MAIN + tuple(x for _, links in NAV_MORE for x in links) + NAV_END
 # a hub's tab -> the sidebar link it lights up (only the tabs that aren't in the sidebar themselves)
 NAV_HUB = {u: hub for hub, _, tabs in HUB_TABS for u, *_ in tabs + tuple(hub_pages(hub)) if u not in {x for x, _ in NAV}}
 # every page the sidebar reaches, its hubs' tabs included: the fixed list a Run now / toolbar back may name
+NAV_HUB["/dict"] = NAV_HUB["/trash"]      # Dictionarry's rows are on /trash since 1.3.0: its old address stays a page
 NAV_PAGES = frozenset({u.split("?", 1)[0] for u, _ in NAV} | {u.split("?", 1)[0] for u in NAV_HUB})
 def _theme_scope(rules, theme):
     """the light rules for one data-theme: :root becomes html[data-theme=X]; every other selector is wrapped in
@@ -2057,7 +2058,7 @@ PAGE_INTRO = {
                  "row gets Retest…, Set priority to 50 (lowest)… (it is still searched, and only loses a tie) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
-                "Stage a change below (or from What if, the Ladder, TRaSH compare or To fix), run the plan, read it, then "
+                "Stage a change below (or from What if, the Ladder, Other guides or To fix), run the plan, read it, then "
                 "press Apply. "
                 "Nothing reaches Radarr and Sonarr before Apply."),
     "Ladder": ("One library's ranks, scores and profiles on one page, with every staged change beside it: the rank "
@@ -2070,12 +2071,10 @@ PAGE_INTRO = {
     "Explain a release": ("How a release name scores, as Radarr/Sonarr parses it. Use it when Radarr/Sonarr grabbed something "
                           "you didn't expect. It only reads.",
                           "Paste a release name to see each format it matches and why."),
-    "TRaSH lists": ("Where this tool's release-group ranks differ from the TRaSH Guides. It only reads, apart from "
-                    "Stage.",
-                    "Stage the ones you agree with. Acknowledge the ones you disagree with on purpose."),
-    "Dictionarry lists": ("Where Dictionarry's release-group lists differ from this tool's ranks. It only reads, apart "
-                          "from Stage.",
-                          "Open What if to see what a move does to your files, then stage the ones you agree with."),
+    "Other guides": ("Where TRaSH's and Dictionarry's release-group lists differ from this tool's ranks. It only reads, "
+                     "apart from Stage.",
+                     "Open What if to see what a move does to your files, then stage the ones you agree with. Acknowledge "
+                     "the TRaSH ones you disagree with on purpose."),
     "Plex": ("Where Plex, Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
              "A library scan in Plex clears most rows. Each row says which. Buttons that change Plex ask first."),
     "Leaving Soon": ("Titles your Leaving Soon rules put in the media server's Leaving Soon collection, which "
@@ -2171,7 +2170,7 @@ PAGE_GLOSS = {
     "What if": (("rank", "release-group-rank"), ("ladder", "ladder"), ("Organize", "organize")),
     "Ladder": (("rank", "release-group-rank"), ("level", "level"), ("stop line", "stop-line"), ("zone", "zone"),
                ("your own rank", "your-own-rank"), ("stage", "stage")),
-    "Dictionarry lists": (("rank", "release-group-rank"), ("low quality", "low-quality")),
+    "Other guides": (("rank", "release-group-rank"), ("low quality", "low-quality")),
     "Profiles": (("custom format and score", "custom-format-and-score"), ("cutoff", "cutoff"),
                  ("variants", "variants")),
     "Leaving Soon": (("grace period", "grace-period"), ("Keep this copy and Hold out", "keep-this-copy-and-hold-out")),
@@ -2562,8 +2561,7 @@ PAGE_TOOLS = {
     # core-19: the Undo an apply page (/backups) said as what it is, so it reads as another page
     "Undo": (("/backups", "Radarr/Sonarr backups", "changes"), ("/activity", "Activity log", "activity")),
     "What if": (("/changes", "Changes", "changes"),),
-    "TRaSH lists": (("/changes", "Changes", "changes"),),
-    "Dictionarry lists": (("/changes", "Changes", "changes"),),
+    "Other guides": (("/changes", "Changes", "changes"),),
     "Templates": (("/profiles", "Profiles", "profiles"), ("/changes", "Changes", "changes")),
     "Upgrades": (("/fix?area=loops", "To fix", "fix"), ("/trends", "Trends", "trends")),
     "Search": ((schedule_url("sweep"), "Schedule", "clock"), ("/system/logs?job=sweep", "Log", "logs")),
@@ -2750,7 +2748,7 @@ def auto_fold(body):
 
 # a page's heading and browser tab when they differ from the title it is filed under (the title keys PAGE_INTRO,
 # PAGE_TOOLS and the hub tabs): each the same words as its sidebar link or tab
-PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
+PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files",
            "Search": "Upgrade search", "Tasks": "Tasks and logs", "Plex": "Media servers",
            "Jellyfin / Emby": "Media servers", "Why not": "Upgrade search"}
 
@@ -4433,6 +4431,8 @@ ERROR_WORDS = {
     "host": ("refused this address as a host name",
              ": add the host in its address to the app's allowed hosts (its Settings → General). An IP address needs "
              "adding too."),
+    "proxy": ("refuses calls through a proxy it doesn't trust",
+              ": add the proxy's address to xff_trusted_hosts in SABnzbd (Config → Specials), with verify_xff_header on."),
 }
 # the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
 ERROR_APP_KINDS = frozenset(ERROR_WORDS)
@@ -4507,12 +4507,16 @@ def _error_kind(text, app=None, clean=None):
     if _ERR_WEBPAGE_RX.search(t):
         return "redirect" if re.search(r"\bredirected (?:to|from)\b", t, re.I) and \
             not re.search(r"got a web page", t, re.I) else "webpage"
+    # a refused host name or proxy comes as a 403 too: before the key, which isn't at fault
+    if "xff_trusted_hosts" in t:
+        return "proxy"
+    if "allowed host" in t.lower():
+        return "host"
     # 1.3.0 (U8-6): the app answered with an HTTP error: its code is the class. What it says after the code is about
     # something else it talked to (its download client, an indexer), so no word there makes the app itself "down"
     code = _ERR_HTTP_RX.search(t)
     c = int(code.group(1)) if code else 0
-    if c >= 400 and not re.search(r"allowed host", t, re.I) and not any(
-            rx.search(t[:code.start()]) for rx in _ERR_BEFORE_CODE) and not _ERR_JOB_LIMIT_RX.search(t):
+    if c >= 400 and not any(rx.search(t[:code.start()]) for rx in _ERR_BEFORE_CODE) and not _ERR_JOB_LIMIT_RX.search(t):
         if c in (401, 403):
             return "login" if app in ERROR_LOGIN_APPS or _ERR_LOGIN_RX.search(t) else "key"
         if c == 400 and app and app != "prowlarr" and _ERR_KEY_RX.search(t):
@@ -4526,8 +4530,6 @@ def _error_kind(text, app=None, clean=None):
         return "login"
     if _ERR_KEY_RX.search(t):
         return "key"
-    if "allowed host" in t.lower():
-        return "host"
     if _ERR_JOB_LIMIT_RX.search(t):
         return "said"
     gw = _ERR_HTTP_RX.search(t)
@@ -4659,7 +4661,7 @@ def error_words(text, app=None, lib=None):
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause
                "timeout": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
                "starting": "", "apperror": "", "appdb": "", "applocked": "", "appdisk": "",
-               "refusedreq": "", "host": ""}.get(kind, f"{addr}.")
+               "refusedreq": "", "host": "", "proxy": ""}.get(kind, f"{addr}.")
         if kind == "notjson" and not (lib_ or app_):
             fix = ""
     elif kind == "gone":

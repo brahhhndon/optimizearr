@@ -2698,13 +2698,16 @@ def mute_confirm(key, days):
         detail=f"<p class=mut>Its alert key: <code>{_e(key)}</code></p>"))
 
 
-def render_webhooks(hooks, auth):
+def render_webhooks(hooks, auth, servers=None):
     """Settings: one row per webhook source, with its state, last call and count. The URL itself is shown once, when
-    it is made (render_webhook_created); here only whether there is one."""
+    it is made (render_webhook_created); here only whether there is one. servers: the media servers in the config, so
+    only their date fix is named (None: not known, both are)"""
+    fixes = "".join(w for w, on in (("Plex date fix, ", servers is None or "plex" in servers), (
+        "Jellyfin / Emby date fix, ", servers is None or bool({"jellyfin", "emby"} & set(servers)))) if on)
     out = ["<section id=webhooks><h2>Webhooks</h2>" + help_list(
         ["Each source gets its own secret URL, shown once when you make it.",
          Html("<b>LAN only:</b> never publish these URLs through a tunnel or a reverse proxy."),
-         "A webhook only queues jobs. A job that changes things (Repair imports, Plex date fix, Jellyfin / Emby date fix, "
+         f"A webhook only queues jobs. A job that changes things (Repair imports, {fixes}"
          "Queue cleaning's removals) runs only if you have already turned it on."],
         ["What they report: an import, an upgrade, a rename, a grab, a health issue, a request, a new item, a "
          "finished playback."],
@@ -4301,6 +4304,8 @@ SCHEDULE_DOWNLOADS = ("usenet-audit", "torrent-audit", "import-check", "qbit-tag
 _DATES_WORDS = "Two jobs that need each other: the first notes the dates, the second puts them back after an upgrade."
 SCHEDULE_PAIRS = {"plex-snapshot": ("plex-addedat", "Keep the original date added in Plex", _DATES_WORDS),
                   "media-snapshot": ("media-addedat", "Keep the original date added in Jellyfin or Emby", _DATES_WORDS),
+                  "trash-watch": ("dict-watch", "Other guides", "One job for each guide, so one being down doesn't stop "
+                                  "the other. Both only read."),
                   "qbit-tag": ("qbit-signals", "Tag torrents", "Two jobs, each with its own ticks. They only add tags.")}
 
 

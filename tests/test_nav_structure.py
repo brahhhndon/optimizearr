@@ -42,9 +42,9 @@ class Sidebar(unittest.TestCase):
         # Explain a release is a tab of the Ladder (1.1.5); the other guides are one tab, with a second row of their own
         row = ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/what-if", "/explain", "/trash"]
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")), row)
-        d = S.hub_tabs("Dictionarry lists")
-        self.assertEqual(re.findall(r"href='([^']+)'", d), row + ["/trash", "/dict", "/templates"])
-        self.assertEqual(re.findall(r"href='([^']+)' aria-current=page", d), ["/trash", "/dict"])
+        d = S.hub_tabs("Other guides")
+        self.assertEqual(re.findall(r"href='([^']+)'", d), row + ["/trash", "/templates"])
+        self.assertEqual(re.findall(r"href='([^']+)' aria-current=page", d), ["/trash", "/trash"])
 
     def test_setup_badge(self):
         nav = S.nav_html("/", 0, {"setup": (9, 10)})

@@ -447,7 +447,7 @@ class AnotherWriter(unittest.TestCase):
         self.assertEqual(len(T.trash_value_kept([dict(row, note="b -> c")], again)), 1)      # the newer change only
         with mock.patch.object(T, "VERSION", "99.0.0"):
             self.assertEqual(T.trash_value_kept([], again), [])
-        self.assertIn("TRaSH changed this", S.render_trash({"at": "2026-12-20T10:00:00", "rows": again, "notes": []}))
+        self.assertIn("TRaSH changed this", S.render_guides({"at": "2026-12-20T10:00:00", "rows": again, "notes": []}, None))
 
     def test_keys(self):
         ops = {"cf_update": [{"old_name": "LQ", "body": {"name": "LQ"}}], "cf_create": [], "profile_update": [
@@ -461,7 +461,7 @@ class TrashPage(unittest.TestCase):
             {"group": "SoLaR", "kind": "tier_mismatch", "trash": ["radarr/hd-bluray-tier-02"], "note": "TRaSH tier 2"},
             {"group": "radarr/extras: Extras", "kind": "regex_changed", "trash": ["radarr/extras"], "note": "a -> b"},
             {"group": "Tigole", "kind": "conflict", "trash": ["radarr/lq"], "ack": True}]}
-        page = S.render_trash(rep)
+        page = S.render_guides(rep, None)
         self.assertIn("Stage as x264 Tier 2", page)
         self.assertIn("TRaSH changed a condition", page)
         self.assertIn("1 acknowledged", page)

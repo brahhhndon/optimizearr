@@ -264,7 +264,7 @@ class Guides(B1.Base):
             self.assertEqual(i["link"], "/changes")
             self.assertIn("it waits on Changes until you Apply", i["fix"])
         self.assertEqual(svc.fix_counts()["dict"], 3)
-        h = S.render_dict(svc.report("dict"), view=lambda r, v=svc.guide_views(): v("dict", r))
+        h = S.render_guides(None, svc.report("dict"), view=svc.guide_views())
         self.assertIn("Staged: LQ, blocked (never grabbed), waits for Apply", h)
         self.assertNotIn("group=BothLow&amp;tier=lq#lmove", h)
 
@@ -277,13 +277,13 @@ class Guides(B1.Base):
     def test_both_pages_say_it_and_name_the_rank_in_effect(self):
         svc = self.svc_()
         v = svc.guide_views()
-        h = S.render_dict(svc.report("dict"), view=lambda r: v("dict", r))
+        h = S.render_guides(None, svc.report("dict"), view=v)
         self.assertIn("as you do", h)
         self.assertIn("yours: LQ, last resort", h)
         self.assertNotIn("demoted", h)
         self.assertIn("group=BothTop&amp;tier=t1#lmove", h)
         self.assertNotIn("group=AgreeLow&amp;tier=none#lmove", h)
-        h = S.render_trash(svc.report("trash"), view=lambda r: v("trash", r))
+        h = S.render_guides(svc.report("trash"), None, view=v)
         self.assertIn("counted once, under Differences from Dictionarry", h)
         self.assertIn("group=OnlyTrashLow&amp;tier=lq#lmove", h)
 

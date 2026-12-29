@@ -358,6 +358,32 @@ class Tags(unittest.TestCase):
         self.assertIn("each of those apps the tag it needs", " ".join(rows[1]["steps"]))
 
 
+class Propers(unittest.TestCase):
+    """1.3.0 (F15-4): Do not Prefer is advised only where a profile in use scores a Repack format above 0"""
+    def answers(self, score):
+        return {"/config/mediamanagement": {"id": 1, "downloadPropersAndRepacks": "preferAndUpgrade"},
+                "/customformat": [{"id": 3, "name": "Repack/Proper"}, {"id": 4, "name": "Other"}],
+                "/qualityprofile": [{"id": 7, "name": "P", "formatItems": [{"format": 3, "score": score},
+                                                                           {"format": 4, "score": 50}]}]}
+
+    def props(self, answers):
+        return [f for f in lint(answers) if f["check"] == "propers"]
+
+    def test_only_a_format_that_scores(self):
+        self.assertEqual([self.props(self.answers(n)) for n in (0, -10, None)], [[], [], []])
+        self.assertEqual(self.props(self.answers(5))[0]["ref"], {"value": "preferAndUpgrade", "profiles": [7]})
+
+    def test_only_a_profile_in_use(self):
+        got = {}
+        for k, items in (("used", [{"qualityProfileId": 7}]), ("other", [{"qualityProfileId": 1}]), ("unread", None)):
+            got[k] = self.props(self.answers(5))
+            T.propers_titles(got[k], items)
+        self.assertEqual({k: len(v) for k, v in got.items()}, {"used": 1, "other": 0, "unread": 1})
+
+    def test_profiles_not_read_keep_the_last_warning(self):
+        self.assertIn("propers", T.LINT_READS["/qualityprofile"][1])
+
+
 class Cutoff(unittest.TestCase):
     """APPS-7 and CHG-11"""
     MSG = "profile 'Big': cutoff score 9000 is above the 500 its formats can reach together, so it never stops upgrading"

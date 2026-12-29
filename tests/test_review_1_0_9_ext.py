@@ -271,7 +271,7 @@ class SmallFixes(unittest.TestCase):
         self.assertNotIn("1 need setup", re.sub(r"<[^>]+>", " ", h))
 
     def test_l11_changes_names_organize_and_instead_links_point(self):
-        self.assertIn("What if, the Ladder, TRaSH compare or To fix", S.PAGE_INTRO["Changes"][1])
+        self.assertIn("What if, the Ladder, Other guides or To fix", S.PAGE_INTRO["Changes"][1])
         recs = S.app_recs({"service": {"jobs": {"queue-clean": {"apply": True}}}}, {}, None,
                           {"sonarr-a": {"sections": {"notifications": {"0": {"name": "Cleanuparr"}}}}}, None)
         h = S.rec_card_html(recs["shown"][0])

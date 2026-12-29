@@ -345,7 +345,7 @@ class TrashAck(D.HttpBase):
     def test_page_and_to_fix_buttons(self):
         self.start()
         self.report()
-        h = S.render_trash(self.svc.report("trash"), sorted(self.svc.trash_ack_choices()[1]))
+        h = S.render_guides(self.svc.report("trash"), None, sorted(self.svc.trash_ack_choices()[1]))
         self.assertIn(f"action='{S.TRASH_ACK_POST}'", h)
         self.assertIn("I disagree on purpose", h)
         self.assertIn("Acknowledged · 1", h)
@@ -441,7 +441,19 @@ class ReusedGates(D.HttpBase):
         # 1.1.2: each row links to the Ladder's Move a release group, filled in (staged there only)
         self.assertIn("href='/ladder?group=CleanTree&amp;tier=lq#lmove'", body)
         self.assertIn("href='/ladder?group=OldTree&amp;tier=none#lmove'", body)
-        self.assertIn("href='/dict'", body)                       # a tab of the Profiles hub
+        # 1.3.0 (I6-5): one page for both guides, at both addresses, each row labeled with its guide
+        self.assertIn("<a href='/trash' aria-current=page>TRaSH and Dictionarry</a>", body)
+        self.assertNotIn("href='/dict'>", body)
+        write_report(self.svc, "trash", {"at": "2026-12-09T10:00:00", "rows": [
+            {"kind": "new_lq", "group": "CleanTree", "trash": ["lq"], "note": "TRaSH lists it as LQ"}]})
+        for path, first in (("/trash", "TRaSH"), ("/dict", "Dictionarry")):
+            code, body, _ = self.req("GET", path)
+            body = body.decode()
+            self.assertEqual(code, 200)
+            self.assertEqual(re.search(r"Tree <span class='pill p-mut'>(\w+)</span>", body)[1], first)
+            self.assertIn("OldTree <span class='pill p-mut'>Dictionarry</span>", body)
+            self.assertIn("<span class='pill p-mut'>TRaSH</span>", body)
+            self.assertEqual(body.count("aria-current=page>Ladder</a>"), 1)
         st = [x.get("stage") for x in self.svc.fix_items() if x["area"] == "dict"]
         self.assertEqual(st[0], {"action": "/changes/move", "fields": {"group": "CleanTree", "tier": "lq"},
                                  "label": "Stage: block this group"})

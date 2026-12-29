@@ -200,7 +200,7 @@ class LadderAndTrash(unittest.TestCase):
             {"kind": "conflict", "group": "Fjordrip", "trash": ["lq"], "ours": ["prof"]},
             {"kind": "regex_changed", "group": "Sitcomz", "trash": ["x"]},
             {"kind": "new_lq", "group": "Grainy", "trash": ["lq"], "new": True}]}
-        html = S.render_trash(rep)
+        html = S.render_guides(rep, None)
         self.assertNotIn("2026-12-09T03:00:00", html)
         self.assertNotIn(">LQ ", html)
         self.assertIn("Open What if →", html)                                    # a kind with no Stage still has a step
