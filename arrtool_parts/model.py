@@ -314,7 +314,8 @@ class Model:
         for g, t, why in self.moves_skipped:
             print(f"note: rank move {g} -> {t} in {self.moves_path} is not used: {why}", file=sys.stderr)
         self.c = load_json(self.config_path, "instance config")
-        add_secret((self.c.get("notify") or {}).get("ntfy_url") if isinstance(self.c, dict) else None)
+        nt = self.c.get("notify") if isinstance(self.c, dict) else None
+        add_secret(nt.get("ntfy_url") if isinstance(nt, dict) else None)       # another type: _validate names it
         try:
             self._validate()
         except (KeyError, TypeError, AttributeError) as e:      # a missing/mistyped section is a stop, not a traceback
@@ -364,6 +365,13 @@ class Model:
         badf = [k for k in (c.get("fleet") or {}) if not k.startswith("_") and k not in KNOWN_FLEET_KEYS]
         if badf:
             die(f"config: unknown fleet key(s) {sorted(badf)}")
+        # 1.3.0 (C9-4): null is "not set" for the keys read when the formats are built, and another type is refused by name
+        dec = c.get("decisions") or {}
+        if dec.get("season_pack_release_types", 0) is None:
+            del dec["season_pack_release_types"]
+        spt = dec.get("season_pack_release_types", [])
+        if not isinstance(spt, list) or not all(isinstance(x, int) and not isinstance(x, bool) for x in spt):
+            die("config: decisions.season_pack_release_types must be a list of whole numbers, e.g. [3] or [3, 4]")
         rb = (c.get("decisions") or {}).get("recycle_bin")
         if rb is not None and not isinstance(rb, dict):
             die('config: decisions.recycle_bin must be an object, e.g. {"manage": false}')
@@ -584,6 +592,14 @@ class Model:
                 for t in cfg.get("tiers", []):
                     if t not in d["cartoon_tiers"]:
                         die(f"config: instance {inst} names unknown ladder tier '{t}' (data/tiers.json cartoon_tiers)")
+            for k in ("features", "score_overrides", "delete_cfs"):
+                if k in cfg and cfg[k] is None:
+                    del cfg[k]
+            if not isinstance(cfg.get("features", {}), dict):
+                die(f'config: instance {inst} features must be an object, e.g. {{"file_marker": true}}')
+            dcf = cfg.get("delete_cfs", [])
+            if not isinstance(dcf, list) or not all(isinstance(k, str) and k for k in dcf):
+                die(f"config: instance {inst} delete_cfs must be a list of format names")
             feats = cfg.get("features") or {}
             badf = set(feats) - KNOWN_FEATURES
             if badf:

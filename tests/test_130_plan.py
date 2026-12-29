@@ -1,7 +1,10 @@
 """1.3.0, lane changes, part 1: the plan, Apply and the command line"""
 import argparse
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -13,6 +16,7 @@ import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 import test_format_owners as FO  # noqa: E402
+import test_integration as I  # noqa: E402
 
 
 class Help(unittest.TestCase):
@@ -138,6 +142,48 @@ class ServiceLine(C.ServiceBase):
         self.assertEqual(got, f"<code>{S._e(svc.cli_line(['undo-labels', 'JOURNAL']))}</code>")
         self.assertIn("<code>docker exec box sh -c", got)
         self.assertIn("--config " + svc.config_path, got)
+
+
+class ConfigTypes(unittest.TestCase):
+    """C9-4"""
+
+    def load(self, change):
+        with open(I.CONFIG) as fh:
+            c = json.load(fh)
+        change(c, c["instances"]["radarr"])
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        p = os.path.join(tmp, "instances.json")
+        with open(p, "w") as fh:
+            json.dump(c, fh)
+        m = T.Model(config_path=p)
+        return m, T.Builder(m, "radarr").build()
+
+    def test_null_is_not_set(self):
+        for k in ("features", "score_overrides", "delete_cfs"):
+            def null(c, r, k=k):
+                r[k] = None
+
+            def out(c, r, k=k):
+                r.pop(k, None)
+            self.assertEqual(self.load(null)[1], self.load(out)[1], k)
+        self.assertEqual(self.load(lambda c, r: c["decisions"].update(season_pack_release_types=None))[1],
+                         self.load(lambda c, r: c["decisions"].pop("season_pack_release_types", None))[1])
+
+    def test_another_type_is_refused_by_name(self):
+        for change, name in (
+                (lambda c, r: r.update(features=["file_marker"]), "instance radarr features must be an object"),
+                (lambda c, r: r.update(features=False), "instance radarr features must be an object"),
+                (lambda c, r: r.update(delete_cfs="LQ"), "instance radarr delete_cfs must be a list of format names"),
+                (lambda c, r: r.update(delete_cfs=[3]), "instance radarr delete_cfs must be a list of format names"),
+                (lambda c, r: r.update(score_overrides=["t1"]), "instance radarr score_overrides must be"),
+                (lambda c, r: c["decisions"].update(season_pack_release_types=3), "decisions.season_pack_release_types must be"),
+                (lambda c, r: c["decisions"].update(season_pack_release_types=["3"]), "decisions.season_pack_release_types must be"),
+                (lambda c, r: c.update(notify=["x"]), '"notify" must be an object'),
+                (lambda c, r: c.update(notify="x"), '"notify" must be an object')):
+            with self.assertRaises(T.Abort, msg=name) as cm:
+                self.load(change)
+            self.assertIn(name, str(cm.exception))
 
 
 if __name__ == "__main__":
