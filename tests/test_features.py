@@ -39,6 +39,60 @@ def blocked(i, msg, **kw):
                 trackedDownloadState="importBlocked", statusMessages=[{"title": "x", "messages": [msg]}], **kw)
 
 
+class ProfileBeingDeleted(unittest.TestCase):
+    """1.3.0 (opt-1000): a title whose profile the library's delete_profiles names is never searched; nor does queue cleaning
+    take its downloads off"""
+
+    def setUp(self):
+        self.m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.lib = next(n for n, x in self.m.c["instances"].items() if x.get("app") == "radarr" and x.get("mode") != "protect")
+        self.m.c["instances"] = dict(self.m.c["instances"], **{self.lib: dict(self.m.inst(self.lib), delete_profiles=["Old"])})
+        self.profiles, self.asked = [{"id": 1, "name": "Old"}, {"id": 2, "name": "New"}], []
+
+    def run_(self, msg="Not an upgrade for existing movie file(s)", profile=1, **kw):
+        rec = blocked(1, msg, **kw)
+        rec["movie"] = dict(rec["movie"], qualityProfileId=profile, monitored=True)
+
+        def get(p):
+            self.asked.append(p.split("?")[0])
+            if p.startswith("/queue?"):
+                return {"totalRecords": 2, "records": [rec, dict(rec, id=2, downloadId="D2")]}
+            if p == "/qualityprofile":
+                if isinstance(self.profiles, Exception):
+                    raise self.profiles
+                return self.profiles
+            return []
+        cli = type("Cli", (), {"get": staticmethod(get)})()
+        return T.queue_clean(self.m, self.lib, cli, "radarr", T.queue_clean_settings(self.m), {}, 1e6, {})[0]
+
+    def test_its_download_stays(self):
+        r = self.run_()
+        self.assertEqual((r["category"], r["act"]), ("not_upgrade", False))
+        self.assertIn("its profile 'Old' is in the library's delete_profiles", r["held"])
+        self.assertEqual(self.asked.count("/qualityprofile"), 1)                    # once a run, not once a download
+        r = self.run_(profile=2)
+        self.assertEqual((r["act"], r.get("held")), (True, None))
+
+    def test_not_known_is_never_fine(self):
+        for profiles, profile in ((RuntimeError("down"), 2), ({}, 2), ([], 2), (self.profiles, 9), (self.profiles, None)):
+            self.profiles = profiles
+            r = self.run_(profile=profile)
+            self.assertFalse(r["act"])
+            self.assertIn("its profile isn't known", r["held"])
+
+    def test_malware_goes_without_a_new_search(self):
+        r = self.run_("Caution: Found executable file with extension: '.exe'")
+        self.assertEqual((r["category"], r["act"], r.get("held")), ("malware", True, None))
+        self.assertIn("skipRedownload=true", T.queue_delete_path(r, T.queue_clean_settings(self.m), {}))
+        r = self.run_("Caution: Found executable file with extension: '.exe'", profile=2)
+        self.assertIn("skipRedownload=false", T.queue_delete_path(r, T.queue_clean_settings(self.m), {}))
+
+    def test_without_the_list_nothing_is_asked(self):
+        self.m.c["instances"][self.lib]["delete_profiles"] = []
+        self.assertTrue(self.run_()["act"])
+        self.assertNotIn("/qualityprofile", self.asked)
+
+
 class Classify(unittest.TestCase):
     def setUp(self):
         self.m = T.Model(config_path=I.CONFIG, need_overlay=False)

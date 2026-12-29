@@ -1170,6 +1170,22 @@ def torrent_facts(snap, t):
     return out
 
 
+def leaving_title(model, n, cli, item, ctx):
+    """1.3.0 (opt-1000): why queue cleaning leaves a download alone by its title's profile, or "": the library's
+    delete_profiles names it (leaving_profile), or whether it does can't be told. The profiles are read once a run"""
+    lib = model.inst(n) or {}
+    if lib.get("mode") == "protect" or not lib.get("delete_profiles"):
+        return ""
+    names = ctx.setdefault("_profile_names", {})
+    if n not in names:
+        try:
+            names[n] = {p.get("id"): p.get("name") for p in get_list(cli, "/qualityprofile")}
+        except Exception:                            # an app that doesn't answer: nothing is known
+            names[n] = {}
+    name = names[n].get(item.get("qualityProfileId"))
+    return leaving_profile(lib, name) if name else "its profile isn't known, and the library's delete_profiles may name it"
+
+
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
@@ -1489,6 +1505,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if t is not None and proto == "torrent":
             held = held or queue_ignored(t, cfg)
         held = held or download_ignored(model.c, dl, t, r.get("downloadClient"))
+        leaving = leaving_title(model, n, cli, item, ctx) if enabled and app in ("radarr", "sonarr") else ""
+        if cat != "malware":                         # that one still goes, without a new search (below)
+            held = held or leaving
         dc_name = str(r.get("downloadClient") or "").strip()
         if dc_name and dc_name.lower() in (cfg.get("ignore_clients") or []):
             held = held or f"ignored: download client {dc_name} (your queue rules)"
@@ -1557,6 +1576,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 row.update(stays=True, stays_over=row["act"])
                 if row["act"]:
                     s["stays"] = s["count"]
+        if leaving and not held:
+            row["no_research"] = row.get("no_research") or leaving
         # stop re-searching a title that keeps failing
         lk = row_loop_key(app, rs)
         if lk and lk in loops and loops[lk]["failed"] >= cfg.get("grab_loop_max", 3):

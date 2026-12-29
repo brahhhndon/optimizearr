@@ -133,6 +133,9 @@ slow rules on, look at **Queue** once after updating: they work now.
   A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
   So is one that Lidarr links to no title, in every Lidarr. A stall that only the torrent client knows of isn't listed for
   Lidarr.
+- **A title in a profile you are deleting.** While the library's `delete_profiles` names the title's profile, nothing scores the
+  title and no search runs for it, so its downloads stay, marked held with the reason. The same when the profile can't
+  be read. Give the title another profile first. Malware still goes, without a new search.
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert). "Not an upgrade" downloads that are held only because the
   last config check left their library out count too; those another hold keeps don't.
