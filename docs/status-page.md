@@ -777,8 +777,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   post-processing) get no failed-import strikes for `queue_clean.unpack_wait_hours` (24).
 - **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search** on its confirm page (from
   `blocklist-report`).
-- **Weekly reports** (one closed fold since 1.3.0): **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
-  jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
+- **Weekly reports** (one closed fold since 1.3.0): **Blocklist, by reason** and **Removals you might
+  regret** (the weekly `blocklist-report` and `removal-regret` jobs, on in a new config and off in an older one until you
+  turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message) in one table, folded, entries from an indexer the library no longer
   has in their own column (what that means said once above it), and good releases
   blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the

@@ -108,9 +108,9 @@ class Estimate(unittest.TestCase):
         def head(files, saved, size):
             sim = {"instances": {"a": {"mix": [], "lanes": {"x264": {"files": files, "size_gb": size, "est_saved_gb": saved}}}}}
             return text(S.render_simulate(sim))
-        self.assertIn("524 x264 files could upgrade; up to about 3.2 TB smaller if each found a copy", head(524, 3200.0, 9000.0))
-        self.assertIn("1 x264 file could upgrade; about 5.0 GB larger if it found a copy", head(1, -5.0, 9.0))
-        self.assertIn("2 x264 files could upgrade; about the same size if each found a copy", head(2, 0.1, 9.0))
+        self.assertIn("524 x264 files could upgrade. Up to about 3.2 TB smaller if each found a copy", head(524, 3200.0, 9000.0))
+        self.assertIn("1 x264 file could upgrade. About 5.0 GB larger if it found a copy", head(1, -5.0, 9.0))
+        self.assertIn("2 x264 files could upgrade. About the same size if each found a copy", head(2, 0.1, 9.0))
 
     def test_big_demo_title(self):
         self.assertIn("what the upgrade search is looking for with today's scores", text(changes()))

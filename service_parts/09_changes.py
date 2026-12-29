@@ -1145,8 +1145,8 @@ def apply_confirm_other_lines(libs):
         lines.append(f"<li><b>{_e(n)}</b>: {plural(len(names), 'title')} no longer monitored (the files stay): {_e(names_cut(names))}</li>")
     return (("<div class=sc><div class=sc-block><p><b>Other changes:</b></p><ul class=alist>" + "".join(lines) + "</ul></div></div>"
              if lines else "") +
-            ("<p class='mut heldline'><b>Held back, not in this Apply:</b> " + "; ".join(
-                f"{_e(w)} ({_e(', '.join(ns))})" for w, ns in held.items()) + ". The plan on Changes says why.</p>" if held else ""))
+            ("<p class='mut heldline'><b>Held back, not in this Apply</b> (the plan on Changes says why):" + "".join(
+                f"<span class=ln>{_e(w)} ({_e(', '.join(ns))})</span>" for w, ns in held.items()) + "</p>" if held else ""))
 
 
 def apply_confirm_label(pd):
@@ -1921,7 +1921,8 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
         nx = _int(x264.get("files"))
         xw = f"{nx:,} x264 file{'' if nx == 1 else 's'} could upgrade"      # 1.3.0 (X10-2): most searches find nothing
         ew = est_saved_words(x264.get("est_saved_gb"), x264.get("size_gb"))
-        head = (f" · {xw}; {'up to ' if ew.endswith('smaller') else ''}{ew} if {'it' if nx == 1 else 'each'} found a copy"
+        ew = f"up to {ew}" if ew.endswith("smaller") else ew
+        head = (f" · {xw}. {ew[:1].upper()}{ew[1:]} if {'it' if nx == 1 else 'each'} found a copy"
                 if nx and ew != "unknown" else f" · {xw}" if nx else "")
         out.append(f"<details class=planlib><summary><b>{_e(n)}</b>{_e(head)}</summary>")
         got = (beside or {}).get(n)

@@ -98,8 +98,8 @@ class PlanWords(unittest.TestCase):
         self.assertIn("Film 09 (2001) and 2 more", h)
         self.assertIn("Old 00, Old 01", h)
         self.assertIn("Old 09 and 2 more", h)
-        self.assertEqual(h.count("Held back, not in this Apply:"), 1)
-        self.assertIn("(a, b). The plan on Changes says why.", h)
+        self.assertEqual(h.count("Held back, not in this Apply</b>"), 1)
+        self.assertRegex(h, r"\(the plan on Changes says why\):<span class=ln>[^<]*\(a, b\)</span>")
         self.assertNotIn("Held back", S.apply_confirm_text({"plan": ""}, {"libraries": [dict(libs[0], notes=[])]}, {}))
 
     def test_the_same_change_is_one_line_and_yours_come_first(self):
