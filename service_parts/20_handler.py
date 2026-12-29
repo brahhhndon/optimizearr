@@ -1715,7 +1715,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # R17-4: a page's own name typed in the box ("queue", "to fix", "settings"): that page first
             hit = find_page_match(text)
             body = render_find(text, fix, counts, svc.libs(), titles, others, svc.audit_at(),
-                               [x for x in jump_match(text) if not hit or x[1] != hit[0]])
+                               [x for x in jump_match(text) if not hit or x[1] != hit[0]], svc.find_list_unread())
             if hit:
                 body = body.replace("<div class=content>", "<div class=content><p class='pans findpage'>Did you mean: "
                                     f"<a href='{_e(hit[0])}'>{_e(hit[1])} →</a></p>", 1)

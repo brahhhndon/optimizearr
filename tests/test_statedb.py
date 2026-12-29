@@ -542,6 +542,23 @@ class Find(Base):
         st._files_snapshot = mock.Mock(side_effect=AssertionError("read the snapshot"))
         self.assertEqual(len(S.Service.find_index(st)), len(TITLES))
 
+    def test_one_failed_read_empties_nothing(self):
+        """1.3.0 (C13-5): the empty list was saved under the good list's key, so Find stayed empty until the next audit"""
+        for on in ("0", "1"):
+            with self.subTest(database=on):
+                os.environ[D.ENV] = on
+                st = self.stub()
+                with mock.patch.object(S.arrtool, "read_snapshot", side_effect=OSError(5, "Input/output error")) as rd:
+                    self.assertEqual(S.Service.find_index(st), [])
+                    self.assertEqual(S.Service.find_index(st), [])
+                    self.assertEqual(rd.call_count, 1)                   # not on every key typed
+                    self.assertTrue(S.Service.find_list_unread(st))
+                    self.assertIn("couldn't be read", S.render_find("heat", [], [], {}, ([], 0), unread=True))
+                self.assertEqual(len(S.Service.find_index(self.stub())), len(TITLES))      # after a restart
+                with mock.patch.object(S.time, "monotonic", return_value=S.time.monotonic() + S.FIND_READ_AGAIN + 1):
+                    self.assertEqual(len(S.Service.find_index(st)), len(TITLES))           # and by itself
+                self.assertFalse(S.Service.find_list_unread(st))
+
     def test_a_new_snapshot_is_indexed_again(self):
         self.stub().find_index()
         T.write_snapshot(types.SimpleNamespace(state_dir=self.sd), "snapshot-files.json.gz",

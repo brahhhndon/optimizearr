@@ -811,12 +811,19 @@ def find_page_match(q):
     return None
 
 
-def render_find_titles(q, hits, total, audit_at=None, others=False):
+FIND_READ_AGAIN = 60                # seconds before Find reads an audit list again that couldn't be read
+
+
+def render_find_titles(q, hits, total, audit_at=None, others=False, unread=False):
     """Find: every title in the libraries the audit read whose name matches"""
     if isinstance(audit_at, datetime.datetime):
         audit_at = audit_at.isoformat(timespec="seconds")
     if not hits:
         when = f" ({when_text(audit_at)})" if audit_at else ""
+        if unread:
+            return ("<section><h2>Titles <span class=mut>(not read)</span></h2><p class=warn>The last audit's list "
+                    "couldn't be read just now, so Find can't say whether a title is in it. Try again in a minute. If it "
+                    "stays, run the audit from <a href='/system/tasks#job-audit'>Tasks</a>.</p></section>")
         if not audit_at:
             return ("<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
                     "Find has no list of every title. "

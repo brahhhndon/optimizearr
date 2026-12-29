@@ -3420,7 +3420,7 @@ class Service(PushRetry):
         return collections.OrderedDict([("title", t), ("year", y), (idk, eid)])
 
     def _files_snapshot(self):
-        """the last audit's file list ({} when missing, unreadable or another shape): each library a dict whose
+        """the last audit's file list ({} when it can't be read or has another shape): each library a dict whose
         "files" is a list of dicts"""
         try:
             snap = arrtool.read_snapshot(self.state_dir, "snapshot-files.json.gz") or {}
@@ -9514,6 +9514,10 @@ class Service(PushRetry):
         kind = arrtool.poster_kind(data)
         return (data, kind) if kind and len(data) <= arrtool.POSTER_MAX else None
 
+    def find_list_unread(self):
+        """1.3.0: did the last read of the audit's list for Find fail?"""
+        return getattr(self, "find_unread", None) is not None
+
     def find_index(self):
         """every title of the last audit's file list: [{lib, item, title, year, app, files, size, codec, tvdbId,
         tmdbId}], one entry per title (so it is bounded by the library's titles, not its files), cached by the
@@ -9531,10 +9535,19 @@ class Service(PushRetry):
         dbkey = f"{key[0]}:{key[1]}"
         got = statedb.titles(self.state_dir, dbkey)
         if got is not None:
+            self.find_unread = None
             with self.find_lock:
                 self.find_cache = (key, got)
             return got
+        # 1.3.0 (C13-5): a list that couldn't be read is no empty library: nothing is kept or saved of it, and it is read
+        # again a minute later (the file can be 200 MB: not on every key typed in Find)
+        bad = getattr(self, "find_unread", None)
+        if bad and bad[0] == key and time.monotonic() - bad[1] < FIND_READ_AGAIN:
+            return []
         snap = self._files_snapshot()
+        self.find_unread = None if snap else (key, time.monotonic())
+        if not snap:
+            return []
         idx = collections.OrderedDict()
         for lib, d in sorted(((snap or {}).get("instances") or {}).items()):
             if not isinstance(d, dict):

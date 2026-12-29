@@ -3465,7 +3465,7 @@ def render_find_pages(rows):
         f"<li><a href='{_e(u)}'>{_e(t)} →</a></li>" for t, u in rows) + "</ul></section>")
 
 
-def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=()):
+def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=(), unread=False):
     """/find: one title across the reports. counts: {page: (label, href, n)} from the pages' own filters; titles:
     (hits, total) from every library the audit read; others: titles the audit doesn't hold that the queue, upgrades,
     To fix or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
@@ -3481,7 +3481,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
                             "upgrades, Wanted and mismatches, and offers Why not. Paste a release name to have it "
                             "explained.</p></section>")
     if titles is not None:
-        out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others)))
+        out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others), unread=unread))
     if others:
         out.append(render_find_others(others, libs))
     # every query word somewhere in the row: its title, details or library ("dune pixel" finds Dune grabbed from
@@ -3504,7 +3504,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
               ("Open", f"<a href='{_e(href)}'>Open →</a>", "act")] for lbl, href, n in found]) + "</section>")
     if none:
         # read: an audit has written its file list (find_titles answers ([], 0) without one, so titles can't tell)
-        read = bool(audit_at or (titles and titles[0]))
+        read = bool(audit_at or (titles and titles[0])) and not unread
         out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read, known=bool(others or (titles and titles[0])))}</p>")
 
     def why(i):
