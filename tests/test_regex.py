@@ -107,7 +107,8 @@ class FixtureTests(unittest.TestCase):
         cfs = T.Builder(self.model, INST["radarr"]).build()["cfs"]
         rxs = {T.sval(s) for n in ("Not original language", "Dual audio (extra language)") for s in cfs[n]["specifications"]
                if s["implementation"] == "ReleaseTitleSpecification"}
-        self.assertEqual(len(rxs), 6)
+        rxs |= {self.model.lang_named_re(self.model.d["lang_tag_template"], "sonarr")}
+        self.assertEqual(len(rxs), 7)
         for rx in rxs:
             self.assertLess(len(rx), 1000, rx[:60])
             c = re.compile(rx, re.I)

@@ -1482,7 +1482,7 @@ class Builder:
                 S["dual_english"])
             nm, rx = d["lang_beside_english_sound"]
             add("Not original language", [lang, spec("Language tag", "ReleaseTitleSpecification",
-                                                     m.lang_named_re(d["lang_tag_template"]), required=True)]
+                                                     m.lang_named_re(d["lang_tag_template"], app), required=True)]
                 + [spec(nm, "ReleaseTitleSpecification", rx, negate=True, required=True)
                    for nm, rx in beside + [(nm, m.lang_named_re(rx))]] + self.not_legacy(), S["not_original"])
         else:
