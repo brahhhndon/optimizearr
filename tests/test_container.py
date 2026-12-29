@@ -412,7 +412,8 @@ class ServiceBase(unittest.TestCase):
             # the report jobs stay out of the scheduler tests unless a test names them
             jobs = dict({k: {"enabled": False} for k in ("queue-clean", "upgrade-report", "import-check",
                                                           "trash-watch", "fleet", "search-report", "dict-watch",
-                                                          "hdr-audit", "group-audit", "scorecard", "plex-check")}, **jobs)
+                                                          "hdr-audit", "group-audit", "scorecard", "plex-check",
+                                                          "early-fakes")}, **jobs)
             self.cfg["service"] = {"jobs": jobs}
         I.wjson(self.cpath, self.cfg)
         self.runner = FakeRunner(rcs)
@@ -677,7 +678,8 @@ class StatusServer(ServiceBase):
                                            "posters", "backup-check", "profile-templates", "hygiene-audit",
                                            "backup", "arr-settings", "mover-pause", "lidarr-report", "qbit-tag",
                                            "qbit-signals", "qbit-category", "space-pause", "load-report",
-                                           "blocklist-report", "removal-regret", "keep-fixed", "indexer-retest"})
+                                           "blocklist-report", "removal-regret", "keep-fixed", "indexer-retest",
+                                           "early-fakes"})
         for j in st["jobs"].values():
             self.assertTrue({"last", "rc", "duration", "summary", "next", "log", "enabled"} <= set(j), j)
         self.assertEqual(st["audit"]["libraries"]["radarr"]["misscored"], 12)

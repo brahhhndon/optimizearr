@@ -1083,6 +1083,18 @@ class Service(PushRetry):
                     "docs/download-clients.md)")
         return None
 
+    def early_fakes_args(self):
+        """what early-fakes may do this run besides reading (1.3.0): --apply-queue as queue cleaning's own removals,
+        --apply only with queue_clean.remove_imported_fakes, --search for an episode one of these removals took out"""
+        if self.report_only_on() or getattr(self, "config_error", None):
+            return []
+        out = ["--search"]
+        if self.queue_apply_hold() is None and self.job_spec("queue-clean").get("enabled") is not False:
+            out.append("--apply-queue")
+        if ((self.cfg or {}).get("queue_clean") or {}).get("remove_imported_fakes") is True:
+            out.append("--apply")
+        return out
+
     def indexer_retest_apply_hold(self):
         """None when indexer-retest may send its test this run; else why it only looks and reports"""
         if self.job_spec("indexer-retest").get("apply") is not True:
@@ -2652,6 +2664,8 @@ class Service(PushRetry):
                 extra = ["--apply"]
             if name == "indexer-retest" and self.indexer_retest_apply_hold() is None:
                 extra = ["--apply"]
+            if name == "early-fakes":
+                extra = self.early_fakes_args()
             if name == "keep-fixed" and keep_fixed_apply_hold(self.cfg, getattr(self, "config_error", None)) is None:
                 extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
@@ -2747,6 +2761,11 @@ class Service(PushRetry):
         failed = False
         if name == "leaving-soon":
             self.leaving_soon_notices(lines)
+        if name == "early-fakes":
+            for x in lines:                             # one alert each, also when the run failed after it: what went and why
+                if x.startswith(("FAKE REMOVED: ", "FAKES HELD: ")):
+                    self.alert("fake removed" if x.startswith("FAKE REMOVED") else "fakes held",
+                               SECRET_RX.sub("[redacted]", x.partition(": ")[2].strip())[:600])
         if name == "verify":
             self.sweep["stopping_for_verify"] = False
             if rc == 0:
@@ -3032,6 +3051,7 @@ class Service(PushRetry):
             for k, t in list(getattr(self, "webhook_due", {}).items()):
                 if t > now:
                     self.webhook_due[k] = max(now, t - back)
+            self.webhook_looks = [max(now, t - back) if t > now else t for t in getattr(self, "webhook_looks", ())]
             for k, dq in list(getattr(self, "webhook_calls", {}).items()):
                 self.webhook_calls[k] = collections.deque((min(t, now) for t in dq), maxlen=dq.maxlen)
             for attr in ("last_digest", "last_weekly"):
@@ -6289,6 +6309,7 @@ class Service(PushRetry):
     def _webhook_init(self, st):
         self.webhook_due = {}            # job -> when a webhook's run of it goes into the queue (debounce)
         self.webhook_ran = {}            # job -> when a webhook last queued it
+        self.webhook_looks = []          # when early-fakes looks after a grab (WEBHOOK_LOOKS): not held to one in 5 minutes
         self.webhook_calls = {}          # source -> deque of call times (rate limit)
         stats = st.get("webhook_stats") if isinstance(st.get("webhook_stats"), dict) else {}
         self.webhook_stats = {s: dict(stats[s]) for s in WEBHOOK_SOURCES if isinstance(stats.get(s), dict)}
@@ -6909,6 +6930,13 @@ class Service(PushRetry):
                     skipped[j] = why
                     continue
                 queued.append(j)
+                if j == "early-fakes":           # a fake is imported about 2 minutes after its grab
+                    for s in WEBHOOK_LOOKS:
+                        at = now + datetime.timedelta(seconds=s)
+                        if len(self.webhook_looks) < WEBHOOK_LOOKS_MAX and not any(
+                                abs((t - at).total_seconds()) < WEBHOOK_LOOKS_APART for t in self.webhook_looks):
+                            self.webhook_looks.append(at)
+                    continue
                 if j in self.webhook_due:
                     continue                     # already waiting: this event rides along
                 at = now + datetime.timedelta(seconds=WEBHOOK_SETTLE_JOB.get(j, WEBHOOK_SETTLE))
@@ -6940,6 +6968,14 @@ class Service(PushRetry):
             self.manual.add(j)                   # keeps the job's own schedule, like Run now
             self.queue_src[j] = "a webhook"
             self.webhook_ran[j] = now
+        j = "early-fakes"
+        if any(t <= now for t in self.webhook_looks) and self.running != j:
+            self.webhook_looks = [t for t in self.webhook_looks if t > now]
+            if j not in self.queue and not self.webhook_refusal(j):
+                at = next((i for i, x in enumerate(self.queue) if x not in ("verify", "plan", "apply", "page-write")), len(self.queue))
+                self.queue.insert(at, j)         # before the reports that wait: its minutes count
+                self.manual.add(j)
+                self.queue_src[j] = "a webhook"
 
     def _night_files_tick(self, now):
         """(under self.lock, from tick) 1.2.9 (F1-1): the upgrade report once more just after the night's end. Last night
@@ -14157,6 +14193,14 @@ class Service(PushRetry):
             if not num("file"):
                 raise ValueError("file: Radarr/Sonarr's id for the file that fails to decode")
             args.append(f"--file={f['file']}")
+        if do in arrtool.REMOVE_FAKE_ACTIONS:
+            if icfg.get("mode") == "protect" or icfg.get("app") != "sonarr":
+                raise ValueError(f"{inst} is Read only: delete the file in Sonarr" if icfg.get("app") == "sonarr" else
+                                 "only an episode in a Sonarr library is removed as a fake")
+            fname = text("fname", 400)
+            if not num("file") or not fname:
+                raise ValueError("file: Sonarr's id for the file, and its name")
+            args += [f"--file={f['file']}", f"--fname={fname}"]
         if do == "force-import":
             if icfg.get("mode") == "protect":
                 raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
@@ -16435,8 +16479,31 @@ class Service(PushRetry):
                     arr_says=raw if plain_ else None)["qcat"] = "needs_you"
         done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
             if isinstance(q.get("qb_only"), list) else []
+        ef = self.report("early-fakes") or {}
+        fakes_ = [x for x in ef.get("rows") or [] if isinstance(x, dict) and x.get("fname")] if isinstance(ef.get("rows"), list) else []
+        for x in fakes_:                         # 1.3.0: looked at every half hour, with what the proof says
+            sure, n = x.get("verdict") == "certain", str(x.get("instance") or "")
+            facts = ", ".join(y for y in ("" if sure else fake_size_words(x), str(x.get("media") or "")) if y)
+            why = str(x.get("why") or "")
+            can = self._act_ok(n) and all(_int(x.get(k)) > 0 for k in ("item", "file"))
+            add("queue", n, f"early:{x.get('episodeId')}:{text_id(x.get('came_as') or x['fname'])}",
+                f"{x.get('title')} {x.get('code') or ''}".strip(),
+                (f"A fake: imported {_days_early(x)} before it airs, and {why}. " if sure else
+                 f"It may be a fake: imported {_days_early(x)} before it airs, from a file called {x.get('came_as') or x['fname']}. The "
+                 "name doesn't fit the release. ") + (f"The file: {facts}. " if facts else "")
+                + f"The release: {x.get('release') or 'not known'}.",
+                ("" if sure else "Play it before you trust it. ")
+                + ("Remove this fake… deletes the file and blocklists its release (asks first). " if can else "Delete the file in Sonarr. ")
+                + ("It isn't removed by itself: " + str(x["held"]) + "." if x.get("held") else "Nothing was changed."),
+                link=title_href(n, x["item"]) if _int(x.get("item")) > 0 else "/queue",
+                acts=[{"instance": n, "item": str(_int(x["item"])), "title": f"{x.get('title')} {x.get('code') or ''}".strip()[:200],
+                       "do": "remove-fake", "file": str(_int(x["file"])), "fname": str(x["fname"])[:400],
+                       "label": "Remove this fake…"}] if can else None)
+        told_ = {(x.get("instance"), x.get("episodeId")) for x in fakes_}
+        gone_ = {(x.get("library"), x.get("episode")) for x in ef.get("removed") or [] if isinstance(x, dict)} \
+            if isinstance(ef.get("removed"), list) else set()
         for x in q.get("early_imports") or [] if isinstance(q.get("early_imports"), list) else []:
-            if not isinstance(x, dict) or not x.get("file"):
+            if not isinstance(x, dict) or not x.get("file") or (x.get("instance"), x.get("episodeId")) in told_ | gone_:
                 continue
             sn_, en_ = x.get("season"), x.get("episode")
             ep_ = f" S{_int(sn_):02d}E{_int(en_):02d}" if isinstance(sn_, int) and isinstance(en_, int) else ""
@@ -17648,6 +17715,8 @@ class Service(PushRetry):
         cfg = self.cfg or {}
         on = [job_label(n)[0] for n in JOB_ORDER if self.job_spec(n).get("enabled") is not False
               and job_write_state(n, cfg)[0] is True and not self.job_waits_setup(n)]
+        if "--apply" in self.early_fakes_args() and self.job_spec("early-fakes").get("enabled") is not False:
+            on.insert(0, "Removing imported fakes")          # footer_changes_html reads it: the one delete without a press
         return ["Upgrade search"] * bool(self.sweep_job_on() and not self.report_only_on()) + on
 
     def sweep_job_on(self):

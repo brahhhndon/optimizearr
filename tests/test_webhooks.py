@@ -28,8 +28,8 @@ class Rules(unittest.TestCase):
         for j in S.WEBHOOK_JOBS:
             self.assertIn(j, S.JOB_ARGS)
             self.assertNotIn(j, ("apply", "plan", "sweep", "verify"))
-            # read-only jobs, or a scheduled writer the owner must have turned on (queue-clean: its own apply)
-            self.assertTrue(j in S.RUN_NOW or j in S.WEBHOOK_WRITERS or j == "queue-clean", j)
+            # read-only jobs, or a scheduled writer the owner must have turned on (queue-clean: its own apply; early-fakes: early_fakes_args)
+            self.assertTrue(j in S.RUN_NOW or j in S.WEBHOOK_WRITERS or j in ("queue-clean", "early-fakes"), j)
             if j not in S.WEBHOOK_WRITERS:
                 self.assertNotIn("--apply", S.JOB_ARGS[j], j)
 

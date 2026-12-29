@@ -1722,6 +1722,9 @@ SCHEDULE_WRITER_DOES = {
     "qbit_category_apply": "changes finished torrents' categories in the torrent clients whose buttons are on (with "
                            "category moves on in the config file), every run",
 }
+EARLY_FAKES_DOES = (f"deletes an imported episode that is proven a fake into Sonarr's Recycle Bin, at most {arrtool.EARLY_FAKES_DAY_MAX} a "
+                    "day, and blocklists its release")
+SCHEDULE_WRITER_DOES["early-fakes"] = EARLY_FAKES_DOES       # its turn-on line, when its switch is on
 SCHEDULE_UNDERSTOOD = "I understand these run on their own and change things without asking each time"
 # Schedule's write tick for qbit-tag, qbit-signals and qbit-category (service.jobs.<job>.apply): (label, what else it
 # needs). Ticking one is a writer turned on: the Schedule's danger confirm
@@ -2010,6 +2013,7 @@ def _config_labels():
     for k in arrtool.TORRENT_WRITE_KINDS:
         labels[f"{k}.writes"] = f"{arrtool.DL_CLIENT_LABELS[k]}'s buttons"
     labels["queue_clean.remove_from_client"] = "Queue cleaning: remove torrents from the client too, with their files"
+    labels["queue_clean.remove_imported_fakes"] = "Queue cleaning: remove imported fake episodes"
     labels["queue_clean.slow_blocklist"] = "Queue cleaning: blocklist slow torrents and search again"
     # L10a (1.0.6): queue cleaning's settings with no field on Rules, named as the fields beside them are (an
     # import's map showed "Slow min kbps: 100 KB/s" and "Categories metadata stuck")
@@ -2173,6 +2177,9 @@ def schedule_turning_on(f, cfg):
     if "keep-fixed" in cur and f.get("en_keep-fixed") == "on" and (cur["keep-fixed"] or {}).get("enabled") is False \
             and keep_fixed_any_on(cfg):
         out.append(("keep-fixed", job_label("keep-fixed")[0]))
+    if "early-fakes" in cur and f.get("en_early-fakes") == "on" and (cur["early-fakes"] or {}).get("enabled") is False \
+            and _switch_on(cfg or {}, "queue_clean", "remove_imported_fakes"):
+        out.append(("early-fakes", job_label("early-fakes")[0]))
     # 1.0.5: a fix lane given searches a day (it searches from the upgrade search's next batch, if that is on)
     sw_off = f.get("en_sweep") != "on" and (cur.get("sweep") or {}).get("enabled") is not True
     out += [(k, lbl + (" (the upgrade search is off: this takes effect when you turn it on)" if sw_off else ""))
@@ -2222,6 +2229,7 @@ ROLLBACK_SWITCH_WORDS = {
     ("queue_clean", "slow_blocklist"): ("Queue cleaning: blocklist slow torrents and search again",
                                         "blocklists the release of each slow torrent it removes and searches again (only "
                                         "while Remove: slow is on; never a Usenet download)"),
+    ("queue_clean", "remove_imported_fakes"): ("Queue cleaning: remove imported fake episodes", EARLY_FAKES_DOES),
     ("integrity_scan", "replace_corrupt"): ("Replace file… (integrity scan)", "offers deleting a file that fails to decode and "
                                             "searching again (each one still behind its own confirm)"),
     ("sub_audit", "low_score_real_groups"): ("Low score for dubbed and unsubtitled files (Subtitle check)",
@@ -2581,6 +2589,9 @@ def writers_turned_on(old, new):
     if (b.get("keep-fixed") or {}).get("enabled") is not False and (a.get("keep-fixed") or {}).get("enabled") is False \
             and keep_fixed_any_on(new):
         out.append(("keep-fixed", job_label("keep-fixed")[0], KEEP_FIXED_JOB_DOES))
+    if (b.get("early-fakes") or {}).get("enabled") is not False and (a.get("early-fakes") or {}).get("enabled") is False \
+            and _switch_on(new, "queue_clean", "remove_imported_fakes"):
+        out.append(("early-fakes", job_label("early-fakes")[0], EARLY_FAKES_DOES))
     # 1.0.7: Report only on before, off after: every writer that is on sends again
     if arrtool.report_only_conf_on(old if isinstance(old, dict) else {}) and \
             not arrtool.report_only_conf_on(new if isinstance(new, dict) else {}):

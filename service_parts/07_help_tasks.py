@@ -1566,7 +1566,7 @@ def job_write_state(n, cfg):
     things when it runs; (False, why) for a writer that only reports now (its writing switch is off, or Report only is
     on). Read from the config only"""
     cfg = cfg if isinstance(cfg, dict) else {}
-    if not (n in APPLY_JOBS or n == "keep-fixed" or n in SCHEDULE_WRITERS):
+    if not (n in APPLY_JOBS or n in ("keep-fixed", "early-fakes") or n in SCHEDULE_WRITERS):
         return None, ""
     try:
         if arrtool.report_only_conf_on(cfg):
@@ -1583,6 +1583,10 @@ def job_write_state(n, cfg):
         return True, ""
     if n == "keep-fixed":
         return (True, "") if keep_fixed_any_on(cfg) else (False, "its switches for changes are off")
+    if n == "early-fakes":
+        on = queue_removals_on(cfg) or (cfg.get("queue_clean") or {}).get("remove_imported_fakes") is True \
+            if isinstance(cfg.get("queue_clean") or {}, dict) else False
+        return (True, "") if on else (False, "its switches for changes are off")
     if n in ("mover-pause", "space-pause") and not writer_setup_state(cfg).get(n):
         return False, "not set up yet"
     return True, ""

@@ -46,6 +46,9 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   cleaning rules, `queue_clean.remove_from_client`). **Keep files in the client…** there is one save and leaves removed torrents in
   the client; turning it back on is a red confirm. It never deletes Usenet data, a private or cross-seeded torrent,
   or one below its seed target.
+- **Removing imported fake episodes is off** (`queue_clean.remove_imported_fakes`). A red confirm turns it on. Then at most two
+  files a day go, into Sonarr's Recycle Bin, never without one ([what is proven](queue-cleaning.md#fake-episodes)). While queue
+  cleaning removes downloads, a proven fake that is still in the queue goes at once, without strikes.
 - **Slow torrents are blocklisted and searched again** once *Remove: slow* (off by default) and queue cleaning's *remove* are
   both on. This is on by default (`queue_clean.slow_blocklist`); its **Turn off…** is on the same card.
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete

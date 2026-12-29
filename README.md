@@ -88,7 +88,8 @@
   searchers, format syncers) from local data and says how to turn each off. It never changes another app.
 - **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every
-  delete of a library file is a button you press. An upgrade replaces the old file.
+  delete of a library file is a button you press. Only imported fake episodes can go by themselves, once you turn that
+  on. An upgrade replaces the old file.
 
 <table>
   <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>
@@ -201,7 +202,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 |:---|:---|
 | **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
 | **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
-| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
+| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](docs/queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
 | **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
 | **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
@@ -337,7 +338,7 @@ night on the maintainer's own Unraid server. What keeps that honest:
   fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
-  89 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
+  90 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
   ([commands](docs/commands.md#for-power-users)).
 
 Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting

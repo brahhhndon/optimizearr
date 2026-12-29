@@ -55,6 +55,8 @@ NOW_PLAYING_FN = lambda wait=False: None  # noqa: E731  the running Service's no
 JOB_BLURB = {
     "keep-fixed": ("Keep it fixed", "Only reads until you turn a Keep it fixed switch on. Then it makes that fix "
                                     "again by itself where the same problem comes back."),
+    "early-fakes": ("Fake episode check", "Looks every half hour for episodes that were grabbed or imported before they air and are "
+                                          "fakes by their size. It removes one only where you let it."),
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
@@ -326,6 +328,11 @@ JOB_WORDS = {
     "removal-regret": "Only reads. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
                       "[[regret|Queue → Removals you might regret]].",
+    "early-fakes": "Only reads until you turn removals on. It looks for episodes that came over a day before they air and whose "
+                   "size proves them fakes. A new one leaves the queue at "
+                   "once while [[job:queue-clean|queue cleaning]] removes downloads. One that was imported already is listed on "
+                   "[[fix:queue|To fix]], and removed by itself only once you turn that on under [[qrules|Settings → Rules → Queue "
+                   "cleaning rules]]. With Sonarr's webhook set to On Grab it also looks 40 and 100 seconds after each grab.",
     "keep-fixed": "Only reads until you turn a switch on under [[keepfixed|Settings → Rules → Keep it fixed]]: each "
                   "dry run lists what it would change. Turned on, it makes that one fix again by itself where the "
                   "same problem comes back, at most a capped number a run, each change listed with its undo on "
@@ -436,7 +443,7 @@ def job_name_html(n, note="", tail="", short=False):
 # sweep, a --apply job or a writer (plex-addedat, media-addedat, leaving-soon, repair-imports)
 TURN_ON_NEVER = frozenset(("queue-clean", "sweep", "apply", "repair-imports", "plex-addedat", "media-addedat",
                            "leaving-soon", "mover-pause", "qbit-tag", "qbit-signals", "qbit-category",
-                           "space-pause", "indexer-retest", "page-write"))
+                           "space-pause", "indexer-retest", "early-fakes", "page-write"))
 
 
 def turn_on_ok(n):
@@ -3584,11 +3591,14 @@ WEBHOOK_SETTLE_JOB = {"plex-addedat": 300, "plex-check": 300,     # Plex scans t
                       "integrity-scan": 120}                         # the import finishes moving the file
 WEBHOOK_JOB_EVERY_JOB = {"import-check": 900, "fleet": 900, "plex-check": 3600, "media-check": 3600,
                          "watch-audit": 3600, "integrity-scan": 1800}
+WEBHOOK_LOOKS = (40, 100)            # early-fakes looks this many seconds after a grab, each time (1.3.0)
+WEBHOOK_LOOKS_APART = 15             # two looks closer than this are one
+WEBHOOK_LOOKS_MAX = 20
 WEBHOOK_EVENTS_KEEP = 50
 # queued only when service.jobs.<name>.enabled is true
 WEBHOOK_WRITERS = ("repair-imports", "plex-addedat", "media-addedat")
 WEBHOOK_JOBS = ("import-check", "upgrade-report", "fleet", "plex-check", "requests-audit", "queue-clean",
-                "media-check", "watch-audit", "integrity-scan") + WEBHOOK_WRITERS
+                "media-check", "watch-audit", "integrity-scan", "early-fakes") + WEBHOOK_WRITERS
 # an import also queues the Jellyfin/Emby date fix (a writer: only once its job is on, and only with a jellyfin or
 # emby block) as it does Plex's; a rename re-checks both media servers' paths. integrity-scan (read-only, only when
 # its schedule is on) probes new imports first, so an import is checked soon
@@ -3601,7 +3611,7 @@ _ARR_HOOK = {"Download": ("import-check", "upgrade-report", "repair-imports", "p
 _SEERR_MEDIA = ("MEDIA_PENDING", "MEDIA_APPROVED", "MEDIA_AUTO_APPROVED", "MEDIA_AUTO_REQUESTED", "MEDIA_AVAILABLE",
                 "MEDIA_DECLINED", "MEDIA_FAILED")
 WEBHOOK_EVENTS = {
-    "radarr": _ARR_HOOK, "sonarr": _ARR_HOOK,
+    "radarr": _ARR_HOOK, "sonarr": dict(_ARR_HOOK, Grab=("early-fakes", "queue-clean")),
     # Tautulli sends what its JSON Data template says: {"event": "{action}"}; "created" is Recently Added
     "tautulli": {"created": ("plex-addedat", "plex-check"), "test": ()},
     "seerr": dict({k: ("requests-audit",) for k in _SEERR_MEDIA}, ISSUE_CREATED=("import-check",),
@@ -3786,6 +3796,7 @@ RECHECK_ACTS = {
     "quarantine-expire": ((), "it empties dated quarantine folders; Storage reads the quarantine when it opens"),
     "replace-corrupt": ((), "the replacement is searched for. The integrity scan reads every file (slow) and checks "
                             "the new one at its next run"),
+    "remove-fake": ((), "it takes its row out of the fake episode check's report itself"),
     "force-import": (("import-check",), ""), "import": (("import-check",), ""),
     # the slow buttons act_start runs: the dry runs change nothing
     "undo-preview": ((), "a dry run"), "relabel-preview": ((), "a dry run"), "reslabel-preview": ((), "a dry run"),

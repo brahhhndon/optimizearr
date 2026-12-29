@@ -138,7 +138,7 @@ CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm p
 # the buttons that can take a while (an Interactive Search asks every indexer; an import or a delete waits on the
 # arr): the press answers within ACT_WAIT_FIRST seconds, and a "Working…" page reloads itself until the result is in
 SLOW_ACTS = ("releases", "episode-releases", "import", "search", "episode-search", "delete-file", "replace-corrupt",
-             "force-import", "grab", "queue-grab",
+             "remove-fake", "force-import", "grab", "queue-grab",
              # 1.2.9 (X8-2): those that may take minutes too had no Working page, and their button looked unpressed
              "plex-fix-date", "ms-fix-date", "prowlarr-retest", "arr-retest", "indexer-reject-blocklisted",
              "indexer-suggested", "queue-remove") + arrtool.CLIENT_ACTIONS
@@ -161,6 +161,7 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                   "delete-file": ("Radarr/Sonarr is deleting the file", "a few seconds"),
                   "replace-corrupt": ("Radarr/Sonarr is deleting the corrupt file, then searching for a new copy",
                                       "a few seconds"),
+                  "remove-fake": ("Sonarr is deleting the file, then blocklisting its release", "up to a minute"),
                   "queue-bulk-preview": ("Checking the queue again for the downloads that would go", "up to a minute"),
                   "queue-bulk": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
                   "queue-look": ("Reading every library's queue and the download clients once", "up to a minute"),
@@ -543,7 +544,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "queue-remove": "Remove", "monitor": "Monitor", "unmonitor": "Unmonitor",
                   "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
                   "prowlarr-retest": "Test the indexers", "arr-retest": "Test the indexers",
-                  "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file",
+                  "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file", "remove-fake": "Remove this fake",
                   "quarantine": "Move to the quarantine", "quarantine-undo": "Move the files back",
                   "quarantine-expire": "Delete the files for good"}
 
@@ -881,6 +882,15 @@ JOB_ARGS["keep-fixed"] = ["keep-fixed"]
 JOB_ORDER.append("keep-fixed")
 CONFIG_HELD_WRITERS += ("keep-fixed",)
 JOB_TIMEOUT_MIN["keep-fixed"] = 60
+# early-fakes (1.3.0): fake episodes, before the import and after it. It reads; it removes a proven one from the queue only
+# while queue cleaning removes, and an imported one only with queue_clean.remove_imported_fakes (early_fakes_args). Sonarr's
+# Grab webhook makes it look WEBHOOK_LOOKS seconds later. Never Run now or Turn on and run now; held while the config can't be read.
+DEFAULTS["jobs"]["early-fakes"] = {"every_hours": 0.5}
+JOB_ARGS["early-fakes"] = ["early-fakes"]
+JOB_ORDER.append("early-fakes")
+CONFIG_HELD_WRITERS += ("early-fakes",)
+JOB_TIMEOUT_MIN["early-fakes"] = 20
+REPORTS["early-fakes"] = arrtool.EARLY_FAKES_REPORT
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS
 # load and whether it is idle (Indexers), the arrs' blocklists by reason and removals queue cleaning may regret
 # (Queue). Weekly. Off by default for a config that doesn't name them (an existing one keeps what it has); 1.0.7: a new
@@ -926,7 +936,7 @@ SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making ro
 UPDATE_PLAN_NEAR = 300         # that plan waits for the re-checks due this soon, not for one an import set for later
 UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
-QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
+QUEUE_FIRST_JOBS = ("mover-pause", "space-pause", "early-fakes")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
 IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
 # a report's own words for a library that didn't answer (arrtool.not_read_words, need_an_answer), and how long after it
@@ -1718,7 +1728,7 @@ def disk_low_shown(v):
 
 # low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes,
 # and Leaving Soon says each title once (1.2.7: a run a few seconds earlier than the last one lost its household message)
-EVERY_RUN_ALERTS = {"keep fixed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
+EVERY_RUN_ALERTS = {"keep fixed", "fake removed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
 FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
@@ -3574,7 +3584,7 @@ def tail(path, n=30, size=64 * 1024):
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
                   "TIMED OUT:", "PLEX CHECK:", "PLEX SNAPSHOT:", "PLEX ADDEDAT:", "SUB AUDIT:", "REQUESTS AUDIT:",
                   "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:",
-                  "INDEXER TEST:")
+                  "INDEXER TEST:", "EARLY FAKES:")
 
 
 def summary_of(lines):
