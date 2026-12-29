@@ -2092,6 +2092,31 @@ def _kf_call(fn, model, **kw):
     return got if isinstance(got, dict) else {}
 
 
+def kf_labels_set(jdir, sw):
+    """1.3.0 (171b): {"library:file": when} of the labels the fix behind this file switch set, and of the ones an Undo put back,
+    from their own journals. A run that a restart cut off left its files there, not in this switch's record"""
+    pre = "res-label" if sw == "fake_4k_labels" else "replace-label"
+    kind, out = RESLABEL_KIND if sw == "fake_4k_labels" else REPLABEL_KIND, {}
+    try:
+        names = sorted(f for f in os.listdir(jdir) if re.fullmatch(pre + r"-(?:undo-)?\d{8}-\d{6}\.jsonl", f))
+    except OSError:
+        return out
+    for f in names:
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(r, dict) and r.get("phase") == "ok" and r.get("kind") in (kind, kind + "-undo") \
+                            and _plain_int(r.get("file")):
+                        out[f"{r.get('instance')}:{r['file']}"] = str(r.get("at") or "")
+        except OSError:
+            continue
+    return out
+
+
 def kf_files(model, sw, libs, sst, t):
     """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, the files there now as well as
     new ones, oldest found first (sst["found"]: when a run first listed each, then the arr's file id), less the ones
@@ -2111,7 +2136,7 @@ def kf_files(model, sw, libs, sst, t):
     sst["found"] = {k: sst["found"].get(k) or at for k in keys}
     order = sorted(range(len(cands)), key=lambda i: (sst["found"][keys[i]], str(cands[i].get("library")),
                                                      int(cands[i]["file"])))
-    rows = []
+    rows, set_before = [], kf_labels_set(state_path(model, "journals"), sw)
     for r, k in ((cands[i], keys[i]) for i in order):
         n = str(r.get("library"))
         now_v = r.get("from_id") if sw == "fake_4k_labels" else r.get("from")
@@ -2121,8 +2146,11 @@ def kf_files(model, sw, libs, sst, t):
         else:
             row.update(spec=f"{n}:{r['file']}:{r.get('from')}:{r.get('reason') or REPLABEL_KEEP_FIXED[0]}",
                        original=r.get("original"))
+        if k in set_before and k not in sst["items"]:       # set and listed again: put back. Not counted as this switch's
+            sst["items"][k] = {"value": r.get("to") if sw == "audio_language" else _kf_to_id(r), "at": set_before[k],
+                               "library": n, "reverted": at}
         if kf_changed(sst, n, k, now_v, t):
-            row.update(state="left", why="put back by someone else since this switch set it: left alone")
+            row.update(state="left", why="put back by someone else since it was set: left alone")
         elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
             row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
                                           if r.get("original") else "Radarr/Sonarr doesn't say its original language"))
