@@ -153,7 +153,13 @@ function fieldsOf(form, submitter) {
     submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement
       ? { name: submitter.name, value: submitter.value }
       : null;
-  return formPairs(new FormData(form), by);
+  // quick-table.mjs put the filter's words in the way back for a press that leaves the page; one that stays sends the
+  // server's own, so its counts are for the headings on the page
+  const back = form.elements.namedItem("back");
+  const own = back instanceof HTMLInputElement ? back.dataset.oaBack : undefined;
+  /** @type {[string, string][]} */
+  const pairs = formPairs(new FormData(form), by);
+  return pairs.map(([k, v]) => [k, k === "back" && own !== undefined ? own : v]);
 }
 
 /**

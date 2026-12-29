@@ -311,5 +311,51 @@ class KeyList(Live):
         self.assertEqual(rows, ["j", "k", "o or Enter", "e", "s", "h", "x", "Escape"])
 
 
+FILTERS = ("<form class=filters method=get action='/fix'><select name=lib><option value=''>All</option>"
+           "<option value='made-up'>made-up</option></select><input type=search name=q id=fq><button>Filter</button></form>")
+
+
+class Filter(Live):
+    def words(self, text):
+        self.ev("(() => { const b = document.getElementById('fq'); b.focus(); b.value = " + json.dumps(text) +
+                "; b.dispatchEvent(new Event('input', {bubbles: true})); })()")
+        want = json.dumps(text.strip())
+        self.assertTrue(self.until(f"(new URLSearchParams(location.search).get('q') || '') === {want}"))
+
+    def test_a_press_that_leaves_the_page_comes_back_to_the_filtered_list(self):
+        page = "<form method=post action='/act/confirm'><input type=hidden name=back value='{}'><button id=ask-{}>Remove…</button></form>"
+        backs = ["/fix?tab=problems", "/fix?lib=made-up&amp;area=at-quality#r-fix-a1", "/fix", "/queue"]
+        rows = [fix_row(f"a{i}", more=page.format(b, i)) for i, b in enumerate(backs)]
+        links = "<p><a id=csv href='/fix/export?lib=made-up&amp;tab=problems&amp;fmt=csv'>CSV</a></p>"
+        self.open(body=FILTERS + BAR + section("one", rows, True) + links)
+        # words the server's own check has to take: a space, a quote, brackets, a plus, a letter with an accent
+        q = "Made Up (a+b)'s é*!"
+        self.words(q)
+        got = self.ev("[...document.querySelectorAll('form[action=\"/act/confirm\"] input[name=back]')].map((b) => b.value)")
+        enc = "Made%20Up%20%28a%2Bb%29%27s%20%C3%A9%2A%21"
+        self.assertEqual(got, [f"/fix?q={enc}&tab=problems", f"/fix?lib=made-up&q={enc}&area=at-quality#r-fix-a1", "/fix",
+                               "/queue"])
+        self.assertEqual(S.act_back(got[0]), got[0])
+        self.assertEqual(S.act_back(got[1]), got[1])
+        self.assertEqual(S.hide_back(got[0]), got[0])
+        self.assertEqual(self.ev("document.getElementById('csv').getAttribute('href')"),
+                         f"/fix/export?lib=made-up&q={enc}&tab=problems&fmt=csv")
+        # more words than the server takes: the way back is the one it wrote; the box emptied: the same
+        for text in ("é" * 250, ""):
+            self.words(text)
+            self.assertEqual(self.ev("document.querySelector('#r-fix-a0 form[action=\"/act/confirm\"] input[name=back]').value"),
+                             "/fix?tab=problems")
+        self.assertEqual(self.ev("document.getElementById('csv').getAttribute('href')"),
+                         "/fix/export?lib=made-up&tab=problems&fmt=csv")
+
+    def test_an_in_place_press_sends_the_way_back_the_server_wrote(self):
+        self.open(body=FILTERS + BAR + section("one", [fix_row("a1"), fix_row("a2")], True))
+        PAGE.answers["/fix/ignore"] = {"ok": True, "message": "Hidden for 30 days."}
+        self.words("made up a1")
+        self.click("#hide-a1")
+        self.assertTrue(self.until("document.getElementById('r-fix-a1').hidden"))
+        self.assertEqual(dict(PAGE.posts[0][1])["back"], "/fix?tab=problems")
+
+
 if __name__ == "__main__":
     unittest.main()

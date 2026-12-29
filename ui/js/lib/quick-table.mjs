@@ -174,6 +174,29 @@ export function searchWithQ(search, q) {
   return s ? `?${s}` : "";
 }
 
+const BACK_Q_MAX = 1200; // the server takes a way back with up to this much q (service.py FIX_LIB_BACK_RX)
+
+/**
+ * A To fix address ("/fix?…" a button comes back to, or its "/fix/export?…") with q as the filter box has it now: right
+ * after lib, where the server writes it and looks for it, and encoded as strictly as it asks. Any other address, a
+ * plain "/fix" too, is given back as it is; so is one whose words are longer than the server takes.
+ * @param {string} href
+ * @param {string} q
+ * @returns {string}
+ */
+export function fixWithQ(href, q) {
+  const m = /^((?:[^?#]*)\/fix(?:\/export)?)\?([^#]*)(#.*)?$/.exec(String(href || ""));
+  const enc = encodeURIComponent(q).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  if (!m || enc.length > BACK_Q_MAX) {
+    return href;
+  }
+  const parts = m[2].split("&").filter((p) => p && !p.startsWith("q="));
+  if (q) {
+    parts.splice(parts[0]?.startsWith("lib=") ? 1 : 0, 0, `q=${enc}`);
+  }
+  return `${m[1]}${parts.length ? "?" : ""}${parts.join("&")}${m[3] ?? ""}`;
+}
+
 /**
  * The line under the filter box: how many rows match, and when only the server can show the rest. The page holds the
  * rows its first words chose (first), so an emptied box still shows only those.
@@ -309,6 +332,31 @@ function tablesFor(form) {
   );
 }
 
+/**
+ * To fix: a row's buttons that open a page of their own (a confirm, a search) come back to the list as it is filtered
+ * now, and the downloads hold the same rows. The way back the server wrote stays beside it (data-oa-back): an in-place
+ * press sends that one (dialog-inplace.mjs), as the counts it answers with are written over the server's.
+ * @param {string} q
+ */
+function keepFilter(q) {
+  if (!location.pathname.endsWith("/fix")) {
+    return;
+  }
+  for (const el of Array.from(document.querySelectorAll("main input[type=hidden][name=back]"))) {
+    if (el instanceof HTMLInputElement) {
+      const was = el.dataset.oaBack ?? el.value;
+      const now = fixWithQ(was, q);
+      if (now !== el.value) {
+        el.dataset.oaBack = was;
+        el.value = now;
+      }
+    }
+  }
+  for (const a of Array.from(document.querySelectorAll("main a[href*='/fix/export?']"))) {
+    a.setAttribute("href", fixWithQ(a.getAttribute("href") || "", q));
+  }
+}
+
 /** @param {HTMLFormElement} form */
 function initFilter(form) {
   const box = form.querySelector("input[type=search][name=q]");
@@ -373,6 +421,7 @@ function initFilter(form) {
       unfolded.clear();
     }
     status.textContent = filterNote(q, first, shown, all);
+    keepFilter(q);
     document.dispatchEvent(new Event(TICKS_CHANGED)); // a bulk bar says which of its ticks the filter hides
     try {
       history.replaceState(history.state, "", location.pathname + searchWithQ(location.search, q) + location.hash);
