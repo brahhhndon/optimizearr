@@ -634,7 +634,13 @@ def cmd_rename_apply(model, args):
             die(f"{n}: set the naming format first (rename-apply --set-format --apply; for a non-primary library "
                 f"add --only {n})")
         q = f"seriesId={t['id']}" if app == "sonarr" else f"movieId={t['id']}"
-        preview = cli.get(f"/rename?{q}") or []
+        try:
+            preview = cli.get(f"/rename?{q}") or []
+        except RuntimeError:
+            if not rename_title_gone(cli, app, t["id"]):
+                raise
+            print(f"\n  {t['title']} ({n}): not in {n} any more; skipped")     # 1.3.0: one deleted title doesn't stop the batch
+            continue
         held = rename_held_ids(model, cli, app, t["id"], [p.get("episodeFileId") or p.get("movieFileId")
                                                           for p in preview]) if preview else set()
         preview = [p for p in preview if (p.get("episodeFileId") or p.get("movieFileId")) not in held]
@@ -694,6 +700,15 @@ def cmd_rename_apply(model, args):
     if not args.apply:
         print("\ndry run (add --apply). Pilot first: check your media server's watch state and subtitles before --affected.")
     return 0
+
+
+def rename_title_gone(cli, app, item_id):
+    """does the app itself say that it has no such title? Any other answer, or none, is a no"""
+    try:
+        cli.get(f"/{'series' if app == 'sonarr' else 'movie'}/{item_id}")
+    except RuntimeError as e:
+        return bool(re.match(r"^GET \S+: HTTP 404(?!\s*<)", str(e)))
+    return False
 
 
 def rename_held_ids(model, cli, app, item_id, ids):
