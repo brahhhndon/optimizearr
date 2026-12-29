@@ -3006,10 +3006,24 @@ def _explain_file_words(who, prof, new, old, up, why):
     return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
 
 
+def explain_stops(app, live):
+    """1.3.0 (C5): what keeps the app from taking a release that its quality and score would let in, by what was read
+    already -> [(kind, why, a sentence)]. kind: "self" (not by itself, whatever the scores)"""
+    who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
+    eps = [e for e in live.get("episodes") or [] if isinstance(e, dict)] if app == "sonarr" else []
+    out, off = [], sum(1 for e in eps if e.get("monitored") is False)
+    # MonitoredMovieSpecification, MonitoredEpisodeSpecification: one episode that isn't is enough for the whole release
+    if it.get("monitored") is False or off:
+        what = (f"This {'movie' if app == 'radarr' else 'series'} isn't" if it.get("monitored") is False else
+                "This episode isn't" if len(eps) == 1 else f"{off} of its {len(eps)} episodes {'is not' if off == 1 else 'are not'}")
+        out.append(("self", "monitored", f"{what} monitored, so {who} won't take it by itself."))
+    return out
+
+
 def explain_file(cli, app, live, title=""):
-    """1.2.5 (F9-7): would this release replace the file you have? live: the /parse answer that names the title. Reads its
+    """1.2.5 (F9-7): would this release replace the file you have, by itself? live: the /parse answer that names the title. Reads its
     file(s) and the profiles, and the propers setting and the formats (for points by size) only when they decide. -> {"upgrade": True, False or None, "why",
-    "words", "read_at"} and for several episodes {"episodes", "upgrades", "missing"}"""
+    "words", "read_at"}, for several episodes {"episodes", "upgrades", "missing"}, and "stops" (explain_stops: why each)"""
     who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     out = {"read_at": int(time.time())}
@@ -3070,6 +3084,14 @@ def explain_file(cli, app, live, title=""):
             return new, up, why
         by_file = old is not None and at(lo, minFormatScore=lo)[0] is not at(hi, minFormatScore=lo)[0]
         return dict(new, span=(lo, hi), by_file=by_file), None, "size"
+    def done(up, why, words):
+        """the answer by quality and score, and what stops the app all the same (explain_stops): said only for a yes or
+        an open answer"""
+        stops = explain_stops(app, live) if up is not False else []
+        if not stops:
+            return dict(out, upgrade=up, why=why, words=words)
+        return dict(out, upgrade=up and False, why=why, words=" ".join([words, *(w for _k, _y, w in stops)]),
+                    stops=[y for _k, y, _w in stops])
     rows = []
     for i in eps:
         f = files.get(i)
@@ -3080,30 +3102,29 @@ def explain_file(cli, app, live, title=""):
     whole = ("release", "not allowed", "minimum", "propers off", "repack", "formats")
     old, new, up, why = next((r for r in rows if r[3] in whole), rows[0])
     if len(rows) == 1 or why in whole:
-        return dict(out, upgrade=up, why=why, words=_explain_file_words(who, prof, new, old, up, why))
+        return done(up, why, _explain_file_words(who, prof, new, old, up, why))
     ups, unsure, none = (sum(1 for r in rows if t(r)) for t in (
         lambda r: r[2] is True, lambda r: r[2] is None, lambda r: r[3] == "no file"))
     out.update(episodes=len(rows), upgrades=ups, missing=none)
     sized = sum(1 for r in rows if r[3] == "size")
     if sized == len(rows):
-        return dict(out, upgrade=None, why="size", words=(
-            f"Can't tell without the release's size: for each of its {sized} episodes the points for size can change the answer."))
+        return done(None, "size",
+                    f"Can't tell without the release's size: for each of its {sized} episodes the points for size can change the answer.")
     tell = f" Can't tell for {unsure} of them{", as its size is not known" if sized == unsure else ""}." if unsure else ""
     gone = f" You have no file for {none} of those." if none else ""
     if none == len(rows):
-        return dict(out, upgrade=True, why="no file", words=f"You have no file for any of its {none} episodes yet.")
+        return done(True, "no file", f"You have no file for any of its {none} episodes yet.")
     if ups == len(rows):
-        return dict(out, upgrade=True, why="episodes", words=f"Counts as an upgrade for all {ups} episodes.{gone}")
+        return done(True, "episodes", f"Counts as an upgrade for all {ups} episodes.{gone}")
     if not ups and not unsure:
-        return dict(out, upgrade=False, why="episodes", words=f"It isn't an upgrade for any of its {len(rows)} episodes.")
+        return done(False, "episodes", f"It isn't an upgrade for any of its {len(rows)} episodes.")
     if info.get("fullSeason"):                           # 4.0.20 refuses the pack for one such episode; later ones have a setting
-        return dict(out, upgrade=None, why="episodes", words=(
+        return done(None, "episodes", (
             f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell} Because of the others Sonarr may refuse the "
             "whole pack: that depends on its version and settings."))
     if ups + unsure == len(rows):
-        return dict(out, upgrade=None, why="episodes", words=f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
-    return dict(out, upgrade=False, why="episodes", words=(
-        f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}"))
+        return done(None, "episodes", f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
+    return done(False, "episodes", f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}")
 
 
 # explain_file's answers that hang on no score: quality, a proper or repack, or no file to compare with
@@ -3250,7 +3271,7 @@ def _print_explain(res):
             continue
         print(f"\n## {r['instance']}  group: {r['parsed_group'] or '(none parsed)'}")
         if r.get("file"):
-            print(f"  your file {r['file']['words']} (By quality and score only.)")
+            print(f"  your file {r['file']['words']} (Not checked: size limits, delays, release profiles, the queue and the blocklist.)")
         print(f"  live      {r['live']['score']!s:>6}  {', '.join(r['live']['formats']) or '(no formats)'}")
         if "expected" in r:
             e = r["expected"]

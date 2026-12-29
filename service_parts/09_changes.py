@@ -4105,8 +4105,9 @@ EXPLAIN_UNSCORED = ("{app} scores a name only for a title that is in the library
                     "have to see its real score.")
 
 
-EXPLAIN_FILE_ONLY = ("By quality and score only. Size can add or take points, so it can make an upgrade or stop one: the "
-                     "answer says when it could. Size limits, language, delays and the blocklist can still stop it.")
+EXPLAIN_FILE_ONLY = ("By quality, score and whether the title is monitored. Size can add or take points, so it can make an upgrade or "
+                     "stop one: the answer says when it could. Size limits, language, delays, release profiles, the queue and "
+                     "the blocklist aren't checked and can still stop it.")
 
 
 def explain_file_line(r, again=""):

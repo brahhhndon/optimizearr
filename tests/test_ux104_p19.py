@@ -457,6 +457,57 @@ class YourFile(unittest.TestCase):
             self.assertEqual("your file Can't tell" in out.getvalue(), len(titles) == 1)
 
 
+class WhatStopsIt(unittest.TestCase):
+    """1.3.0 (C5): what Radarr and Sonarr refuse whatever the scores, by their own specifications"""
+    YES = "Your file scores 1,895. This release scores 4,860, so it counts as an upgrade."
+
+    def quality(self, i=7, **rev):
+        return {"quality": {"id": i, "name": "Bluray-1080p"}, "revision": {"version": 1, "real": 0, "isRepack": False, **rev}}
+
+    def ask(self, app, live, fscore=1895, mm=None, prof=None, version="4.0.20", frev=None, file=None, held=None):
+        """explain_file over one file (id 70 and up) for each of the title's files; held: Sonarr's rows for /episode"""
+        self.log = []
+        n = len({e["episodeFileId"] for e in live.get("episodes") or []}) or 1
+        files = [dict({"id": 70 + i, "quality": self.quality(**(frev or {})), "customFormatScore": fscore}, **(file or {})) for i in range(n)]
+
+        def get(path):
+            self.log.append(path)
+            got = {"/qualityprofile": [dict(ReleaseOverFile.PROF, **(prof or {}))], "/config/mediamanagement": mm,
+                   "/episode": live.get("episodes") if held is None else held}.get(path.split("?")[0], files)
+            if isinstance(got, Exception):
+                raise got
+            return got
+        return T.explain_file(type("Cli", (), {"get": staticmethod(get), "version": version})(), app, live)
+
+    def movie(self, score=4860, info=None, **it):
+        return {"movie": dict({"id": 7, "qualityProfileId": 1, "hasFile": True, "monitored": True}, **it), "customFormatScore": score,
+                "parsedMovieInfo": dict({"quality": self.quality()}, **(info or {}))}
+
+    def show(self, n=1, score=4860, info=None, eps=None, **it):
+        """n episodes, a file each; eps: what each episode has besides"""
+        return {"series": dict({"id": 9, "qualityProfileId": 1, "monitored": True, "seriesType": "standard"}, **it), "customFormatScore": score,
+                "episodes": [dict({"id": 100 + i, "seriesId": 9, "seasonNumber": 1, "episodeNumber": 1 + i, "monitored": True,
+                                   "episodeFileId": 70 + i, "airDateUtc": "2020-01-01T00:00:00Z"}, **(eps or {}).get(i, {}))
+                             for i in range(n)],
+                "parsedEpisodeInfo": dict({"quality": self.quality()}, **(info or {}))}
+
+    def test_not_monitored(self):
+        self.assertEqual(self.ask("radarr", self.movie()), {"upgrade": True, "why": "score", "words": self.YES, "read_at": mock.ANY})
+        got = self.ask("radarr", self.movie(monitored=False))
+        self.assertEqual((got["upgrade"], got["words"], got["stops"]), (
+            False, self.YES + " This movie isn't monitored, so Radarr won't take it by itself.", ["monitored"]))
+        self.assertIn(" This series isn't monitored, so Sonarr", self.ask("sonarr", self.show(monitored=False))["words"])
+        self.assertIn(" This episode isn't monitored, so Sonarr", self.ask("sonarr", self.show(eps={0: {"monitored": False}}))["words"])
+        got = self.ask("sonarr", self.show(3, info={"fullSeason": True}, eps={1: {"monitored": False}}))
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Counts as an upgrade for all 3 episodes. 1 of its 3 episodes is not "
+                                                          "monitored, so Sonarr won't take it by itself."))
+        # a plain no needs no second reason, and a title that doesn't say is not called unmonitored
+        self.assertNotIn("monitored", self.ask("radarr", self.movie(monitored=False), 4900)["words"])
+        self.assertIs(self.ask("radarr", self.movie(monitored=None))["upgrade"], True)
+        # an open answer stays open
+        self.assertIsNone(self.ask("radarr", self.movie(monitored=False), None)["upgrade"])
+
+
 class YourFileAndSize(unittest.TestCase):
     """1.2.5, after review: /parse scores a name as if the release had no size, but a profile can give points for size.
     With the shipped formats an unknown x264 Blu-ray scores 75 by name and 1,365 at 9 GB; DON's 1,875 can be 1,815"""
@@ -713,9 +764,7 @@ class ExplainPage(unittest.TestCase):
         res["instances"] += [dict(self.one("", 0, False)["instances"][0], instance=n) for n in ("radarr-kids", "sonarr")]
         t, libs = "A.Film.2020.1080p.BluRay.x265-SEV", ["radarr", "radarr-kids", "sonarr"]
         h = S.render_explain(res, t, None, libs)
-        self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>By quality and score only. Size can add or "
-                      "take points, so it can make an upgrade or stop one: the answer says when it could. Size limits, language, "
-                      "delays and the blocklist can still stop it.</p>", h)
+        self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>" + S.EXPLAIN_FILE_ONLY + "</p>", h)
         fold = h.index("<details class=hfold id=elsewhere><summary>2 other libraries: the title isn't there</summary>")
         self.assertLess(h.index("class=yourfile"), h.index("class=verdict"))
         self.assertLess(h.index("<h2>radarr</h2>"), fold)
