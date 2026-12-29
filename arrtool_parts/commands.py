@@ -511,7 +511,11 @@ def cmd_doctor(model, args):
             f = held_invariant_filter(model, n, R, live, ops, f)
             if f:
                 bad += f
-            print(f"  plan    {n:30} {count_ops(ops)} change(s) pending{rollout_words(ops)}; desired-state invariants "
+            # 1.3.0 (U9-6): between the two parts a plan holds nothing yet, and part 2's changes are still to come
+            left = "part 2 not planned yet: plan and Apply" if not count_ops(ops) and \
+                (ops.get("rollout") or {}).get("stage") == "P1" and rollout_words(ops) else \
+                f"{count_ops(ops)} change(s) pending{rollout_words(ops)}"
+            print(f"  plan    {n:30} {left}; desired-state invariants "
                   f"{'FAIL' if f else 'ok'}")
             # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them: a warning only
             own_room_count(model, n, R, ops)
@@ -2332,7 +2336,7 @@ def writer_suspects(hist, n, keys, now_ts=None):
 DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
 # drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
 DRIFT_BY_LIBRARY = "  by library: "
-DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for Apply", "a move waits", "not reachable", "key refused")
+DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for setup", "waits for Apply", "a move waits", "not reachable", "key refused")
 # drift-history.json's shape. A file without it (before 1.1.6) counted our own updates as another tool's writes: its
 # counts start again, once
 DRIFT_HISTORY_V = 2
@@ -2384,10 +2388,10 @@ def cmd_drift(model, args):
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         wait = setup_waiting(model, n, R, live, ops)
         if wait:
-            # 1.1.3: never fully applied, so nothing was edited: said as waiting. "found edits" on the by-library
-            # line keeps queue cleaning's "not an upgrade" hold on it
+            # 1.1.3: never fully applied, so nothing was edited: said as waiting. Queue cleaning's "not an upgrade" hold
+            # stays on it (1.3.0, U9-6: under its own name)
             waiting[n] = wait
-            by_lib[n] = "found edits"
+            by_lib[n] = "waits for setup"
             if not (model.inst(n) or {}).get("score_profiles"):
                 for x in f:
                     if "no quality profile carries format scores" in x:

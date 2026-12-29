@@ -2543,7 +2543,8 @@ it wrongly.
   - **The scheduled job holds "not an upgrade" removals per library** (`--hold-not-upgrade`, with
     `--not-upgrade-libs lib=result,...`; `not_upgrade_lib_hold`).
     - A library the last Edits in Radarr or Sonarr check found edits in, couldn't reach, had its key refused or didn't
-      check keeps its own hold. So does one with an update's changes still to apply (`update`).
+      check keeps its own hold. So does one with an update's changes still to apply (`update`),
+      and one whose first Apply isn't done (`setup`, 1.3.0; it was `edits`).
     - A library that check found clean isn't held, even when another library is.
     - A check that crashed, timed out, was stopped or couldn't start holds every library.
     - Every library is held too while the live formats aren't verified for the current config (run verify). A check of

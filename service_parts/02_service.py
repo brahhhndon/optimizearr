@@ -1009,7 +1009,7 @@ class Service(PushRetry):
                 "and 'not an upgrade' can't be trusted yet")
 
     def not_upgrade_libs(self):
-        """the last drift's result per library, {library: clean|edits|update|move|down|key}, for queue-clean's
+        """the last drift's result per library, {library: clean|edits|setup|update|move|down|key}, for queue-clean's
         --not-upgrade-libs, or None (every library holds then; none after a 0): only from a run that ended with its result and
         a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
         d = self.jobs.get("drift")
@@ -1880,7 +1880,7 @@ class Service(PushRetry):
                 not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
             return set(owed) | set(read_only_libs(self.cfg)[1]) if read else set()
         if name == "drift" and (rc != 0 or job.get("libraries")):
-            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "update", "move")}
+            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "setup", "update", "move")}
         if name in READS_EVERY_LIBRARY:
             return set(owed) | {n for n in self._lib_names() if not arrtool._archived_folder(n)}
         return set(owed)
