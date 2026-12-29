@@ -414,7 +414,10 @@ everywhere.
   score, a format. The move itself is still only made by Apply.
   The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
   (`lossless_now`). `left_alone_now` (1.2.8) asks the same way whether the title, its season and its episodes are still
-  monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`, whether it is a Keep one. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`,
+  whether it is a Keep one. 1.3.0: a Keep one whose Upgrades Allowed is on is left alone with `skip_keep` off too
+  (`keep_left_alone`), and a title whose profile allows no upgrades now is searched for a missing file only. A library or a
+  movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
   for that movie. A title of the Keep list whose move there is held pauses them the same way (`keep_hold`, `to_keep`, 1.2.8).

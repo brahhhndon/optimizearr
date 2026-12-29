@@ -2926,12 +2926,23 @@ def lossless_waiting_words(counts):
     return f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy: plan, then Apply"
 
 
-def lossless_waiting_ids(model, name, cli, app, items=None):
+def built_once(model, name, built=None):
+    """a library's Builder(…).build(), worked out once in a run (1.3.0, opt-168). built: the run's own {library: it}; None: no
+    memory. It comes from this tool's files and the config, which a run is checked against before every batch. What the app says
+    (the title, its profile, the profile list) and the overlay lists are never kept: they are read each time"""
+    if built is None:
+        return Builder(model, name).build()
+    if name not in built:
+        built[name] = Builder(model, name).build()
+    return built[name]
+
+
+def lossless_waiting_ids(model, name, cli, app, items=None, built=None):
     """{movie id: why it isn't searched} of the movies whose Lossless copy is where they belong now: the upgrade search
     leaves them alone until Apply has moved them. items: only these (default: the whole library)"""
     if app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
         return {}
-    R = Builder(model, name).build()
+    R = built_once(model, name, built)
     if "Lossless" not in R["variants"]:
         return {}
     gone, items = set(R.get("delete_profiles") or ()), cli.get("/movie") if items is None else items
@@ -2951,12 +2962,12 @@ def keep_held_words(n):
     return f"{plural_n(n, 'title')} can't move to Keep: run plan"
 
 
-def keep_held_ids(model, name, cli, app, items=None):
+def keep_held_ids(model, name, cli, app, items=None, built=None):
     """1.2.8: {title id: why it isn't searched} of the titles on the Keep list whose move there is held (hold_unsafe_moves). Their
     file could be replaced where they are. Only the profiles are read while no Keep copy is of that kind. items: only these"""
     if model.protected(name) or model.inst(name).get("mode") != "tiered":
         return {}
-    R = Builder(model, name).build()
+    R = built_once(model, name, built)
     if "Keep" not in R["variants"] or not any(v == "Keep" and lst for v, lst in overlay_lists(model, name, OVERLAY_ID_KEY.get(app, "tvdbId"))):
         return {}
     gone, profiles = set(R.get("delete_profiles") or ()), cli.get("/qualityprofile")

@@ -412,6 +412,52 @@ class PlanGoesStale(_Sweep):
         self.assertEqual(self.calls, ["radarr:1:"], out)
         self.assertIn("not searched, its profile is '1080p · Keep' now: radarr Barbershop", out)
 
+    def test_nor_one_in_a_keep_profile_with_upgrades_on_while_skip_keep_is_off(self):
+        """1.3.0 (opt-1000)"""
+        def hook(plan):
+            self.radarr.profiles.append(dict(self.radarr.profiles[0], id=77, name="1080p · Keep", upgradeAllowed=True))
+            self.movie(qualityProfileId=77)(plan)
+        out = self.sweep(plan_hook=hook, skip_keep=False)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, its profile is '1080p · Keep' now: radarr Barbershop", out)
+
+    def test_nor_one_whose_profile_allows_no_upgrades_since(self):
+        """1.3.0 (opt-168): the title moved into such a profile, or its own had them turned off; a missing file is still searched"""
+        def moved(_plan, lane=None):
+            self.radarr.profiles.append(dict(self.radarr.profiles[0], id=77, name="As it is", upgradeAllowed=False))
+            self.movie(qualityProfileId=77)(_plan)
+            for r in (r for rs in _plan.values() for r in rs):
+                r["lane"] = lane or r["lane"]
+        out = self.sweep(plan_hook=moved, skip_keep=False)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, its profile 'As it is' allows no upgrades now: radarr Barbershop", out)
+        os.remove(self.st_path)
+        self.calls.clear()
+        self.radarr.profiles = [p for p in self.radarr.profiles if p["id"] != 77]
+        self.movie(qualityProfileId=1)(None)
+        out = self.sweep(plan_hook=lambda p: moved(p, "missing"), skip_keep=False)
+        self.assertEqual(sorted(self.calls), ["radarr:1:", "radarr:3:"], out)
+
+    def test_what_the_app_says_is_read_for_each_and_our_own_formats_once(self):
+        """1.3.0 (opt-168): Builder.build() once per library and run, the title and the profiles live"""
+        n, reads, real, get = [], [], T.Builder.build, self.radarr.get
+
+        def build(b, *a, **kw):
+            n.append(b.name)
+            return real(b, *a, **kw)
+
+        def hook(_plan):
+            n.clear()
+            reads.clear()
+        with mock.patch.object(T.Builder, "build", build), \
+                mock.patch.object(self.radarr, "get", lambda p: reads.append(p) or get(p)):
+            out = self.sweep(plan_hook=hook, repair_imports=False)
+        self.assertEqual(self.calls, ["radarr:3:", "radarr:1:"], out)
+        self.assertLessEqual(n.count("radarr"), 2, n)              # one is the start's own check (formats_gone)
+        for i in (1, 3):
+            self.assertGreaterEqual(reads.count(f"/movie/{i}"), 2)
+        self.assertGreaterEqual(reads.count("/qualityprofile"), 2)
+
     def test_nor_one_in_a_profile_on_its_way_out(self):
         """1.2.8 (L2-5, H3-1): put into one that delete_profiles names since the list was made; Keep has no part in it"""
         def hook(plan):
@@ -423,7 +469,7 @@ class PlanGoesStale(_Sweep):
         self.assertIn("not searched, its profile 'Old one' is in the library's delete_profiles", out)
 
     def sonarr_row(self, **change):
-        series = {"id": 1, "monitored": True, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]}
+        series = {"id": 1, "monitored": True, "tags": [], "qualityProfileId": 4, "seasons": [{"seasonNumber": 1, "monitored": True}]}
         eps = [{"id": i, "seasonNumber": 1, "monitored": True} for i in (1, 2, 3)]
         r = dict({"instance": "sonarr", "app": "sonarr", "id": 1, "season": 1, "lane": "missing", "episodes": [1, 2],
                   "file_ids": None}, **change)
@@ -434,7 +480,8 @@ class PlanGoesStale(_Sweep):
                     raise answers[p]
                 return answers[p]
             raise RuntimeError("HTTP 404")
-        answers = {"/series/1": series, "/episode?seriesId=1": eps, "/qualityprofile": []}
+        answers = {"/series/1": series, "/episode?seriesId=1": eps,
+                   "/qualityprofile": [{"id": 4, "name": "HD", "upgradeAllowed": True}]}
         cli = SimpleNamespace(get=get)
         return r, series, eps, answers, lambda: T.files_changed(self.model, cli, "sonarr", r)
 
@@ -462,7 +509,8 @@ class PlanGoesStale(_Sweep):
     def test_sonarr_what_cannot_be_read_is_not_searched(self):
         self.model.c["sweep"] = {}
         for path, answer in (("/series/1", RuntimeError("HTTP 500")), ("/series/1", {"id": 2, "monitored": True}),
-                             ("/episode?seriesId=1", RuntimeError("HTTP 500")), ("/episode?seriesId=1", None)):
+                             ("/episode?seriesId=1", RuntimeError("HTTP 500")), ("/episode?seriesId=1", None),
+                             ("/qualityprofile", RuntimeError("HTTP 500")), ("/qualityprofile", [])):
             with self.subTest(path=path, answer=answer):
                 _r, _s, _e, answers, why = self.sonarr_row()
                 answers[path] = answer

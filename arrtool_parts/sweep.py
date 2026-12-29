@@ -1376,12 +1376,26 @@ def file_id_list(files):
     return sorted(f["id"] for f in files or () if isinstance(f, dict) and _cf_int(f.get("id")))
 
 
-def left_alone_now(model, cli, app, r):
+def keep_left_alone(prof, sw):
+    """why no search looks at a title in this quality profile, a "· Keep" one, or "": sweep.skip_keep leaves them all alone, and
+    1.3.0 (opt-1000) one that allows upgrades is never searched, also with skip_keep off. The copies this tool makes don't
+    allow them; one made by hand can, and a search would then replace the file the title is there to keep"""
+    name = (prof or {}).get("name") or ""
+    if variant_of(name) != "Keep":
+        return ""
+    if sw.get("skip_keep"):
+        return f"its profile '{name}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone"
+    return "" if prof.get("upgradeAllowed") is False else \
+        f"its profile '{name}' is a Keep variant with Upgrades Allowed on, so no search looks at its titles"
+
+
+def left_alone_now(model, cli, app, r, built=None):
     """1.2.8: (why this target isn't searched any more or "", its movie or series as it is now). Read right before its search:
     the owner may have unmonitored it, tagged it or given it a Keep profile or one that delete_profiles names since the run's list was made, and the app
     searches an unmonitored title when it is told to. The same rules as the list's own, each lane with its own: missing and
     cutoff go by the episode, the other lanes by the season too. A search by episode loses the ones that aren't monitored any
-    more. Raises when something can't be read"""
+    more. Its profile is looked at each time (1.3.0, opt-168): one that allows no upgrades by now is searched for a missing file
+    only. built: built_once's. Raises when something can't be read"""
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{int(r['id'])}")
     if not isinstance(it, dict) or it.get("id") != r["id"]:
         raise RuntimeError("the answer isn't that title")
@@ -1405,21 +1419,22 @@ def left_alone_now(model, cli, app, r):
     if why:
         return why, it
     lib = model.inst(r["instance"])
-    if sw.get("skip_keep") or (lib or {}).get("delete_profiles"):
-        prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
-        if prof is None:
-            raise RuntimeError("its quality profile isn't there")
-        if sw.get("skip_keep") and variant_of(prof.get("name") or "") == "Keep":
-            return f"its profile is '{prof['name']}' now", it
-        if leaving_profile(lib, prof.get("name")):
-            return leaving_profile(lib, prof.get("name")), it
-    return keep_held_ids(model, r["instance"], cli, app, [it]).get(it["id"], ""), it
+    prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
+    if prof is None:
+        raise RuntimeError("its quality profile isn't there")
+    if keep_left_alone(prof, sw):
+        return f"its profile is '{prof['name']}' now", it
+    if leaving_profile(lib, prof.get("name")):
+        return leaving_profile(lib, prof.get("name")), it
+    if r["lane"] != "missing" and prof.get("upgradeAllowed") is False:
+        return f"its profile '{prof.get('name')}' allows no upgrades now", it
+    return keep_held_ids(model, r["instance"], cli, app, [it], built).get(it["id"], ""), it
 
 
-def pack_first_now(model, cli, r):
+def pack_first_now(model, cli, r, built=None):
     """pack_first_recheck, and first whether the season is to be left alone by now (left_alone_now)"""
     try:
-        why = left_alone_now(model, cli, "sonarr", r)[0]
+        why = left_alone_now(model, cli, "sonarr", r, built)[0]
     except Abort:
         raise
     except Exception as e:                              # noqa: BLE001
@@ -1427,11 +1442,11 @@ def pack_first_now(model, cli, r):
     return why or pack_first_recheck(model, cli, r)
 
 
-def files_changed(model, cli, app, r):
+def files_changed(model, cli, app, r, built=None):
     """"" while a target is still one to search (left_alone_now) and its files are the ones its plan saw, else why it isn't
     searched now: read right before the send. A run's plan can be hours old, and the guards looked at the files it had then"""
     try:
-        why, m = left_alone_now(model, cli, app, r)
+        why, m = left_alone_now(model, cli, app, r, built)
         if why:
             return why
         if r.get("file_ids") is None:
@@ -1468,12 +1483,11 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     rows, unsafe = [], 0
     prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
     pname = ctx["profs"].get(it.get("qualityProfileId"), "")
-    pol = variant_of(pname) or "Standard"
     if leaving_profile(model.inst(n), pname):
         note(leaving_profile(model.inst(n), pname))
         return rows, unsafe
-    if sw.get("skip_keep") and pol == "Keep":
-        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+    if keep_left_alone(prof, sw):
+        note(keep_left_alone(prof, sw))
         return rows, unsafe
     if "tags" in ctx:
         if ctx["tags"] is None:
@@ -1767,8 +1781,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
         going = {p["id"] for p in plist if leaving_profile(model.inst(n), p.get("name"))}
         first = len(rows)                               # this library's rows start here (the cutoff guards)
         season_files = {}                               # Sonarr: (series, season) -> its files
-        # sweep.skip_keep leaves Keep titles alone in every lane, as item_targets does for x264/cf_score
-        keep = {p["id"] for p in plist if variant_of(p.get("name") or "") == "Keep"} if sw.get("skip_keep") else set()
+        # Keep titles are left alone in every lane, as item_targets does for x264/cf_score
+        keep = {p["id"] for p in plist if keep_left_alone(p, sw)}
         if app == "radarr":
             for m in recs:
                 if lane == "missing" and m.get("isAvailable") is False:
@@ -2186,8 +2200,8 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
     if leaving_profile(model.inst(n), pname):
         note(leaving_profile(model.inst(n), pname))
         return rows, listed
-    if sw.get("skip_keep") and variant_of(pname) == "Keep":
-        note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+    if keep_left_alone(prof, sw):
+        note(keep_left_alone(prof, sw))
         return rows, listed
     why = tag_skip(it.get("tags"), tsets)
     if why:
@@ -3550,8 +3564,9 @@ def hold_lossless(model, clients, rows, items=None):
     for n in {r["instance"] for r in rows}:
         cli, app = clients[n][:2]
         try:
-            ids, why = {**lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)),
-                        **keep_held_ids(model, n, cli, app, (items or {}).get(n))}, ""
+            built = {}
+            ids, why = {**lossless_waiting_ids(model, n, cli, app, (items or {}).get(n), built),
+                        **keep_held_ids(model, n, cli, app, (items or {}).get(n), built)}, ""
         except Abort:
             raise
         except Exception as e:                          # noqa: BLE001  not known: nothing of it is searched
@@ -3562,7 +3577,7 @@ def hold_lossless(model, clients, rows, items=None):
     return rows
 
 
-def lossless_now(model, n, cli, app, r):
+def lossless_now(model, n, cli, app, r, built=None):
     """"" unless this movie waits to move to its Lossless copy now: asked right before its search, since a file can be read
     by Radarr, or a movie put in another profile, after the run's list was made"""
     if app != "radarr" or model.protected(n) or model.inst(n).get("mode") != "tiered":
@@ -3571,7 +3586,7 @@ def lossless_now(model, n, cli, app, r):
         it = cli.get(f"/movie/{int(r['id'])}")
         if not isinstance(it, dict) or it.get("id") != r["id"] or not it.get("qualityProfileId"):
             raise RuntimeError("the answer isn't that movie")
-        return lossless_waiting_ids(model, n, cli, app, [it]).get(it["id"], "")
+        return lossless_waiting_ids(model, n, cli, app, [it], built).get(it["id"], "")
     except Abort:
         raise
     except Exception as e:                              # noqa: BLE001
@@ -4796,6 +4811,7 @@ def _cmd_sweep(model, args):
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
     libs, missing_at = {r["instance"] for rs in plan.values() for r in rs}, plan_ts
+    built = {}                                      # built_once: a library's formats for the check before each search
     told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
@@ -5009,8 +5025,8 @@ def _cmd_sweep(model, args):
                         print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
                               flush=True)
                         continue
-                why = "" if r.get("pack_first") else files_changed(model, cli, app, r) or \
-                    lossless_now(model, r["instance"], cli, app, r)                 # pack-first re-checks its own
+                why = "" if r.get("pack_first") else files_changed(model, cli, app, r, built) or \
+                    lossless_now(model, r["instance"], cli, app, r, built)          # pack-first re-checks its own
                 if why:
                     print(f"  {now():%m-%d %H:%M} not searched, {why}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
@@ -5019,7 +5035,7 @@ def _cmd_sweep(model, args):
                 try:
                     if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
                         note, grabbed, pending = search_target(
-                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_now(model, _c, _r))
+                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_now(model, _c, _r, built))
                     else:
                         note, grabbed, pending = search_target(model, cli, app, r, near)
                 except Abort:          # a refused write (protected instance) stops the sweep, not just this title
