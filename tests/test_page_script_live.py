@@ -464,5 +464,28 @@ class LeftBehind(Live):
         self.assertEqual(self.ev(self.HOLD), "")
 
 
+class Messages(Live):
+    def test_a_plain_message_holds_the_pages_own_reload_only_while_it_is_read(self):
+        self.open("/changes", body="<section id=staged><h2>Staged</h2></section>")
+        self.ev("(async () => { window.T = (await import('/ui/js/x/lib/dialog-toast.mjs')).showToast; "
+                "window.H = (await import('/ui/js/x/lib/live-pulse.mjs')).holdReason; })()")
+        # every real message has its close button: only one that offers something waits for it
+        self.ev("T('Staged: made up.')")
+        self.assertEqual(self.ev("H(true)"), "open")
+        start = time.time()
+        self.assertTrue(self.until("H(true) === ''", 6))
+        self.assertGreater(time.time() - start, 2)
+        self.assertEqual(self.ev("[document.querySelectorAll('.toast').length, H(false)]"), [1, "open"])
+        self.ev("document.querySelector('.toast-x').focus()")
+        self.assertEqual(self.ev("H(true)"), "open")
+        self.ev("document.activeElement.blur()")
+        self.assertEqual(self.ev("H(true)"), "")
+        self.ev("T('Hidden.', {action: {label: 'Undo', run() {}}}); T('Refused.', {tone: 'bad'})")
+        time.sleep(3.3)
+        for left in ("open", "open", ""):
+            self.assertEqual(self.ev("H(true)"), left)
+            self.ev("document.querySelector('.toast[data-hold]')?.remove()")
+
+
 if __name__ == "__main__":
     unittest.main()

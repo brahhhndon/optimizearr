@@ -14,6 +14,7 @@ import { urlBase } from "./net.mjs";
 const KEEP_MS = 8000;
 const KEEP_LONG_MS = 20000;
 const MAX_SHOWN = 4;
+const READ_MS = 3000; // how long a plain message holds a reload the page asked for itself (live-pulse.mjs OPEN_ASKED)
 
 /**
  * A timer that waits while it is paused (a pointer over the toast, or the focus in it), then runs out the time it
@@ -132,6 +133,10 @@ export function showToast(text, opts = {}) {
   row.append(close);
   t.append(row);
   r.append(t);
+  t.setAttribute("data-hold", "1");
+  if (opts.tone !== "bad" && !opts.keep && !opts.action) {
+    setTimeout(() => t.removeAttribute("data-hold"), READ_MS);
+  }
   if (opts.tone !== "bad" && !opts.keep) {
     // it stays while the pointer is over it or the focus is in it (an Undo about to be pressed)
     const timer = pausableTimer(opts.action ? KEEP_LONG_MS : KEEP_MS, () => t.remove());

@@ -195,8 +195,9 @@ export const OPEN_BUT_TOASTS =
   ".lgrip[aria-pressed=true], .grip[aria-pressed=true]";
 const OPEN = `${OPEN_BUT_TOASTS}, #oa-toasts > *`;
 /** 1.1.2 (S12-O10): a reload this page asked for itself (a change staged in place on Changes) waits only for a toast
- * that offers something to press (its Undo), not for a plain one that only says what was staged */
-const OPEN_ASKED = `${OPEN_BUT_TOASTS}, #oa-toasts > :has(button)`;
+ * that offers something to press (its Undo) or refuses, not for a plain one that only says what was staged. C11-5: a
+ * plain one still gets the time to be read (dialog-toast.mjs takes its data-hold off), and one being read keeps it */
+const OPEN_ASKED = `${OPEN_BUT_TOASTS}, #oa-toasts > [data-hold], #oa-toasts > :hover, #oa-toasts > :focus-within`;
 
 /**
  * The jobs the server drew this page with as running or waiting (its data-busy attribute: "plan apply"), [] when
@@ -321,13 +322,7 @@ export function holdReason(asked = false) {
   if (stillLeaving(leftAt, Date.now())) {
     return "leaving";
   }
-  let open = null;
-  try {
-    open = document.querySelector(asked ? OPEN_ASKED : OPEN);
-  } catch {
-    open = document.querySelector(OPEN); // a browser without :has() waits for every toast, as before
-  }
-  if (open) {
+  if (document.querySelector(asked ? OPEN_ASKED : OPEN)) {
     return "open";
   }
   const act = document.activeElement;
