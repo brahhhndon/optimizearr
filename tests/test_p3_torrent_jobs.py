@@ -97,6 +97,24 @@ class Switches(unittest.TestCase):
         self.assertTrue(S.writer_setup_state(c)["qbit-category"])
         self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["qbit-category"]], [True, True])
 
+    def test_category_moves_dont_count_transmission(self):
+        """1.3.0 (F19-6): it has no categories, so a config with it alone isn't ready"""
+        c = {"transmission": {"url": "http://t:9091", "writes": True},
+             "qbit_writes": {"category_moves": {"enabled": True, "rules": [{"from": "a", "to": "b"}]}}}
+        sw = "qbit_writes.category_moves.enabled"
+        self.assertFalse(S.writer_setup_state(c)["qbit-category"])
+        ok, words = S.writer_setup_parts(c)["qbit-category"][0]
+        self.assertFalse(ok)
+        self.assertIn("with categories (qBittorrent, Deluge or rTorrent) and its buttons on: none yet", words)
+        self.assertTrue(S.writer_setup_parts(c)["space-pause"][0][0])               # it can be stopped and started
+        h = S.torrent_job_switch_confirm_text(sw, "on", c)
+        self.assertIn("No torrent client with categories has its buttons on yet", h)
+        self.assertIn("Transmission has no categories.", h)
+        c["deluge"] = {"url": "http://d:8112", "writes": True}
+        self.assertTrue(S.writer_setup_state(c)["qbit-category"])
+        self.assertIn("its buttons on: Deluge.", S.writer_setup_parts(c)["qbit-category"][0][1])
+        self.assertNotIn("has its buttons on yet", S.torrent_job_switch_confirm_text(sw, "on", c))
+
     def test_confirm_words_and_dry_run(self):
         c = {"qbit_writes": {"mover_pause": {}}}
         on = S.writer_switch_confirm_text("qbit_writes.mover_pause.enabled", "on", c,

@@ -1786,7 +1786,7 @@ def writer_setup_state(cfg):
                           ("qbit-category", arrtool.category_moves_conf, "rules")):
         try:
             c = conf(cfg)
-            out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need))) and \
+            out[n] = bool(c.get("enabled")) and bool(torrent_job_clients(cfg, n)) and (need is None or bool(c.get(need))) and \
                 not (n == "space-pause" and arrtool.space_pause_blind(cfg)) and \
                 not (n == "qbit-category" and category_circle_words(cfg))
         except (TypeError, ValueError, AttributeError):
@@ -1808,15 +1808,15 @@ def writer_setup_parts(cfg):
     """1.0.5: each of a torrent writer's two requirements, met or not, from the config: {job: [(ok, html), ...]}.
     (1) a torrent client with its buttons on, named; (2) its qbit_writes block turned on and complete"""
     cfg = cfg if isinstance(cfg, dict) else {}
-    try:
-        kinds = arrtool.qbit_writes_conf(cfg)["kinds"]
-    except (TypeError, ValueError, AttributeError):
-        kinds = ()
-    names = [INTEGRATION_EDITORS[k][0] if k in INTEGRATION_EDITORS else k for k in kinds]
     integ = "<a href='/settings?tab=integrations'>Settings → Integrations</a>"
-    client = ((True, "A torrent client with its buttons on: " + _e(", ".join(names)) + ".") if names else
-              (False, f"A torrent client with its buttons on: none yet. Turn them on in {integ}, on the client's "
-                      "card."))
+
+    def client(n):
+        # 1.3.0 (F19-6): only the clients this job can change: Transmission has no categories to move
+        names = [INTEGRATION_EDITORS[k][0] if k in INTEGRATION_EDITORS else k for k in torrent_job_clients(cfg, n)]
+        what = "A torrent client with categories (qBittorrent, Deluge or rTorrent) and" if n == "qbit-category" else \
+            "A torrent client with"
+        return ((True, "A torrent client with its buttons on: " + _e(", ".join(names)) + ".") if names else
+                (False, f"{what} its buttons on: none yet. Turn them on in {integ}, on the client's card."))
     qw = cfg.get("qbit_writes") if isinstance(cfg.get("qbit_writes"), dict) else {}
     out = {}
     for n, (label, need, need_words) in WRITER_BLOCK_WORDS.items():
@@ -1830,7 +1830,7 @@ def writer_setup_parts(cfg):
             blk = (False, f"{_e(label)}: on, but it has <span title='{_e(key)}.{_e(need)}'>{_e(need_words)}</span>.")
         else:
             blk = (True, f"{_e(label)}: on.")
-        out[n] = [client, blk]
+        out[n] = [client(n), blk]
         if n == "space-pause" and blk[0]:
             blind = space_pause_blind_words(cfg)
             out[n].append((not blind, blind or "A way to tell how much space is free."))

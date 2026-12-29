@@ -320,6 +320,16 @@ def page_switch_on(cfg, switch):
     return _switch_on(cfg or {}, blk, key)
 
 
+def torrent_job_clients(cfg, job):
+    """1.3.0 (F19-6): the torrent clients with their buttons on that this job can change ([id]): category moves leave out
+    Transmission, which has no categories"""
+    try:
+        kinds = list(arrtool.qbit_writes_conf(cfg or {})["kinds"])
+    except (TypeError, ValueError, AttributeError):
+        return []
+    return [k for k in kinds if job != "qbit-category" or not arrtool.torrent_can(arrtool.id_kind(k), "category")]
+
+
 def category_circle_words(cfg):
     """why the category rules move nothing (they go in a circle), or "" """
     try:
@@ -832,7 +842,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
         job_on = service_config(cfg)["jobs"].get(job, {}).get("enabled") is True
     except ValueError:
         job_on = False
-    clients = bool(arrtool.qbit_writes_conf(cfg).get("kinds"))
+    clients = bool(torrent_job_clients(cfg, job))
     if want != "on":
         held = (" Torrents it stopped and still holds are started again at its next run, as long as its job is on."
                 if job in ("mover-pause", "space-pause") else "")
@@ -887,8 +897,9 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "(the old categories back).",
                     detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
     if not clients:
-        body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "
-                 "(Settings → Integrations, on the client's card).</p>")
+        body += (f"<p class=warn>No torrent client {'with categories ' if job == 'qbit-category' else ''}has its buttons on "
+                 "yet, so it changes nothing until one does (Settings → Integrations, on the client's card)."
+                 + (" Transmission has no categories." if torrent_job_clients(cfg, "") else "") + "</p>")
     if not job_on:
         body += (f"<p class=warn>Its job is off on Settings → Schedule ({_e(job_label(job)[0])}): it runs only once "
                  "that is on too.</p>")
