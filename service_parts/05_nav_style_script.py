@@ -1852,6 +1852,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     days = _int(rep.get("days")) if isinstance(rep, dict) else 0
     insts_ = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
     total = sum(_int(r.get("imports")) for r in insts_.values() if isinstance(r, dict))
+    n_held = len(upgrade_title_rows(rep, {"lib": q.get("lib")}, now)[0])
     kept = ""
     # with a library picked, the report is that library's alone (filter_upgrades), so total is its imports
     if head == "Imports" and not (within or q.get("q")) and total > len(rows):
@@ -1861,6 +1862,16 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                 "import is in Radarr or Sonarr, under Activity → History.</p>")
     else:
         h2 = f"<h2>{head} <span class=mut>({len(rows):,})</span></h2>"
+        if total > n_held:
+            # 1.3.0 (F5-3): a filter looks only through the imports kept, so its count is no total
+            n_down = sum(_int((r.get("counts") or {}).get("down")) for r in insts_.values()
+                         if isinstance(r, dict) and isinstance(r.get("counts"), dict))
+            kept = (f"<p class=mut>Found in the newest {n_held:,} of {total:,} imports in {days or 30} days: "
+                    f"Optimizearr keeps each library's newest {arrtool.UPGRADE_RECENT_KEEP}."
+                    + (f" In all {total:,}, {n_down:,} scored lower."
+                       + (f" The titles to look at are under <a href='#needs'>{_e(UPGRADE_LOOP_HEAD)} ↑</a>."
+                          if any(upgrade_flagged(r) for r in insts_.values()) else "")
+                       if show == "down" and n_down > len(rows) else "") + "</p>")
     out = [f"<section id=titles>{h2}{kept}{pills}"]
     if not rows:
         out.append("<p class=mut>No import matches these filters.</p></section>")
