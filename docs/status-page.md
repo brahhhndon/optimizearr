@@ -1626,7 +1626,8 @@ button at all.
   and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
-  (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
+  (20:00–08:00, with job runs and imports, which All entries holds too). A run that failed at another hour is in All
+  entries, with its reason, for as long as Tasks shows its dot (1.3.0). It keeps its own record of the last two
   nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time.
   Above its list four lines say what the night brought: the files that came in (upgraded, imported, downgraded), what the
   upgrade search looked for and grabbed, the jobs that failed, need a setting or found something, and the buttons and

@@ -529,13 +529,13 @@ def fold_night_runs(night):
     return out, start, end
 
 
-def activity_all_events(ev, night):
+def activity_all_events(ev, night, failed=()):
     """R19-10: the All entries list holds last night's job runs, searches and imports too (the Last night list's
-    rows that aren't Activity log entries), so All can never count less than Last night"""
+    rows that aren't Activity log entries), so All can never count less than Last night. failed: failed_runs_beside's"""
     rows = night[0] if isinstance(night, tuple) and night else []
     have = {id(e) for e in ev or ()}
     extra = [e for e in rows if isinstance(e, dict) and id(e) not in have and e.get("kind") in
-             ("job", "import", "upgrade search")]
+             ("job", "import", "upgrade search")] + list(failed)
     if not extra:
         return ev
     every = list(ev or ()) + extra

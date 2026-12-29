@@ -1675,11 +1675,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          search=svc.nav_foot_state().get("sweep"))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
-            runs_ = [e for e in night[0] if e.get("log")]
+            failed_ = failed_runs_beside(jobs, night)
+            runs_ = [e for e in night[0] if e.get("log")] + failed_
             shown_ = log_shown_anchors(svc.state_dir, sorted({e["log"] for e in runs_}))
             for e in runs_:
                 e["log_shown"] = shown_[e["log"]]      # the same rows: All entries tells them apart by which row it is
-            ev = activity_all_events(ev, night)
+            ev = activity_all_events(ev, night, failed_)
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
