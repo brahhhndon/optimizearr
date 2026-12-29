@@ -132,6 +132,27 @@ def searches_today(state, when=None):
     return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
 
 
+def stamps_to_now(state, meta, when=None):
+    """1.3.0 (S9-6): a search stamped ahead of now (the clock ran ahead, and is right again) was sent by now at the latest,
+    so it counts from now on: a limit is free again a day later at most, not days later, and never before the searches that
+    were really sent have aged out. In place; the caller saves it at once, or each start would count from its own now
+    -> whether a stamp was changed"""
+    when, n = when or time.time(), 0
+
+    def ahead(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and v > when
+    for k in [k for k, v in state.items() if not k.startswith("_") and ahead(v)]:
+        state[k], n = when, n + 1
+    for m in meta.values():
+        if isinstance(m, dict):
+            for k in [k for k in ("last", "hot_last") if ahead(m.get(k))]:
+                m[k], n = when, n + 1
+            for e in m.get("earlier") or []:
+                if isinstance(e, list) and e and ahead(e[0]):
+                    e[0], n = when, n + 1
+    return bool(n)
+
+
 def cap_room(state, sw, cost, when=None):
     """whether the hourly and daily caps leave room for a target that costs `cost` searches -> ("ok", ""), ("full",
     words) when not even one search fits, ("aside", words) when only this one doesn't, or ("over", words) when it costs
@@ -4516,6 +4537,9 @@ def _cmd_sweep(model, args):
     meta = load_meta(model)
     if args.apply or getattr(args, "probe", None):          # the lock is held: what was pressed since the last run
         take_sweep_inbox(model, meta)
+        if stamps_to_now(state, meta):
+            write_json_atomic(st_path, state)
+            save_meta(model, meta)
     if args.apply and not getattr(args, "probe", None) and not prot_sweep:
         # no library is searched as a protected one, so every target needs the passing check: refuse before the
         # target list is built (minutes of reads for nothing). The same comparison runs again below, unchanged
@@ -4699,6 +4723,9 @@ def _cmd_sweep(model, args):
                 print("  stop file found; ending cleanly")
                 os.remove(stop)
                 break
+            if stamps_to_now(state, meta):              # the clock was set back during the run
+                write_json_atomic(st_path, state)
+                save_meta(model, meta)
             # a lane whose share for the last 24 h is spent: its targets wait aside (parked), not one batch (and one
             # pause) at a time, and come back when its window frees a search (a CLI run can outlast a day)
             spent = {L for L in {r["lane"] for r in todo}

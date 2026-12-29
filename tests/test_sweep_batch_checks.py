@@ -168,6 +168,50 @@ class Batch(_Sweep):
         self.assertEqual(saved[1], [self.calls[0]])
 
 
+class ClockRanAhead(_Sweep):
+    """1.3.0 (S9-6): searches stamped days ahead by a clock that is right again"""
+    def day(self, start, hours, stamps, meta=None):
+        """a start every hour from `start`, as the service does -> the hours it searched at"""
+        self.seed_state(0)
+        with open(self.st_path, "w") as fh:
+            json.dump(stamps, fh)
+        if meta:
+            T.save_meta(self.model, meta)
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, max_searches_per_day=20, lanes={"x264": 2})
+        self.ready()
+        at = []
+        for h in range(hours):
+            before = len(self.calls)
+            with mock.patch.object(T.time, "time", lambda _h=h: start + _h * 3600), \
+                    mock.patch.object(T, "search_target", self.search), \
+                    mock.patch.object(T, "sweep_guards", lambda *a: ""), mock.patch.object(T, "settle_results_quietly", lambda *a, **k: None):
+                rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
+            self.assertEqual(rc, 0, out)
+            at += [h] * (len(self.calls) - before)
+        return at
+
+    def test_the_daily_limit_is_free_a_day_later_and_not_before(self):
+        t = time.time()
+        got = self.day(t, 27, {f"radarr:{900 + i}:": t + 3 * 86400 for i in range(20)})
+        self.assertEqual(got, [25, 25])                      # the first start's now + 24 h; neither at once nor after 96 h
+
+    def test_a_kinds_daily_share_too(self):
+        t = time.time()
+        ahead = t + 3 * 86400
+        got = self.day(t, 27, {}, {"radarr:900:": {"lane": "x264", "last": ahead, "earlier": [[ahead - 60, "x264", False]]}})
+        self.assertEqual(got, [25, 25])
+
+    def test_only_stamps_ahead_are_changed(self):
+        state = {"radarr:1:": 50.0, "radarr:2:": 500.0, "radarr:2:@500.000#1": 500.0, "_wait:radarr:3:": 900.0}
+        meta = {"radarr:2:": {"last": 500.0, "hot_last": 500.0, "next": 900, "earlier": [[40.0, "x264", False], [400.0, "x264", True]]},
+                "_data_sha": "x"}
+        self.assertTrue(T.stamps_to_now(state, meta, 100.0))
+        self.assertEqual(state, {"radarr:1:": 50.0, "radarr:2:": 100.0, "radarr:2:@500.000#1": 100.0, "_wait:radarr:3:": 900.0})
+        self.assertEqual(meta["radarr:2:"], {"last": 100.0, "hot_last": 100.0, "next": 900,
+                                             "earlier": [[40.0, "x264", False], [100.0, "x264", True]]})
+        self.assertFalse(T.stamps_to_now(state, meta, 100.0))
+
+
 class PlanGoesStale(_Sweep):
     """a run's list can be hours old: what changed since is read again right before each search"""
 
