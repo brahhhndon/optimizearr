@@ -1,12 +1,12 @@
 // @ts-check
-// Keys. On every page: "/" goes to the Find box, "?" shows the keys. On To fix: j and k move from row to row, o (or
-// Enter) opens the row's title, e its Explain, and s and h put the focus on the row's Search or Hide 30 days button.
-// x ticks or unticks the row's tick box, Shift+x a run of rows from the last one ticked (a tick is no write: the bar's
-// button still has to be pressed), and u goes to
-// the newest message's button (an Undo). After a confirm page, ?row= names the row the button was on: the keys go on
-// from there (1.1.2, R18-05).
+// Keys. On every page: "/" goes to the Find box, "u" to the newest message's button (an Undo), "?" shows the keys.
+// On To fix: j and k move from row to row (a closed section opens as they reach it), o (or Enter) opens the row's
+// title, e its Explain, and s and h put the focus on the row's Search or Hide 30 days button. x ticks or unticks the
+// row's tick box, Shift+x a run of rows from the last one ticked (a tick is no write: the bar's button still has to be
+// pressed). After a confirm page, ?row= names the row the button was on: the keys go on from there (1.1.2, R18-05).
 // A key never presses a button: the owner presses Enter (or clicks) on the button the key went to, so every write is
-// still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd.
+// still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd (but Ctrl+Enter or
+// Cmd+Enter on a row, which opens its title in a new tab).
 
 import { onList, setText } from "./dom.mjs";
 import { markLeaving } from "./live-pulse.mjs";
@@ -18,6 +18,7 @@ const SAME_SITE = /^\/(?!\/)[^\s\\]*$/;
 /** @type {[string, string][]} */
 const EVERY_PAGE = [
   ["/", "Go to the Find box"],
+  ["u", "Go to the newest message's button (Undo)"],
   ["?", "Show these keys"],
 ];
 /** @type {[string, string][]} */
@@ -29,7 +30,6 @@ const TO_FIX = [
   ["s", "Go to the row's Search button"],
   ["h", "Go to the row's Hide 30 days button"],
   ["x", "Tick or untick the row (Shift+x or Shift-click: every row from the last one)"],
-  ["u", "Go to the newest message's button (Undo)"],
   ["Escape", "Back to the row from its buttons or menu"],
 ];
 

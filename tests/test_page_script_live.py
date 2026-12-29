@@ -296,5 +296,20 @@ class TickRun(Live):
         self.assertEqual(self.ticked(), ["a1", "a2", "a3"])
 
 
+class KeyList(Live):
+    def keys(self):
+        self.key("?", SHIFT)
+        return self.ev("[...document.querySelectorAll('dialog.keyhelp dl')].map((d) => "
+                       "[...d.querySelectorAll('kbd')].map((k) => k.textContent))")
+
+    def test_the_list_says_which_keys_work_on_every_page(self):
+        self.open("/health", body="<p>nothing here</p>")
+        self.assertEqual(self.keys(), [["/", "u", "?"]])
+        self.open(body=BAR + section("one", [fix_row("a1")], True))
+        every, rows = self.keys()
+        self.assertEqual(every, ["/", "u", "?"])
+        self.assertEqual(rows, ["j", "k", "o or Enter", "e", "s", "h", "x", "Escape"])
+
+
 if __name__ == "__main__":
     unittest.main()

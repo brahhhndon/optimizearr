@@ -61,7 +61,8 @@ def render_help():
                 "<a href='#buttons'>More under Buttons</a>.</p>"
                 # B11 (1.1.0 review): the keys, which only the page script adds
                 "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need JavaScript).<br>"
-                "<kbd>/</kbd> goes to the box at the top, which jumps to a page or a title.</p></section>" + where +
+                "<kbd>/</kbd> goes to the box at the top, which jumps to a page or a title. On To fix, <kbd>j</kbd> and "
+                "<kbd>k</kbd> move from row to row.</p></section>" + where +
                 "<section id=words><h2>Words, A–Z</h2>" + help_index() + glossary_html() + "</section>"
                 "<p class=mut>Stuck, or found a bug? <a href='/system/about#help'>About and support → Get help</a>.</p>")
 
