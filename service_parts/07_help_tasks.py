@@ -1493,7 +1493,8 @@ def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     return not is_on
 
 
-# the Tasks tally's states, in its order: (kind, words for one, words for more, the Tasks filter showing them, names?)
+# the Tasks tally's states, in its order: (kind, words for one, words for more, the Tasks filter showing them, names?).
+# A comma in the words: what follows it is said smaller, before the names
 TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "running", "running", "", True),
                ("queued", "queued", "queued", "", True), ("setup", "needs setup", "need setup", "failed", True),
                ("fixed", "probably fixed", "probably fixed", "", True),
@@ -1506,6 +1507,18 @@ TASKS_TALLY = (("failed", "failing", "failing", "failed", True), ("running", "ru
                ("never", "not run yet", "not run yet", "", False))
 
 
+# the color of a state's number in the tally, as its pill's; the others stay plain. The words beside it say the state
+TASKS_TALLY_TONE = {"failed": "bad", "running": "run", "queued": "run", "setup": "warn", "findings": "warn",
+                    "held": "warn", "ok": "ok", "old": "warn"}
+
+
+def tally_line_html(kind, n, word, rest=""):
+    """one count under Tasks (1.2.12): the number large, in its state's color, then the state's word in bold, then
+    the rest smaller. word and rest are escaped HTML; it reads as one sentence without the styles"""
+    tone = TASKS_TALLY_TONE.get(kind, "")
+    return f"<b class='tcn{' t-' + tone if tone else ''}'>{_e(n)}</b> <span><b>{word}</b>{rest}</span>"
+
+
 def tasks_tally_lines(on, counts):
     """the Tasks tally under "N jobs on": one line a state ("2 failing: Library audit, Config check. Show them"),
     naming its jobs (NAMED_COUNT_MAX, then "and N more") and linking the Tasks filter that shows them where there is
@@ -1516,7 +1529,8 @@ def tasks_tally_lines(on, counts):
         if not n:
             continue
         names = [job_label(x[2])[0] for x in on if x[4] == k] if named else []
-        line = _e(named_count_words(n, one, many, names))
+        word, comma, more = (one if n == 1 else many).partition(", ")
+        line = _e(comma + more + named_count_words(n, one, many, names)[len(plural(n, one, many)):])
         if k == "ok":
             # R4-5: an empty library is amber on Status and on its row: said here too, not lost among the OK
             for x in on:
@@ -1529,7 +1543,7 @@ def tasks_tally_lines(on, counts):
                     line += _e(f" ({job_label('verify')[0]}: {waits} for Apply)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
-        out.append(line)
+        out.append(tally_line_html(k, n, _e(word), line))
     return out
 
 
@@ -1725,16 +1739,16 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     # every job that is on is counted, as the Status page's Tasks tile counts them ("N jobs on"); then one line a
     # state, naming its jobs (to NAMED_COUNT_MAX, then "and N more"), linked to the Tasks filter that shows them
     tally_lines = tasks_tally_lines(on, counts)
-    tally = f"{plural(len(on), 'job')} on"
+    tally = count_words_html(f"{plural(len(on), 'job')} on")
     # out of date: the same count as Run all out of date and Status (Service.out_of_date_jobs), when it is known
     n_old = counts["old"] if old_n is None else _int(old_n)
     ood_line = ""
     if n_old:
         names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
         # 1.1.3 (STATUS-6): a long list is named once on the page, in Run checks now's fold: here a link to its rows
-        ood_line = (f"<p class=mut>{_e(n_old)} out of date" + (
+        ood_line = ("<p class='mut tood'>" + tally_line_html("old", n_old, "out of date", (
             f": <a href='{_e(page_url('/system/tasks', show='ood'))}#jobs'>show them</a>"
-            if len(names) > UPDATE_LINES_OPEN else f": {_e(', '.join(names))}" if names else "") + ".</p>")
+            if len(names) > UPDATE_LINES_OPEN else f": {_e(', '.join(names))}" if names else "") + ".") + "</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
     dots = log_links and any(x[3].get("runs") for x in on + off)
     # E34: what the counts are (jobs on, All, Writers, Off, the Run all button's number), one fact a line
@@ -1756,8 +1770,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                    "shows."]
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
-           f"{_e(tally)}</p>"
-           + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"</div>{ood_line}"
+           f"{tally}</p>"
+           + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"{ood_line}</div>"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
@@ -1766,9 +1780,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     if off:
         short = not any(x[3].get("last") or x[3].get("duration") for x in off)
         waiting = sum(1 for x in off if x[3].get("enabled") and job_missing_app(x[2], configured))
-        label = f"{plural(len(off) - waiting, 'job')} off" if not waiting else \
-            f"{plural(len(off) - waiting, 'job')} off, {waiting} waiting for an app"
-        out.append(f"<details><summary>{label}</summary><p class=mut>"
+        out.append(f"<details class=toffs><summary>{jobs_off_html(len(off) - waiting, waiting)}</summary><p class=mut>"
                    "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that change things stay off "
                    "until you turn them on. A job that reads an app you haven't set up waits here until you add it on "
                    "<a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>"
@@ -1788,6 +1800,18 @@ def next_due_cell(when, now, kind):
         return (f"<span class=when title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span>"
                 "<div class=mut>due now</div>")
     return when_cell(when, now, future=True)
+
+
+def count_words_html(words):
+    """words that start with a number ("13 jobs off"), the number as in the counts at the top of Tasks (1.2.12)"""
+    n, _sp, rest = words.partition(" ")
+    return f"<b class=tcn>{_e(n)}</b> {_e(rest)}"
+
+
+def jobs_off_html(n, waiting):
+    """the summary of the fold with the jobs that are off: "13 jobs off, 3 waiting for an app" """
+    return count_words_html(f"{plural(n, 'job')} off") + (
+        ", " + count_words_html(f"{waiting} waiting for an app") if waiting else "")
 
 
 def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links, now):
@@ -1846,7 +1870,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         html_, n = body(on, True, 6)
         if n:
             out.append(f"<details class=trest id=tasks-rest{'' if needs_n else ' open'}><summary>"
-                       f"{_e(plural(n, 'more job'))} on, nothing to look at here</summary>"
+                       f"{count_words_html(plural(n, 'more job'))} on, nothing to look at here</summary>"
                        f"<table class=tasks>{head}{html_}</table></details>")
         show = "off"
     if off:
@@ -1860,9 +1884,8 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
         if n:
             shown = [x for x in off if tasks_filter_ok(show, x, False, configured)]
             waiting = sum(1 for x in shown if x[3].get("enabled") and job_missing_app(x[2], configured))
-            label = f"{plural(len(shown) - waiting, 'job')} off" if not waiting else \
-                f"{plural(len(shown) - waiting, 'job')} off, {waiting} waiting for an app"
-            out.append(f"<details{' open' if show in ('off', 'writers') and not needs_view else ''}><summary>{label}"
+            label = jobs_off_html(len(shown) - waiting, waiting)
+            out.append(f"<details class=toffs{' open' if show in ('off', 'writers') and not needs_view else ''}><summary>{label}"
                        "</summary><p class=mut>"
                        "Turned on under <a href='/settings?tab=schedule'>Settings → Schedule</a>. Jobs that change things stay "
                        "off until you turn them on. A job that reads an app you haven't set up waits here until you add "
