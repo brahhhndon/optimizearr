@@ -44,8 +44,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   `Client._req` refuses anything else (a file or title delete, `/system/...`, the app's own login settings). A new
   write needs its own row (or, as Restore's monitoring, a gate of its own that is bound for that one send).
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
-  the file first, as before, then the database, both before the write is sent. The files stay the record during
-  1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
+  the file first, as before, then the database, both before the write is sent. The files are the record: every Undo
+  (torrents and the quarantine too), Empty expired…'s look for the kept copy, Activity and Trends read the file itself
+  (1.3.0), never the database's rows. Retention drops a journal's database rows only after the file
   is gone and the journal is over 60 days old (the nightly housekeep drops them then, if the file went earlier). If the database can't be opened, the files alone are used.
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to

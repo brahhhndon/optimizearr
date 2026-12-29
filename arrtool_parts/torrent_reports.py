@@ -1068,10 +1068,8 @@ def free_readings(state_dir, since):
         if f[:7] < f"{since - datetime.timedelta(days=1):%Y-%m}":
             continue
         try:
-            got = statedb.read_lines(state_dir, f"history/{f}")
-            if got is None:
-                with open(os.path.join(d, f), errors="replace") as fh:
-                    got = fh.readlines()
+            with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                got = fh.readlines()
             for line in got:
                 try:
                     r = json.loads(line)

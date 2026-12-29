@@ -6451,7 +6451,7 @@ def undo_list_rows(svc):
         km = re.match(r"^([a-z0-9-]+?)-\d{8}", name)
         hint = UNDO_RUN_HINTS.get(km.group(1) if km else "")
         out.append({"at": last.get(name) or undo_stamp_iso(name), "kind": "Run", "what": journal_html(name)
-                    + f" <span class=mut>({plural(_int(f.get('writes', f.get('rows'))), 'change')})</span>"
+                    + f" <span class=mut>({'at least ' * bool(f.get('more'))}{plural(_int(f.get('writes', f.get('rows'))), 'change')})</span>"
                     + (f"<span class='ln mut uhint'>{_e(hint)}</span>" if hint else ""),
                     "undo": cell, "has": has, "html": True})
     # 3. Apps → Changed from this page: each fix button's write with its Undo… (Stop checking's config backup too)

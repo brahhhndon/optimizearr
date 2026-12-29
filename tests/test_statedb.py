@@ -215,6 +215,26 @@ class Readers(Base):
         self.assertEqual(on, off)
         self.assertEqual(len(on), 2)            # b1's ok row, and b2's attempt that never ended
 
+    def test_a_wrong_row_in_the_database_never_wins(self):
+        """1.3.0 (C13-1): the database's rows, copied in, then changed there; the files stay as they were"""
+        q = {"src": "/m/a.mkv", "dst": "/q/a.mkv", "batch": "b9", "kept_files": ["/m/b.mkv"]}
+        self.write_file(self.rel, [row(3, quarantine=q)])
+        hist = "history/2026-12.jsonl"
+        self.write_file(hist, [{"at": "2026-12-05T03:00:00", "instance": "radarr", "files": 10, "free_bytes": 500}])
+        D.migrate(self.sd)
+        with sqlite3.connect(os.path.join(self.sd, D.DB_NAME)) as c:
+            for a, b in (("/movie/", "/wrong/"), ('"batch": "b', '"batch": "x'), ("/m/b.mkv", "/m/z.mkv"),
+                         ('"files": 10', '"files": 77'), ('"free_bytes": 500', '"free_bytes": 900')):
+                c.execute("UPDATE lines SET row=replace(row, ?, ?)", (a, b))
+        c.close()
+        self.assertIn("/wrong/", D.read_lines(self.sd, self.rel)[0])                             # the copy is wrong
+        self.assertEqual({r["path"][:7] for r in S.journal_rows(self.sd)[0]}, {"/movie/"})
+        self.assertEqual({q["batch"] for _, q in T.journal_rows(self.jd, "qbit", interrupted=True)}, {"b1", "b2"})
+        self.assertEqual(T.quarantine_kept(self.jd)["/q/a.mkv"]["kept_files"], ["/m/b.mkv"])
+        now = datetime.datetime(2026, 12, 10)
+        self.assertEqual([r["files"] for r in S.load_history(self.sd, 30, now)], [10])
+        self.assertEqual([r[1] for r in T.free_readings(self.sd, now - datetime.timedelta(days=30))["radarr"]], [500])
+
     def test_a_database_that_cannot_open_reads_the_files(self):
         with mock.patch.object(D, "Store", side_effect=sqlite3.OperationalError("disk I/O error")):
             D.reset()

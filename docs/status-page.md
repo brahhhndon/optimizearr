@@ -1633,7 +1633,9 @@ button at all.
   Applies. They count the list's own lines, after its filters, and each blue number shows just its lines
   (`/activity?kind=overnight&only=upgraded`). Jobs are counted, not runs; "(3 lines)" says when a job has more than one.
   The first line says "files as of" a time when the upgrade report is older than the night's end, and "at least" stands
-  before a number whose list was cut at its limit. The upgrade report runs once more at 08:05, so files from the night's
+  before a number whose list was cut at its limit (1.3.0: also when one journal is too long to read whole: a page reads the
+  last 1,000 rows of each, at most 8 MB of one and 32 MB of all, and at least 1 MB of each). The runs table's **Changes**
+  column and All undos say "at least" for such a journal too. The upgrade report runs once more at 08:05, so files from the night's
   last hours are in it (1.2.9); not when it is off, or runs again that day anyway. After a night without a search the second
   line says whether the search is held, paused or off now, and the first names a library the last upgrade report couldn't
   read. The hours and what the list holds are in a fold under them.

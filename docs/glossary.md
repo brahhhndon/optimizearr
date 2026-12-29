@@ -292,7 +292,7 @@ Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes
 
 ## State database
 
-One SQLite file in the state folder (optimizearr.db). It holds the journals, the Trends history and Find's title index, so pages read them faster. Every line is still kept in its own file first, so nothing is lost if the database is missing. A copy is made each night in db-backups. Keep /config on a local disk, not a network share.
+One SQLite file in the state folder (optimizearr.db). It holds Find's title index, and a second copy of the journals and the Trends history that no page and no Undo reads: they read the log files themselves, so nothing is lost if the database is missing or damaged. A copy is made each night in db-backups, which you never need to restore. Keep /config on a local disk, not a network share.
 
 ## Stop line
 

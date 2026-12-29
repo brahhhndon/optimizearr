@@ -441,6 +441,10 @@ class LastNightInFourLines(unittest.TestCase):
         self.assertEqual(self.reads(None, rows=one * S.NIGHT_JOURNAL_ROWS)["cut"], {"writes"})
         self.assertEqual(self.reads(None, rows=one, files=one * S.NIGHT_JOURNALS)["cut"], {"writes"})
         self.assertEqual(self.reads(None, rows=one, files=one)["cut"], set())
+        # 1.3.0: one journal too long to read whole, its first row read inside the night, before it, or not known
+        for start, cut in (("2026-12-15T01:00:00", {"writes"}), ("2026-12-14T19:00:00", set()), ("", {"writes"})):
+            self.assertEqual(self.reads(None, rows=one, files=[{"more": True, "from": start}])["cut"], cut, start)
+        self.assertEqual(self.reads(None, rows=one, files=[{"more": False, "from": "2026-12-15T01:00:00"}])["cut"], set())
         ev, night = night_of_rows()
         got = self.said(self.page(night, ev, reads={"cut": {"files", "searches", "writes"}}))
         self.assertEqual([got[0], got[1], got[3]], [
@@ -448,6 +452,15 @@ class LastNightInFourLines(unittest.TestCase):
             "The search looked for at least 3 titles and grabbed at least 1.",
             "Buttons and Applies: 1 Apply, 1 Restore, at least 1 button pressed."])
         self.assertTrue(got[2].endswith("Done by jobs: at least 1 line."), got[2])
+
+    def test_a_run_too_long_to_read_says_at_least(self):
+        ev, night = night_of_rows()
+        f = {"journal": "res-label-20261215-010000.jsonl", "path": "/none", "rows": 1000, "writes": 1000, "unknown": 2}
+        for more, words in ((True, (">at least 1000</div>", "at least 2 without a result")),
+                            (False, (">1000</div>", ">2 without a result"))):
+            h = self.page(night, ev, kind="", files=[dict(f, more=more)], cmd=lambda c: c)
+            for w in words:
+                self.assertIn(w, h)
 
     def test_an_unknown_number_shows_the_whole_night(self):
         ev, night = night_of_rows()

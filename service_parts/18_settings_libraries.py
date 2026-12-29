@@ -2719,6 +2719,8 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
         cut.add("searches")
     if (len(rows) >= NIGHT_JOURNAL_ROWS or len(files) >= NIGHT_JOURNALS) and inside(x.get("at") for x in rows):
         cut.add("writes")
+    if any(f.get("more") and (local_dt(f.get("from")) or start) >= start for f in files):       # 1.3.0: one journal too long to read
+        cut.add("writes")
     return dict(out, cut=cut)
 
 
@@ -3407,7 +3409,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         for i, f in enumerate(files):
             if i == HISTORY_RUNS_SHOWN and kind != "undo":
                 runs.append(f"</table><details class=hmore><summary>Older runs ({len(files) - i})</summary>{th}")
-            warn = f" <span class=bad>{f['unknown']} without a result</span>" if f["unknown"] > 0 else ""
+            warn = f" <span class=bad>{'at least ' * bool(f.get('more'))}{f['unknown']} without a result</span>" if f["unknown"] > 0 else ""
             undo = journal_undo(f["journal"], f["path"])
             btn = undo_button(f["journal"], back="/activity", path=f["path"])
             show = undo_cmd(cmd(undo), "a dry run. Add --apply to do it", HISTORY_CMD_FOLD) if undo else ""
@@ -3421,7 +3423,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             else:
                 cell = f"<span class=mut>{_e(journal_undo_words(f['journal'], by_journal.get(f['journal'])))}</span>"
             runs.append(f"<tr id={run_row_id(f['journal'])}><td>{journal_html(f['journal'])}{warn}</td>"
-                        f"<td>{f.get('writes', f['rows'])}</td><td>{cell}</td></tr>")
+                        f"<td>{'at least ' * bool(f.get('more'))}{f.get('writes', f['rows'])}</td><td>{cell}</td></tr>")
         runs.append("</table>" + ("</details>" if len(files) > HISTORY_RUNS_SHOWN and kind != "undo" else "")
                     + ("</section>" if kind == "undo" else "</details></section>"))
         if kind == "undo":
