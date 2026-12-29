@@ -1417,7 +1417,8 @@ def wiz_unreached(draft, ctx):
 
 # step 2's pill by the kind of error: "not reachable" only when it didn't answer; an app that answered says so
 WIZ_REACH_PILL = {"down": "not reachable", "timeout": "not reachable", "dns": "not reachable",
-                  "key": "key refused", "login": "login refused", "apperror": "answered with an error"}
+                  "key": "key refused", "login": "login refused", "apperror": "answered with an error",
+                  "appdb": "answered with an error", "applocked": "answered with an error", "appdisk": "answered with an error"}
 
 
 # J4: on a static connection's step 2 the fix is in the library's own row (its address field and Save and test),

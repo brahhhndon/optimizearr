@@ -4362,6 +4362,12 @@ _ERR_DOWN_ONLY_RX = re.compile(r"connection refused|refused to connect|errno 111
                                r"not reachable at|^\S{1,60}: not reachable\b|not answering|no answer|"
                                r"didn't answer", re.I | re.M)
 _ERR_HTTP_RX = re.compile(r"\bHTTP (?:Error )?([1-5]\d\d)\b")
+# words before an answer's code that are the tool's own about the connection, never the app's
+_ERR_BEFORE_CODE = (_ERR_LOGIN_RX, _ERR_TIMEOUT_RX, _ERR_TLS_RX, _ERR_DOWN_ONLY_RX)
+# 1.3.0 (U8-7): what an app's own 5xx says about its side: a damaged or locked database, a full disk
+_ERR_APP_SIDE = (("appdb", re.compile(r"\bmalformed\b|not a database|database corruption|database is corrupt", re.I)),
+                 ("appdisk", re.compile(r"no space left|disk is full|not enough (?:disk )?space", re.I)),
+                 ("applocked", re.compile(r"database (?:table )?is locked", re.I)))
 _ERR_NOTJSON_RX = re.compile(r"expecting value|not (?:a )?json|isn't json|jsondecodeerror|incompleteread|"
                              r"not an xml-rpc answer|"
                              r"unterminated string|extra data: line|badstatusline|cut short", re.I)
@@ -4413,6 +4419,13 @@ ERROR_WORDS = {
     "apperror": ("answered with an error of its own",
                  ". It is running, so the address and key are right: look at its own log (System → Logs in the "
                  "app), then check again."),
+    "appdb": ("says its own database is damaged",
+              ". Restore its newest backup in the app (System → Backup), then check again. If its page doesn't open, its "
+              "backups are in its appdata folder (Backups)."),
+    "applocked": ("says its own database is locked",
+                  ". It is usually busy: wait a minute and check again. If it goes on, restart the app. Its appdata "
+                  "belongs on a disk in the server, not on a network share."),
+    "appdisk": ("says its own disk is full", ". Free space on the disk that holds its appdata, then check again."),
     "refusedreq": ("refused the request", ". Its own words are in the exact error."),
     "notjson": ("sent an answer that isn't what it normally sends",
                 ": a login page or a proxy answered, or the answer was cut short. Check again. If it repeats, point "
@@ -4427,7 +4440,7 @@ ERROR_APP_KINDS = frozenset(ERROR_WORDS)
 
 class ErrorWords(collections.namedtuple("ErrorWords", "kind head tail fix detail")):
     """an error in words (error_words): kind (key, login, unset, down, timeout, dns, tls, webpage, redirect, notfound,
-    starting, apperror, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
+    starting, apperror, appdb, applocked, appdisk, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
     head + tail, the plain sentence (text, not escaped; head is what happened, said in bold where a row leads with
     it); fix, html: what to do, with links built from checked names only; detail, the exact error (text), "" when the
     plain sentence is the error itself"""
@@ -4494,6 +4507,21 @@ def _error_kind(text, app=None, clean=None):
     if _ERR_WEBPAGE_RX.search(t):
         return "redirect" if re.search(r"\bredirected (?:to|from)\b", t, re.I) and \
             not re.search(r"got a web page", t, re.I) else "webpage"
+    # 1.3.0 (U8-6): the app answered with an HTTP error: its code is the class. What it says after the code is about
+    # something else it talked to (its download client, an indexer), so no word there makes the app itself "down"
+    code = _ERR_HTTP_RX.search(t)
+    c = int(code.group(1)) if code else 0
+    if c >= 400 and not re.search(r"allowed host", t, re.I) and not any(
+            rx.search(t[:code.start()]) for rx in _ERR_BEFORE_CODE) and not _ERR_JOB_LIMIT_RX.search(t):
+        if c in (401, 403):
+            return "login" if app in ERROR_LOGIN_APPS or _ERR_LOGIN_RX.search(t) else "key"
+        if c == 400 and app and app != "prowlarr" and _ERR_KEY_RX.search(t):
+            return "login" if app in ERROR_LOGIN_APPS else "key"      # Tautulli and SABnzbd say a wrong key like this
+        if c in (502, 503, 504):
+            return "starting"
+        if c >= 500:
+            return next((k for k, rx in _ERR_APP_SIDE if rx.search(t)), "apperror")
+        return "notfound" if c == 404 else "timeout" if c == 408 else "refusedreq"
     if _ERR_LOGIN_RX.search(t) or (app in ERROR_LOGIN_APPS and _ERR_KEY_RX.search(t)):
         return "login"
     if _ERR_KEY_RX.search(t):
@@ -4630,7 +4658,8 @@ def error_words(text, app=None, lib=None):
                         "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause
                "timeout": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
-               "starting": "", "apperror": "", "refusedreq": "", "host": ""}.get(kind, f"{addr}.")
+               "starting": "", "apperror": "", "appdb": "", "applocked": "", "appdisk": "",
+               "refusedreq": "", "host": ""}.get(kind, f"{addr}.")
         if kind == "notjson" and not (lib_ or app_):
             fix = ""
     elif kind == "gone":

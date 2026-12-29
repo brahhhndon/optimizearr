@@ -4663,7 +4663,7 @@ def unread_logs_link(n, err, cfg, ui=""):
     """Apps → Couldn't read: a library that answered with an error of its own gets "Open <name>'s logs ↗" (its address
     from the config, else the address the app check tried it at (the fleet report's unreachable_ui, for an Unraid
     connection whose config has no url); never from the error or a request); "" otherwise"""
-    if error_words(err, lib=str(n)).kind != "apperror":
+    if error_words(err, lib=str(n)).kind not in ("apperror", "appdb", "applocked", "appdisk"):
         return ""
     inst = ((cfg or {}).get("instances") or {}).get(n) if isinstance((cfg or {}).get("instances"), dict) else None
     url = str((inst or {}).get("url") or "").strip() if isinstance(inst, dict) else ""
