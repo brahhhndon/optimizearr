@@ -526,6 +526,19 @@ class Find(Base):
         self.assertEqual(want["the"][1], 1)             # The Thing, not Brotherhood
         self.assertTrue(D.get(self.sd).fts)
 
+    def test_without_the_database_only_the_titles_that_can_match_are_looked_at(self):
+        """1.3.0 (C13-4): the same hits, from each title's text kept in memory"""
+        os.environ[D.ENV] = "0"
+        st, looked = self.stub(), []
+        real = S.find_match
+        with mock.patch.object(S, "find_match", lambda q, text: looked.append(text) or real(q, text)):
+            hits, n = S.Service.find_titles(st, "heat 1995")
+        self.assertEqual((n, hits[0]["title"]), (1, "Heat"))
+        self.assertEqual(looked, ["Heat 1995"])
+        first = st.find_flats
+        S.Service.find_titles(st, "spider")
+        self.assertIs(st.find_flats, first)                                  # made once for a list
+
     def test_like_fallback_without_fts5(self):
         os.environ[D.ENV] = "0"
         want = self.results()

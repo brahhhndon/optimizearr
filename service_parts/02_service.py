@@ -9595,6 +9595,13 @@ class Service(PushRetry):
             cand = statedb.search_titles(self.state_dir, f"{st.st_mtime_ns}:{st.st_size}", words) if index else None
         except OSError:
             cand = None
+        if cand is None and index:
+            # 1.3.0 (C13-4): without the database the same narrowing over each title's text, kept with the cached list
+            kept = getattr(self, "find_flats", None)
+            if kept is None or kept[0] is not index:
+                kept = self.find_flats = (index, [find_flat(t) for t in index])
+            low = [w.casefold() for w in words]
+            cand = [t for t, flat in zip(index, kept[1]) if all(w in flat for w in low)]
         hits = [t for t in (index if cand is None else cand)
                 if find_match(words, f"{t['title']} {t['year'] or ''}") is not None]
         low = " ".join(words)
