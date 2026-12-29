@@ -772,6 +772,8 @@ def _iso_ts(v):
         t = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
     except ValueError:
         return None
+    if t.year == 1:
+        return None                     # 1.3.0 (C9-2): .NET's empty date is no date
     z = m.group(3)
     if z and z != "Z":
         hh, mm = int(z[1:3]), int(z[-2:])

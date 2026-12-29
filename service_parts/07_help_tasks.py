@@ -574,12 +574,14 @@ def local_dt(s):
     s = s[:-1] + "+00:00" if s.endswith("Z") else s
     try:
         d = datetime.datetime.fromisoformat(s)
-    except ValueError:
+        if d.year == 1:
+            return None                 # 1.3.0 (C9-2): .NET's empty date is no date; west of UTC it raised, and the page with it
+        if d.tzinfo:
+            return d.astimezone().replace(tzinfo=None)
+        # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
+        return arrtool.zone_local(d) if ":" in s else d
+    except (OverflowError, OSError, ValueError):
         return None
-    if d.tzinfo:
-        return d.astimezone().replace(tzinfo=None)
-    # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
-    return arrtool.zone_local(d) if ":" in s else d
 
 
 # a past time (a run, a check) up to this far ahead of the clock is "just now" (another process's clock, a slow page)
