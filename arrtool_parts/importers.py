@@ -18,7 +18,7 @@ IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
 IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "cleanup_enabled",
                 "add_import_exclusion", "repair_quality", "repair_imports", "delete", "plex_promote", "mover_pause",
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
-                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups",
+                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups", "remove_imported_fakes",
                 "own_score", "own_score_under"}
 # the lists of what to leave alone: an import adds to the owner's own list and never replaces it, or a title, tag or
 # tracker they protected would lose that without a word. "*" is any name. The lists that say what to pick

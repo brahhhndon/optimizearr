@@ -1457,9 +1457,29 @@ class Client:
         self.indexer_retest = {}
         return True
 
+    early_fake = None          # set by early_fake_send alone: {"delete": "/episodefile/7", "failed": "/history/failed/9", "step": 0}
+
+    def _early_fake_write(self, method, path, body):
+        """1.3.0: one fake episode's file, then its grab's failed mark: the two paths early_fake_send checked, no body, each
+        once, in that order. Used up by the first call that fits, sent or not"""
+        t = self.early_fake
+        if not self.safe_actions or self.protect or self.app != "sonarr" or not isinstance(t, dict) or body is not None:
+            return False
+        if t.get("step") == 0 and method == "DELETE" and path == t.get("delete") and re.match(r"^/episodefile/[1-9]\d*\Z", path):
+            t["step"] = 1
+            return True
+        if t.get("step") == 1 and method == "POST" and path == t.get("failed") and re.match(r"^/history/failed/[1-9]\d*\Z", path):
+            t["step"] = 2
+            return True
+        return False
+
     def _req(self, method, path, body=None):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
+        fake = method != "GET" and self.early_fake is not None and self._early_fake_write(method, path, body)
+        if method != "GET" and self.early_fake is not None and not fake:
+            die(f"BLOCKED: {method} {path} on {self.name}: while a fake episode's removal is bound, only that one file and its "
+                "release's failed mark may be sent")
         retest = method != "GET" and self.indexer_retest is not None and self._indexer_retest_write(method, path, body)
         if method != "GET" and self.indexer_retest is not None and not retest:
             die(f"BLOCKED: {method} {path} on {self.name}: while the indexer test is bound, only that one test may be sent")
@@ -1479,7 +1499,7 @@ class Client:
             why = quality_editor_refusal(self.app, method, path, body)
             if why:                         # the file editor: quality only, one exact shape (repair-quality)
                 die(f"BLOCKED: {method} {path} on {self.name}: {why}")
-        if method != "GET" and self.safe_actions and not (self._move_category_ok(method, path) or
+        if method != "GET" and self.safe_actions and not (fake or self._move_category_ok(method, path) or
                                                           self._safe_write(method, path, body) or
                                                           self._grab_write(method, path, body) or
                                                           self._confirmed_write(method, path, body) or

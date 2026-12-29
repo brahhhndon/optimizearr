@@ -340,6 +340,8 @@ def cmd_act_send(model, args):
             return act_replace_corrupt(model, args, jpath, out)
         with delete_lock(model):
             return act_replace_corrupt(model, args, jpath, out)
+    if do in REMOVE_FAKE_ACTIONS:
+        return act_remove_fake(model, args, out)                 # it takes the delete lock itself
     if do in ("sab-resume", "nzbget-resume"):
         blk = "sab" if do == "sab-resume" else "nzbget"
         conf, lb = resume_target(model, blk, getattr(args, "client", None))

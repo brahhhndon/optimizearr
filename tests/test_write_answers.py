@@ -100,6 +100,13 @@ def arr_page(sv, j):
     cli.post("/command", {"name": "MoviesSearch", "movieIds": [1]})
 
 
+def arr_fake(sv, j):
+    cli = T.Client(sv.url, "k" * 32, "sonarr", "sonarr", False, journal=j, retry_waits=[], timeout=SLOW)
+    cli.safe_actions = True
+    cli.early_fake = {"delete": "/episodefile/7", "failed": "/history/failed/9", "step": 0}
+    cli.delete("/episodefile/7")
+
+
 def qbit(sv, j):
     w = T.QbitWriter(T.QbitClient(sv.url, api_key="k" * 32, timeout=SLOW), j, 5)
     w.write("torrents/recheck", {"hashes": HASH}, {"hash": HASH})
@@ -255,6 +262,7 @@ RT_OK = xmlrpc.client.dumps((0,), methodresponse=True).encode()
 WRITERS = {
     "arr (Managed)": (arr, {}),
     "arr (a page button)": (arr_page, {}),
+    "arr (a fake episode's file)": (arr_fake, {}),
     "qBittorrent": (qbit, {"ok": b"Ok.", "ctype": "text/plain"}),
     "Transmission": (transmission, {"ok": b'{"result": "success", "arguments": {}}'}),
     "Deluge": (deluge, {"reads": deluge_reads, "ok": lambda b: json.dumps(
