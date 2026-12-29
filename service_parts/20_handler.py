@@ -3251,7 +3251,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
-                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
+                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and delete_file_bin(preview) == "" else
+                    DELETE_FILE_MAYBE if do == "delete-file" and not delete_file_bin(preview) else
                     SWEEP_ALLOW_CHECK if do == "sweep-allow" else
                     QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else

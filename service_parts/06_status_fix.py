@@ -1842,7 +1842,8 @@ ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "r
               "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep", "fname")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
-DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
+DELETE_FILE_UNDERSTOOD = "I understand the file will be gone for good"
+DELETE_FILE_MAYBE = "I understand the file may be gone for good"        # 1.3.0 (U6-3): its Recycle Bin couldn't be read
 # Queue's Remove… of a torrent (8a, 2026-12-21): its red confirm's tick box, checked by the service and arrtool
 QUEUE_REMOVE_FILES_UNDERSTOOD = "I understand the torrent's downloaded files are deleted from the download client"
 # the danger confirms of the qBittorrent and quarantine buttons
@@ -1944,8 +1945,8 @@ def replace_corrupt_confirm_text(f, p):
                 f"{_e(rb)}</code>" + (f"; Radarr/Sonarr empties it after {days} days" if days else "") + ").</div>")
         undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr. The search can't be taken back."
     else:
-        gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
-                "(Settings → Media Management).</div>")
+        gone = (f"<div class='banner bad' role=alert><b>The file will be gone for good:</b> {lib or 'Radarr/Sonarr'} has no "
+                "Recycle Bin set (Settings → Media Management).</div>")
         undo = "none: with no Recycle Bin the file can't be brought back, and the search can't be taken back."
     unmon = replace_unmonitored_html(p)
     kind = str(p.get("kind") or "").replace("_", " ")
@@ -1991,7 +1992,7 @@ def force_import_replaces_html(files, recycle):
         for x in gone)
     one = len(gone) == 1
     where = (f"{'It goes' if one else 'They go'} to Radarr/Sonarr's Recycle Bin (<code>{_e(recycle)}</code>)." if recycle else
-             f"{'It' if one else 'They'} will be gone for good: this app has no Recycle Bin (Settings → Media Management)."
+             f"{'It' if one else 'They'} will be gone for good: Radarr/Sonarr has no Recycle Bin set (Settings → Media Management)."
              if recycle == "" else "Its Recycle Bin setting couldn't be read, so count on this being for good.")
     return (f"<div class='banner bad' role=alert><b>This replaces {'the file' if one else plural(len(gone), 'file')} your library has "
             f"now.</b> Radarr/Sonarr deletes {'it' if one else 'them'} before it brings the new one in. {where}<ul>{names}</ul></div>")
@@ -3456,8 +3457,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                     + ").</div>")
             undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr."
         elif rb == "":
-            gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
-                    "set (Settings → Media Management). Tick the box below to go ahead.</div>")
+            gone = (f"<div class='banner bad' role=alert><b>The file will be gone for good:</b> {lib or 'Radarr/Sonarr'} has "
+                    "no Recycle Bin set (Settings → Media Management). Tick the box below to go ahead.</div>")
             undo = "none: with no Recycle Bin the file can't be brought back."
         else:
             gone = (f"<div class='banner bad' role=alert><b>Couldn't read {lib}'s Recycle Bin setting just now.</b> "
