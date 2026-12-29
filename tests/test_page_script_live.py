@@ -57,7 +57,7 @@ class Page:
     def html(self):
         return (f"<!doctype html><html><head><meta charset=utf-8><title>t</title><meta name=live-state content="
                 f"'{self.pulse['state']}'><meta name=live-reload content=1>{self.head}<style>{S.CSS}</style>"
-                "<script type=module src='/ui/js/x/app.mjs'></script></head><body>{self.nav or '<nav aria-label=Main></nav>'}<main>"
+                f"<script type=module src='/ui/js/x/app.mjs'></script></head><body>{self.nav or '<nav aria-label=Main></nav>'}<main>"
                 f"<div class=toolbar><h1>Made up</h1></div>{self.body}</main></body></html>")
 
 
@@ -201,7 +201,7 @@ class Menu(Live):
 
     def test_library_is_open_only_where_the_menu_fits(self):
         PAGE.nav = S.nav_html("/settings")
-        self.assertNotIn("<details class='g0 open'", PAGE.nav)
+        self.assertIn("<details class='grp g0'>", PAGE.nav)              # the server sends it closed
         got = {}
         for w, h in ((1280, 1000), (1280, 480), (390, 844)):
             self.ch.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1,
