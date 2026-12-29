@@ -310,7 +310,12 @@ class HeldOutOfKeep(RadarrVariants):
                     self.assertTrue(S.is_lossless_hold(hold))
                 rc, out = self.run_cmd(T.cmd_drift)
                 self.assertEqual(rc, 0, out)
-                self.assertIn("radarr a move waits", out)
+                self.assertIn("radarr a move to Keep is held", out)       # 1.3.0: never the words of a move to Lossless
+                libs = S.drift_libraries(rc, out.splitlines())
+                why_q = T.not_upgrade_lib_hold("radarr", "x", T.not_upgrade_libs(type("A", (), {
+                    "hold_not_upgrade": "x", "not_upgrade_libs": f"radarr={libs['radarr']}"})), "")
+                self.assertIn("a title in radarr can't move to Keep", why_q)
+                self.assertNotIn("Lossless", why_q)
                 h = S.why_not_card({"id": BARB, "instance": "radarr", "title": "B", "year": 2002, "monitored": True,
                                     "targets": [{"lane": "x264", "skip": why}]}, {"radarr": {"app": "radarr"}}, None, "/why-not")
                 self.assertIn(words, h)

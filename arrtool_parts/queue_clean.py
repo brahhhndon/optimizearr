@@ -2384,11 +2384,13 @@ NOT_UPGRADE_LIB_WHY = {
               "until you apply them",
     "setup": "{lib} isn't set up yet, so its formats may be wrong: 'not an upgrade' can't be trusted there until you apply its plan",
     "move": "a movie in {lib} waits to move to its Lossless copy, so 'not an upgrade' can't be trusted there until you apply it",
+    "keep": "a title in {lib} can't move to Keep, so 'not an upgrade' can't be trusted there until that is fixed (the plan says "
+            "what to change)",
     "down": "the last Edits in Radarr or Sonarr check couldn't reach {lib}, so its formats weren't checked",
     "key": "the key for {lib} was refused in the last Edits in Radarr or Sonarr check, so its formats weren't checked",
 }
 NOT_UPGRADE_LIBS_MAX = 100
-NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|setup|update|move|down|key)\Z")
+NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|setup|update|move|keep|down|key)\Z")
 
 
 def not_upgrade_libs(args):

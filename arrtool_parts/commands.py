@@ -2336,7 +2336,7 @@ def writer_suspects(hist, n, keys, now_ts=None):
 DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
 # drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
 DRIFT_BY_LIBRARY = "  by library: "
-DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for setup", "waits for Apply", "a move waits", "not reachable", "key refused")
+DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for setup", "waits for Apply", "a move waits", "a move to Keep is held", "not reachable", "key refused")
 # drift-history.json's shape. A file without it (before 1.1.6) counted our own updates as another tool's writes: its
 # counts start again, once
 DRIFT_HISTORY_V = 2
@@ -2438,8 +2438,10 @@ def cmd_drift(model, args):
                        or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
-            if n in to_lossless or (ops.get("held_kinds") or {}).get("Keep"):       # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
+            if n in to_lossless:            # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
                 by_lib[n] = "a move waits"
+            elif (ops.get("held_kinds") or {}).get("Keep"):              # 1.3.0 (opt-1000 c): never said as a move to Lossless
+                by_lib[n] = "a move to Keep is held"
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
         # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"
