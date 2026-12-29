@@ -3344,7 +3344,9 @@ def sweep_next_words(st, sn, back, run=True):
             f": next one {_e(rel_time(vn, now, future=True) or when_plain(vn))}" if vn and not vj.get("queued")
             else ": it is queued" if vj.get("queued") or vj.get("running") else "")
         if sn["unset"] and word not in ("held", "error"):
-            nxt += ", then once that check is set up"     # R2 S05-04: both holds, in the order they clear
+            # R2 S05-04: both holds, in the order they clear. 1.3.0 (U6-6): each named, "that check" was neither
+            nxt = ("after two things: the config check passes" + nxt[len("after the config check passes"):]
+                   + f", and the {GUARD_WAIT_NAMES.get(sn['unset'], sn['unset'])} check is set up")
         if sn["check_config"] and run:
             nxt += " " + run_now_cell("verify", vj, back, "Check config now", "small")
     elif state == "paused":

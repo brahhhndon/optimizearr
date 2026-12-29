@@ -239,7 +239,7 @@ class RestoreDryRun(unittest.TestCase):
                "  12 titles go back to the profile they had then\n\ndry run (add --apply).")
         h = S.restore_dry_run_html(out, "radarr")
         self.assertIn("12 titles go back to the profile they had then", h)
-        self.assertIn("<details open><summary>The dry run's own output", h)
+        self.assertIn("<details open><summary>What the restore would change", h)
         self.assertEqual(S.restore_understood(out), S.RESTORE_UNDERSTOOD + ", and 12 titles go back to the profile "
                                                                            "they had then")
         self.assertEqual(S.restore_understood("old arrtool output"), S.RESTORE_UNDERSTOOD)

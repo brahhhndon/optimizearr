@@ -2828,8 +2828,8 @@ def upgrade_needs_lead(lt, nflag, searching=False):
 
 def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, leg_live=0):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
-    do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower, 5 replaced a legacy label) → 3 to
-    do, 14 filed as fine", then "Of the 12 scored lower: 3 still worse or looping, 5 with no file any more, 4 better now or
+    do, on one line: "17 files in the report (12 scored lower, 5 replaced a legacy label): 3 to do, 14 filed as fine. The
+    libraries count 41 in all.", then "Of the 12 scored lower: 3 still worse or looping, 5 with no file any more, 4 better now or
     no real drop". split
     (PROB-12): {"worse", "gone", "fine", "rest"}: how many of each. leg_live: how many that replaced a legacy label are
     to do too. "" while searching, or with nothing to explain"""
@@ -2838,26 +2838,29 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
     if lt is not None and not n_leg and _int(lower) in (0, nflag) and _int(lt.get("todo")) == nflag and \
             not any(_int(lt.get(k)) for k in ("filed", "hidden", "resolved", "staged", "grouped", "notes")):
         return ""                        # every number is the same: "1 -> 1 -> 1" explains nothing
-    steps = []
-    if _int(lower):
-        steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
+    n_low = nflag - n_leg
     parts = [f"{_int((split or {}).get(k)):,} {w}" for k, w in (
         ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"),
         ("rest", "resting, hidden or handled since"))
              if _int((split or {}).get(k))]
-    kinds = [f"{nflag - n_leg:,} scored lower"] + (
-        [f"{n_leg:,} replaced a legacy label" + (f" ({leg_live:,} of them to do)" if leg_live else "")] if n_leg else [])
-    steps.append(f"{count_words(nflag, 'file')} in the report, a row each, going back and forth included ("
-                 + ", ".join(kinds) + ")")
+    # 1.3.0 (U6-6): one sum, said once: "18 imports scored lower: 17 to do, 1 resolved since the scan."
+    head = f"{count_words(n_low, 'import')} scored lower" if not n_leg else (
+        f"{count_words(nflag, 'file')} in the report ({n_low:,} scored lower, {n_leg:,} replaced a legacy label"
+        + (f", {leg_live:,} of them to do" if leg_live else "") + ")")
+    more = f" The libraries count {_int(lower):,} in all." if _int(lower) > n_low else ""
+    said = []
     if lt is not None:
         rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
                                                          ("resolved", "resolved since the scan"), ("staged", "staged"),
                                                          ("grouped", "counted in a group row"), ("notes", "notes"))
                 if _int(lt.get(k))]
-        steps.append(", ".join([f"{_int(lt.get('todo')):,} to do"] + rest))
+        said = [f"{_int(lt.get('todo')):,} to do"] + rest
+        left = nflag - _int(lt.get("todo")) - sum(_int(lt.get(k)) for k in ("filed", "hidden", "resolved", "staged"))
+        if not n_leg and len(parts) == 2 and not left and _int((split or {}).get("worse")) == _int(lt.get("todo")):
+            parts = []                   # the split would say the same two numbers again
     # the split on a line of its own: one line with it all was a wall of text
-    return "<p class='mut ufunnel'>" + " → ".join(steps) + "." + (
-        f"<span class=ln>Of the {nflag - n_leg:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
+    return "<p class='mut ufunnel'>" + head + (": " + ", ".join(said) if said else "") + "." + more + (
+        f"<span class=ln>Of the {n_low:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
 
 
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None, sub=False):

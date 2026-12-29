@@ -2614,7 +2614,7 @@ def restore_dry_run_html(text, inst):
              f"<p>{said} Nothing has been restored yet.</p>") + titles + restore_again_html(text)
             + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
-            + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
+            + "<details open><summary>What the restore would change (the box below says you read this)</summary>"
             + f"<pre>{_e(text)}</pre></details>")
 
 
