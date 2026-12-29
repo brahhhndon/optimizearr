@@ -106,6 +106,10 @@ VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: bi
                       "Lossless": "Lossless: audio kept"}
 
 
+MS_TITLE_WORDS = {"missing": "not in {s}", "stale": "in {s} at a path no app has", "unmatched": "unmatched in {s}",
+                  "duplicates": "several versions in {s}", "watched_lost": "watched before in {s}, unwatched now"}
+
+
 def codec_detail(codec, video):
     """the video codec's own name under the codec pill, only when it says more than the pill ("HEVC Main 10" under
     x265), never the same word twice (x265 under x265, or HEVC, which the pill already names)"""
@@ -1655,6 +1659,17 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         d.append("<h3>Plex</h3><ul>" + "".join(f"<li>{_e(str(r.get('kind')).replace('_', ' '))}"
                                                f"{': ' + _e(r.get('path')) if r.get('path') else ''}</li>" for r in px)
                  + "</ul>")
+    for kind, rows in sorted((ctx.get("ms") or {}).items()):         # 1.3.0 (M7-1): Jellyfin and Emby, each with its Refresh
+        sv, said = arrtool.MS_LABEL[kind], []
+        for r in rows[:20]:
+            # as on To fix: a Refresh neither matches nor splits an item
+            acts = [] if r["kind"] in ("unmatched", "duplicates") else ms_refresh_acts(kind, r.get("rk"), name)
+            said.append(f"<li>{_e(str(r.get('episode') or '') + ' ' if r.get('episode') else '')}{_e(MS_TITLE_WORDS[r['kind']].format(s=sv))}"
+                        f"{': ' + _e(r['path']) if r.get('path') else ''}"
+                        f"{' ' + ''.join(act_form(a, back, 'small') for a in acts) if acts else ''}</li>")
+        if said:
+            more = f"<li class=mut>and {len(rows) - 20} more</li>" if len(rows) > 20 else ""
+            d.append(f"<h3>{_e(sv)}</h3><ul>{''.join(said)}{more}</ul>")
     cm = ctx.get("commands") or []
     if cm:
         d.append("<h3>Sent from this page</h3><table><tr><th>when</th><th>command</th><th>result</th></tr>" + "".join(

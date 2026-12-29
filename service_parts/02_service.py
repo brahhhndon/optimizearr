@@ -9576,13 +9576,21 @@ class Service(PushRetry):
             if lb["instance"] == lib:
                 for k in ("in", "added"):
                     out["leaving"] += [dict(x, list=k) for x in lb[k] if _int(x.get("id")) == item]
-        px = self.report("plex") or {}
-        # a Plex row is this title's only when it names this library, or has its title AND year in a section of the
+        # 1.3.0 (M7-1): Jellyfin's and Emby's rows by the same rule, a list each; a server that didn't answer: its last good check
+        out["ms"], mc = {}, read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
+        srcs = [("plex", self.report("plex") or {})]
+        for kind_ in arrtool.MS_KINDS if isinstance(mc, dict) and isinstance(mc.get("servers"), dict) else ():
+            r = mc["servers"].get(kind_)
+            r = r.get("last") if isinstance(r, dict) and r.get("error") else r
+            if isinstance(r, dict) and (self.cfg or {}).get(kind_):
+                srcs.append((kind_, r))
+        # a media server's row is this title's only when it names this library, or has its title AND year in a section of the
         # app's kind (movie: Radarr, show: Sonarr). A row matched by name alone is another title's (a remake, a
         # same-named show): never shown here, and never the item a button refreshes.
-        stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
         want = {"radarr": "movie", "sonarr": "show"}.get(app)
-        for k in ("missing", "stale", "unmatched", "duplicates", "watched_lost"):
+        for src, px, k in [(s_, p_, k_) for s_, p_ in srcs for k_ in ("missing", "stale", "unmatched", "duplicates", "watched_lost")]:
+            to = out["plex"] if src == "plex" else out["ms"].setdefault(src, [])
+            stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
             for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
                 if not isinstance(r, dict):
                     continue
@@ -9596,11 +9604,11 @@ class Service(PushRetry):
                             mine = bool(low) and str(r.get("title") or "").lower() == low and \
                                 (not year or r.get("year") in (None, "") or _int(r.get("year")) == _int(year))
                         if mine:
-                            out["plex"].append(dict(r, kind=k))
+                            to.append(dict(r, kind=k))
                     continue
                 if low and str(r.get("title") or "").lower() == low and year and _int(r.get("year")) == _int(year) \
                         and want and stype.get(str(r.get("section_key"))) == want:
-                    out["plex"].append(dict(r, kind=k))
+                    to.append(dict(r, kind=k))
         return out
 
     def title_overlay(self, lib, app, ids):

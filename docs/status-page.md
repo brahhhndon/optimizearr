@@ -517,7 +517,8 @@ Dictionarry differences, and titles that never find anything.
     **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in
     Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every
     command on a confirm page first, then sends each one as its row's own button would, with a cap a press (10
-    searches or unmonitors, 25 monitors, 20 rescans or Plex refreshes, 40 skips). Monitor the ticked…'s confirm is
+    searches or unmonitors, 25 monitors, 20 rescans or media server refreshes, 40 skips). Jellyfin and Emby have their
+    own button, **Refresh the ticked in Jellyfin or Emby…**. Monitor the ticked…'s confirm is
     red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
     may download. Unmonitor, Monitor and Skip need the tick box *I checked the list: unmonitor these 3
     titles*; without it nothing is sent. Search, subtitles, Rescan and Refresh in Plex delete nothing and have

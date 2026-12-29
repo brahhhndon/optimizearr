@@ -4550,7 +4550,10 @@ FIX_BULK_UNTICKED = "Nothing was sent: tick “I checked the list” beside the 
 # Plex names no library (a Plex item is its ratingKey alone), so only its fingerprint may leave the library empty
 FIX_BULK_ACT_KEY_RX = re.compile(r"^(?:[a-z-]{1,20}\|" + arrtool.INSTANCE_NAME_RX.pattern[:-len(r"\Z")] +
                                  r"|plex-refresh\|)\|\d{0,10}\|\d{0,4}\|\d{0,10}\|\d{0,10}\|[a-z0-9]{0,8}"
-                                 r"(?:\|[0-9a-f]{16}-[a-z.]{1,40})?\Z")
+                                 r"(?:\|[0-9a-f]{16}-[a-z.]{1,40})?\Z"
+                                 # 1.3.0: Refresh in Jellyfin/Emby has its server where the library is, and that server's id
+                                 r"|^ms-refresh\|(?:" + "|".join(arrtool.MS_KINDS) + r")\|{4}" +
+                                 arrtool.MS_ID_RX.pattern[1:-len(r"\Z")] + r"\|\Z")
 def fix_bulk_ticks(kind):
     """whether kind's bulk confirm has the tick box: every kind but the ones that delete nothing and change no setting
     (Search, Search subtitles, Rescan, Refresh in Plex: arrtool.BULK_ACT_NO_TICK, the owner's decision of 2026-12-21).
@@ -4599,6 +4602,13 @@ FIX_BULK_ACTS = collections.OrderedDict([
                       "does": "Plex reads each item's metadata and files again, as its Refresh button does.",
                       "keeps": "Your files, Radarr and Sonarr.",
                       "undo": "none needed: Plex only reads the item again."}),
+    # 1.3.0 (M7-1, the owner's yes of 2026-12-29): the same for Jellyfin and Emby, 20 a press, with the tick box
+    ("ms-refresh", {"dos": ("ms-refresh",), "button": "Refresh the ticked in Jellyfin or Emby…", "row": "Refresh in Jellyfin/Emby…",
+                    "verb": "Refresh in Jellyfin or Emby", "cap": "refresh in Jellyfin or Emby",
+                    "head": "Refresh {n} in Jellyfin or Emby?", "go": "Refresh {n}", "check": "refresh {these}",
+                    "does": "The media server each row names reads that item's metadata and files again, as its Refresh button does.",
+                    "keeps": "Your files, the metadata you edited, Radarr and Sonarr.",
+                    "undo": "none needed: the media server only reads the item again."}),
     ("unmonitor", {"dos": ("unmonitor",), "button": "Unmonitor the ticked…", "row": "Unmonitor…", "verb": "Unmonitor", "cap": "unmonitor",
                    "head": "Unmonitor {n}?", "go": "Unmonitor {n}", "check": "unmonitor {these}",
                    "does": "Each title (or season) listed is set to unmonitored in Radarr/Sonarr, as its Unmonitor… "
@@ -4670,7 +4680,7 @@ def fix_row_bulk_fs(i, kind):
     out = []
     for a in i.get("acts") or []:
         if isinstance(a, dict) and a.get("do") in spec["dos"]:
-            f = {k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title")
+            f = {k: str(a[k]) for k in ("do", "instance", "item", "season", "episode", "rk", "title", "server")
                  if a.get(k) not in (None, "")}
             if a.get("do") == "sweep-allow":
                 # the files' fingerprint and the guards, from the service's own read of sweep-preview.json; without
@@ -4687,6 +4697,8 @@ def fix_bulk_key(f):
     """one bulk command's fingerprint, carried by the confirm page: do|library|item|season|episode|rk|days, and for
     Allow upgrades for the ticked… |key (the files' fingerprint and the guards: files that changed since
     the confirm are left out)"""
+    if f.get("do") == "ms-refresh":
+        f = dict(f, instance=f.get("server"))
     return "|".join(str(f.get(k) or "") for k in ("do", "instance", "item", "season", "episode",
                                                                    "rk", "days")) + \
         (f"|{f['key']}" if f.get("do") == "sweep-allow" and f.get("key") else "")
@@ -4961,7 +4973,7 @@ def fix_bulk_what(f):
                 + (f": {f['files_words']}" if f.get("files_words") else "")
                 + (f" (lifts: {sweep_allow_words([g for g in gs if g])})" if any(gs) else ""))
     words = {"search": "Search", "subs": "Search subtitles", "refresh": "Rescan", "plex-refresh": "Refresh in Plex",
-             "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days"}.get(do, str(do))
+             "ms-refresh": f"Refresh in {arrtool.MS_LABEL.get(f.get('server'), 'the media server')}", "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days"}.get(do, str(do))
     sn = str(f.get("season") or "")
     return words + (" Specials" if sn == "0" else f" season {sn}" if sn else "")
 

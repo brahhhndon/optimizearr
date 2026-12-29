@@ -1409,6 +1409,7 @@ above, and nothing else:
 | **Search subtitles for the ticked…** | Bazarr's Search subtitles (`subs`) | 10 | none here: delete a subtitle in Bazarr |
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
+| **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby… (`ms-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
@@ -1450,6 +1451,8 @@ above, and nothing else:
   `BULK_ACT_MAX` for it (`bulk_act_refusal`), before it reads or writes anything.
 - **Libraries in the confirm's list:** each `cmd=` names its library with arrtool's own instance-name pattern
   (`INSTANCE_NAME_RX`). Only **Refresh the ticked in Plex…** leaves it empty: a Plex item is its ratingKey alone.
+  **Refresh the ticked in Jellyfin or Emby…** has the server (`jellyfin` or `emby`) in that place, and that server's own
+  item id. It keeps the tick box: the decision of 2026-12-21 names only the commands listed above.
 - **Journal:** each command is journaled by `arrtool act` as the single one is (attempt, then ok / error), and the
   service log notes the press first.
 - **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
@@ -1989,7 +1992,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - The Leaving Soon collection (above).
 - **Jellyfin and Emby** are only read (`MediaServerClient`: GETs, a redirect refused) with exactly three
   writes that `MediaServerClient.write_refusal` lets through, in the libraries `<server>.sections` lists:
-  - **Refresh one item** (`ms-refresh`, To fix and the media page, after a confirm page): `POST /Items/<id>/Refresh`
+  - **Refresh one item** (`ms-refresh`, To fix, a title's page and the media page, after a confirm page; To fix's bar takes 20): `POST /Items/<id>/Refresh`
     with no body and exactly `MS_REFRESH_PARAMS` (Jellyfin: `metadataRefreshMode=Default&imageRefreshMode=Default&
     replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
     for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a
