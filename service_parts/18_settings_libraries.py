@@ -5883,8 +5883,8 @@ def whole_days(d):
 
 # C23 (1.0.8): what a left-out column said, once, above its table (any other column: "<heading>: <value> for each")
 IX_SAME_WORDS = {"enable": lambda v: "all enabled" if v == "yes" else "all turned off",
-                 "till": lambda v: "no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)" if v == "-" else f"disabled till {v}",
-                 "flags": lambda v: "no flags" if v == "-" else f"flags: {v}",
+                 # 1.3.0 (X3-6): how long Prowlarr has one switched off is a flag on its row, no column of its own
+                 "flags": lambda v: "no flags, and no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)" if v == "-" else f"flags: {v}",
                  "fails": lambda v: "no failed queries" if v.startswith("0") else f"failed queries: {v} each",
                  "avg": lambda v: "no answer times" if v == "-" else f"average answer time: {v} each",
                  "grabs": lambda v: "no grabs" if v == "0" else f"{v} grabs each",
@@ -5939,7 +5939,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                + ".</p>")
     # C23 (1.0.8): each row as its cells by column, so a column that says the same for every indexer is left out
     # and said once above the table
-    cols = (("name", "<th>indexer</th>"), ("enable", "<th>enabled</th>"), ("till", "<th>disabled till</th>"),
+    cols = (("name", "<th>indexer</th>"), ("enable", "<th>enabled</th>"),
             ("fails", "<th class=num>failed queries</th>"), ("queries", "<th class=num>queries (including RSS)</th>"),
             ("grabs", "<th class=num>grabs Prowlarr counted</th>"), ("avg", "<th class=num>average answer time</th>"),
             ("flags", "<th>flags</th>"), ("act", "<th class=act><span class=sr>actions</span></th>"))
@@ -5953,6 +5953,9 @@ def render_fleet_indexers(rep, total=None, suggested=None):
         warn = fails and "FAILING" in fl and _indexer_needs_look(r)
         since = (f"<div class=mut>failing since {_when(r['failing_since'])}</div>"
                  if r.get("failing_since") else "")
+        # a backoff on an indexer that is turned off is history, not a problem: gray
+        till = _when(r.get("disabled_till"), True) if r.get("disabled_till") else ""
+        till = f"<div class={'bad' if r.get('enable') else 'mut'}>off until {till}</div>" if till else ""
         acts = indexer_health_acts(r) if _indexer_needs_look(r) else []
         sug_n = suggested.get(str(r.get("name")))
         had_pri = any(a.get("do") == "indexer-priority" for a in acts)
@@ -5974,9 +5977,6 @@ def render_fleet_indexers(rep, total=None, suggested=None):
         return rid, {
             "name": f"<td>{_e(r.get('name'))}</td>",
             "enable": f"<td>{'<span class=ok>yes</span>' if r.get('enable') else '<span class=mut>no</span>'}</td>",
-            # a backoff on an indexer that is turned off is history, not a problem: gray
-            "till": f"<td{(' class=bad' if r.get('enable') else ' class=mut') if r.get('disabled_till') else ''}>"
-                    f"{_when(r.get('disabled_till'), True) or '-'}{since}</td>",
             "fails": f"<td class='num{' warn' if warn else ''}'>"
                      f"{'<span aria-hidden=true>⚠ </span><span class=sr>failing: </span>' if warn else ''}"
                      f"{ix_fail_cell(fails, _int(r.get('queries')) + _int(r.get('rss_queries')))}</td>",
@@ -5985,7 +5985,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                      + (f" <span class=mut>({_int(r['failed_grabs']):,} failed)</span>" if _int(r.get("failed_grabs")) else "")
                      + "</td>",
             "avg": f"<td class=num>{answer_time(r.get('avg_ms'))}</td>",
-            "flags": f"<td>{indexer_flags_html(fl) or '<span class=mut>-</span>'}</td>",
+            "flags": f"<td>{indexer_flags_html(fl) + till + since or '<span class=mut>-</span>'}</td>",
             "act": f"<td class='act ixact'>{btns}</td>"}
     every = [cells(r) for r in ixs]
     keys, same = same_columns([k for k, _ in cols], [c for _, c in every], keep=("name", "queries"),

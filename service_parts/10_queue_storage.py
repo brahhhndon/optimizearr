@@ -796,8 +796,7 @@ def _storage_hogs(d, q):
                                               for i, r in enumerate(page_rows))
     head_tr = ("<tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
                "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num", "desc") +
-               # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
-               sort_th("hours", "hours", sort, dd, href, "num") +
+               # 1.3.0 (X3-6): no Hours column. Size over GB per hour gives it; the CSV and a phone's File details have it
                sort_th("GB per hour", "gbh", sort, dd, href, "num", "desc") +
                sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
@@ -828,7 +827,7 @@ def _storage_hogs(d, q):
                    f"{hog_phone_lines(r, bits, hrs, by)}"
                    f"{rep}{under}</td><td class='lib sc' title='{_e(r.get('lib'))}'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
                    f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
-                   f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td><td class='num sc'>{hrs}</td>"
+                   f"</div></td><td class='num sc'>{_gb2(r['size'])}{value_bar(r['size'], top_size)}</td>"
                    f"<td class='num sc'>{gbh}</td><td class='num sc'>{score_pill(r.get('score')) if r.get('score') is not None else ''}"
                    + (f"</td><td class=act>{acts}</td></tr>" if with_acts else "</td></tr>"))
     # R2-E (S01-7, S07-07): the first STORAGE_OPEN rows open, the rest of the page behind Show N more (as Upgrades'

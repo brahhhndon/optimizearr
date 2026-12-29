@@ -98,8 +98,11 @@ class Lead(unittest.TestCase):
         h = S.render_fleet_indexers(fleet(rows))
         was = h[h.index("<tr id=r-ix-5>"):]
         now = h[h.index("<tr id=r-ix-6>"):]
-        self.assertIn("<td class=mut>", was[:was.index("</tr>")])
-        self.assertIn("<td class=bad>", now[:now.index("</tr>")])
+        self.assertIn("<td><div class=mut>off until ", was[:was.index("</tr>")])
+        self.assertIn("backed off by Prowlarr</b><div class=bad>off until ", now[:now.index("</tr>")])
+        # 1.3.0: a flag on the row that has it, no column
+        self.assertNotIn("disabled till", h)
+        self.assertNotIn("off until", S.render_fleet_indexers(fleet([dict(rows[0], disabled_till=None), dict(rows[1], disabled_till=None)])))
 
 
 class Sources(unittest.TestCase):
