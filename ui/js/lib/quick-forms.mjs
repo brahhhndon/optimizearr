@@ -7,7 +7,8 @@
 //   key is a choice.
 // - A pressed button shows "Working…" and a second press of the same form is ignored until the next page comes (a
 //   minute at most), so a slow page can't be sent twice. The first press goes through untouched.
-// - Settings and the setup wizard ask before leaving with a changed field that wasn't saved.
+// - Settings and the setup wizard ask before leaving with a changed field that wasn't saved; a changed Settings card
+//   says "Not saved yet" by its Save button and on its line (1.3.0).
 // - Add a notification target sends only the fields its chosen type takes (the server still ignores the rest).
 
 import { LEAVING_MS, markLeaving } from "./live-pulse.mjs";
@@ -321,12 +322,79 @@ function initBusy() {
   });
 }
 
+export const UNSAVED_WORDS = "Not saved yet";
+
+/**
+ * Put the "Not saved yet" mark in a place, or take it off.
+ * @param {Element} at
+ * @param {boolean} on
+ * @param {boolean} [first] before what is there
+ */
+function unsavedMark(at, on, first = false) {
+  const had = at.querySelector(":scope > .notsaved");
+  if (!on) {
+    had?.remove();
+  } else if (!had) {
+    const s = document.createElement("span");
+    s.className = "warn notsaved";
+    s.textContent = UNSAVED_WORDS;
+    if (first) {
+      at.prepend(s, " ");
+    } else {
+      at.append(" ", s);
+    }
+  }
+}
+
+/**
+ * X4-5: a card whose fields differ from what the page came with says so in its save row and on its own line, which is
+ * all a closed card shows. The wizard's steps save as they go on (their row is Back and Next): no mark there.
+ * @param {HTMLFormElement} form
+ */
+function markUnsaved(form) {
+  const row = form.querySelector("div.saverow:not(.wnav)");
+  if (!row) {
+    return;
+  }
+  const on = changed(form);
+  unsavedMark(row, on, true);
+  const saved = row.querySelector(".cardsaved");
+  if (saved instanceof HTMLElement) {
+    saved.hidden = on; // "Saved at 14:05" was about the values before these
+  }
+  for (let d = form.closest("details"); d; d = d.parentElement?.closest("details") ?? null) {
+    const line = d.querySelector(":scope > summary");
+    if (line) {
+      unsavedMark(line, on || d.querySelector("form .notsaved") !== null);
+    }
+  }
+}
+
 function initUnsaved() {
   const base = document.querySelector('meta[name="url-base"]')?.getAttribute("content") || "";
   const path = base && location.pathname.startsWith(base) ? location.pathname.slice(base.length) : location.pathname;
   if (!guardsUnsaved(path)) {
     return;
   }
+  /** @param {Event} e */
+  const mark = (e) => {
+    const t = e.target;
+    const form =
+      t instanceof HTMLFormElement ? t : fieldText(/** @type {Element} */ (t)) ? /** @type {any} */ (t).form : null;
+    if (form instanceof HTMLFormElement && form.method === "post") {
+      markUnsaved(form);
+    }
+  };
+  document.addEventListener("input", mark);
+  document.addEventListener("change", mark);
+  document.addEventListener("reset", (e) => setTimeout(() => mark(e), 0)); // the fields are put back after the event
+  window.addEventListener("pageshow", () => {
+    for (const f of Array.from(document.querySelectorAll("main form"))) {
+      if (f instanceof HTMLFormElement && f.method === "post") {
+        markUnsaved(f); // the browser may have put typed words back (Back, a reload)
+      }
+    }
+  });
   window.addEventListener("beforeunload", (e) => {
     const forms = Array.from(document.querySelectorAll("main form")).filter(
       (f) => f instanceof HTMLFormElement && f.method === "post" && f !== leaving,

@@ -130,6 +130,7 @@ class Live(unittest.TestCase):
     def open(self, path="/fix?tab=problems", body=None):
         if body is not None:
             PAGE.body = body
+        self.ev("[...document.forms].forEach((f) => f.reset())")  # else Settings asks before leaving, and Chrome waits
         # a page of its own first: an address that differs only in its fragment would not load again
         self.ch.load("about:blank")
         self.ch.load(self.base + path)
@@ -554,6 +555,48 @@ class ListSelect(Live):
         # with the mouse, or from the open list with Enter
         self.ev(self.STEP.format("Enter", "made-up"))
         self.assertTrue(self.until("location.search === '?lib=made-up&q='"))
+
+
+class Unsaved(Live):
+    BODY = ("<details class=icard id=c1><summary><h2>Card one</h2></summary><form method=post action='/settings/save'>"
+            "<input type=hidden name=section value=x><input name=days id=days value=30><input type=checkbox name=on id=on>"
+            "<div class=saverow><span class='ok cardsaved'>Saved at 14:05</span><button>Save…</button></div></form></details>"
+            "<details class=icard id=c2 open><summary><h2>Card two</h2></summary><form method=post action='/settings/save'>"
+            "<input name=other id=other value=1><div class=saverow><button>Save…</button></div></form></details>")
+
+    def marks(self):
+        return self.ev("[...document.querySelectorAll('.notsaved')].map((s) => s.closest('details').id + ' ' + s.parentElement.tagName)")
+
+    def type(self, css, text):
+        self.ev(f"(() => {{ const b = document.querySelector('{css}'); b.focus(); b.select(); }})()")
+        self.ch.call("Input.insertText", {"text": text}, session=True)
+
+    def test_a_changed_card_says_it_is_not_saved(self):
+        self.open("/settings?tab=general", body=self.BODY)
+        self.ev("document.getElementById('c1').open = true")
+        self.assertEqual(self.marks(), [])
+        self.type("#days", "45")
+        self.assertEqual(self.marks(), ["c1 SUMMARY", "c1 DIV"])
+        self.assertTrue(self.ev("document.querySelector('.cardsaved').hidden"))
+        self.ev("document.getElementById('c1').open = false")
+        self.assertIn("Not saved yet", self.ev("document.querySelector('#c1 summary').innerText"))
+        # back to what it was: the mark goes, and "Saved at" is back
+        self.ev("document.getElementById('c1').open = true")
+        self.type("#days", "30")
+        self.assertEqual(self.marks(), [])
+        self.assertFalse(self.ev("document.querySelector('.cardsaved').hidden"))
+        self.click("#on")
+        self.assertEqual(self.marks(), ["c1 SUMMARY", "c1 DIV"])
+        self.ev("document.querySelector('#c1 form').reset()")
+        self.assertTrue(self.until("!document.querySelector('.notsaved')"))
+
+    def test_only_settings_cards_say_it(self):
+        self.open("/wizard", body=self.BODY.replace("class=saverow", "class='wnav saverow'"))
+        self.type("#other", "2")
+        self.assertEqual(self.marks(), [])
+        self.open("/changes", body=self.BODY)
+        self.type("#other", "2")
+        self.assertEqual(self.marks(), [])
 
 
 if __name__ == "__main__":

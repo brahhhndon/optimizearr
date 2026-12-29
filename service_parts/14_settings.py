@@ -4136,7 +4136,8 @@ def card_save_marks(html_, tab, saved=None, now=None):
     """C5 (1.0.8): every card's own form posts only its own fields, so one card's Save never writes, or clears, what
     another card holds; but a page with several Save buttons reads as one form. Where a tab has two or more save rows,
     each says "Saves this card only"; the card saved last says when ("Saved at 14:05"), so after a save it is plain
-    which card's edits went in (a live unsaved-edit marker would need JavaScript)"""
+    which card's edits went in. With script on, a card with a changed field says "Not saved yet" there (1.3.0,
+    quick-forms.mjs markUnsaved)"""
     saved = saved if isinstance(saved, dict) else {}
     forms = [m for m in _CONFIG_FORM_RX.finditer(html_) if "<div class=saverow>" in m.group(0)]
     many = len(forms) > 1
