@@ -1606,6 +1606,7 @@ def hold_for_rollout(ops, stage, checked=False, update=False):
     ops["cf_create"], ops["cf_update"], ops["cf_delete"] = keep_c, keep_u, []
     ops["profile_create"], ops["profile_update"], ops["profile_delete"] = [], [], []
     ops["qdef_update"], ops["mm_update"], ops["moves"] = None, None, []
+    ops.pop("mm_was", None)
     for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update", "qsize_profile_update"):
         if k in ops:
             ops[k] = []
@@ -2495,8 +2496,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
             ops["qdef_update"] = ch
     if R["mediamanagement"] and live.get("mm") is not None:
         diff = {k: v for k, v in R["mediamanagement"].items() if live["mm"].get(k) != v}
-        if diff:
-            ops["mm_update"] = diff
+        if diff:                              # mm_was: the values now, for the plan's words (1.3.0, U1-6)
+            ops["mm_update"], ops["mm_was"] = diff, {k: live["mm"].get(k) for k in diff}
     # ---- delay and release profiles: only for a library whose config declares them (the keys stay out otherwise)
     for key, fn in (("delay_profiles", plan_delay_profiles), ("release_profiles", plan_release_profiles)):
         if R.get(key) is not None:

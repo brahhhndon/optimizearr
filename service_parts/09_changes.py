@@ -695,8 +695,12 @@ def apply_confirm_counts(libs):
     if len(rows) > 1 and len({(c, n) for _, c, n in rows}) == 1:
         return (f"<div class=sc><ul class='sc-facts plancounts'><li><b>In each of the {len(rows)} libraries</b> "
                 f"({_e(', '.join(r[0] for r in rows))}): {_e(rows[0][1])}{tail(rows[0][2])}</li></ul></div>")
+    same = {}                                  # 1.3.0 (F4-8): the libraries that say the same share a line
+    for n, c, nm in rows:
+        same.setdefault((c, nm), []).append(n)
     return "<div class=sc><ul class='sc-facts plancounts'>" + "".join(
-        f"<li><b>{_e(n)}</b>: {_e(c)}{tail(nm)}</li>" for n, c, nm in rows) + "</ul></div>"
+        f"<li><b>{_e(', '.join(ns))}</b>: {'each ' if len(ns) > 1 else ''}{_e(c)}{tail(nm)}</li>"
+        for (c, nm), ns in same.items()) + "</ul></div>"
 
 
 # what a failed write was saving, by the arr API path it sent ("PUT /customformat/12" -> "a format")
@@ -944,10 +948,12 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     out.append(unstaged_change_note(names, staged, first))
     if libs:
         out.append(render_plan_summary(pd, words=True))
-        out.append(apply_confirm_profile_lines(libs))
+        out.append(apply_confirm_profile_lines(libs, staged=staged))
+        out.append(apply_confirm_other_lines(libs))
     if dels:
-        out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
-                   "list is on Changes → the plan.</p>")
+        names = list(dict.fromkeys(str(d.get("name")) for d in dels if isinstance(d, dict) and d.get("name")))
+        out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use)"
+                   + (f": {_e(names_cut(names))}" if names else "") + ".<br>The list is on Changes → the plan.</p>")
     out.append(change_effect_html(pd) + first_line_html(pd))
     if plan_demotions(pd):
         out.append(render_demotions(plan_demotions(pd), short=True, first=plan_all_first(pd)))
@@ -1041,29 +1047,102 @@ def settings_first(rows, cap, line=str):
     return shown, rest
 
 
-def apply_confirm_profile_lines(libs, cap=APPLY_PROFILE_LINES_CAP):
-    """the Apply confirm's profile lines (1.1.2, 58), by library: "1080p: x265 MeGusta: 650 → 3400", every setting and
-    the scores up to `cap` lines, the rest under Details. "" when no profile changes"""
-    rows = [(str(x.get("instance")), str(pl[0]), str(pl[1]), bool(x.get("setup")))
-            for x in libs or [] if isinstance(x, dict)
-            for pl in x.get("profile_lines") or [] if isinstance(pl, (list, tuple)) and len(pl) == 2]
-    if not rows:
+def staged_change_line(staged, lib, prof, ch):
+    """1.3.0 (F4-8): does this profile line come from a staged change, as far as its words tell: that profile's own settings, or
+    the score of the rank or format it names. False is only "not known"."""
+    for e in [x for es in staged or [] for x in (es if isinstance(es, list) else [es]) if isinstance(x, dict)]:
+        k, v = e.get("kind"), e.get("value") if isinstance(e.get("value"), dict) else {}
+        if e.get("instance") not in (None, "", lib):
+            continue
+        if k == "profile" and e.get("section") == THRESHOLD_SECTION:
+            if SCORE_FIELD_RX.match(ch) and not ch.startswith(("language", "cutoff:", "items", "upgradeAllowed")):
+                return True
+        elif k == "profile":
+            if e.get("match") == prof and not _SCORE_LINE_RX.match(ch):
+                return True
+        elif k in ("score", "place", "cformat", "ctier"):
+            name = v.get("name") if k in ("cformat", "ctier") else tier_word(str(e.get("key")))
+            if name and ch.startswith(f"{name}: "):
+                return True
+    return False
+
+
+def apply_confirm_profile_lines(libs, cap=APPLY_PROFILE_LINES_CAP, staged=()):
+    """the Apply confirm's profile lines (1.1.2, 58): what a staged change makes first, the rest under "Also changes" (1.3.0,
+    F4-8). A change that is the same in more than one library is one line ("…: 8 profiles in 7 libraries"), the others stand
+    by library: "1080p: x265 MeGusta: 650 → 3400". Every setting and the scores up to `cap` lines, the rest under Details.
+    "" when no profile changes"""
+    where = {}                                 # (yours, the change) -> [(library, profile)]
+    for x in libs or []:
+        for pl in x.get("profile_lines") or [] if isinstance(x, dict) else ():
+            if isinstance(pl, (list, tuple)) and len(pl) == 2:
+                n, prof, ch = str(x.get("instance")), str(pl[0]), str(pl[1])
+                where.setdefault((staged_change_line(staged, n, prof, ch), ch), []).append((n, prof))
+    if not where:
         return ""
+    rows = []                                  # (yours, library or "", profile, change, places)
+    for (mine, ch), at in where.items():
+        same = len({n for n, _ in at}) > 1
+        rows += [(mine, "", "", ch, at)] if same else [(mine, n, prof, ch, at) for n, prof in at]
+    order = [str(x.get("instance")) for x in libs if isinstance(x, dict)]
+    rows.sort(key=lambda r: (not r[0], order.index(r[1]) if r[1] else -1))
 
     def block(part):
-        html, lib = [], None
-        for n, prof, ch, new in part:
-            ch = score_field_words(ch) if new else ch
+        html, lib = ["<ul class=alist>"], ""
+        for _mine, n, prof, ch, at in part:
+            said = _e(score_field_words(ch).replace(" -> ", " → "))
             if n != lib:
-                html.append(("</ul>" if lib is not None else "") +
-                            f"<p class=sc-names><b>{_e(n)}</b></p><ul class=alist>")
+                html.append(f"</ul><p class=sc-names><b>{_e(n)}</b></p><ul class=alist>")
                 lib = n
-            html.append(f"<li>{_e(prof)}: {_e(ch.replace(' -> ', ' → '))}</li>")
-        return "".join(html) + "</ul>"
-    shown, rest = settings_first(rows, cap, lambda r: r[2])
-    return ("<div class='sc proflines'><div class=sc-block><p><b>Profile changes:</b></p>" + block(shown)
+            in_ = list(dict.fromkeys(x for x, _ in at))
+            html.append(f"<li>{_e(prof)}: {said}</li>" if n else
+                        f"<li>{said}: {plural(len(at), 'profile')} in {plural(len(in_), 'library', 'libraries')} "
+                        f"<span class=mut>({_e(', '.join(in_))})</span></li>")
+        return "".join(html).replace("<ul class=alist></ul>", "") + "</ul>"
+
+    def blocks(part):
+        mine, rest_ = [r for r in part if r[0]], [r for r in part if not r[0]]
+        return (("<p><b>From what you staged:</b></p>" + block(mine) if mine else "") +
+                (("<p><b>Also changes:</b></p>" if mine else "") + block(rest_) if rest_ else ""))
+    shown, rest = settings_first(rows, cap, lambda r: r[3])
+    return ("<div class='sc proflines'><div class=sc-block><p><b>Profile changes:</b></p>" + blocks(shown)
             + (f"<details class=hfold><summary>Details: {plural(len(rest), 'more profile line')}</summary>"
-               + block(rest) + "</details>" if rest else "") + "</div></div>")
+               + blocks(rest) + "</details>" if rest else "") + "</div></div>")
+
+
+_CONFIRM_ROW_RX = re.compile(r"(?:Size limits? |Media management\Z|Delay profile |Release profile )")
+_MOVE_HELD_RX = re.compile(r"\d+ titles? not moved into ")
+
+
+def names_cut(names):
+    """names in a sentence, the first PLAN_NAMES_MAX and how many more"""
+    return ", ".join(names[:PLAN_NAMES_MAX]) + (f" and {len(names) - PLAN_NAMES_MAX} more" if len(names) > PLAN_NAMES_MAX else "")
+
+
+def apply_confirm_other_lines(libs):
+    """1.3.0 (F4-5): what the Apply confirm only counted: sizes, Media Management, delay and release profiles with their values,
+    the titles moved or no longer monitored by name, and one line for what the plan holds back"""
+    same, off, held = {}, [], {}
+    for x in libs or []:
+        n = str(x.get("instance"))
+        for what, change in x.get("rows") or []:
+            what, change = str(what), str(change)
+            if change.startswith("stop monitoring it"):
+                off.append((n, what))
+            elif _CONFIRM_ROW_RX.match(what) or change.startswith("move from "):
+                same.setdefault((what, change), []).append(n)
+        for k, t in plan_note_items(x.get("notes")):
+            if k == "held" or _MOVE_HELD_RX.match(t):
+                said = held.setdefault(held_short(t), [])
+                said += [n] if n not in said else []
+    lines = [f"<li><b>{_e(', '.join(ns))}</b>: {_e(what)}: {semi_lines(change)}</li>" for (what, change), ns in same.items()]
+    for n in dict.fromkeys(a for a, _ in off):
+        names = [b for a, b in off if a == n]
+        lines.append(f"<li><b>{_e(n)}</b>: {plural(len(names), 'title')} no longer monitored (the files stay): {_e(names_cut(names))}</li>")
+    return (("<div class=sc><div class=sc-block><p><b>Other changes:</b></p><ul class=alist>" + "".join(lines) + "</ul></div></div>"
+             if lines else "") +
+            ("<p class='mut heldline'><b>Held back, not in this Apply:</b> " + "; ".join(
+                f"{_e(w)} ({_e(', '.join(ns))})" for w, ns in held.items()) + ". The plan on Changes says why.</p>" if held else ""))
 
 
 def apply_confirm_label(pd):
@@ -1178,15 +1257,46 @@ def plan_upgrades_on(ops):
 
 
 PLAN_NEW_FORMAT = "add it (new)"
-SCORE_FIELD_RX = re.compile(r"(^|; )(minFormatScore|cutoffFormatScore|minUpgradeFormatScore)(?=:)")
+SCORE_FIELD_RX = re.compile(r"(^|; )(minFormatScore|cutoffFormatScore|minUpgradeFormatScore|upgradeAllowed|cutoff|items|language)(?=:)")
 SCORE_FIELD_WORDS = {"minFormatScore": "Min score (Minimum Custom Format Score)",
                      "cutoffFormatScore": "Upgrade until score (Upgrade Until Custom Format Score)",
-                     "minUpgradeFormatScore": "Min upgrade step (Minimum Custom Format Score Increment)"}
+                     "minUpgradeFormatScore": "Min upgrade step (Minimum Custom Format Score Increment)",
+                     "upgradeAllowed": "Upgrades Allowed", "cutoff": "Upgrade until quality", "items": "Qualities",
+                     "language": "Language"}
+_ON_OFF_RX = re.compile(r"(Upgrades Allowed: )(True|False|None)( (?:->|→) )(True|False)")
 
 
 def score_field_words(text):
-    """a plan's profile change with the glossary's name for each score setting, and the app's own label beside it"""
-    return SCORE_FIELD_RX.sub(lambda m: m.group(1) + SCORE_FIELD_WORDS[m.group(2)], str(text))
+    """a plan's profile change with the glossary's name for each setting, and the app's own label beside a score's"""
+    word = {"True": "on", "False": "off", "None": "not set"}
+    return _ON_OFF_RX.sub(lambda m: m[1] + word[m[2]] + m[3] + word[m[4]],
+                          SCORE_FIELD_RX.sub(lambda m: m.group(1) + SCORE_FIELD_WORDS[m.group(2)], str(text)))
+
+
+PLAN_NAMES_MAX = 10          # titles and formats a plan's row, and the Apply confirm, say by name
+_SIZE_WORD = {"min": "minimum", "preferred": "preferred", "max": "maximum"}
+
+
+def size_change_words(ch):
+    """a declared quality size's change, {"min": [old, new]}: "minimum 2 → 5, maximum no limit → 90 MB a minute"; "" when it
+    isn't in that shape"""
+    if not isinstance(ch, dict) or not ch or not all(isinstance(v, list) and len(v) == 2 for v in ch.values()):
+        return ""
+    return ", ".join(f"{_SIZE_WORD.get(k, k)} {arrtool._qs_v(a)} → {arrtool._qs_v(b)}" for k, (a, b) in ch.items()) + " MB a minute"
+
+
+def mm_change_words(new, was=None):
+    """1.3.0 (U1-6): a plan's Media Management change with both values, in the app's own words, and why. was: the values
+    now (a plan from before 1.3.0 hasn't them)"""
+    if not isinstance(new, dict):
+        return "change its settings"
+    was, out = was if isinstance(was, dict) else {}, []
+    for k, v in new.items():
+        name = "Propers and Repacks" if k == "downloadPropersAndRepacks" else str(k)
+        out.append(f"{name}: " + (f"{arrtool.arr_value_words(was[k])} → " if was.get(k) is not None else "→ ") +
+                   arrtool.arr_value_words(v) + (". A repack or proper then counts by its format's score only"
+                                                 if name == "Propers and Repacks" and v == "doNotPrefer" else ""))
+    return "; ".join(out)
 
 
 def plan_rows(ops):
@@ -1219,19 +1329,21 @@ def plan_rows(ops):
     for q in each("profile_delete"):
         rows.append((f"Quality profile {g(q, 'name')}", "delete it (kept if a title uses it)"))
     for q in each("qdef_update"):
+        pref = g(q, "preferred", None)
         rows.append((f"Size limit {g(q, 'quality')}", f"raise the minimum from {g(q, 'old')} to {g(q, 'new')} MB a "
-                                                      "minute"))
+                     "minute" + (f", and the preferred size from {pref[0]} to {pref[1]}"
+                                 if isinstance(pref, list) and len(pref) == 2 else "")))
     for q in each("size_update"):
         rows.append((f"Size limits in {g(q, 'name')}", "raise the minimum for " + ", ".join(
             f"{g(r, 'quality')} ({g(r, 'old')} → {g(r, 'new')})" for r in g(q, "sizes", []) or []
             if isinstance(r, dict)) + " MB a minute"))
     for q in each("qsize_update"):
-        rows.append((f"Size limit {g(q, 'quality')}", "change the limits"))
+        rows.append((f"Size limit {g(q, 'quality')}", size_change_words(g(q, "changes", None)) or "change the limits"))
     for q in each("qsize_profile_update"):
-        rows.append((f"Size limits in {g(q, 'name')}", "change the limits"))
+        said = [(g(r, "quality"), size_change_words(g(r, "changes", None))) for r in g(q, "sizes", []) or []]
+        rows.append((f"Size limits in {g(q, 'name')}", "; ".join(f"{a}: {b}" for a, b in said if b) or "change the limits"))
     if isinstance(ops, dict) and ops.get("mm_update"):
-        rows.append(("Media management", "change " + ", ".join(str(k) for k in ops["mm_update"])
-                     if isinstance(ops["mm_update"], dict) else "change its settings"))
+        rows.append(("Media management", mm_change_words(ops["mm_update"], ops.get("mm_was"))))
     for d in each("delay_profiles"):
         rows.append((f"Delay profile {g(d, 'label')}", ("add it: " if d.get("id") is None else "") +
                      "; ".join(str(x) for x in g(d, "changes", []) or [])))
@@ -1242,10 +1354,11 @@ def plan_rows(ops):
     if moves:
         by = collections.Counter((g(m, "from"), g(m, "to")) for m in moves)
         for (a, b), k in sorted(by.items()):
-            # which titles, up to 5 by name
+            # which titles, up to 10 by name
             names = [str(g(m, "title")) for m in moves if (g(m, "from"), g(m, "to")) == (a, b) and g(m, "title")]
             rows.append((plural(k, "title"), f"move from {a} to {b}" + (
-                f": {', '.join(names[:5])}" + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+                f": {', '.join(names[:PLAN_NAMES_MAX])}" + (f" and {len(names) - PLAN_NAMES_MAX} more"
+                                                            if len(names) > PLAN_NAMES_MAX else "")
                 if names else "")))
     for u in each("unmonitor"):
         rows.append((f"{g(u, 'title')}" + (f" ({g(u, 'year')})" if g(u, "year") else ""),
@@ -1518,10 +1631,10 @@ def held_moves_html(pd):
 def plan_change_html(what, change):
     """one plan row's change, a part a line. A profile with many: its settings and six lines in all, the other scores fold"""
     parts = split_top_semis(list_text(change)) if str(what).startswith("Quality profile ") else []
-    shown, rest = settings_first(parts, 6)
+    shown, rest = settings_first(parts, 6)                # told apart by the plan's own words: a setting never folds
     if len(rest) < 2:
-        return semi_lines(change)
-    return ("<br>".join(_e(x) for x in shown) + f"<details><summary>and {len(rest)} more scores</summary>"
+        return semi_lines(score_field_words(change) if parts else change)
+    return ("<br>".join(_e(score_field_words(x)) for x in shown) + f"<details><summary>and {len(rest)} more scores</summary>"
             + "<br>".join(_e(x) for x in rest) + "</details>")
 
 
@@ -1533,7 +1646,7 @@ def render_plan_rows(lib):
         # 1.2.3 (FIRST-3): before the first full Apply the new formats are one closed line under the rows that change what
         # is there. Only plain new formats fold: every other row stays
         new = [a for a, b in rows if b == PLAN_NEW_FORMAT]
-        rows = [(a, score_field_words(b)) for a, b in rows if len(new) < 2 or b != PLAN_NEW_FORMAT]
+        rows = [(a, b) for a, b in rows if len(new) < 2 or b != PLAN_NEW_FORMAT]
         if len(new) > 1:
             fold = (f"<details class=plannew><summary>Adds {plural(len(new), 'format')}</summary><ul class=alist>"
                     + "".join(f"<li>{_e(a.removeprefix('Format '))}</li>" for a in new) + "</ul></details>")

@@ -1322,12 +1322,15 @@ class PlanOnThePage(unittest.TestCase):
         ops = {"profile_update": [{"name": "1080p", "changes": ch}]}
         h = S.render_plan_rows({"rows": S.plan_rows(ops), "text": ""})
         top, rest = h.split("<details><summary>and 28 more scores</summary>")
-        for words in ("Upgrades Allowed: off", "minFormatScore: 0", "cutoffFormatScore: 0", "language: English", "F01: 0"):
+        for words in ("Upgrades Allowed: off", "Min score (Minimum Custom Format Score): 0", "Upgrade until score (Upgrade Until Custom "
+                      "Format Score): 0", "Language: English", "F01: 0"):             # 1.3.0 (F4-6): in words
             self.assertIn(words, top)
         self.assertIn("F29: 0", rest)
         libs = [{"instance": n, "profile_lines": S.plan_profile_lines(ops)} for n in ("a", "b", "c", "d")]
         shown = S.apply_confirm_profile_lines(libs).split("<details")[0]
-        self.assertEqual((shown.count("Upgrades Allowed"), shown.count("F00: 0")), (4, 0), shown)
+        # 1.3.0 (F4-8): the same change in four libraries is one line, so the first scores have room beside the settings
+        self.assertEqual((shown.count("Upgrades Allowed"), shown.count("4 profiles in 4 libraries")), (1, 12), shown)
+        self.assertEqual(shown.count("Min score") + shown.count("Upgrade until score") + shown.count("Language"), 3, shown)
 
     def test_a_move_for_every_library_never_hides_the_other_changes(self):
         score = {"kind": "score", "instance": "tv", "key": "av1", "value": "-1"}
