@@ -261,5 +261,13 @@ class ASearchCanReplaceAFile(unittest.TestCase):
         self.assertIn("a better copy that replaces a file", S.KIND_DOES["protect"])
 
 
+class IndexerPriority(unittest.TestCase):
+    def test_a_low_priority_is_still_searched(self):
+        """1.3.0 (X10-5)"""
+        words = " ".join(S.PAGE_INTRO["Indexers"])
+        self.assertIn("still searched, and only loses a tie", words)
+        self.assertNotIn("after the others", words)
+
+
 if __name__ == "__main__":
     unittest.main()
