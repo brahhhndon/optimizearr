@@ -607,6 +607,7 @@ library where space matters more than picture quality. Nothing uses it until you
   bring it back. Titles on Keep stay as they are.
 - **The size floor** (below 10 MB per minute at 1080p) still refuses some of the smallest releases. This choice doesn't
   change it: see [profiles.md](profiles.md#quality_sizes).
+- **No size is suggested.** The page's suggested 95 MB per minute for Bluray-1080p is for the shipped order only.
 
 **An existing library:** Settings → Libraries → **Files** → Smallest files, then Save…. That only stages it. The plan counts
 the files that more releases could replace, with examples, under FILES DEMOTED, and Apply asks about them. **Best encoders, still small**

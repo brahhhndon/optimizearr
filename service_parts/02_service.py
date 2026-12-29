@@ -12413,6 +12413,7 @@ class Service(PushRetry):
             # differs) the staged one; th_default None: this tool never sets them in this library
             lb_ = out["libraries"][-1]
             lb_["th_default"] = None if c.get("mode") == "protect" else self.threshold_defaults(n)
+            lb_["small_files"] = small_files_on(c) or (pend is not None and small_files_on(pend.get(n)))
             lb_["th_config"] = profile_entry(c, THRESHOLD_SECTION, "") or {}
             if pend is not None and isinstance(pend.get(n), dict):
                 st_ = profile_entry(pend[n], THRESHOLD_SECTION, "") or {}

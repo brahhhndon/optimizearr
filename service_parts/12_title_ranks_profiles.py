@@ -2265,9 +2265,10 @@ def config_sets_preferred(*cfgs):
 def suggest_size_html(lb):
     """the Profiles page's suggestion beside the quality sizes of a Managed Radarr or Sonarr library: Bluray-1080p
     preferred 95 MB per minute, staged by the owner from the filled-in form (a link, never a write). '' on a
-    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size"""
+    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size; and on one
+    with Smallest files on (1.3.0): there the size is no tie to break toward a bigger file"""
     v = suggested_preferred()
-    if v is None or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
+    if v is None or lb.get("small_files") or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
             or config_sets_preferred(lb.get("want"), lb.get("staged")):
         return ""
     n = str(lb.get("instance"))
