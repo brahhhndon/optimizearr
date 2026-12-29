@@ -647,7 +647,7 @@ Dictionarry differences, and titles that never find anything.
   and isn't counted. **Media server** rows carry a library (a Plex library that holds one arr library counts as it), the
   file, and a link to the title when it is known. **Library setup**'s anime fold counts series, each with its title page
   and *Open in Sonarr ↗*. A title never shows its year twice.
-- **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
+- **Release group stored wrong** has **Relabel…** (a library that isn't Read only): an amber confirm with a tick box lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
 - **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on

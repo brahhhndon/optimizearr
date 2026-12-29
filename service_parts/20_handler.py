@@ -3266,7 +3266,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
-                    do in ("grab", "sweep-allow", "queue-keep") else None,
+                    do in ("grab", "sweep-allow", "queue-keep", "quarantine") else None,      # quarantine: Undo moves it back
+                    deletes=act_deletes_files(f, preview),
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else

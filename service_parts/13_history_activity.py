@@ -2896,7 +2896,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                       "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
                       + "</label> ")
         label = f"Delete {what}"
-    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
+    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True, deletes=op != "seerr",
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 
 

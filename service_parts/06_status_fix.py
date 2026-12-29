@@ -2260,8 +2260,24 @@ def confirm_back_words(back):
             or (dict(NAV).get(NAV_HUB.get(path, NAV_SUB.get(path, ""))) or ""))
 
 
+# the buttons that always delete a file (Replace file… and Delete this copy… are one: delete-file)
+FILE_DELETE_ACTS = frozenset({"delete-file", "quarantine-expire"} | set(arrtool.REPLACE_ACTIONS + arrtool.REMOVE_FAKE_ACTIONS))
+
+
+def act_deletes_files(f, preview):
+    """1.3.0 (X11-2): whether this button's press deletes files, from the action and its own dry run: a file delete, a torrent
+    removed with its files (not when they go to the quarantine), an import that replaces a file. In doubt: yes"""
+    do, p = f.get("do"), preview if isinstance(preview, dict) else {}
+    if do in FILE_DELETE_ACTS or queue_remove_needs_tick(f, preview):
+        return True
+    if do in arrtool.QBIT_DANGER_ACTIONS:
+        return not p.get("quarantine")
+    return do == "force-import" and any(r.get("replaces") for r in p.get("files") or [] if isinstance(r, dict))
+
+
 def render_confirm(title, body, action, fields, label, back, danger=False, tone=None, alt=None, check=None, inputs="",
-                   current=None, does=None, keeps=None, undo=None, detail=None, risk=None, aside=None, form_id=None):
+                   current=None, does=None, keeps=None, undo=None, detail=None, risk=None, aside=None, form_id=None,
+                   deletes=None):
     """the "are you sure?" page every higher-risk button goes through: a dialog card with what happens, Cancel on the
     left and the button on the right. The header bar is red for a delete or a queue removal (danger), green for
     Apply, blue for the rest (monitor, import, settings); it shows the body's first <h2>.
@@ -2272,6 +2288,8 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     "Details" fold at the end. body keeps the rest (the lead, tables, banners). label None: nothing to confirm (no
     button; the link reads "Back to …"). aside: (href, label) of a gentler way, a plain link beside Cancel
     (Replace file…'s Interactive Search instead): a page to go to, never a second button that writes.
+    deletes: whether this press deletes files (act_deletes_files for a button; None: by the action in fields alone): the bin
+    sign, on a red confirm. Never read from the button's words.
     form_id: the confirm form's id, for tick boxes in the body that belong to it (form=…: Apply to all's libraries)"""
     hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in fields.items()
                      if k != "confirmed") + "<input type=hidden name=confirmed value=1>"
@@ -2299,8 +2317,8 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     # the sidebar keeps the place the owner came from marked (the back page's path)
     if current is None:
         current = str(back or "").partition("#")[0].partition("?")[0] or None
-    # a red confirm shows a warning sign; the bin only on one that deletes files
-    dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files|Remove .+, delete the files)\b", str(label)) else ""
+    # a red confirm shows a warning sign; the bin on every one that deletes files (1.3.0, X11-2: a fact from the action)
+    dele = " dlg-del" if tone == "bad" and (fields.get("do") in FILE_DELETE_ACTS if deletes is None else deletes) else ""
     side = (f"<a class='btn dlg-alt' href='{_e(aside[0])}'>{_e(aside[1])}</a>"
             if aside and str(aside[0]).startswith("/") else "")
     where = confirm_back_words(back)
@@ -2407,7 +2425,7 @@ def render_queue_bulk_confirm(p):
         f"<input type=hidden name=n value='{n}'>"
     return render_confirm(
         "Remove flagged downloads", body, QUEUE_BULK_POST, {}, f"Remove {plural(n, 'download')}", "/queue",
-        danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs,
+        danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs, deletes=bool(groups["files"]),
         does="Each download listed below leaves Radarr/Sonarr's queue now. A torrent also leaves the download client with "
              "its files, unless it is still seeding or another torrent shares them. A Usenet download only leaves "
              "the queue.",
@@ -2908,7 +2926,7 @@ def render_realow_confirm(p):
 
 def render_relabel_confirm(p):
     """Relabel…: every file the dry run would relabel (title, file, stored → new group), counted and capped, the
-    undo, and the danger confirm's tick box. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
+    undo, and the tick box. Amber (1.3.0): no file changes. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
                   f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
@@ -2928,7 +2946,7 @@ def render_relabel_confirm(p):
               f"<input type=hidden name=files value='{_e('.'.join(str(_int(x.get('id'))) for x in rows))}'>")
     return render_confirm(
         "Relabel files", body, RELABEL_POST, {}, f"Fix the group of {plural(n, 'file')}", "/fix?area=group",
-        danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
+        tone="warn", check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,       # amber: the label can be put back
         does=f"This corrects what {lib} remembers as each file's release group.",
         keeps="The files themselves: nothing is renamed, moved or deleted.",
         undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
@@ -3700,7 +3718,7 @@ def client_confirm_text(f, p):
         head = (f"<h2>Move {plural(len(ok), 'file')} back from the quarantine?</h2>" if back else
                 f"<h2>Move {plural(len(ok), 'file')} into the quarantine?</h2>")
         intro = ("" if back else
-                 "<div class='banner bad' role=alert><b>These files leave the library folders.</b> Each is moved (one "
+                 "<div class='banner warn' role=alert><b>These files leave the library folders.</b> Each is moved (one "
                  "rename on the same disk, never copied) into the quarantine folder at the top of its media folder, "
                  "keeping its path below that. A library file goes only while the copy Radarr or Sonarr keeps is on the disk: "
                  "it is looked at again right before the move.</div>")
