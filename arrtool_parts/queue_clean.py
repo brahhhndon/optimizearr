@@ -766,9 +766,14 @@ def cron_next(f, after, days=8):
 def cron_prev(f, at, days=8):
     """the last minute at or before `at` the schedule fired, or None within `days`"""
     t = at.replace(second=0, microsecond=0)
-    for _ in range(days * 1440):
+    oldest = t - datetime.timedelta(minutes=days * 1440)
+    while t > oldest:
         if _cron_match(f, t):
             return t
+        if not _cron_match([f[0], range(24), *f[2:]], t.replace(minute=min(f[0]))):
+            t = t.replace(hour=0, minute=0)              # 1.3.0: not this day at all: on to the day before
+        elif t.hour not in f[1]:
+            t = t.replace(minute=0)
         t -= datetime.timedelta(minutes=1)
     return None
 

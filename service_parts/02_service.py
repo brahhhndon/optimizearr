@@ -20028,7 +20028,10 @@ class Service(PushRetry):
             for n in JOB_ORDER:
                 j = self._job_view(n)
                 j["log"] = logs[n]
-                j["every_h"] = job_every_hours(self.job_spec(n))     # R2 S05-16: for job_overdue
+                spec = self.job_spec(n)
+                j["every_h"] = job_every_hours(spec)                 # R2 S05-16: for job_overdue
+                if spec.get("cron"):
+                    j["due_before"] = iso(cron_missed_before(spec["cron"], self.clock()))
                 jobs[n] = j
             sweep = {"enabled": sw["enabled"], "state": sw["state"], "reason": SECRET_RX.sub("[redacted]", sw["reason"]),
                      "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]), "held_since": iso(sw["held_since"]),

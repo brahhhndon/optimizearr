@@ -1426,12 +1426,15 @@ def job_every_hours(spec):
 
 def job_overdue(n, j, now=None):
     """R2 S05-16: a job that is on and whose last finished run is older than twice its schedule (every_h, set by
-    Service.status): its result is old and a run or more was missed (the container was stopped, say). Not while it
+    Service.status; a cron line's: than the due time before its last one, due_before): its result is old and a run or more was missed (the container was stopped, say). Not while it
     runs or waits in the queue, nor one that never ran (that is "not run yet")"""
     if not isinstance(j, dict) or not j.get("enabled") or j.get("running") or j.get("queued"):
         return False
     every = j.get("every_h")
     last, now_ = local_dt(j.get("last")), local_dt(now) if now else None
+    before = local_dt(j.get("due_before"))
+    if before and last:
+        return last < before
     if not isinstance(every, (int, float)) or every <= 0 or not last:
         return False
     now_ = now_ or datetime.datetime.now(last.tzinfo)
@@ -1447,7 +1450,7 @@ MISSED_RUN_H = 48              # an hourly check after a night's restart has mis
 def job_missed(n, j, configured=None, now=None):
     """1.2.10 (X1-1): job_overdue, and its last run is over MISSED_RUN_H old. Counted from its new schedule when that was
     changed since (sched_at: a job just turned back on missed nothing). Not one due again in a moment, nor one whose app
-    isn't set up. A cron line's job is never counted: how often it runs isn't known"""
+    isn't set up"""
     if not job_overdue(n, j, now) or j.get("due_again") or job_missing_app(n, configured):
         return False
     last, sched = local_dt(j.get("last")), local_dt(j.get("sched_at"))

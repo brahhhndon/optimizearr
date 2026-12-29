@@ -1452,21 +1452,35 @@ def cron_words(line):
     return f"cron {re.sub(chr(92) + 's+', ' ', str(line).strip())}"
 
 
+CRON_BACK_DAYS = 32                 # how far back a cron line's last due time is looked for: a monthly one is found
+
+
+def cron_missed_before(line, now):
+    """1.3.0 (C12-3): the due time before a cron line's last one, or None: a job whose last run is older missed a whole
+    run, which is what "older than twice its schedule" says of the others (job_overdue)"""
+    f = arrtool.cron_fields(str(line or "").strip())
+    last = arrtool.cron_prev(f, now, CRON_BACK_DAYS) if f else None
+    return arrtool.cron_prev(f, last - datetime.timedelta(minutes=1), CRON_BACK_DAYS) if last else None
+
+
 def next_run(spec, now, last=None, catch_up=False, first=None):
     """when a job runs next (naive local datetimes, TZ applies), or None if it is off.
     "at": "HH:MM" -> the next time the clock shows HH:MM after now. With catch_up (the service starting, for the
     read-only jobs in CATCH_UP_JOBS): now, once, when the last run is older than the latest time it was due (the
     container was down then, as for a nightly backup or an update). A job that never ran counts from first, this
-    install's first start, so one missed every week since then runs too. "every_hours": N -> N hours after the last run,
+    install's first start, so one missed every week since then runs too; a "cron" line's too (1.3.0). "every_hours": N -> N hours after the last run,
     or now if it never ran (or is overdue). A last run stamped in the future (the clock was wrong, then corrected)
     counts as now, so the job waits N hours, not until that date."""
     if not spec or spec.get("enabled") is False:
         return None
     if spec.get("cron"):
         try:
-            return cron_next(spec["cron"], now)
+            cand = cron_next(spec["cron"], now)
         except ValueError:
             return None
+        last = first if last is None else last
+        prev = arrtool.cron_prev(arrtool.cron_fields(spec["cron"].strip()), now, CRON_BACK_DAYS) if catch_up and last is not None else None
+        return now if prev is not None and last < prev else cand
     if "at" in spec:
         h, m = (int(x) for x in str(spec["at"]).split(":"))
         cand = now.replace(hour=h, minute=m, second=0, microsecond=0)

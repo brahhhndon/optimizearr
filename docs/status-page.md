@@ -327,7 +327,7 @@ A few things work the same on every page:
   *All good* isn't said (1.2.10) while jobs missed their runs, or while the upgrade search is on, something has
   held it for over 24 hours and there was no search in that time. The verdict is then an amber *Nothing is broken, but 5 jobs missed their runs*,
   with a link to those. A job counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
-  on or moved counts from that moment, and one that never ran, or is on a cron line, doesn't. Tasks'
+  on or moved counts from that moment, and one that never ran doesn't. Tasks'
   *Overdue* also lists the ones past twice their schedule for less than 48 hours. It sends no alert.
 - On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
@@ -1734,7 +1734,7 @@ The jobs in detail:
   storage-audit, watch-audit, torrent-audit, lidarr-report, load-report, blocklist-report and
   removal-regret run once when the container starts again if their time passed while it was down.
   - The weekly ones start a minute apart. storage-audit and torrent-audit walk your folders, so sleeping disks may wake.
-  - A job on a cron line waits for its next time, and so do a backup, detect-deletions and profile-templates.
+  - A backup, detect-deletions and profile-templates wait for their next time. A check on a cron line is caught up too (1.3.0).
   - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
     the start, whichever it is. It counts as no failure and sends no alert.
   - Writers never catch up on their own: one the stop cut short waits for its next time.
