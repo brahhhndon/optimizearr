@@ -174,7 +174,7 @@ class LeavingSoonSync(unittest.TestCase):
         self.addCleanup(shutil.rmtree, d)
         entry = {"title": "Quarry Lane", "id": 1, "status": "in", "entered": NOW - 40 * DAY, "deadline": NOW - DAY}
         it = {"id": 1, "title": "Quarry Lane", "tmdbId": 77, "monitored": True}
-        conf = {"enabled": True, "unmonitor": True, "libraries": {"radarr": {}}}
+        conf = {"enabled": True, "unmonitor": True, "collection": "Leaving Soon", "libraries": {"radarr": {}}}
         model = types.SimpleNamespace(state_dir=d, c={}, protected=lambda n: False)
         for synced, offered in ((NOW - 60, 1), (NOW + 60, 1), (NOW + 2 * 3600, 0), (NOW + 5 * DAY, 0)):      # + 60: a clock set back a little
             st = {"instances": {"radarr": {"synced_at": synced, "entries": {"tmdb:77": entry}, "held": {}}}}
