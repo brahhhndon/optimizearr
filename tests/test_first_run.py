@@ -483,7 +483,7 @@ class ConfigFolder(unittest.TestCase):
         err = PermissionError(errno.EACCES, "Permission denied")
         with mock.patch.object(S.tempfile, "mkstemp", side_effect=err), mock.patch.object(S.os, "geteuid", lambda: 99), \
                 mock.patch.object(S.os, "getegid", lambda: 100), \
-                mock.patch.object(S.os, "stat", lambda p, **k: mock.Mock(st_uid=1000, st_gid=1001)):
+                mock.patch.object(S.os, "stat", lambda p, **k: os.stat_result((0o40755, 1, 1, 1, 1000, 1001, 0, 0, 0, 0))):
             said = S.config_dir_refused(d)
         self.assertIn("runs as 99:100 and the folder belongs to 1000:1001. Set PUID=1000 and PGID=1001", said)
         with mock.patch.object(S.tempfile, "mkstemp", side_effect=OSError(errno.EROFS, "Read-only file system")):
