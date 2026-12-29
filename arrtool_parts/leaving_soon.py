@@ -1413,6 +1413,12 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # matches enters anew
             other_lib = not isinstance(pc, MediaServerClient) and old.get("section") and str(old["section"]) != str(isec["key"])
             left_there = 0
+            # in the collection by a run whose clock was ahead, so that its hold looked over (1.3.0): the hold still
+            # stands, so it is out again
+            for k, h in held.items():
+                if (entries.get(k) or {}).get("status") == "in" and k not in kept and h.get("rules") == rh and not ls_hold_over(h, now_ts):
+                    c["cands"].pop(k, None)
+                    c["why"][k] = f"held out ({h.get('why') or 'taken out of the collection'})"
             # titles in the collection that left it by hand (or the collection was deleted): held, not re-added
             for k, e in entries.items():
                 if e.get("status") != "in":
@@ -1544,7 +1550,10 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         entries[r["key"]]["shrink_at"] = int(now_ts + shrink)     # efficient_first: stage Efficient
                     if r.get("seasons"):
                         entries[r["key"]]["seasons"] = list(r["seasons"])     # per_season: only these seasons
-                    held.pop(r["key"], None)
+                    # a hold that is over by a clock that ran ahead can be put right (W3-3), so it stays until write_ls_state
+                    # forgets it; one of other rules is over for good
+                    if (held.get(r["key"]) or {}).get("rules") != rh:
+                        held.pop(r["key"], None)
                     keep()
                 rep["added"].append({"title": r["title"], "year": r["year"], "reason": r["reason"],
                                      "rule": r.get("rule") or "",
@@ -2553,7 +2562,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
                     f"is {'missing' if not synced else _day(synced)}: run leaving-soon --apply first (it re-checks the "
                     "rules), then plan again"]
     by_id = {it["id"]: it for it in live.get("items") or []}
-    held = inst.get("held") or {}
+    held, rh = inst.get("held") or {}, leaving_soon_rules_hash(conf, name)
     rows = []
     for k, e in sorted(due.items(), key=lambda kv: (kv[1].get("deadline") or 0, str(kv[1].get("title")))):
         it = by_id.get(e.get("id"))
@@ -2564,7 +2573,8 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
             e.get("seasons") if e.get("unmonitored_at") else []
         if e.get("unmonitored_at") and "seasons" not in e:
             continue
-        if (held.get(k) or {}).get("keep"):         # Keep on the Leaving Soon page: never offered
+        h = held.get(k) or {}
+        if h.get("keep") or h and h.get("rules") == rh and not ls_hold_over(h, now_ts):     # Keep on the page, or held: never offered
             continue
         if _overlay_variant(model, name, app, it, any_keep=True) == "Keep":
             continue

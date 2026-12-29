@@ -663,6 +663,34 @@ class Sync(Base):
         write(NOW + 62 * DAY)
         self.assertIsNone(held())
 
+    def test_two_runs_with_the_clock_ahead_keep_the_hold(self):
+        """1.3.0 (library-3): the first run ends the hold, the second puts the title in. The clock is right again: it is out"""
+        self.run_ls(apply=True)
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].remove("12")
+        self.run_ls(apply=True)
+        with mock.patch.object(T.time, "time", lambda: NOW + 31 * DAY):
+            self.run_ls(apply=True)
+            self.run_ls(apply=True)
+        self.assertIn("12", self.plex.members("Leaving Soon", "1"))
+        inst = self.state()["instances"]["radarr"]
+        self.assertTrue(T.ls_hold_over(inst["held"]["tmdb:102"], NOW + 31 * DAY))
+        # until the next sync nothing of it is offered either
+        inst["entries"]["tmdb:102"]["deadline"] = NOW - 1
+        inst["synced_at"] = NOW
+        st = self.state()
+        st["instances"]["radarr"] = inst
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        rows, _ = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", {"items": self.radarr.items}, NOW)
+        self.assertNotIn("tmdb:102", [r["key"] for r in rows])
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:102"]
+        self.assertEqual((e["status"], e["left_why"]), ("removed", "held out (taken out in Plex)"))
+        self.run_ls(apply=True)
+        self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))
+
     def test_a_hold_that_ended_is_no_hold(self):
         self.run_ls(apply=True)
         col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
