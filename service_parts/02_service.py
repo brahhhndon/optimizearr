@@ -17008,7 +17008,7 @@ class Service(PushRetry):
                            "search would grab the same copies again).")] if kind_ == "loop" else
                          [("Search", None, ": today's scores pick a better copy."),
                           ("Interactive Search", None, ": pick one release yourself.")])
-                steps.append(("Keep this copy", None, ": the copy you have stops being replaced.")
+                steps.append(("Keep this copy", None, ": after you Apply it on Changes, this copy is no longer replaced.")
                              if has_keep else
                              (LOOP_READ_ONLY_STEP, None, f": {n} is Read only, so Optimizearr sets no profile there. "
                               f"Set the profile in {arr_word(n)} yourself"

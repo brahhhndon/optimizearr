@@ -232,7 +232,7 @@ class TitleHero(unittest.TestCase):
         h = S.overlay_buttons(ov, "radarr", 7, "Oak Tree", 2020, back=back, staged=["Efficient"])
         self.assertIn("<a class='pill p-find' href='/changes'>Efficient: waiting on Changes →</a>", h)
         self.assertNotIn("Stage: Efficient", h)
-        self.assertIn("Keep this copy: the file you have stops being replaced.", h)
+        self.assertIn("Keep this copy: after you Apply it on Changes, this copy is no longer replaced.", h)
         # 1.1.1: a title held in both lists is offered only the way back to Standard
         h = S.overlay_buttons(ov, "radarr", 7, back=back, current={"Keep", "Efficient"})
         self.assertNotIn("Stage: Keep this copy", h)

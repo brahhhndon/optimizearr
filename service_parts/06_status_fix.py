@@ -993,7 +993,7 @@ def post_form(action, fields, label, cls="", aria=None):
 
 
 # one line on what each per-title choice does (the title page, under its buttons)
-VARIANT_DOES = {"Keep": "Keep this copy: the file you have stops being replaced.",
+VARIANT_DOES = {"Keep": "Keep this copy: after you Apply it on Changes, this copy is no longer replaced.",
                 "Efficient": "Efficient: this title prefers smaller files."}
 
 
