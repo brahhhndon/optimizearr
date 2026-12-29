@@ -174,6 +174,20 @@ def _space_age(rep, at, now_ts):
         return "damaged"
 
 
+def files_once(rows):
+    """the storage check's file rows with a file that several libraries list ("shared") in it once: the first row of it. Such
+    a file has the same size and the same libraries in each of its rows"""
+    first, out = {}, []
+    for r in rows or ():
+        both = r.get("shared") if isinstance(r.get("shared"), list) else None
+        if both:
+            k = (frozenset([r.get("lib"), *map(str, both)]), r.get("tmdb") or r.get("tvdb"), r.get("size"))
+            if first.setdefault(k, r.get("lib")) != r.get("lib"):
+                continue
+        out.append(r)
+    return out
+
+
 def _uhd_clean(t):
     """one title of a saved uhd_unplayed list as the page needs it, or None when its libraries, ids or files aren't there"""
     if not (all(isinstance(t.get(k), str) and t[k] for k in ("lib", "hd")) and _plain_int(t.get("item")) and
@@ -322,7 +336,8 @@ def space_steps(reps, conf, now_ts=None):
                 taken |= {(n, f.get("file")) for f in fs_}
                 keep = next(k for k in rule["kept"] if marks[k] == marks[n])
                 stay.update({(n, f.get("item")): (keep, by[keep][0].get("item")) for f in fs_})
-                s["bytes"], s["n"] = s["bytes"] + sum(size(f.get("size")) for f in fs_), s["n"] + len(fs_)
+            once = files_once([f for fs_ in going.values() for f in fs_])
+            s["bytes"], s["n"] = s["bytes"] + sum(size(f.get("size")) for f in once), s["n"] + len(once)
             s["titles"], s["doubt"] = s["titles"] + bool(going), s["doubt"] + bool(going and rule["doubt"])
         done(s)
 

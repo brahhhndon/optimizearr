@@ -2012,7 +2012,7 @@ def wanted_split(items, today=None):
     return [x for x, f in zip(items, flags) if not f], [x for x, f in zip(items, flags) if f]
 
 
-WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many
+WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many (the newest)
 
 
 def season_search_act(lib, item, title, sn, hint="", plain=True):
@@ -2042,10 +2042,14 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     seasons = {r_.get("season") for r_ in rows}
     rid = row_id("w", lib, r.get("item"), "s" + "-".join(str(x) for x in sorted(seasons, key=str)))
     act = ""
-    nums = sorted({_int(x) for x in seasons if x is not None})
+    # 1.3.0 (F5-4): the newest seasons first, the specials (season 0) last
+    nums = sorted({_int(x) for x in seasons if x is not None}, key=lambda s: (s == 0, -s))
     if nums and lib in (libs or {}) and _int(r.get("item")) > 0 and not future:
         act = "".join(act_form(season_search_act(lib, r["item"], title, sn, SEASON_SEARCH_HINT), row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
+        if len(nums) > WANTED_SEASON_BUTTONS:
+            act += (f"<a class='btn small' href='{_e(title_href(lib, r['item']))}'>"
+                    f"{plural(len(nums) - WANTED_SEASON_BUTTONS, 'more season')} →</a>")
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     span = _wanted_ep_span(rows)
     span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
@@ -2304,14 +2308,15 @@ def _wanted_unlisted_note(n):
             "only read, plus the Search buttons.</p>")
 
 
-def wanted_fresh_html(at, fresh_href, link=True, reading=False):
+def wanted_fresh_html(at, fresh_href, link=True, reading=()):
     """Wanted's one freshness sentence, the same in one library and in all of them: "Checked 4 min ago (Check again)."
     at: the read's time (all libraries: the oldest read). link False: Check again is in the page's toolbar
-    (wanted_check_again), so the sentence is only the time (1.0.6 M21). reading: the read is older than
-    WANTED_TTL and is being read again in the background ("Read 7 min ago · reading again…")"""
+    (wanted_check_again), so the sentence is only the time (1.0.6 M21). reading: the libraries whose read is older than
+    WANTED_TTL and is being read again in the background ("Read 7 min ago · reading again…"); the page script waits for
+    them and opens the page again with the new read (live-wanted.mjs, 1.3.0)"""
     when = when_text(at) if at and local_dt(at) else f"in the last {WANTED_TTL // 60} minutes"
     if reading:
-        return (f"<p class='mut wfresh'>Read {when} · reading again… <span class=mut>(this page shows the new "
+        return (f"<p class='mut wfresh' data-reading='{_e(' '.join(reading))}'>Read {when} · reading again… <span class=mut>(this page shows the new "
                 f"read when you open it again{'' if link else ', or press Check again'})</span>"
                 + (f" <a href='{_e(fresh_href)}'>Check again</a>" if link else "") + "</p>")
     if not link:
@@ -2400,7 +2405,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort, queued=None):
                            unread={WANTED_LIST_WORDS[k]: v for k, v in unread.items() if v and (tab == "calendar") == (k == "calendar")}))
     out.append(wanted_fresh_html(min((str(x.get("at")) for _n, x in reads if local_dt(x.get("at"))), default=None),
                                  wanted_all_href(tab, sort) + "&fresh=1", link=False,
-                                 reading=any(x.get("reading") for _n, x in reads)))
+                                 reading=[n for n, x in reads if x.get("reading")]))
     out += [wanted_failed_html(n, x, wanted_all_check_href(n, tab, sort)) + wanted_kept_html(n, x, wanted_all_check_href(n, tab, sort))
             for n, x in reads]
     failed += unread[tab]                      # for the list below: it is without these too
@@ -2578,7 +2583,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         for k in shown) + "</div>")
     out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab)))
     fresh = wanted_href(lib, page_n, tab, sort) + "&fresh=1"
-    out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=bool(d.get("reading"))))
+    out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=[lib] if d.get("reading") else ()))
     out.append(wanted_failed_html(lib, d, fresh) + wanted_kept_html(lib, d, fresh))
     sort_bar = (_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort)
                 if tab in ("missing", "cutoff") else "")

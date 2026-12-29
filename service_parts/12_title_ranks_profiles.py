@@ -106,6 +106,10 @@ VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: bi
                       "Lossless": "Lossless: audio kept"}
 
 
+MS_TITLE_WORDS = {"missing": "not in {s}", "stale": "in {s} at a path no app has", "unmatched": "unmatched in {s}",
+                  "duplicates": "several versions in {s}", "watched_lost": "watched before in {s}, unwatched now"}
+
+
 def codec_detail(codec, video):
     """the video codec's own name under the codec pill, only when it says more than the pill ("HEVC Main 10" under
     x265), never the same word twice (x265 under x265, or HEVC, which the pill already names)"""
@@ -188,7 +192,9 @@ def title_files_table(res, files, back, libs):
         out.append(f"<tr><td><span class=t>{wrap_name(f.get('name') or '?')}</span><div class=mut>{_e(' · '.join(bits))}"
                    f"</div>{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}{tfas}</td>"
                    f"<td>{quality_pill(f.get('quality'))}</td><td>{codec_pill(f.get('codec'))}"
-                   f"{codec_detail(f.get('codec'), f.get('video'))}</td><td class=tfa>{_e(f.get('audio'))}"
+                   f"{codec_detail(f.get('codec'), f.get('video'))}"
+                   # 1.3.0: said beside x264 only: there it is unusual, and most TVs can't play it directly
+                   f"{'<div class=mut>10-bit</div>' if f.get('codec') == 'x264' and f.get('bits') == 10 else ''}</td><td class=tfa>{_e(f.get('audio'))}"
                    f"<div class=mut>{_e(langs)}</div></td>"
                    f"<td class=tfa title='{_e(', '.join(subs)[:600])}'>{_e(lang_words(subs) if subs else 'none')}</td>"
                    f"<td class=tgrp>{group_html(f.get('group'))}</td><td class=num>{score_pill(f.get('score'))}</td>"
@@ -1653,6 +1659,17 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         d.append("<h3>Plex</h3><ul>" + "".join(f"<li>{_e(str(r.get('kind')).replace('_', ' '))}"
                                                f"{': ' + _e(r.get('path')) if r.get('path') else ''}</li>" for r in px)
                  + "</ul>")
+    for kind, rows in sorted((ctx.get("ms") or {}).items()):         # 1.3.0 (M7-1): Jellyfin and Emby, each with its Refresh
+        sv, said = arrtool.MS_LABEL[kind], []
+        for r in rows[:20]:
+            # as on To fix: a Refresh neither matches nor splits an item
+            acts = [] if r["kind"] in ("unmatched", "duplicates") else ms_refresh_acts(kind, r.get("rk"), name)
+            said.append(f"<li>{_e(str(r.get('episode') or '') + ' ' if r.get('episode') else '')}{_e(MS_TITLE_WORDS[r['kind']].format(s=sv))}"
+                        f"{': ' + _e(r['path']) if r.get('path') else ''}"
+                        f"{' ' + ''.join(act_form(a, back, 'small') for a in acts) if acts else ''}</li>")
+        if said:
+            more = f"<li class=mut>and {len(rows) - 20} more</li>" if len(rows) > 20 else ""
+            d.append(f"<h3>{_e(sv)}</h3><ul>{''.join(said)}{more}</ul>")
     cm = ctx.get("commands") or []
     if cm:
         d.append("<h3>Sent from this page</h3><table><tr><th>when</th><th>command</th><th>result</th></tr>" + "".join(
@@ -2265,9 +2282,10 @@ def config_sets_preferred(*cfgs):
 def suggest_size_html(lb):
     """the Profiles page's suggestion beside the quality sizes of a Managed Radarr or Sonarr library: Bluray-1080p
     preferred 95 MB per minute, staged by the owner from the filled-in form (a link, never a write). '' on a
-    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size"""
+    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size; and on one
+    with Smallest files on (1.3.0): there the size is no tie to break toward a bigger file"""
     v = suggested_preferred()
-    if v is None or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
+    if v is None or lb.get("small_files") or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
             or config_sets_preferred(lb.get("want"), lb.get("staged")):
         return ""
     n = str(lb.get("instance"))
@@ -3904,7 +3922,9 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     i = min(max(0, i), len(rows) - 1)
     it = rows[i]
     ref = fix_ref(it)
-    what = title_link(it["what"], ref[0], ref[1], libs) if ref else _e(it["what"])
+    me = review_row_id(it)
+    what = (title_link(it["what"], ref[0], ref[1], libs, frm="review", row=review_row_param(area, i, me)) if ref else
+            _e(it["what"]))
     files = ""
     if isinstance(it.get("files"), list) and it["files"]:
         fl = it["files"]
@@ -3914,8 +3934,10 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                  "</ul></details>")
     last = i + 1 >= len(rows)
-    me, label = review_row_id(it), fix_done_html(it, sent)[0]
+    label = fix_done_html(it, sent)[0]
     back = f"/fix/review?area={area}&i={i}&row={me}"
+    if isinstance(it.get("gate"), dict):         # 1.3.0 (X2-4): Set to 1080p… and its kin come back to this card (gate_back)
+        it = dict(it, gate=dict(it["gate"], fields=dict(it["gate"].get("fields") or {}, back=back)))
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
     # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
     main, more = fix_actions(it, ov, arrs, back, flat="bar")

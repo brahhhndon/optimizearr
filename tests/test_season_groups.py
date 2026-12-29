@@ -307,6 +307,15 @@ class Queue(Case):
         self.assertIn("View all 9 downloads with strikes", text(card))
 
     def test_wanted_says_a_season_search_may_bring_a_pack_as_upgrades_does(self):
+        # 1.3.0 (F5-4): more seasons than buttons: the newest three, the specials last, the rest on the title's page
+        h = S._wanted_group_head("sonarr", [{"title": "Made Up", "item": 7, "season": n, "episode": 1} for n in (0, 1, 2, 3, 4)],
+                                 "/wanted?lib=sonarr", LIBS)
+        self.assertEqual(re.findall(r">Search season (\d+)<", h), ["4", "3", "2"])
+        self.assertIn(f"href='{S._e(S.title_href('sonarr', 7))}'>2 more seasons →</a>", h)
+        h = S._wanted_group_head("sonarr", [{"title": "Made Up", "item": 7, "season": n, "episode": 1} for n in (0, 1)],
+                                 "/wanted?lib=sonarr", LIBS)
+        self.assertEqual(re.findall(r">Search season (\d+)<", h), ["1", "0"])
+        self.assertNotIn("more season", h)
         h = S._wanted_group_head("sonarr", [{"title": "Made Up", "item": 7, "season": 2, "episode": k} for k in (1, 2)],
                                  "/wanted", LIBS)
         self.assertIn("Search season 2", h)

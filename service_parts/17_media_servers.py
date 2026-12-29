@@ -3757,6 +3757,8 @@ def set_library_mode(c, n, mode, lad, pack=None):
     i = c["instances"][n]
     was, prev_pack = i.get("mode"), i.get("pack")
     i["mode"] = mode
+    if mode == "protect" and was != "protect":
+        i.pop("rename", None)              # 1.3.0: joined on the Naming fix; as Read only, Renames is its own red confirm
     if lad:
         i["ladder"] = lad
     elif i.get("mode") in ("protect", "addon"):

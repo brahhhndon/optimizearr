@@ -8669,6 +8669,13 @@ class Service(PushRetry):
                        f"the {kind} stopped with an error (exit code {res['rc']})", "low")
         elif res["rc"] == 0 and kind:
             self.recheck_after("page-write", kind, scope=meta.get("instance"))
+        if res["rc"] == 0 and kind == "rename-batch":
+            # 1.3.0 (F7-8): the preview (it only reads) runs again, so step 4 says how many titles are left
+            try:
+                self.queue_page_write("rename-plan", self.naming_args("rename-plan", {}),
+                                      {"after": res.get("summary") or "done"}, req.get("who"))
+            except ValueError as e:
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} the preview after the batch didn't run: {e}\n")
         if res["rc"] == 0 and kind:
             self.page_cut = [x for x in self.page_cut if not cut_over(x, kind, meta.get("instance"))]
             if not self.page_cut:
@@ -8759,6 +8766,27 @@ class Service(PushRetry):
                 "run": self.page_write_state(), "auth_on": self.auth_on(),
                 "sweep_busy": bool(self.sweep_alive() or self.sweep_lock_held())}
 
+    def naming_join(self):
+        """1.3.0 (F7-8): {library: True when it is ticked in} for the Naming fix's step 1: the Radarr and Sonarr libraries
+        that aren't marked as a main one ("primary": in anyway) and aren't Read only (their Renames box, a red confirm, is on
+        Settings → Libraries)"""
+        return {n: c.get("rename") is True for n, c in ((self.cfg or {}).get("instances") or {}).items()
+                if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect"
+                and not c.get("primary") and not c.get("archived")}
+
+    def naming_join_save(self, names):
+        """the ticked libraries join the Naming fix ("rename": true), the others leave it. Only a setting: a joined library
+        is previewed, and nothing of it is renamed before its own format, pilot and tick. -> whether anything changed"""
+        may = self.naming_join()
+
+        def mutate(c):
+            for n in may:
+                if n in names:
+                    c["instances"][n]["rename"] = True
+                else:
+                    c["instances"][n].pop("rename", None)
+        return self.save_config(mutate, "which libraries the naming fix covers")
+
     def ms_search_bases(self):
         """[(name, address)] of the media servers set up under Settings → Integrations (http(s) only), for the pilot's
         search link"""
@@ -8811,7 +8839,7 @@ class Service(PushRetry):
             return None
         if rc != 0 or not isinstance(p, dict):
             return None
-        return [x for x in p.get("files") or [] if isinstance(x, dict)][:50]
+        return [x for x in p.get("files") or [] if isinstance(x, dict)]
 
     def naming_args(self, kind, meta):
         if kind == "rename-plan":
@@ -9548,13 +9576,21 @@ class Service(PushRetry):
             if lb["instance"] == lib:
                 for k in ("in", "added"):
                     out["leaving"] += [dict(x, list=k) for x in lb[k] if _int(x.get("id")) == item]
-        px = self.report("plex") or {}
-        # a Plex row is this title's only when it names this library, or has its title AND year in a section of the
+        # 1.3.0 (M7-1): Jellyfin's and Emby's rows by the same rule, a list each; a server that didn't answer: its last good check
+        out["ms"], mc = {}, read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
+        srcs = [("plex", self.report("plex") or {})]
+        for kind_ in arrtool.MS_KINDS if isinstance(mc, dict) and isinstance(mc.get("servers"), dict) else ():
+            r = mc["servers"].get(kind_)
+            r = r.get("last") if isinstance(r, dict) and r.get("error") else r
+            if isinstance(r, dict) and (self.cfg or {}).get(kind_):
+                srcs.append((kind_, r))
+        # a media server's row is this title's only when it names this library, or has its title AND year in a section of the
         # app's kind (movie: Radarr, show: Sonarr). A row matched by name alone is another title's (a remake, a
         # same-named show): never shown here, and never the item a button refreshes.
-        stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
         want = {"radarr": "movie", "sonarr": "show"}.get(app)
-        for k in ("missing", "stale", "unmatched", "duplicates", "watched_lost"):
+        for src, px, k in [(s_, p_, k_) for s_, p_ in srcs for k_ in ("missing", "stale", "unmatched", "duplicates", "watched_lost")]:
+            to = out["plex"] if src == "plex" else out["ms"].setdefault(src, [])
+            stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
             for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
                 if not isinstance(r, dict):
                     continue
@@ -9568,11 +9604,11 @@ class Service(PushRetry):
                             mine = bool(low) and str(r.get("title") or "").lower() == low and \
                                 (not year or r.get("year") in (None, "") or _int(r.get("year")) == _int(year))
                         if mine:
-                            out["plex"].append(dict(r, kind=k))
+                            to.append(dict(r, kind=k))
                     continue
                 if low and str(r.get("title") or "").lower() == low and year and _int(r.get("year")) == _int(year) \
                         and want and stype.get(str(r.get("section_key"))) == want:
-                    out["plex"].append(dict(r, kind=k))
+                    to.append(dict(r, kind=k))
         return out
 
     def title_overlay(self, lib, app, ids):
@@ -12023,7 +12059,10 @@ class Service(PushRetry):
                       (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json")))
         got = self._view_cached("styles", lib, stamp, lambda: self._styles_compute(model, lib))
         counts = collections.Counter(r["style"] for r in got["rows"])
-        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ in ("Standard",)]
+        ov = self.safe_overlay_choices()
+        # 1.3.0 (F11-6): a list this library can take that holds nothing opens as an empty list, never as Standard's
+        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ == "Standard" or
+                  (s_ == style and s_ in (ov.get(lib) or ()))]
         if style not in styles:
             style = next((s_ for s_ in ("Keep", "Efficient") if counts.get(s_)), None) or \
                 next((s_ for s_ in styles if s_ != "Standard" and counts.get(s_)), "Standard")
@@ -12056,12 +12095,12 @@ class Service(PushRetry):
             rows.sort(key=lambda r: (re.sub(r"^(?:the|a|an)\s+", "", r["title"].lower()), r["year"] or 0))
         pages = max(1, -(-len(rows) // STYLES_PAGE))
         pg = min(max(1, _int(pg) or 1), pages)
-        ov = self.safe_overlay_choices()
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
                     src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
-                    if lib in ov else [], stageable=lib in ov)
+                    if lib in ov else [], stageable=lib in ov,
+                    waiting=sum(1 for r in got["rows"] if r.get("staged") == style and r["style"] != style))
 
     def _styles_compute(self, model, lib):
         """one library's titles from the last audit (one row per title, by its arr id), with the overlay and the
@@ -12382,6 +12421,7 @@ class Service(PushRetry):
             # differs) the staged one; th_default None: this tool never sets them in this library
             lb_ = out["libraries"][-1]
             lb_["th_default"] = None if c.get("mode") == "protect" else self.threshold_defaults(n)
+            lb_["small_files"] = small_files_on(c) or (pend is not None and small_files_on(pend.get(n)))
             lb_["th_config"] = profile_entry(c, THRESHOLD_SECTION, "") or {}
             if pend is not None and isinstance(pend.get(n), dict):
                 st_ = profile_entry(pend[n], THRESHOLD_SECTION, "") or {}
@@ -12856,6 +12896,11 @@ class Service(PushRetry):
                                if at and t > at and apps.get(lib) == "radarr"}
         if view == "space":
             out["space"] = self.space_steps()
+            # 1.3.0: the file rows of the 4K copies on the list, for their Delete this copy…; one deleted here since is off
+            sf = self.storage_files() or {}
+            gone = self.deleted_since(sf.get("at"))
+            on = {(t["lib"], t["item"]) for s in out["space"]["steps"] if s["id"] == "uhd" for t in s.get("titles") or ()} - gone
+            out["uhd_files"] = [r for r in sf.get("files") or () if (r.get("lib"), _int(r.get("item"))) in on] if on else []
             out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
@@ -17001,6 +17046,14 @@ class Service(PushRetry):
                 it_["info"] = True
             if rl and rl["ok"]:
                 items[-1]["reslabel"] = [rl["res"], len(rl["files"])]   # the section's Set all N to 1080p…
+        for n, v in sorted(((self.report("hdr") or {}).get("notes") or {}).items()):
+            for k, what, fix in PICTURE_NOTES if self._act_ok(n) and isinstance(v, dict) else ():
+                x = v.get(k) if isinstance(v.get(k), dict) else {}
+                c, ts = _int(x.get("count")), _strs(x.get("titles"))
+                if c and ts:
+                    it_ = add("hdr", n, f"note-{k}", f"{plural(c, 'file')} {what}", ", ".join(ts[:5]) + (" …" if len(ts) > 5 else ""),
+                              fix, files=ts)
+                    it_["info"], it_["hide_for"] = True, hide_set([str(i) for i in _lst(x.get("ids"))])
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):
@@ -19097,9 +19150,12 @@ class Service(PushRetry):
                 f"{gb(low)} GB idle {arrtool.SEED_IDLE_DAYS}+ days, uploading under "
                 f"{arrtool.SEED_LOW_PER_GB_MONTH:g} GB per GB a month",
                 "Check the tracker's rules (hit-and-run, minimum seeding) before removing any in the torrent client. "
+                + ("Those with no other seed seen are last: without yours the release may be gone. "
+                   if any(arrtool.last_seed(r) for r in low) else "") +
                 "This is a report: nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
                        f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
+                       + (f" · {arrtool.seeds_words(r)}" if arrtool.seeds_words(r) else "")
                        for r in low][:200])["hide_for"] = hide_set(
                            [arrtool.HIDE_THING["seed"](r) for r in low], 0, sv.get("low_marks"))
         for r in rows("unregistered"):
@@ -20224,7 +20280,8 @@ class Service(PushRetry):
         # the cache pool by its name (the guard that read it may say only "cache")
         pool = next((str(b.get("cache_pool")) for b in (cfg.get("connection"), cfg.get("sweep"))
                      if isinstance(b, dict) and isinstance(b.get("cache_pool"), str) and b.get("cache_pool")), "")
-        return disk_rows(guards, {n: v.get("free_now") for n, v in libs.items()}, pool)
+        return disk_rows(guards, {n: v.get("free_now") for n, v in libs.items()}, pool,
+                         {n: (v.get("total_now"), bool(v.get("low"))) for n, v in libs.items()})
 
     def torrent_client_set_up(self):
         cfg = self.cfg or {}

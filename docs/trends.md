@@ -131,7 +131,8 @@ The upgrade report pairs every import with the file it replaced and takes both s
 
 - **Upgrades** (Library) has a line per library: space saved by upgrades in 7 and 30 days. Upgrades that made a
   file bigger (lossless audio, a larger encode) are counted apart and shown in amber, with a **File grew** filter,
-  and the total can go negative. A strip shows the GB saved by imports the upgrade search earned. **Every import**
+  and the total can go negative. A strip shows the GB saved by imports the upgrade search earned: what the
+  RSS feed brought isn't counted there. A line says how many upgrades came by RSS, by searches and by hand. **Every import**
   lists each import with its own size change, with CSV and JSON.
 - **Status** has a **Space saved** tile (30 days).
 

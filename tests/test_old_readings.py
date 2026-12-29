@@ -106,7 +106,7 @@ class StatusAndTheSummary(C.ServiceBase):
             d = svc.summary()
             self.assertEqual((d["cutoff_unmet"], [r["name"] for r in d["libraries"]]), (200, ["radarr", "sonarr"]))
             seen = []
-            with unittest.mock.patch.object(S, "disk_rows", lambda g, libs, pool: seen.append(libs)), \
+            with unittest.mock.patch.object(S, "disk_rows", lambda g, libs, pool, sizes: seen.append(libs)), \
                     unittest.mock.patch.object(S, "disk_left", lambda libs: seen.append(libs)):
                 svc._nav_disk = None
                 svc.disk_left_cached()

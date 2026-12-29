@@ -386,6 +386,21 @@ class NamingSteps(unittest.TestCase):
         self.assertIn("Undo: set it back to the old format", t)
         self.assertIn("{Movie Title} {Quality Full}", t)
 
+    def test_the_smallest_title_is_the_suggested_pilot(self):
+        """1.3.0 (F7-8): the first one could be a show of hundreds of files"""
+        order = [{"instance": "sonarr", "id": 1, "title": "Long Show", "monitored": True, "files": 240},
+                 {"instance": "sonarr", "id": 2, "title": "Off Air", "monitored": False, "files": 1},
+                 {"instance": "sonarr", "id": 3, "title": "Short Show", "monitored": True, "files": 6}]
+        h = S.render_naming(naming_st(order=order, pending_format={}))
+        self.assertIn("<option value=2>(suggested) Short Show (sonarr, 6 files)</option><option value=0>Long Show", h)
+        self.assertEqual(h.count("(suggested)"), 1)
+
+    def test_a_cut_list_of_files_says_so(self):
+        for n, said in ((50, False), (51, True)):
+            t = S.naming_confirm_text("rename-pilot", naming_st(), {"i": 0, "files": [{"old": "a", "new": "b"}] * n})
+            self.assertEqual(t.count("<td class=rnow>"), 50)
+            self.assertEqual("50 of 51 files listed; all of them are renamed." in t, said)
+
     def test_one_library_set_lets_its_pilot_run(self):
         h = S.render_naming(naming_st(format_set=["sonarr"]))
         self.assertIn("Silo (sonarr)", text(h))

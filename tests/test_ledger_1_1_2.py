@@ -103,6 +103,14 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("grab_score", rows[0])
         self.assertEqual(len(rows), 2, "a grab is no import")
 
+    def test_what_asked_for_the_release_is_kept(self):
+        h = chain(500, 1000, 2000)
+        h[-1]["downloadId"], h[1]["downloadId"] = "ABC", "DEF"
+        h += [ev("grabbed", 15, "Oak.Tree.2020.1080p.x265-G2", downloadId="ABC", data={"releaseSource": "Rss"}),
+              ev("grabbed", 5, "Oak.Tree.2020.1080p.x265-G1", 70, downloadId="DEF", data={"releaseSource": "Unknown"})]
+        rows, _ = self.ledger(Cli(h, []))
+        self.assertEqual(([r.get("source") for r in rows], rows[0]["grab_score"]), ([None, "Rss"], 70))
+
     def test_new_copy_scored_as_the_file_it_became(self):
         """a Managed library with no arr score: the new copy goes through evaluate with its file name and size"""
         seen = []

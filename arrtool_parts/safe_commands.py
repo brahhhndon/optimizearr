@@ -143,6 +143,7 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 # well as in the service. Never a delete, a move or a removal. Monitor (1.1.1, approved by the owner 2026-12-19) only
 # as To fix's capped "Monitor the ticked…" behind its red confirm: monitoring turns the arr's own searching on.
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
+                "ms-refresh": 20,                    # 1.3.0: Jellyfin and Emby (the owner's yes, 2026-12-29)
                 "monitor": 25, "sweep-allow": 25,
                 "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with

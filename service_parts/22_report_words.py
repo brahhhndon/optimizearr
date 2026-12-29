@@ -1097,8 +1097,8 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
     if missing is None or cutoff is None:
         say = lambda n, w: f"<b>{w} not read</b>" if n is None else f"<b>{n:,} {w}</b>"                     # noqa: E731
         return (f"<p class=pans{data_counts(**{k: v for k, v in (('missing', missing), ('cutoff', cutoff)) if v is not None})}>"
-                f"<span class=ln>{say(missing, 'missing')} and {say(cutoff, 'below cutoff')}{where_}, as Radarr and Sonarr say "
-                f"now.</span> <span class=ln>A list that couldn't be read is not counted.</span>{' ' + gap if gap else ''}</p>")
+                f"<span class=ln>{say(missing, 'missing')} and {say(cutoff, 'below cutoff')}{where_}, as Radarr and Sonarr "
+                f"say.</span> <span class=ln>A list that couldn't be read is not counted.</span>{' ' + gap if gap else ''}</p>")
     if not missing and not cutoff:
         if gap:
             return (f"<p class=pans><span class=ln><b>Nothing is wanted in the libraries that were read</b>: every "
@@ -1106,15 +1106,17 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
         return f"<p class=pans><b>Nothing is wanted{where_}</b>: every monitored title has a file at its goal.</p>"
     sc, ro = split if isinstance(split, (tuple, list)) and len(split) == 2 else (0, 0)
     # live review (library-11, library-8): one name ("below cutoff", Radarr/Sonarr's Cutoff unmet), one
-    # parenthesis-free line, and where the number comes from: Radarr/Sonarr now, where Trends has its last night
+    # parenthesis-free line, and where the number comes from: Radarr/Sonarr, where Trends has its last night
     parts = (f"<span class=ln>Below cutoff: {_int(sc):,} in scored libraries (Trends counts these, as of its last "
              f"nightly point, so its number can differ by what changed since), {_int(ro):,} in Read only "
              "ones.</span> " if _int(sc) and _int(ro) else "")
+    # 1.3.0 (F5-8): the count and who works through it stay, the rest is folded. Never "now": the line below says when
     return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
-            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say now.</span> " + parts
+            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say.</span> "
             + (f"{gap} " if gap else "") +
-            "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
-            "<span class=ln>Search now here asks for one title right away.</span></p>")
+            "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span></p>"
+            f"<details class=hmore><summary>What is counted here</summary><p>{parts}"
+            "<span class=ln>Search now here asks for one title right away.</span></p></details>")
 
 
 # To fix's areas that Status says under Broken now (open alerts, arr health errors): its headline's split names the rest

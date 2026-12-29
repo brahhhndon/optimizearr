@@ -232,7 +232,7 @@ def _storage_space(d, q):
     need, bad = arrtool.space_target(q.get("need"), unit)
     typed = str(q.get("need") or "").strip()[:20]
     out = [f"<p class=pans><b>Up to {_e(size_text(res['bytes']))} could come back.</b><br>Surest first. A file counts once, in the "
-           "first way that has it. This page only adds up: nothing is deleted or searched from here.</p>",
+           "first way that has it. This page adds up. The only button is on the 4K copies below, one file at a time.</p>",
            "<form method=get action='/storage' class=filters><input type=hidden name=view value=space>"
            f"<label>I need <input name=need size=6 maxlength=20 inputmode=decimal value='{_e(typed)}'"
            + (" aria-invalid=true aria-describedby=needbad" if bad else "") + "></label> "
@@ -267,6 +267,41 @@ def _storage_space(d, q):
     return "".join(out)
 
 
+def delete_copy_form(r, back, libs):
+    """**Delete this copy…** of one movie's file (a row of the storage report's file list): the same delete-file with
+    after=unmonitor on Copies and on Free up space, so one gate, one red confirm and one file a press"""
+    n = str(r.get("lib"))
+    if n not in libs or _int(r.get("item")) <= 0 or _int(r.get("file")) <= 0:
+        return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
+    if isinstance(r.get("shared"), list) and r["shared"]:
+        return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
+    return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
+                     "file": str(_int(r["file"])), "after": "unmonitor",
+                     "title": f"{_row_title(r)} in {n}"[:200],
+                     "path": short_path(r.get("path"))[:400], "fname": arrtool._base_name(r.get("path")),
+                     "label": "Delete this copy…"}, back, "small")
+
+
+def _space_uhd_acts(t, rows, libs):
+    """a 4K copy's way to act (1.3.0): a movie's comparison on Copies and its Delete this copy…. The button only when the
+    file list has that very file, one for the title, and the HD copy's file could be checked on the disk"""
+    if (libs.get(t.get("lib")) or {}).get("app") != "radarr":
+        return "<span class=mut>delete it in Sonarr</span>"
+    mine = [r for r in rows if r.get("lib") == t.get("lib") and r.get("item") == t.get("item") and r.get("app") == "radarr"]
+    if len(mine) != 1 or [mine[0].get("file")] != [f[0] for f in t["files"]]:
+        return "<span class=mut>changed since the list was made</span>"
+    r, out = mine[0], []
+    if _int(r.get("tmdb")) > 0:
+        fid = f"cp-radarr-{_int(r['tmdb'])}"
+        href = page_url("/storage", view="copies", q=filter_q(r.get("title")), show4k="1", open=fid) + "#" + fid
+        out.append(f"<a class=nw href='{_e(href)}'>Compare →</a>")
+    if t.get("unchecked"):
+        out.append("<span class=mut>open the HD copy first</span>")
+    else:
+        out.append(delete_copy_form(r, "/storage?view=space", libs))
+    return " ".join(out)
+
+
 def _space_uhd_list(s, d, q, need, unit):
     """the 4K copies themselves, the biggest first, and how many were left out and why"""
     if not s or s["state"] in ("missing", "damaged", "old", "earlier", "off", "unknown"):
@@ -293,10 +328,12 @@ def _space_uhd_list(s, d, q, need, unit):
     libs = d.get("libs") or {}
     trs = "".join(f"<tr><td>{title_link(title_words(t.get('title'), t.get('year')), t.get('lib'), t.get('item'), libs)}</td>"
                   f"<td>{_e(t.get('lib'))}</td><td class=num>{_e(size_text(t['bytes']))}</td><td>{_e(t.get('hd'))}{f", {t['hd_res']}p" if t.get('hd_res') else ''}</td>"
-                  f"<td>{_e('last play ' + t['last'] if t.get('last') else 'no play since ' + str(s['since']))}</td></tr>"
+                  f"<td>{_e('last play ' + t['last'] if t.get('last') else 'no play since ' + str(s['since']))}</td>"
+                  f"<td>{_space_uhd_acts(t, d.get('uhd_files') or (), libs)}</td></tr>"
                   for t in ts[(p - 1) * SPACE_UHD_PAGE:p * SPACE_UHD_PAGE])
     pg = pager(lambda n: page_url("/storage", view="space", need=need, unit=unit if need else None, page=n) + "#uhd", p, pages)
-    return (f"<section id=uhd><h2>4K copies nobody played</h2><p>{plural(len(ts), 'title')}, {_e(size_text(s['bytes']))}. A movie's 4K "
-            "copy has its Delete this copy… button on <a href='/storage?view=copies&amp;show4k=1'>Copies side by side</a>. A series "
-            f"is deleted in Sonarr.</p>{pg}<table><tr><th>Title</th><th>4K copy in</th><th class=num>Size</th><th>HD copy in</th>"
-            f"<th>Plays</th></tr>{trs}</table>{pg}{notes}</section>")
+    return (f"<section id=uhd><h2>4K copies nobody played</h2><p>{plural(len(ts), 'title')}, {_e(size_text(s['bytes']))}. "
+            "<b>Delete this copy…</b> asks first: Radarr deletes that one 4K file (into its Recycle Bin if it has one) and "
+            "unmonitors the movie there, so it isn't downloaded again. The HD copy stays. A series is deleted in Sonarr.</p>"
+            f"{pg}<table><tr><th>Title</th><th>4K copy in</th><th class=num>Size</th><th>HD copy in</th>"
+            f"<th>Plays</th><th></th></tr>{trs}</table>{pg}{notes}</section>")

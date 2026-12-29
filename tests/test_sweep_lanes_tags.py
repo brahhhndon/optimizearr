@@ -200,6 +200,22 @@ class LaneYield(unittest.TestCase):
         self.assertEqual(y["lanes"]["x264"]["earned"], 5)
         self.assertEqual(y["lanes"]["x264"]["suggest"], "")            # under 50 searches: says nothing
 
+    def test_what_the_rss_feed_brought_is_not_the_searchs(self):
+        """1.3.0 (M3-1): every import in the days after a search was counted for it"""
+        hist = [{"instance": "r", "id": 1, "season": "", "lane": "x264", "at": "2026-01-01T00:00:00", "result": "searched"},
+                {"instance": "r", "id": 2, "season": "", "lane": "x264", "at": "2026-01-01T00:00:00", "result": "grabbed"}]
+
+        def rows(src, item=1):
+            r = {"change": "up", "instance": "r", "item": item, "key": item, "season": "", "date": "2026-01-02T00:00:00Z",
+                 "old_size": 9e9, "size": 2e9}
+            return [dict(r, source=src) if src else r]
+        for item, src, n in ((1, None, 1), (1, "Search", 1), (1, "UserInvokedSearch", 1), (1, "Rss", 0), (1, "InteractiveSearch", 0),
+                             (2, "InteractiveSearch", 1), (2, "Rss", 0), (2, None, 1)):
+            y = T.sweep_yield(rows(src, item), hist)
+            self.assertEqual((y["upgrades"], y["lanes"]["x264"]["worked"], y["saved"]), (n, n, n * 7e9), (item, src))
+        many = rows("Rss") + rows("Search") + rows("InteractiveSearch", 2) + rows("InteractiveSearch", 3) + rows(None) + rows("ReleasePush")
+        self.assertEqual(T.upgrades_by(many, T.sweep_yield(many, hist)["earned"][1:2]), {"rss": 1, "search": 2, "hand": 1, "other": 2})
+
     def test_good_lane(self):
         self.assertIn("raise its cap", T.lane_suggestion({"searches": 50, "worked": 20}))
 

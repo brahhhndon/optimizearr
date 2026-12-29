@@ -233,8 +233,8 @@ class IndexersPage(unittest.TestCase):
         self.assertNotIn("<th>disabled till</th>", h)
         self.assertNotIn("<th>flags</th>", h)
         self.assertIn("The same for every indexer, so not a column:</p><ul class=alist>", h)
-        for line in ("no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)", "no failed queries",
-                     "no answer times", "no flags"):
+        for line in ("no flags, and no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)",
+                     "no failed queries", "no answer times"):
             self.assertIn(f"<li>{line}</li>", h)
         self.assertIn("<th>enabled</th>", h)                           # one is off: the column stays
         self.assertIn("<b>Turned off in Prowlarr (1)</b>", h)

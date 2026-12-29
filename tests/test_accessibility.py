@@ -151,9 +151,9 @@ class Contrast(unittest.TestCase):
 
 
 class Robust(unittest.TestCase):
-    def test_space_hogs_leaves_out_hours_below_the_sidebar_width(self):
+    def test_space_hogs_leaves_out_gb_per_hour_below_the_sidebar_width(self):
         # at 768 px
-        self.assertIn("table.hogs tr>:is(:nth-child(6),:nth-child(7))",
+        self.assertIn("table.hogs tr>:nth-child(6):not([colspan]){display:none}",
                       media(S.CSS, "(min-width:761px) and (max-width:1023px)"))
 
 
