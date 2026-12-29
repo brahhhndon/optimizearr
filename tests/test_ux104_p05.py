@@ -252,6 +252,12 @@ class WizardWords(unittest.TestCase):
             self.assertIn("Nothing in the config changes until you press Save on the last step", h)
         self.assertNotIn("Keys you save", S._wiz_page(7, "x"))
 
+    def test_every_link_to_the_wizard_says_when_a_key_is_saved(self):
+        """1.3.0 (X10-4)"""
+        for h in (S.WIZARD_OFFER, S.SETUP_WIZARD_LINE, S.WIZARD_OFFER_LEAD, " ".join(S.PAGE_HELP["Setup wizard"])):
+            self.assertIn("Settings are saved at the last step; an API key is saved as soon as you test or enter it.", h)
+            self.assertNotIn("Nothing is saved until", h)
+
     def test_dubs_choice_names_every_block_that_stays(self):
         self.assertIn("these blocks stay: Polish voice-overs, AI dubs, releases tagged with another language's code and, in "
                       "Managed libraries, names with ITA, HIND or UKR right before ENG", S.WIZ_LANG_YES[1])

@@ -2131,8 +2131,8 @@ PAGE_INTRO = {
     "Setup": ("The first-run steps, in order.", "Press each step's button. The next one opens when it's done."),
     "Setup wizard": ("Seven short steps from a fresh install to a first plan: your libraries, what you want, "
                      "profiles, apps and reports.",
-                     "Answer each step and press Next. Nothing in the config changes until Save on the last step, "
-                     "and Radarr and Sonarr only when you press Apply on Changes after that."),
+                     "Answer each step and press Next. Settings are saved at the last step; an API key is saved as soon as you "
+                     "test or enter it. Radarr and Sonarr change only when you press Apply on Changes after that."),
     "Jellyfin / Emby": ("Where Jellyfin or Emby, Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
                         "collection there.",
                         "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "

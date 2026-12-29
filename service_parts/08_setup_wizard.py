@@ -1373,19 +1373,20 @@ def wizard_add_hand(f, draft, cfg):
 
 
 # ------------------------------------------------------------------------------------- the wizard's pages
+# 1.3.0 (X10-4): the wizard's links said that nothing is saved before the last step, but its keys are
+WIZ_SAVED_WORDS = "Settings are saved at the last step; an API key is saved as soon as you test or enter it."
 WIZARD_OFFER = ("<div class='pline wiz-offer'><p class=mut>New here, or changing the basics? The wizard walks through "
-                "libraries, profiles and apps in seven steps. Nothing is saved until its last step.</p><div class=btnrow>"
+                "libraries, profiles and apps in seven steps. " + WIZ_SAVED_WORDS + "</p><div class=btnrow>"
                 + post_form(WIZARD_POST, {"step": "1", "go": "start"}, "Run the setup wizard", "small") + "</div></div>")
 
 
 # Setup once the first steps are done: the wizard is its tab above, so a line, not a button (J18)
 SETUP_WIZARD_LINE = ("<p class='mut wiz-offer'>New here, or changing the basics? The <a href='/wizard'>Setup wizard</a> "
-                     "tab walks through libraries, profiles and apps in seven steps. Nothing is saved until its last "
-                     "step.</p>")
+                     "tab walks through libraries, profiles and apps in seven steps. " + WIZ_SAVED_WORDS + "</p>")
 
 
 WIZARD_OFFER_LEAD = ("<section class=wiz-lead><h2>Start with the wizard</h2><p>Seven short steps: your libraries, "
-                     "what you want, profiles and apps. Nothing is saved until its last step.</p>"
+                     "what you want, profiles and apps. " + WIZ_SAVED_WORDS + "</p>"
                      + post_form(WIZARD_POST, {"step": "1", "go": "start"}, "Run the setup wizard", "pri") +
                      "</section>")
 
