@@ -354,7 +354,7 @@ class YourFile(unittest.TestCase):
         return T.explain_file(cli, "radarr", live)
 
     def show(self, score, files, eps, full=False):
-        live = {"series": {"id": 9, "qualityProfileId": 1}, "episodes": [{"id": i, "episodeFileId": e} for i, e in enumerate(eps)],
+        live = {"series": {"id": 9, "qualityProfileId": 1}, "episodes": [{"id": i, "episodeFileId": e, "airDateUtc": "2020-01-01T00:00:00Z"} for i, e in enumerate(eps)],
                 "customFormatScore": score, "parsedEpisodeInfo": {"quality": self.quality(7), "fullSeason": full}}
         cli, self.log = self.cli({"/qualityprofile": [ReleaseOverFile.PROF], "/episodefile": files if isinstance(files, Exception)
                                   else [{"id": i, "quality": self.quality(7), "customFormatScore": s} for i, s in files.items()]})
@@ -416,6 +416,7 @@ class YourFile(unittest.TestCase):
         self.assertEqual(self.show(20, RuntimeError("500"), [90])["words"], "Can't tell: Sonarr didn't give the file.")
 
     def test_a_season_pack(self):
+        # every episode has aired (without its date Sonarr says no)
         got = self.show(3000, {90: 100, 91: 4000, 92: 100}, [90, 91, 92, 0], True)
         self.assertEqual(got["words"], "Counts as an upgrade for 3 of 4 episodes. You have no file for 1 of those. Because of the "
                          "others Sonarr may refuse the whole pack: that depends on its version and settings.")
@@ -490,6 +491,32 @@ class WhatStopsIt(unittest.TestCase):
                                    "episodeFileId": 70 + i, "airDateUtc": "2020-01-01T00:00:00Z"}, **(eps or {}).get(i, {}))
                              for i in range(n)],
                 "parsedEpisodeInfo": dict({"quality": self.quality()}, **(info or {}))}
+
+    def test_packs_sonarr_never_takes(self):
+        alone = " By quality and score alone it would count as an upgrade."
+        for info, words, why in (({"fullSeason": True, "isMultiSeason": True}, "This pack holds several seasons, and Sonarr refuses those.",
+                                  "several seasons"),
+                                 ({"isSplitEpisode": True}, "This is only a part of an episode, and Sonarr refuses those.", "part of an episode")):
+            for ver in ("4.0.20", "5.0.0", None):
+                got = self.ask("sonarr", self.show(2, info=info), version=ver)
+                self.assertEqual((got["upgrade"], got["why"], got["words"]), (False, why, words + alone))
+            self.assertEqual(self.ask("sonarr", self.show(1, info=info, eps={0: {"episodeFileId": 0}}))["words"], words)
+            self.assertIn(why, T.EXPLAIN_REFUSED)
+        # said for an open answer too, never over a plain no
+        self.assertIs(self.ask("sonarr", self.show(2, info=info), None)["upgrade"], False)
+        self.assertEqual(self.ask("sonarr", self.show(2, info=info), 4900)["words"], "It isn't an upgrade for any of its 2 episodes.")
+
+    def test_a_season_that_has_not_all_aired(self):
+        def day(hours):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + hours * 3600))
+        for at, late in ((day(30), True), (None, True), (day(20), False), (day(-30), False), ("soon", False)):
+            for ver, up in (("4.0.20", False), ("5.0.0", None), (None, None)):
+                got = self.ask("sonarr", self.show(3, info={"fullSeason": True}, eps={2: {"airDateUtc": at}}), version=ver)
+                self.assertIs(got["upgrade"], up if late else True, (at, ver))
+                self.assertEqual("1 of the 3 episodes in this season pack has not aired yet or has no date" in got["words"], late)
+                self.assertEqual("refuses the pack." in got["words"], late and up is False)
+        # not a pack: Sonarr doesn't look at the date
+        self.assertIs(self.ask("sonarr", self.show(1, eps={0: {"airDateUtc": day(99)}}))["upgrade"], True)
 
     def test_not_monitored(self):
         self.assertEqual(self.ask("radarr", self.movie()), {"upgrade": True, "why": "score", "words": self.YES, "read_at": mock.ANY})

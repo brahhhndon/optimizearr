@@ -3006,18 +3006,45 @@ def _explain_file_words(who, prof, new, old, up, why):
     return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
 
 
-def explain_stops(app, live):
+def explain_stops(cli, app, live):
     """1.3.0 (C5): what keeps the app from taking a release that its quality and score would let in, by what was read
-    already -> [(kind, why, a sentence)]. kind: "self" (not by itself, whatever the scores)"""
+    already -> [(kind, why, a sentence)]. kind: "no" (the app refuses it, whatever the scores), "self" (not by itself) or
+    "maybe" (that hangs on something not read here)"""
+    info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
     eps = [e for e in live.get("episodes") or [] if isinstance(e, dict)] if app == "sonarr" else []
     out, off = [], sum(1 for e in eps if e.get("monitored") is False)
+    # MultiSeasonSpecification, SplitEpisodeSpecification, FullSeasonSpecification
+    if info.get("isMultiSeason") is True:
+        out.append(("no", "several seasons", "This pack holds several seasons, and Sonarr refuses those."))
+    if info.get("isSplitEpisode") is True:
+        out.append(("no", "part of an episode", "This is only a part of an episode, and Sonarr refuses those."))
+    late = sum(1 for e in eps if _explain_not_aired(e.get("airDateUtc"))) if info.get("fullSeason") else 0
+    if late:
+        what = f"{late} of the {len(eps)} episodes in this season pack {'has' if late == 1 else 'have'} not aired yet or {'has' if late == 1 else 'have'} no date"
+        out.append(("no", "not aired", f"{what}, so Sonarr refuses the pack.") if _sonarr_4(cli) else
+                   ("maybe", "not aired", f"{what}: Sonarr refuses such a pack, unless (from version 5) a release profile of yours allows it."))
     # MonitoredMovieSpecification, MonitoredEpisodeSpecification: one episode that isn't is enough for the whole release
     if it.get("monitored") is False or off:
         what = (f"This {'movie' if app == 'radarr' else 'series'} isn't" if it.get("monitored") is False else
                 "This episode isn't" if len(eps) == 1 else f"{off} of its {len(eps)} episodes {'is not' if off == 1 else 'are not'}")
         out.append(("self", "monitored", f"{what} monitored, so {who} won't take it by itself."))
     return out
+
+
+def _sonarr_4(cli):
+    """is this Sonarr known to be older than 5? Not when its version isn't known"""
+    ver = str(getattr(cli, "version", None) or "")
+    return ver[:1].isdigit() and not sonarr_5(ver)
+
+
+def _explain_not_aired(at):
+    """does Sonarr count an episode with this airDateUtc as not aired yet: over 24 hours ahead, or none (it leaves an empty one
+    out of its answer)? A date that can't be read says nothing"""
+    try:
+        return not at or datetime.datetime.fromisoformat(at).timestamp() > time.time() + 86400
+    except (TypeError, ValueError):
+        return False
 
 
 def explain_file(cli, app, live, title=""):
@@ -3087,10 +3114,16 @@ def explain_file(cli, app, live, title=""):
     def done(up, why, words):
         """the answer by quality and score, and what stops the app all the same (explain_stops): said only for a yes or
         an open answer"""
-        stops = explain_stops(app, live) if up is not False else []
+        stops = explain_stops(cli, app, live) if up is not False else []
+        no = next((s for s in stops if s[0] == "no"), None)
+        if no:                                           # said first, and alone: no score changes it
+            also = " By quality and score alone it would count as an upgrade." if up and why != "no file" else ""
+            return dict(out, upgrade=False, why=no[1], words=no[2] + also, stops=[no[1]])
         if not stops:
             return dict(out, upgrade=up, why=why, words=words)
-        return dict(out, upgrade=up and False, why=why, words=" ".join([words, *(w for _k, _y, w in stops)]),
+        if up and any(k == "self" for k, _y, _w in stops):
+            up = False
+        return dict(out, upgrade=up and None, why=why, words=" ".join([words, *(w for _k, _y, w in stops)]),
                     stops=[y for _k, y, _w in stops])
     rows = []
     for i in eps:
@@ -3127,6 +3160,8 @@ def explain_file(cli, app, live, title=""):
     return done(False, "episodes", f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}")
 
 
+# explain_stops' plain refusals: no Apply of this tool changes them
+EXPLAIN_REFUSED = ("several seasons", "part of an episode", "not aired")
 # explain_file's answers that hang on no score: quality, a proper or repack, or no file to compare with
 EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack")
 
@@ -3175,7 +3210,7 @@ def explain_title(model, n, cli, app, title, file=True):
         out["mismatch"] = sorted(set(got) & managed ^ exp)
         at = (live.get("movie") or live.get("series") or {}).get("qualityProfileId")
         prof = next((p for p in _explain_profiles(cli) if p.get("id") == at), None) if out.get("file") else None
-        if prof and prof.get("name") and prof.get("items") and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
+        if prof and prof.get("name") and prof.get("items") and out["file"]["why"] not in ("unread", *EXPLAIN_REFUSED) and explain_waits(b, R, prof, out["file"]["why"]):
             out["file"].update(waits=True, words="It depends on the Apply: this library has changes that wait for one, and they "
                                "can change the answer. Before it: " + out["file"]["words"])
         elif prof and cfg["mode"] == "tiered" and out["file"]["why"] in ("goal", "score goal") and not left_out_4k(cfg, prof) and (
