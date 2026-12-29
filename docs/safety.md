@@ -182,24 +182,26 @@ again instead).
 
 ## The state database
 
-From 1.1.0 the state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps the journals, the
-Trends history and Find's title index in a form that is quicker to read.
+From 1.1.0 the state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps Find's
+title index in a form that is quicker to search, and a second copy of the journals and the Trends history.
 
 - **The files stay the record.** Every journal and history line is still written to its own file first, so an older
   version, back to 1.0.10, finds them all. (Settings are another matter:
-  [Going back a version](install.md#going-back-a-version).) If the database is missing, damaged or made by a newer version, the page reads the files
-  as before.
+  [Going back a version](install.md#going-back-a-version).) Activity, Trends, the weekly report and every Undo read
+  these files themselves (1.3.0), so a missing or damaged database never changes what they show.
 - **What stays in its own file only.** `sweep-history.jsonl` (the upgrade search's searches) and `search-results.jsonl`
   (what each ended with, 1.1.8) are in the state folder, not in the database. Both are in your backup of `/config`.
 - **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept. One dated
   after today, made while the clock ran ahead, isn't counted until its day comes (1.2.11).
-  Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.
+  You never need to restore one, and shouldn't put one back alone: next to the `-wal` file a crash left behind it can end
+  up damaged. If the database is damaged, stop the app, delete `optimizearr.db`, `optimizearr.db-wal` and
+  `optimizearr.db-shm` in the state folder, and start it again: it is built again from the files. Back up `/config` as you do now.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
   "Local storage is recommended". Nothing is lost. A share that can't lock files at all stops the start, in words:
   without the lock, two copies could run on one folder.
-- **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. The tool then reads only the
-  files, as 1.0.10 did.
+- **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. Find then reads the last
+  audit's list, and no second copy is written.
 
 Going back completely is in [install.md](install.md#undoing-and-uninstalling). How keys are kept and what leaves
 your server: [SECURITY.md](../SECURITY.md).
