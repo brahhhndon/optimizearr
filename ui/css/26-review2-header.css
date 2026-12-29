@@ -55,6 +55,6 @@ font-size:13px;font-weight:400;color:var(--mut)}
 #jobs table.tasks+:is(details.trest,details.toffs),#jobs p.tneeds+:is(details.trest,details.toffs){margin-top:18px;
 padding-top:14px;border-top:1px solid var(--line)}
 #jobs details.trest+details.toffs{margin-top:8px}
-@media (min-width:761px){#jobs :is(details.trest,details.toffs)>summary{padding-left:10px}}
+@media (min-width:761px){#jobs :is(details.trest,details.toffs)>summary{padding-left:27px}}
 #jobs div.jtally~details.hmore>summary{padding-left:0}
 @media (max-width:760px){table.cards.tasks div.jfoot>details.jmore{display:none}}

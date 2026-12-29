@@ -59,8 +59,8 @@ table.eps td.ept{min-width:11em}
 table.eps div.fp{white-space:nowrap}}
 /** C22: a fold's heading reads as one thing everywhere: the chevron and plain text in the text color, never blue
     or underlined like a link (blue is for links); brighter on hover. Sibling folds in a card keep one even gap */
-:is(details:not([class]),details.hmore,details.hcmd,details.fkdet,details.fkchg,details.jmore,details.hfold,details.slog,details.chainmore,details.fxmore)>summary:not(:has(h2,h3)){color:var(--text);font-weight:500;text-decoration:none}
-:is(details:not([class]),details.hmore,details.hcmd,details.fkdet,details.fkchg,details.jmore,details.hfold,details.slog,details.chainmore,details.fxmore)>summary:not(:has(h2,h3)):hover{color:var(--hi);text-decoration:none}
+:is(details:not([class]),details.trest,details.toffs,details.hmore,details.hcmd,details.fkdet,details.fkchg,details.jmore,details.hfold,details.slog,details.chainmore,details.fxmore)>summary:not(:has(h2,h3)){color:var(--text);font-weight:500;text-decoration:none}
+:is(details:not([class]),details.trest,details.toffs,details.hmore,details.hcmd,details.fkdet,details.fkchg,details.jmore,details.hfold,details.slog,details.chainmore,details.fxmore)>summary:not(:has(h2,h3)):hover{color:var(--hi);text-decoration:none}
 .wizcol fieldset>details.hfold>summary{color:var(--text);font-weight:500}
 section>details:is(:not([class]),.hmore,.hcmd,.hfold,.jmore,.chainmore){margin-top:8px;margin-bottom:8px}
 /** C25: Keys: a key's state sentence on its own lines and its Test button under it, never in the middle of it;

@@ -115,6 +115,27 @@ class TheCountsUnderTasks(unittest.TestCase):
             self.assertRegex(S.CSS, rf"b\.tcn\.t-{tone}\{{color:var\(--\w+\)\}}")
         self.assertIn(f"<b>failing</b>: {S.job_label('fleet')[0]}. <a href='/system/tasks?show=failed'>Show it</a>", h)
 
+    def test_the_color_of_every_state(self):
+        colors = {"failed": "bad", "running": "run", "queued": "run", "setup": "warn", "findings": "warn", "held": "warn",
+                  "ok": "ok", "old": "warn"}                                       # the others have none
+        for kind in [x[0] for x in S.TASKS_TALLY] + ["old"]:
+            tone = f" t-{colors[kind]}" if kind in colors else ""
+            self.assertIn(f"<b class='tcn{tone}'>3</b>", S.tally_line_html(kind, 3, "word"), kind)
+
+    def test_the_ok_number_is_green_only_when_every_one_of_them_is(self):
+        for summary, tone in (("VERIFY PASSED", " t-ok"), ("VERIFY PASSED (empty, not searched yet: sonarr-kids)", "")):
+            j = {"enabled": True, "last": SINCE, "rc": 0, "summary": summary}
+            kind, pill = S.job_pill("verify", j)
+            self.assertEqual((kind, "p-warn" in pill), ("ok", not tone), summary)
+            self.assertIn(f"<b class='tcn{tone}'>1</b> <span><b>OK</b>", S.render_jobs({"verify": j}, NOW, log_links=True))
+
+    def test_out_of_date_is_a_count_of_its_own(self):
+        """such a job can be in a line above too, so the line says what it counts from"""
+        jobs = dict(JOBS, audit=dict(JOBS["audit"], running=False, ood="update"))
+        h = sentence(S.render_jobs(jobs, NOW, log_links=True, old_n=1))
+        self.assertIn(f"<p class='mut tood'>1 out of date, of the 4 jobs on: {S.job_label('audit')[0]}.</p>", h)
+        self.assertIn("the lines can add up to more than the jobs on", h)
+
     def test_a_long_state_keeps_its_first_word_bold(self):
         on = [(0, 0, "audit", {}, "counted", ""), (0, 1, "fleet", {}, "counted", "")]
         line = S.tasks_tally_lines(on, {"counted": 2})[0]
@@ -132,10 +153,13 @@ class TheCountsUnderTasks(unittest.TestCase):
         self.assertRegex(h, r"</table><details class=trest [^>]*>")              # the rule below matches where it stands
         self.assertRegex(h, r"</table></details><details class=toffs><summary><b class=tcn>1</b> job off</summary>")
         self.assertEqual(sentence(S.jobs_off_html(22, 3)), "22 jobs off, 3 waiting for an app")
+        for fold in ("details.trest", "details.toffs"):                         # the look every fold has
+            self.assertTrue([1 for sels, d, _n in _rules(S.CSS) for x in sels if fold in x and "text-indent" in d], fold)
+            self.assertTrue([1 for sels, d, _n in _rules(S.CSS) for x in sels if fold in x and x.endswith(":hover")], fold)
         first = "#jobs table.tasks+:is(details.trest,details.toffs)"
         self.assertEqual(declared(first, "margin-top"), "18px")
         self.assertEqual(declared(first, "border-top"), "1px solid var(--line)")
-        self.assertEqual(declared("#jobs :is(details.trest,details.toffs)>summary", "padding-left", "(min-width:761px)"), "10px")
+        self.assertEqual(declared("#jobs :is(details.trest,details.toffs)>summary", "padding-left", "(min-width:761px)"), "27px")
 
 
 if __name__ == "__main__":

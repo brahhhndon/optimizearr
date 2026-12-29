@@ -4,5 +4,5 @@
   over half of it.
 - **Changes: "Run plan is waiting" says when the running job started.** It showed the code of the time label instead.
 - **Status: the words in a red or amber row sit in the middle of it.** They sat too high.
-- **Tasks: the counts are easier to see.** Each state has its number in bold and in its color, with the state's name next
-  to it. The two folded lines under the list ("more jobs on", "jobs off") have the same numbers and more room above.
+- **Tasks: the counts are easier to see.** Each number is bold, and colored where the state needs a look, is
+  running or is OK. The two folded lines under the list ("more jobs on", "jobs off") have the same numbers and more room above.

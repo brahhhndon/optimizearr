@@ -1512,10 +1512,10 @@ TASKS_TALLY_TONE = {"failed": "bad", "running": "run", "queued": "run", "setup":
                     "held": "warn", "ok": "ok", "old": "warn"}
 
 
-def tally_line_html(kind, n, word, rest=""):
+def tally_line_html(kind, n, word, rest="", plain=False):
     """one count under Tasks (1.2.12): the number large, in its state's color, then the state's word in bold, then
-    the rest smaller. word and rest are escaped HTML; it reads as one sentence without the styles"""
-    tone = TASKS_TALLY_TONE.get(kind, "")
+    the rest smaller. word and rest are escaped HTML; it reads as one sentence without the styles. plain: no color"""
+    tone = "" if plain else TASKS_TALLY_TONE.get(kind, "")
     return f"<b class='tcn{' t-' + tone if tone else ''}'>{_e(n)}</b> <span><b>{word}</b>{rest}</span>"
 
 
@@ -1543,7 +1543,10 @@ def tasks_tally_lines(on, counts):
                     line += _e(f" ({job_label('verify')[0]}: {waits} for Apply)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
-        out.append(tally_line_html(k, n, _e(word), line))
+        # a config check that passed with an amber pill (an empty library, a move that waits or is held) is among the OK:
+        # then the number isn't green
+        amber = k == "ok" and any(x[4] == k and "p-warn" in x[5] for x in on)
+        out.append(tally_line_html(k, n, _e(word), line, plain=amber))
     return out
 
 
@@ -1746,7 +1749,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     if n_old:
         names = [job_label(n)[0] for n, j in jobs.items() if j.get("ood")]
         # 1.1.3 (STATUS-6): a long list is named once on the page, in Run checks now's fold: here a link to its rows
-        ood_line = ("<p class='mut tood'>" + tally_line_html("old", n_old, "out of date", (
+        # its own count, not one more state: a job in a line above can be in it too
+        ood_line = ("<p class='mut tood'>" + tally_line_html("old", n_old, "out of date", _e(
+            f", of the {plural(len(on), 'job')} on" if len(on) >= max(2, n_old) else "") + (
             f": <a href='{_e(page_url('/system/tasks', show='ood'))}#jobs'>show them</a>"
             if len(names) > UPDATE_LINES_OPEN else f": {_e(', '.join(names))}" if names else "") + ".") + "</p>")
     # the dots' legend only when a row has dots (log_links: the Tasks page; runs: a job that ran since they were kept)
@@ -1762,7 +1767,8 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
               "Done: the report worked, and what it found is counted where you handle it (To fix, Apps or Indexers)."]
     if n_old:
         legend.append("Out of date: from before the update, the last Apply or a settings change. The Out of date "
-                      "filter shows only those.")
+                      "filter shows only those. Such a job can be in another line too, so the lines can add up to more than "
+                      "the jobs on.")
     if dots:
         legend += ["The dots after a job are its last runs, oldest first.",
                    "Green worked, blue found something, amber needs a setting, red failed.",
