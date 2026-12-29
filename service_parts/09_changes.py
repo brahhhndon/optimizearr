@@ -1510,7 +1510,7 @@ def held_moves_html(pd):
             "lists are kept in <code>overlay.json</code> in the config folder (<a href='/system/about'>About</a> "
             "shows where). A title that was deleted or renamed has no page here: take it out of "
             "<code>overlay.json</code> or correct it there by hand (or pin it with overlay-pin, below), then Run plan "
-            "again.</p><p class=mut><b>Command line:</b> <code>python3 arrtool.py overlay-pin</code> shows each "
+            f"again.</p><p class=mut><b>Command line:</b> {cli_code('overlay-pin')} shows each "
             "listed title with the id it would pin, so a renamed title is still found. With <code>--apply</code> it "
             "adds them to the lists. Then run plan again.</p></details></div>")
 

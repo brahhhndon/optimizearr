@@ -546,6 +546,14 @@ def cmd_doctor(model, args):
     return 0
 
 
+def shown_command(args, *words):
+    """U9-2: a command this one prints for the next step, with the --config, --overlay, --data, --rank-moves and --secrets it
+    was given itself: without them the next one would read other files"""
+    f = [x for k in ("config", "overlay", "data", "rank_moves", "secrets") if isinstance(getattr(args, k, None), str) and getattr(args, k)
+         for x in ("--" + k.replace("_", "-"), getattr(args, k))]
+    return " ".join(shlex.quote(str(x)) for x in ["python3", os.path.basename(TOOL_PATH), *f, *words])
+
+
 def cmd_plan(model, args):
     banner(model, "plan")
     clients = connect(model, args.only, need_all_listed=not args.only)
@@ -623,10 +631,10 @@ def cmd_plan(model, args):
     print(describe_demotions(plan["demotions"]))
     path = state_path(model, f"plan-{now():%Y%m%d-%H%M%S}.json")
     write_json_atomic(path, plan, indent=1, default=str)
-    flag = (" --confirm-deletes" if plan["scored_deletes"] else "") + \
-        (" --confirm-demotions" if plan["demotions"]["needed"] else "")
+    flag = (["--confirm-deletes"] if plan["scored_deletes"] else []) + \
+        (["--confirm-demotions"] if plan["demotions"]["needed"] else [])
     print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n" +
-          (f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}" if total else
+          (f"apply with:  {shown_command(args, 'apply', path, *flag)}" if total else
            "nothing to apply" + (": see above why" if any(i["ops"].get("unproven") for i in plan["instances"].values()) else
                                  ": every library already matches" if not down and not any(
                (((i.get("ops") or {}).get("rollout") or {}).get("held")) for i in plan["instances"].values()) else
@@ -1445,7 +1453,7 @@ def cmd_apply(model, args):
     bdir = backup(model, {n: clients[n] for n in names}, "pre-apply")
     journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))   # ids, names, fields: never a full record
     logf = open(os.path.join(bdir, "apply.log"), "w")
-    undo = f"restore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+    undo = f"restore with: {shown_command(args, 'restore', bdir, '--apply', '--understood')}"
     PART_WAY["words"] = f"part-way through the apply: plan and apply again, or {undo}"
 
     def log(s):
@@ -1556,10 +1564,10 @@ def cmd_apply(model, args):
               f"{'it' if len(kept) == 1 else 'them'} off the library's delete_profiles")
         return 0
     if part1:
-        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold.{left} Next: python3 "
-              f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it does the rest")
+        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold.{left} Next: "
+              f"{shown_command(args, 'plan')}, then apply that plan too: it does the rest")
         return 0
-    print(f"\nAPPLY OK: invariants hold and a re-plan is empty.{left} Next: python3 {os.path.basename(TOOL_PATH)} verify")
+    print(f"\nAPPLY OK: invariants hold and a re-plan is empty.{left} Next: {shown_command(args, 'verify')}")
     return 0
 
 

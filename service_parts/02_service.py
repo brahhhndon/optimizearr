@@ -424,6 +424,8 @@ class Service(PushRetry):
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         global WRITERS_ON_FN
         WRITERS_ON_FN = self.writers_on
+        global CLI_LINE_FN
+        CLI_LINE_FN = self.cli_line            # the commands a confirm shows, whole
         VERIFY_STALE_FN = self.verify_stale
         global PLAN_READY_FN
         PLAN_READY_FN = lambda: bool(self.plan_waiting() or self.plan_ready())   # noqa: E731

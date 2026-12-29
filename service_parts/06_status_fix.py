@@ -2314,6 +2314,14 @@ def confirm_lines(does=None, keeps=None, undo=None, detail=None, risk=None):
             + (f"<details class=fold><summary>Details</summary>{detail}</details>" if detail else ""))
 
 
+CLI_LINE_FN = lambda args: shlex.join(["python3", "arrtool.py", *args])   # noqa: E731  the running Service's cli_line()
+
+
+def cli_code(*args):
+    """U9-2: a command to paste, whole: with this install's files and, in a container, its docker exec"""
+    return f"<code>{_e(CLI_LINE_FN(list(args)))}</code>"
+
+
 class ConfirmText(str):
     """a confirm page's body (HTML) that also carries render_confirm's keyword slots in .slots (does, keeps, undo,
     detail): code that only wants the body still gets a plain string, _act_post passes the slots on"""
@@ -2482,8 +2490,8 @@ def render_remuxlabel_confirm(p):
         undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
               "lists each file still as this left it, asks, and puts the old quality back (and renames them again). "
               "Each change is recorded in the Activity log first."),
-        detail="<code>python3 arrtool.py repair-quality --undo JOURNAL --apply</code> (in the container: the "
-               "journal is under the state folder's journals)")
+        detail=f"{cli_code('repair-quality', '--undo', 'JOURNAL', '--apply')} (JOURNAL: the file under the state folder's "
+               "journals that the result names)")
 
 
 def render_reslabel_confirm(p):
@@ -2526,9 +2534,8 @@ def render_reslabel_confirm(p):
         undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
               "lists each label still as this left it, asks, and puts those back. Each change is recorded in the "
               "Activity log first."),
-        detail="<code>python3 arrtool.py fix-resolution-label --undo JOURNAL --apply</code> (in the container: "
-               "<code>docker exec optimizearr python3 arrtool.py fix-resolution-label --undo JOURNAL --apply</code>; "
-               "without --apply it lists what it would put back). The journal is "
+        detail=f"{cli_code('fix-resolution-label', '--undo', 'JOURNAL', '--apply')} "
+               "(without --apply it lists what it would put back). The journal is "
                "<code>journals/res-label-….jsonl</code>, named in the result.")
 
 
@@ -2760,9 +2767,8 @@ def render_replabel_confirm(p):
               "lists each file that still has the low-scoring label, asks, and puts its old label back. Each change "
               "is recorded in the Activity log first."),
         detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
-               "<code>python3 arrtool.py relabel-replace --undo JOURNAL --apply</code> (in the container: "
-               "<code>docker exec optimizearr python3 arrtool.py relabel-replace --undo JOURNAL --apply</code>; "
-               "without --apply it lists what it would put back). The journal is "
+               f"{cli_code('relabel-replace', '--undo', 'JOURNAL', '--apply')} "
+               "(without --apply it lists what it would put back). The journal is "
                "<code>journals/replace-label-….jsonl</code>, named in the result.")
 
 
@@ -2889,7 +2895,7 @@ def render_realow_confirm(p):
               "lists each file that still has the low-scoring label, asks, and puts its old release group back "
               "exactly. Each change is recorded in the Activity log first."),
         detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
-               "<code>python3 arrtool.py relabel-real --undo JOURNAL --apply</code> (without --apply it lists what it "
+               f"{cli_code('relabel-real', '--undo', 'JOURNAL', '--apply')} (without --apply it lists what it "
                "would put back). The journal is <code>journals/replace-real-….jsonl</code>, named in the result. "
                "The switch is <code>sub_audit.low_score_real_groups</code>.")
 
@@ -2921,8 +2927,7 @@ def render_relabel_confirm(p):
         keeps="The files themselves: nothing is renamed, moved or deleted.",
         undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
              "group that is still as this left it (it is in Details).",
-        detail="<code>python3 arrtool.py undo-labels JOURNAL --apply</code> (in the container: <code>docker exec "
-               "optimizearr python3 arrtool.py undo-labels JOURNAL --apply</code>). The journal is "
+        detail=f"{cli_code('undo-labels', 'JOURNAL', '--apply')} (without --apply it lists what it would put back). The journal is "
                "<code>journals/labels-….jsonl</code>, named in the result.")
 
 

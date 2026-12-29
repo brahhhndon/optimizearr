@@ -3222,7 +3222,7 @@ def cmd_restore(model, args):
         journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
         for s in snaps:
             clients[s["instance"]][0].journal = journal
-        back = f"python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+        back = shown_command(args, "restore", bdir, "--apply", "--understood")
         again_ = f"part-way through the restore: run the same restore again, or go back with: {back}"
         PART_WAY["words"] = again_
         mine = [s["instance"] for s in snaps if not model.protected(s["instance"])]

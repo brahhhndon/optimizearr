@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_container as C  # noqa: E402
 import test_format_owners as FO  # noqa: E402
 
 
@@ -99,6 +100,44 @@ class Secrets(unittest.TestCase):
         words = {"madeup-topic", "madeup-topic-and-the-rest", "madeup-topic-and"}
         with mock.patch.object(T, "_KNOWN_SECRETS", words):
             self.assertEqual(T.redact("sent to madeup-topic-and-the-rest"), "sent to [redacted]")
+
+
+class ShownCommands(FO.Case):
+    """U9-2"""
+
+    def test_the_plan_and_apply_repeat_the_files_they_were_given(self):
+        given = {"config": "/a b/instances.json", "overlay": "/o.json", "data": None, "rank_moves": "/m.json", "secrets": "/s.json"}
+        flags = "--config '/a b/instances.json' --overlay /o.json --rank-moves /m.json --secrets /s.json"
+        _rc, out = self.run_cmd(T.cmd_plan, **given)
+        path = out.split("plan file: ")[1].split()[0]
+        self.assertIn(f"apply with:  python3 arrtool.py {flags} apply {path}", out)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True, **given)
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"Next: python3 arrtool\.py " + flags + " (verify|plan)")
+        self.assertEqual(T.shown_command(object(), "verify"), "python3 arrtool.py verify")
+
+    def test_the_pages_commands_are_whole(self):
+        """a page's command to paste is the running service's: its docker exec, its config, its lists"""
+        line = "docker exec -u 99:100 box sh -c 'python3 /app/arrtool.py --config /config/instances.json %s'"
+        with mock.patch.object(S, "CLI_LINE_FN", lambda args: line % " ".join(args)):
+            for html, cmd in (
+                    (S.confirm_flat(S.render_remuxlabel_confirm({"rows": []})), "repair-quality --undo JOURNAL --apply"),
+                    (S.confirm_flat(S.render_reslabel_confirm({"rows": []})), "fix-resolution-label --undo JOURNAL --apply"),
+                    (S.confirm_flat(S.render_replabel_confirm({"rows": []})), "relabel-replace --undo JOURNAL --apply"),
+                    (S.confirm_flat(S.render_realow_confirm({"rows": []})), "relabel-real --undo JOURNAL --apply"),
+                    (S.confirm_flat(S.render_relabel_confirm({"rows": [], "library": "tv"})), "undo-labels JOURNAL --apply")):
+                self.assertIn(f"<code>{S._e(line % cmd)}</code>", html, cmd)
+
+
+class ServiceLine(C.ServiceBase):
+    def test_the_service_gives_its_own_line(self):
+        self.addCleanup(setattr, S, "CLI_LINE_FN", S.CLI_LINE_FN)
+        self.cfg["service"] = dict(self.cfg.get("service") or {}, exec_prefix="docker exec box")
+        svc = self.service()
+        got = S.cli_code("undo-labels", "JOURNAL")
+        self.assertEqual(got, f"<code>{S._e(svc.cli_line(['undo-labels', 'JOURNAL']))}</code>")
+        self.assertIn("<code>docker exec box sh -c", got)
+        self.assertIn("--config " + svc.config_path, got)
 
 
 if __name__ == "__main__":
