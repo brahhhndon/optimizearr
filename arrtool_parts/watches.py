@@ -1385,7 +1385,7 @@ LINT_READS = {
     "/config/importlist": ("import list settings", ("import-list-sync",)),
     "/importlist": ("import lists", ("import-list-sync",)),
     "/indexer": ("indexers", ("indexer-blocklist",)),
-    "/qualityprofile": ("quality profiles", ("cutoff-score",)),
+    "/qualityprofile": ("quality profiles", ("cutoff-score", "propers")),
     "/config/naming": ("naming", ("naming-space",)),
     "/downloadclient": ("download clients", ("delay-profile",)),
     "/delayprofile": ("delay profiles", ("delay-profile",)),
@@ -1475,6 +1475,24 @@ def cutoff_titles(findings, items):
                      ". No monitored title uses this profile, so it does nothing now")
 
 
+def repack_scorers(cfs, profiles):
+    """the ids of the quality profiles that score a Repack or Proper format above 0. Where none does, Do not Prefer would
+    leave nothing that takes a repack"""
+    ids = {c.get("id") for c in cfs if isinstance(c, dict) and re.search(r"repack|proper", c.get("name") or "", re.I)}
+    return [p.get("id") for p in profiles if isinstance(p, dict) and any(
+        isinstance(fi, dict) and fi.get("format") in ids and (fi.get("score") or 0) > 0 for fi in p.get("formatItems") or [])]
+
+
+def propers_titles(findings, items):
+    """the Propers warning only where a title uses a profile that scores a Repack or Proper format. items: the library's
+    titles; None when not read, then it stays"""
+    if not isinstance(items, list):
+        return
+    used = {x.get("qualityProfileId") for x in items if isinstance(x, dict)}
+    findings[:] = [f for f in findings if f.get("check") != "propers" or
+                   used & set((f.get("ref") or {}).get("profiles") or used)]
+
+
 def lint_instance(model, n, app, cli, now_ts=None, missed=None):
     """-> (findings, settings snapshot). Every read is defensive: a field this version lacks is "not checked", and
     missed (a dict) gets what couldn't be read (read_noted)."""
@@ -1502,12 +1520,12 @@ def lint_instance(model, n, app, cli, now_ts=None, missed=None):
             F.append(finding("warn", "recycle-bin", "no recycle bin: upgrades and deletes are permanent",
                              f"Set a folder of its own, e.g. /data/recycle/{n}/: Settings → Media Management → Recycling Bin"))
     cfs = read("/customformat", [])
-    if mm.get("downloadPropersAndRepacks") not in (None, "doNotPrefer") and \
-            any(re.search(r"repack|proper", c.get("name") or "", re.I) for c in cfs):
+    scoring = repack_scorers(cfs, read("/qualityprofile", []))
+    if mm.get("downloadPropersAndRepacks") not in (None, "doNotPrefer") and scoring:
         F.append(finding("warn", "propers", f"Propers and Repacks is '{arr_value_words(mm['downloadPropersAndRepacks'])}' while a "
                          "Repack/Proper format scores them: both act, and a repack can outrank a better release",
                          "Set Do not Prefer: Settings → Media Management → Propers and Repacks",
-                         ref={"value": str(mm["downloadPropersAndRepacks"])[:40]}))
+                         ref={"value": str(mm["downloadPropersAndRepacks"])[:40], "profiles": scoring}))
     # from Recyclarr / Profilarr: two formats with one name, and a size spec that can never match
     dup = [k for k, v in collections.Counter((c.get("name") or "").strip().lower() for c in cfs).items() if v > 1 and k]
     if dup:
@@ -2074,6 +2092,7 @@ def cmd_fleet(model, args):
         try:
             read = _safe_get(cli, "/movie" if app == "radarr" else "/series")
             cutoff_titles(r["findings"], read)
+            propers_titles(r["findings"], read)
             items = read or []
             r["matrix"] = matrix_row(app, cli, items, r.get("settings") or {})
             titles[n] = (app, items)
