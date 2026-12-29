@@ -652,6 +652,13 @@ class Builder:
         # the library's own tier data: the owner's moves for this library only laid on (rank-moves.json schema 2)
         d_for = getattr(model, "d_for", None)
         self.d = d_for(name) if d_for and cfg is None else model.d
+        self.kept = {}                   # answers that depend on config and rank data alone (_keep): never change those after
+
+    def _keep(self, key, make):
+        """make()'s answer, worked out once in this Builder (1.3.0, P8-2). The caller hands out a copy"""
+        if key not in self.kept:
+            self.kept[key] = make()
+        return self.kept[key]
 
     def season_pack_types(self):
         """decisions.season_pack_release_types for this library. Sonarr 4 has no release type 4 (multi-season pack,
@@ -809,6 +816,9 @@ class Builder:
         return {n.lower() for t in self.d["x265_tiers"].values() for n in t["names"]}
 
     def trusted265_groups(self):
+        return list(self._keep("trusted265", self._trusted265_groups))
+
+    def _trusted265_groups(self):
         g = self.d["x264_groups"]
         # extra_t2 (scene Bluray x264 groups) never joined the trusted-HEVC tier: their x265 is unvetted
         no = {x.lower() for k in ("extra_t3", "asian1", "asian2", "asian3", "no_trusted265_extra", "extra_t2")
@@ -971,6 +981,9 @@ class Builder:
     def utr_encoder_names(self):
         """the names of the ladder tiers that score an encoder's own "(... Name) [UTR]" re-post (keeps_utr_reposts):
         the fallback format yields to them. A name also in a tier that doesn't (Sartre) is left out"""
+        return list(self._keep("utr_encoders", self._utr_encoder_names))
+
+    def _utr_encoder_names(self):
         keep, drop = [], set()
         for t in self.ladder():
             if t == "fallback":
@@ -984,6 +997,9 @@ class Builder:
     def utr_named(self):
         """the names (lowercase) whose "(... Name) [UTR]" is the encoder's own: utr_encoder_names, and the tiers of any
         source that never refuse UTR (Prof, SEV)"""
+        return set(self._keep("utr_named", self._utr_named))
+
+    def _utr_named(self):
         return {n.lower() for n in self.utr_encoder_names()} | {
             n.lower() for t in self.ladder() if t not in ("fallback", "trusted265") and not self.tier_def(t).get("source")
             and "UTR" not in self.tier_def(t).get("exclude", ()) for n in self.tier_names_of(t)}

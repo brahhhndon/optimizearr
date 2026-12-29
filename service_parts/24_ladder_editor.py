@@ -265,7 +265,7 @@ class _TrialBuilder(arrtool.Builder):
 
     def __init__(self, model, lib, memo):
         super().__init__(model, lib)
-        self.memo = memo
+        self.memo = self.kept = memo
 
     def _once(self, fn, names, *a):
         key = (fn, names if isinstance(names, (str, frozenset)) else tuple(names)) + a
@@ -295,6 +295,21 @@ class _TrialBuilder(arrtool.Builder):
         if "group_lists" not in self.memo:
             self.memo["group_lists"] = super().group_lists()
         return {t: list(x) for t, x in self.memo["group_lists"].items()}
+
+    def _specs_once(self, key, make):
+        """a list of conditions, put together once; every caller gets its own copy (a build may change one)"""
+        return [dict(x, fields=[dict(f) for f in x["fields"]]) for x in self._keep(key, make)]
+
+    def group_tier_specs(self, kind, groups, not_x265=False, x264_text=False):
+        groups = tuple(groups)
+        return self._specs_once(("group_tier_specs", kind, groups, not_x265, x264_text),
+                                lambda: arrtool.Builder.group_tier_specs(self, kind, groups, not_x265, x264_text))
+
+    def tier_specs(self, names, season_pack=False, exclude=(), source=None, require_text=None, not_source=None,
+                   compact=False, utr_form=True, utr_names=None):
+        a = (tuple(names or ()), season_pack, tuple(exclude), source, require_text, not_source, compact, utr_form,
+             None if utr_names is None else tuple(utr_names))
+        return self._specs_once(("tier_specs",) + a, lambda: arrtool.Builder.tier_specs(self, *a))
 
 
 def ladder_broken(model, lib, memo):
