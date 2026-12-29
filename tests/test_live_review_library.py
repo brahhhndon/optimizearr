@@ -209,7 +209,10 @@ class WantedAddsUp(unittest.TestCase):
     def test_headline_one_name_and_its_source(self):
         h = S.wanted_lead(400, 908, 12, split=(813, 95))
         t = words(h)
-        self.assertIn("400 missing and 908 below cutoff across 12 libraries, as Radarr and Sonarr say now.", t)
+        self.assertIn("400 missing and 908 below cutoff across 12 libraries, as Radarr and Sonarr say.", t)
+        # 1.3.0 (F5-8): two lines stay, the rest is folded
+        self.assertEqual(h.split("<details")[0].count("<span class=ln>"), 2)
+        self.assertIn("<details class=hmore><summary>What is counted here</summary>", h)
         self.assertIn("Below cutoff: 813 in scored libraries (Trends counts these", t)
         self.assertNotIn(") (", t)
         self.assertEqual(S.RELEASE_KIND_WORDS["in cinemas"], "In cinemas")
@@ -238,6 +241,18 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
         h = words(S.upgrades_summary_html(rep, rep["instances"], 0))
         self.assertIn("Replacements saved 604.5 GB net: 612.4 GB by upgrades, minus 7.9 GB grown by other "
                       "replacements.", h)
+
+
+    def test_the_rest_is_folded(self):
+        """1.3.0 (F5-8): the headline, the space saved, what to do and the date; the disks' own numbers are folded"""
+        rep = {"days": 30, "at": "2026-12-21T08:00:00", "instances": {"sonarr": {
+            "imports": 5, "counts": {"up": 5}, "space": {"30": {"sized": 5, "saved": 10 ** 9}}}}}
+        with unittest.mock.patch.object(S, "space_beside_words", lambda sb, days=None: ["The Recycle Bin holds 3 GB."]):
+            h = S.upgrades_summary_html(rep, rep["instances"], 0, beside={"x": 1})
+        top, fold = h.split("<details class=hmore>", 1)
+        self.assertEqual(top.count("<span class=ln>") + top.count("<span class='ln mut'>"), 4)
+        self.assertNotIn("Recycle Bin", top)
+        self.assertIn("The Recycle Bin holds 3 GB.", fold)
 
 
 class OneLibraryNotice(unittest.TestCase):

@@ -3182,6 +3182,7 @@ JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.
             "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",
             # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
             "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
+            "lib/live-wanted.mjs",
             # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
             "lib/power-calc.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
             "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",

@@ -3146,9 +3146,12 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 "picked. Each row's Explain puts its releases side by side.</p></details>")
         # F4-05 / A8: To fix's number for the same titles leads (one source: Service.fix_area_tally), then where
         # the others went, then the report's own count
-        lead = upgrade_needs_lead(lt, nflag, searching) + upgrade_funnel_html(
+        # 1.3.0 (F5-8): how the numbers fit together is folded: it stood between the count and the first row
+        funnel = upgrade_funnel_html(
             sum(_int((r.get("counts") or {}).get("down")) for r in insts.values()
                 if isinstance(r, dict) and isinstance(r.get("counts"), dict)), nflag, n_leg, lt, searching, split, leg_live)
+        lead = upgrade_needs_lead(lt, nflag, searching) + (
+            f"<details class=hmore><summary>How these numbers fit together</summary>{funnel}</details>" if funnel else "")
         # the rows carry their own red mark: the section around them stays plain (no amber frame)
         needs = (f"<section id=needs><h2>{_e(UPGRADE_LOOP_HEAD)}</h2>{lead}{body}</section>")
     else:
@@ -3429,9 +3432,12 @@ def upgrades_summary_html(rep, insts, nflag, filt=None, now=None, todo=None, bes
     head_ = (f"{count_words(t_imp, 'import')}, {t_up:,} of them upgrades" if t_imp > t_up else
              count_words(t_up, "upgrade"))
     lead = (f"<p class=pans><span class=ln><b>Last {days} days{where}: {head_}.</b></span> "
-            + (f"<span class=ln>{saved_w}</span> " + space_beside_html(beside) if saved_w else "")
+            + (f"<span class=ln>{saved_w}</span> " if saved_w else "")
             + f"<span class=ln>{nxt}</span> "
             f"<span class='ln mut'>As of {when_text(rep.get('at'))}.</span></p>")
+    # 1.3.0 (F5-8): the free space and the Recycle Bin beside the space saved are folded: seven lines stood before the first row
+    more = space_beside_html(beside) if saved_w else ""
+    lead += f"<details class=hmore><summary>Free space and the Recycle Bin beside this</summary><p>{more}</p></details>" if more else ""
     table = ("<table class=usum><tr><th>library</th><th class=num>imports</th><th class=num>upgrades</th>"
              # review 6 (F1-16): imports that scored lower than the file they replaced (events, as imports and
              # upgrades are); the titles to look at are their own section, Replaced with worse, or back and forth
