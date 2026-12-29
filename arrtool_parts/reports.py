@@ -485,6 +485,10 @@ def cmd_audit(model, args):
             rep += _audit_file_only(model, n, cli, app, fonly)        # reading only: a report
             # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well
             rep += audit_monitor_review(model, n, cli, app, monrev)
+            try:
+                rep += [x for x in (note_library_ids(model, n, app, cli.get("/movie" if app == "radarr" else "/series")),) if x]
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                rep.append(f"- its titles' numbers weren't read ({redact(str(e))[:100]})")
             continue
         read_at = now().isoformat(timespec="seconds")     # before the first read: what is imported later is newer
         live = read_live(cli, app)
@@ -539,6 +543,7 @@ def cmd_audit(model, args):
         qr = queue_review(model, n, cli, app, episode_files=ep_files)
         ep_files = None
         rep.append(f"- queue: {len(qr)} downloads, {sum(1 for r in qr if r['why'])} flagged by queue-review")
+        rep += [x for x in (note_library_ids(model, n, app, live["items"]),) if x]
         drop_unlisted(model, n, live["items"], rep)
         if app == "sonarr" and mis:
             rep.append("- import-path check (why pack imports lost their release name):")

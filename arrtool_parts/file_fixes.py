@@ -870,6 +870,95 @@ def iter_files(cli, app, items):
                 yield it, f
 
 
+# ---------------------------------------------------------------- an app that was rebuilt (1.3.0, C14-3)
+# Radarr and Sonarr number their titles. Rebuilt from nothing they number them anew, so an old Undo, a skip or a hidden row
+# would be about another title. The audit keeps {number: tmdb or tvdb id} of each library in library-ids.json. When many
+# numbers have another id than before, "rebuilt" says since when and which skips are held. Nothing is cleared by itself
+LIBRARY_IDS, REBUILT_MIN, REBUILT_SHARE = "library-ids.json", 3, 0.2
+
+
+def library_ids(model):
+    """{library: {"app", "at", "ids", "rebuilt"?}} of the last audits"""
+    d = read_json_quiet(state_path(model, LIBRARY_IDS))
+    d = d.get("instances") if isinstance(d, dict) else None
+    return {n: v for n, v in d.items() if isinstance(v, dict) and isinstance(v.get("ids"), dict)} if isinstance(d, dict) else {}
+
+
+def note_library_ids(model, n, app, items):
+    """the audit's record of one library that just answered; -> a line for its report when it looks rebuilt, or \"\""""
+    k, libs = "tmdbId" if app == "radarr" else "tvdbId", library_ids(model)
+    its = [it for it in items or [] if isinstance(it, dict) and _plain_int(it.get("id")) and _plain_int(it.get(k)) and it[k] > 0]
+    ids, was = {str(it["id"]): it[k] for it in its}, libs.get(n) or {}
+    if not ids:
+        return ""                                            # an empty answer says nothing about the numbers
+    old = was["ids"] if was.get("app") == app else {}
+    both = [i for i in ids if i in old]
+    moved = {i for i in both if old[i] != ids[i]}
+    reb = was.get("rebuilt") if old and isinstance(was.get("rebuilt"), dict) else None
+    if len(moved) >= max(REBUILT_MIN, REBUILT_SHARE * len(both)):
+        reb = {"at": now().isoformat(timespec="seconds"), "moved": len(moved), "of": len(both), "skips": (reb or {}).get("skips") or {}}
+    if reb:                                                  # also numbers given out later, while the library fills up again
+        meta, by_ext, here = read_json_quiet(state_path(model, "sweep-meta.json")) or {}, {it[k]: it for it in its}, {}
+        here = {str(it["id"]): _replabel_title(app, it, {}) for it in its}
+        held = {key: x.get("ext") for key, x in reb["skips"].items() if isinstance(x, dict)}
+        for key, m in meta.items():
+            i = key.rsplit(":", 2)[1] if key.startswith(n + ":") and key.count(":") >= 2 else ""
+            if i in moved and isinstance(m, dict) and m.get("manual") and m.get("ext") != ids[i]:
+                held.setdefault(key, old[i])
+        reb["skips"] = {}
+        for key, ext in held.items():
+            if isinstance(meta.get(key), dict) and meta[key].get("manual"):
+                it = by_ext.get(ext)
+                reb["skips"][key] = {"ext": ext, "id": it["id"] if it else None, "title": _replabel_title(app, it, {}) if it else "",
+                                     "now": here.get(key.rsplit(":", 2)[1], "")}
+    # a number no title has now is kept: after a rebuild the library fills up over days
+    libs[n] = {"app": app, "at": now().isoformat(timespec="seconds"), "ids": {**old, **ids}, **({"rebuilt": reb} if reb else {})}
+    write_json_atomic(state_path(model, LIBRARY_IDS), {"instances": libs})
+    return "" if not reb else (f"- {n} looks rebuilt since {reb['at'][:10]}: {reb['moved']} of {reb['of']} numbers belong to another "
+                               f"title. Undo of runs from before, {len(reb['skips'])} skip(s) and hidden rows are held")
+
+
+def before_rebuild(model, rows):
+    """a journal's rows less the ones made before their library was rebuilt: their numbers are other titles' now"""
+    at = {n: str(v["rebuilt"].get("at") or "") for n, v in library_ids(model).items() if isinstance(v.get("rebuilt"), dict)}
+    late = collections.Counter(r.get("instance") for r in rows if str(r.get("at") or "") < at.get(r.get("instance"), ""))
+    for n, c in sorted(late.items()):
+        print(f"  {n}: {c} line(s) of this journal are left alone: they are from before {n} was rebuilt (noticed {at[n][:10]}), "
+              "so their numbers can be other titles' now")
+    return [r for r in rows if str(r.get("at") or "") >= at.get(r.get("instance"), "")]
+
+
+def mark_rebuilt(model, rows):
+    """each upgrade-search row whose title the owner skipped under the number it had before the rebuild gets "rebuilt_skips":
+    [(that skip's key, the id the number has now)], for rebuilt_skip"""
+    libs = library_ids(model)
+    for r in rows:
+        v = libs.get(r["instance"]) or {}
+        skips, ext = (v.get("rebuilt") or {}).get("skips") or {}, v.get("ids", {}).get(str(r["id"]))
+        hit = [(key, v["ids"].get(key.rsplit(":", 2)[1])) for key, x in skips.items() if ext and x.get("ext") == ext
+               and key.rsplit(":", 2)[2] in (str(r["season"]), "*")]
+        if hit:
+            r["rebuilt_skips"] = hit
+
+
+def rebuilt_skip(meta, r, now_ts):
+    """why a title rests because of a skip under its old number, or "". A skip pressed since on that number is its new title's"""
+    for key, ext in r.get("rebuilt_skips") or ():
+        m = meta.get(key)
+        if isinstance(m, dict) and m.get("manual") and (m.get("next") or 0) > now_ts and m.get("ext") != ext:
+            return f"you skipped it before {r['instance']} was rebuilt (To fix, Library setup)"
+    return ""
+
+
+def _same_row_title(live, label, lib):
+    """the title a row wrote is this one: whole, less the library, the season or episode and the year a row adds ("It" isn't
+    in "Italian"). The year stays first, for a title can end in one itself. A label is cut at 120 characters"""
+    whole = label.strip().removesuffix(f" in {lib}")
+    less = re.sub(r" (?:(?:· )?S\d{1,4}(?:E\d{1,4})?|Specials)\Z", "", whole)
+    return live in (label.strip(), whole, less, re.sub(r" \(\d{4}\)\Z", "", less)) or \
+        len(label) >= 120 and live[:100] == label[:100]
+
+
 def journal_who(app, it, f):
     """1.3.0 (C14-2): what a label's journal row says of its title, for the Undo: the tmdb or tvdb id, the title and the file's name"""
     k = "tmdb" if app == "radarr" else "tvdb"
@@ -1823,7 +1912,7 @@ def cmd_repair_quality(model, args):
 
 def repair_quality_undo(model, args):
     """put back the quality a repair-quality run replaced, for each file still as the run left it, then rename them"""
-    rows = undo_journal(args.undo)
+    rows = before_rebuild(model, undo_journal(args.undo))
     rows = [r for r in rows if r.get("method") == "PUT" and r.get("path") in QUALITY_EDITOR_PATHS
             and not str(r.get("kind") or "").startswith(RESLABEL_KIND)       # fix-resolution-label has its own undo
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
@@ -2148,7 +2237,7 @@ def reslabel_undo(model, args):
     changed since stays): the same editor shape, journaled first (res-label-undo-….jsonl). Only that run's own rows
     (kind RESLABEL_KIND): a repair-quality journal is undone with repair-quality --undo. At most RESLABEL_MAX files a
     run (the page's cap per confirm, as the run it undoes); the rest are counted, for another run"""
-    rows = undo_journal(args.undo)
+    rows = before_rebuild(model, undo_journal(args.undo))
     rows = [r for r in rows if r.get("kind") == RESLABEL_KIND and r.get("method") == "PUT"
             and r.get("path") in QUALITY_EDITOR_PATHS and r.get("phase") in ("ok", "unknown")
             and isinstance(r.get("old"), dict) and isinstance(r.get("body"), dict)
@@ -2660,7 +2749,7 @@ def replabel_undo(model, args):
     """put back the label a relabel-replace run replaced, for each file still at LEGACYREPLACE (one upgraded or changed
     since stays): write_label's shape, journaled first (replace-label-undo-….jsonl). Only that run's own rows (kind
     REPLABEL_KIND), only back to a legacy label. At most REPLABEL_MAX files a run; the rest are counted"""
-    rows = undo_journal(args.undo)
+    rows = before_rebuild(model, undo_journal(args.undo))
     _, label = replace_label(model)
     rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REPLABEL_KIND and r.get("method") == "PUT"
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
@@ -3123,7 +3212,7 @@ def realow_undo(model, args):
     LEGACYREPLACE (one upgraded or changed since stays): write_label's shape, journaled first
     (replace-real-undo-….jsonl). Only that run's own rows (kind REALLOW_KIND). At most REALLOW_UNDO_MAX files a run;
     the rest are counted. A protected library is left as it is"""
-    rows = undo_journal(args.undo)
+    rows = before_rebuild(model, undo_journal(args.undo))
     _, label = replace_label(model)
     rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REALLOW_KIND and r.get("method") == "PUT"
             and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
@@ -3274,7 +3363,7 @@ def cmd_label_fragments(model, args):
 
 def cmd_undo_labels(model, args):
     banner(model, "undo-labels")
-    rows = undo_journal(args.journal)
+    rows = before_rebuild(model, undo_journal(args.journal))
     unknown = [r for r in rows if r.get("phase") == "unknown" and (not args.only or r.get("instance") in args.only)]
     for r in unknown:
         print(f"  unknown outcome: {r.get('instance')} {r.get('method')} {r.get('path')} got no answer "

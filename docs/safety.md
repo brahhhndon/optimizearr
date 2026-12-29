@@ -151,6 +151,11 @@ back and asks first), or "No undo" and why.
 | **Delete this copy…**, **Replace file…**, Leaving Soon's **Delete ticked…** | The arr's Recycle Bin, if it has one set (the confirm page says when there is none) |
 | A blocklist entry | **Unblock…** on Queue |
 
+An Undo of a label leaves a file alone when its number belongs to another title now, and says so (1.3.0).
+When Radarr or Sonarr was rebuilt, its titles have new numbers. The audit notices (three or more, and a fifth of the numbers it
+knew, belong to other titles). Undo of older label runs, skips and hidden rows are then held for that library. To fix says so
+once, and nothing is cleared by itself.
+
 **No undo**, and the confirm page says so: a search (the arr may grab something), a removed queue item or torrent (a
 torrent's files can come back if they went to the quarantine), a rename (rename back in the arr), **Empty
 expired…**, deleting a dead Prowlarr indexer, and an undo itself (run the job

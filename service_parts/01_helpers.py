@@ -777,7 +777,8 @@ REPORTS = {"queue": "queue-clean.json", "upgrades": "upgrades.json", "import-che
            "subs": "sub-audit.json", "requests": "requests-audit.json", "usenet": "usenet-audit.json",
            "storage": "storage-audit.json", "watch": "watch-audit.json", "blocklist": "blocklist-report.json",
            "torrents": "torrent-audit.json", "integrity": "integrity-scan.json",
-           "templates": "profile-templates.json", "language": "language-list.json"}
+           "templates": "profile-templates.json", "language": "language-list.json",
+           "library-ids": arrtool.LIBRARY_IDS}
 # a job that runs past this is killed and alerts (service.jobs.<name>.timeout_min overrides); a stuck arr used to
 # hold the scheduler for hours
 JOB_TIMEOUT_MIN = {"fleet": 30, "queue-clean": 30, "trash-watch": 30, "dict-watch": 15, "drift": 60, "import-check": 60,

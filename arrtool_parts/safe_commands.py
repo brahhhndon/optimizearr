@@ -208,16 +208,7 @@ def release_row(r):
             "fullSeason": bool(r.get("fullSeason"))}
 
 
-def _same_row_title(live, label, lib):
-    """the title a row wrote is this one: whole, less the library, the season or episode and the year a row adds ("It" isn't
-    in "Italian"). The year stays first, for a title can end in one itself. A label is cut at 120 characters"""
-    whole = label.strip().removesuffix(f" in {lib}")
-    less = re.sub(r" (?:(?:· )?S\d{1,4}(?:E\d{1,4})?|Specials)\Z", "", whole)
-    return live in (label.strip(), whole, less, re.sub(r" \(\d{4}\)\Z", "", less)) or \
-        len(label) >= 120 and live[:100] == label[:100]
-
-
-def set_monitored(cli, app, item, on, season, n, label):
+def set_monitored(cli, app, item, on, season, n, label, model=None):
     """monitor or unmonitor one movie, one series, or one season of a series: the arr's own record with only the
     monitored flag changed (the client checks that nothing else differs)"""
     path = f"/{'movie' if app == 'radarr' else 'series'}/{item}"
@@ -239,6 +230,12 @@ def set_monitored(cli, app, item, on, season, n, label):
     live = str(rec.get("title") or "").strip()[:120]
     if live and not str(label).startswith("#") and not _same_row_title(live, str(label), n):
         live = redact(live)
+        # 1.3.0 (171a): the last audit knew another title under this number, or the app was rebuilt lately: refused
+        v = library_ids(model).get(n) if model else None
+        ext, reb = rec.get("tmdbId" if app == "radarr" else "tvdbId"), ((v or {}).get("rebuilt") or {}).get("at") or ""
+        if v and (v["ids"].get(str(item), ext) != ext or reb > (now() - datetime.timedelta(days=30)).isoformat()):
+            die(f"Nothing was changed: number {item} in {n} is {live} now, not {label}. {n} was rebuilt since that page was made. "
+                "Open the title's own page and press it there")
         label = f"{live} (the button said {label})"
         if isinstance(getattr(cli, "journal", None), _ActJournal):
             cli.journal.what += f" (that number is {live} now)"
@@ -480,7 +477,9 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
                     f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again" + (
                         f" from {day:%b} {day.day} on, {sw.get('recheck_days', 30)} days after its last search" if turn else ""))
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
-        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}, "drop": ["was_skipped", "own_rest"]},
+        # 1.3.0 (C14-3): the title's own tmdb or tvdb id: a number can be another title's once the app was rebuilt
+        ext = (library_ids(model).get(n) or {"ids": {}})["ids"].get(str(item))
+        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None, "ext": ext}, "drop": ["was_skipped", "own_rest"]},
                 f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}",
                 f"{label} is skipped in the upgrade search " + ("until you press Stop skipping" if days == "forever"
                                                                  else f"for {days} days"))

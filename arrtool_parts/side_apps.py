@@ -541,7 +541,7 @@ def cmd_act_send(model, args):
         cli.journal = _ActJournal(jpath, f"{do.capitalize()}: {label}" +
                                   (f" season {args.season}" if args.season is not None else ""))
         cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
-        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label))
+        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label, model))
     if do == "force-import":
         return act_force_import(model, args, cli, app, label, jpath, out)
     if do == "queue-remove":
