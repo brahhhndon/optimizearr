@@ -38,7 +38,7 @@ class SideTasks(C.ServiceBase):
         self.assertEqual(self.runner.calls, ["drift"])                         # the job still ran
         self.assertIn("weekly report", svc.side_retry)
         tries = []
-        svc.weekly_report = lambda now: tries.append(now)
+        svc.weekly_report = lambda now, due: tries.append(now)
         self.clock.advance(minutes=30)
         svc.tick()
         self.assertEqual(tries, [])                                            # waits out its retry time

@@ -16101,23 +16101,22 @@ class Service(PushRetry):
         report is today's reports and isn't kept per week), as they stood at the end of that week (Sunday 23:59:59):
         the same Monday-to-Sunday weeks history_weeks_back counts, so "‹" never leads to a week with no history"""
         cur = now or self.clock()
-        then = cur - datetime.timedelta(weeks=weeks_ago)
-        sunday = then.date() + datetime.timedelta(days=6 - then.weekday())
-        now = min(cur, datetime.datetime.combine(sunday, datetime.time(23, 59, 59)))
+        now = min(cur, week_end(cur - datetime.timedelta(weeks=weeks_ago)))
         every = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         # the current week's rule: a Read only library isn't checked, so it is never in a share (the weeks compare)
         ro, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in every.items() if n not in set(ro)}
-        y, w, _ = now.isocalendar()
-        return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": "", "libraries": libs, "past": True,
+        return {"week": week_name(now), "at": iso(now), "headline": "", "libraries": libs, "past": True,
                 "not_checked": [n for n in ro if n not in libs],
                 # the audit ran that week, on Read only libraries alone: not an empty week
                 "only_read_only": bool(every) and not libs,
                 "weeks_back": history_weeks_back(self.state_dir, cur, skip=ro, only=self.history_libs())}
 
-    def weekly_data(self, now=None):
-        """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline"""
-        now = now or self.clock()
+    def weekly_data(self, now=None, covers=None):
+        """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline. covers: a moment of
+        the week it is about when that isn't this one (1.3.0, C12-2): its library numbers are that week's"""
+        cur = now or self.clock()
+        now = min(cur, week_end(covers)) if covers is not None else cur
         libs = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         for n, v in self.trends(30, now)[0].items():             # nearly full on the same days as every page (trends)
             if n in libs:
@@ -16269,7 +16268,6 @@ class Service(PushRetry):
             links.append("/indexers")
         fresh = read_lately(libs)               # 1.2.7 (F1-3): never an old audit's number as this week's
         share, (then, moved) = libs_x265_share(fresh), x265_share_change(fresh)
-        y, w, _ = now.isocalendar()
         ro, managed = read_only_libs(self.cfg)
         ro = [n for n in ro if n not in libs]
         # Read only libraries aren't audited: "not checked", never a 0 or "no history yet" that reads as pending
@@ -16282,7 +16280,7 @@ class Service(PushRetry):
         head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
                  + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
                  + f" · {decide_words(decide)}")
-        return {"week": f"{y}-W{w:02d}", "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
+        return {"week": week_name(now), "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},
                 "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
@@ -16290,7 +16288,7 @@ class Service(PushRetry):
                 "robots": robots,
                 "upgrades": dict(cnt),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
-                "weeks_back": history_weeks_back(self.state_dir, now, skip=_ro_now, only=self.history_libs())}
+                "weeks_back": history_weeks_back(self.state_dir, cur, skip=_ro_now, only=self.history_libs())}
 
     def weekly_message(self, d):
         """the weekly push's (title, body) from weekly_data()"""
@@ -16307,7 +16305,7 @@ class Service(PushRetry):
             (f"\n… and {len(needs) - 8} more on To fix" if len(needs) > 8 else "")
         base = arrtool.link_base((self.cfg.get("notify") or {}).get("base_url"))
         if base:
-            body += f"\n{base}/report/weekly"
+            body += f"\n{base}/report/weekly?week={d['week']}"
         return f"Optimizearr: weekly report {d['week']}", body[:4000]
 
     def notify_preview(self):
@@ -16335,9 +16333,11 @@ class Service(PushRetry):
             out["weekly"] = {"title": "", "body": "", "error": SECRET_RX.sub("[redacted]", str(e))[:200]}
         return out
 
-    def weekly_report(self, now):
-        """write state/reports/<year>-W<nn>.html and push the headline (one low push, with a link if base_url)"""
-        d = self.weekly_data(now)
+    def weekly_report(self, now, due=None):
+        """write state/reports/<year>-W<nn>.html and push the headline (one low push, with a link if base_url). It is about
+        the week that holds the moment WEEKLY_ABOUT before it was due (1.3.0, C12-2): sent on a Monday, or on a Sunday and
+        late, that is the week that ended, not the one just begun"""
+        d = self.weekly_data(now, (due or now) - WEEKLY_ABOUT)
         os.makedirs(os.path.join(self.state_dir, "reports"), exist_ok=True)
         path = os.path.join(self.state_dir, "reports", f"{d['week']}.html")
         with open(path + ".tmp", "w", encoding="utf-8") as fh:
@@ -16366,7 +16366,7 @@ class Service(PushRetry):
             self.last_weekly = iso(now)
             return
         if last < due <= now:
-            self.weekly_report(now)
+            self.weekly_report(now, due)
 
     def fix_items(self):
         """every open thing to fix (_fix_items_build), once per change of what it reads when the page cache is on; each

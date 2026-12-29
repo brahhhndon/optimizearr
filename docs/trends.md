@@ -168,7 +168,8 @@ audit history for this week yet". "‹" never leads to a week with no history. E
 A library that wasn't read in the shown week says when it was last read. It has no "vs last week" and is left out of the
 totals, the x265 share and the push's headline, which says how many weren't read lately (1.2.7).
 
-It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
+It is also pushed at `notify.weekly_at` (`"Sun 09:00"`; one sent from Monday to Wednesday is about the week before,
+which its link opens): the headline and what needs you, with a link when
 `notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.
 
 ## Indexers

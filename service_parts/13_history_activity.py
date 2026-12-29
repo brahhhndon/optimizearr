@@ -615,6 +615,29 @@ def history_weeks_back(state_dir, now=None, skip=(), only=None):
     first = min(ats).date()
     mon = lambda d: d - datetime.timedelta(days=d.weekday())        # noqa: E731
     return max(0, (mon(now.date()) - mon(first)).days // 7)
+def week_name(t):
+    """"2026-W50": the Monday-to-Sunday week of a moment"""
+    y, w, _ = t.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def week_end(t):
+    """the last second (Sunday 23:59:59) of a moment's Monday-to-Sunday week"""
+    return datetime.datetime.combine(t.date() + datetime.timedelta(days=6 - t.weekday()), datetime.time(23, 59, 59))
+
+
+def weeks_since(week, now):
+    """how many weeks before now's the week "2026-W50" is; 0 when it is this one, can't be read, or the report has no page
+    for it (over WEEKS_AGO_MAX)"""
+    m = re.match(r"^(\d{4})-W(\d{2})\Z", str(week or ""))
+    try:
+        mon = datetime.date.fromisocalendar(int(m.group(1)), int(m.group(2)), 1) if m else now.date()
+    except ValueError:
+        return 0
+    n = (now.date() - datetime.timedelta(days=now.weekday()) - mon).days // 7
+    return n if 0 < n <= WEEKS_AGO_MAX else 0
+
+
 WEEKS_AGO_RX = re.compile(r"^(?:[1-9]|1[0-2])\Z")       # 1..WEEKS_AGO_MAX
 
 

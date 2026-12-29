@@ -3636,7 +3636,7 @@ def weekly_when_html(spec):
            "The weekly report's day and time in the config file can't be read, so it is <b>not sent</b>")
     # §9.3 (1.0.6): the key on hover, not as words in the sentence
     return ("<p id=weekly-when class=mut>" + now + " (container time). Change the day and time in the "
-            "<span title='Config file: notify.weekly_at'>config file</span> (for example <code>Mon 08:30</code>). "
+            "<span title='Config file: notify.weekly_at'>config file</span> (for example <code>Sat 18:00</code>). "
             "Its page is "
             "<a href='/report/weekly'>the weekly report</a>.</p>")
 

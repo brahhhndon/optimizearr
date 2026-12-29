@@ -1467,6 +1467,9 @@ def job_by_the_clock(spec):
     return len(f[1]) < 24 if f else "at" in spec
 
 
+WEEKLY_ABOUT = datetime.timedelta(days=3)       # the weekly report is about the week this long before it is due
+
+
 CRON_BACK_DAYS = 32                 # how far back a cron line's last due time is looked for: a monthly one is found
 
 

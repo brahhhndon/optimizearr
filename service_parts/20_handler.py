@@ -1470,7 +1470,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                        self.service.safe_overlay_choices(), q),
                               "text/html; charset=utf-8")
         if path == "/report/weekly":
-            ago = _int(q.get("weeks_ago")) if WEEKS_AGO_RX.match(q.get("weeks_ago") or "") else 0
+            ago = _int(q.get("weeks_ago")) if WEEKS_AGO_RX.match(q.get("weeks_ago") or "") else \
+                weeks_since(q.get("week"), self.service.clock())           # the push's link names its week (C12-2)
             d = self.service.weekly_data() if not ago else self.service.weekly_past(ago)
             return self._send(200, render_weekly(d, ago), "text/html; charset=utf-8")
         if path == "/api/weekly":
