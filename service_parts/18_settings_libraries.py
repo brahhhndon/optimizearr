@@ -2012,9 +2012,6 @@ def naming_diff_html(diff):
     return out
 
 
-# a media server's address from Settings → Integrations, the whole value: scheme://host[:port] and an optional path
-MS_BASE_RX = re.compile(r"https?://[^/\s'\"<>]+(?:/[^\s'\"<>?#]*)?\Z")
-
 NAMING_KEY_WORDS = {"standardMovieFormat": "Movie file name", "movieFolderFormat": "Movie folder",
                     "standardEpisodeFormat": "Episode file name", "dailyEpisodeFormat": "Daily episode file name",
                     "animeEpisodeFormat": "Anime episode file name", "seriesFolderFormat": "Series folder",
@@ -2277,16 +2274,8 @@ def pilot_find_html(title, bases):
     plain words when none is. The link uses the address Optimizearr reaches the server on, which may not open from
     the owner's browser (a container name), so the title is always in the text to search by hand"""
     t = str(title or "")[:200]
-    links = []
-    for name, url in bases or []:
-        url = str(url or "")
-        if not MS_BASE_RX.match(url):
-            continue
-        q = urllib.parse.quote(t)
-        href = (f"{url}/web/index.html#!/search?query={q}" if name == "Plex" else
-                f"{re.sub(r'/emby$', '', url, flags=re.I)}/web/index.html#!/search.html?query={q}" if name == "Emby"
-                else f"{url}/web/#/search.html?query={q}")
-        links.append((name, f"<a href='{_e(href)}' target=_blank rel=noopener>search for it in {_e(name)} ↗</a>"))
+    links = [(name, f"<a href='{_e(href)}' target=_blank rel=noopener>search for it in {_e(name)} ↗</a>")
+             for name, href in ms_search_links(t, bases)]
     if not links:
         return f"Search for <b>{_e(t)}</b> in Plex, Jellyfin or Emby and open it there first."
     names = " or ".join(_e(n) for n, _ in links)

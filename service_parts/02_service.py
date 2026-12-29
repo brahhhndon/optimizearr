@@ -16990,8 +16990,10 @@ class Service(PushRetry):
             grp_ = kw.pop("igroup", None)
             gs_ = kw.pop("gspec", None)
             parts_ = kw.pop("parts", None)
+            own_ = {k_: kw.pop(k_, None) for k_ in ("judge", "play")}
             add(**kw)
             items[-1]["igroup"], items[-1]["parts"] = grp_, parts_
+            items[-1].update({k_: v_ for k_, v_ in own_.items() if v_})
             if gs_:
                 items[-1]["gspec"] = gs_
         reslabel = self.reslabel_rows()
@@ -18213,7 +18215,9 @@ class Service(PushRetry):
                                    fix=import_problem_fix(other),
                                    why=[f"File: {r.get('file')}"] if r.get("file") else None,
                                    link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
-                                   acts=acts, igroup=kind, gspec=gspec,
+                                   acts=acts, igroup=kind, gspec=gspec, judge=kind not in IMPORT_NOT_JUDGED,
+                                   play=ms_search_links(tw_, self.ms_search_bases())
+                                   if import_problem_fix(other).startswith("Play") else None,
                                    parts=[file_part(r.get("file"), sn_)])))
         return [kw for _, kw in sorted(out, key=lambda x: x[0])]
 
@@ -18450,8 +18454,9 @@ class Service(PushRetry):
                 if r.get("dub"):
                     it = add("dubbed", n, f"{r.get('id')}", name,
                              f"{orig}, but the audio is {audio_w}{files}; subtitles in the file: {subs_w}",
-                        "Press Interactive Search, then Grab a release in the original language (avoid "
-                             "MULTI, FRENCH, RUS…). Radarr/Sonarr swaps the old file out when the new one imports. If the "
+                             "Press Interactive Search, then Grab a release "
+                             + (f"with {r['original']} audio, the title's own language. " if r.get("original") else
+                                "in the title's original language. ") + "Radarr/Sonarr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
                              arr_path=page_, acts=acts, why=(sub_row_episodes(r) + (more_s or [])) or None)
                     if isinstance(it, dict) and sub_files is not None:

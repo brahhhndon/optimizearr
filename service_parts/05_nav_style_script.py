@@ -4949,15 +4949,17 @@ IMPORT_PROBLEM_FIX = (
                                      "file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^runs \d+ min, expected"), "Play it to the end: it is shorter than its series and its season. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
-                                            "first). If it really is that short, Hide for good."),
+                                            "first). If it really is that short, press Looks fine."),
     (re.compile(r"Mbit/s overall"), "Play a minute of it: it is small for its resolution, which may be fine (a "
                                     "compact x265 encode is). If it is blocky or blurry, Replace file… deletes it and searches "
-                                    "for a new copy (asks first). If it looks fine, Hide it."),
-    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Hide it if it's fine to "
-                                        "keep. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
+                                    "for a new copy (asks first). If it is good, press Looks fine."),
+    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Looks fine to keep "
+                                        "it. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
                                         "resolution than it is."),
 )
 IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and searches for a new copy (asks first)."
+IMPORT_NOT_JUDGED = ("Empty or far too small",)     # nothing to judge there: it can't be played
+IMPORT_MAY_BE_FINE = ("Low bitrate", "Shorter than expected")        # the measure alone, never "it is broken"
 
 
 # each IMPORT_PROBLEM_FIX entry's short name and how bad it is (0 worst): the import check's groups, worst first

@@ -3332,6 +3332,23 @@ STORAGE_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)[a-z-]*:[0-9a
 FOLDER_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)-dir:[0-9a-f]{16})\Z", re.S)
 
 
+# a media server's address from Settings → Integrations, the whole value: scheme://host[:port] and an optional path
+MS_BASE_RX = re.compile(r"https?://[^/\s'\"<>]+(?:/[^\s'\"<>?#]*)?\Z")
+
+
+def ms_search_links(title, bases):
+    """[(media server, its own search page for a title)], for each one set up under Settings → Integrations (bases:
+    ms_search_bases). The address is the one Optimizearr uses, which may not open from the owner's browser"""
+    q, out = urllib.parse.quote(str(title or "")[:200]), []
+    for name, url in bases or []:
+        url = str(url or "")
+        if MS_BASE_RX.match(url):
+            out.append((name, f"{url}/web/index.html#!/search?query={q}" if name == "Plex" else
+                        f"{re.sub(r'/emby$', '', url, flags=re.I)}/web/index.html#!/search.html?query={q}"
+                        if name == "Emby" else f"{url}/web/#/search.html?query={q}"))
+    return out
+
+
 def queue_app(r, libs=None):
     """1.3.0 (opt-1018): the app a queued download is in, by its own name (the queue report's, the config's, or the
     library name's); "Radarr/Sonarr" when none says it"""

@@ -5335,11 +5335,27 @@ def stage_hint_html(i):
             + (f" · <a class=nw href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</div>")
 
 
-def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
+def play_links_html(i):
+    """1.3.0 (X2-3): where to play the file a row asks you to play: "Find it in Plex ↗", one for each media server"""
+    return " · ".join(f"<a href='{_e(u)}' target=_blank rel='noopener noreferrer' title='If the page doesn&#x27;t open, open "
+                      f"{_e(n)} yourself and search for the title'>Find it in {_e(n)} ↗</a>" for n, u in i.get("play") or ())
+
+
+def looks_fine_form(i, fields, cls=""):
+    """1.3.0 (X2-2): the answer "it looks fine" for a file the row asks you to judge: this row's own Hide for good, which
+    is for that one file (its id). fields: where the press goes back to. "" on any other row"""
+    if not i.get("judge") or i.get("ignored") or i.get("filed") or i.get("members"):
+        return ""
+    return post_form("/fix/ignore", dict({"id": i["id"], "days": "forever"}, **fields), "Looks fine", cls,
+                     aria=f"Looks fine: {str(i.get('what') or 'this file')[:120]}")
+
+
+def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see="", fine=""):
     """a To fix row's buttons: the first one (the row's way to fix it), then its More menu (row_menu), grouped: what
     to look at (the page that shows it, Open in the arr), what to change (the other safe commands, Stage as
     Keep/Efficient), Skip in upgrade search and Hide this row (inline rows), and a button whose confirm deletes last.
-    see: a group row's own open and close links. flat: every button in a row (the review card: "bar" gives its main answer and the others apart)"""
+    see: a group row's own open and close links. fine: its Looks fine (looks_fine_form), first, with Replace file… right
+    after it. flat: every button in a row (the review card: "bar" gives its main answer and the others apart)"""
     # the first command keeps its words (the row's way to fix it); a Refresh after it is a compact icon button
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict) and a.get("label")]
     # an open problem: Run again runs its own check (the config check for "Config check failed", the job for "X
@@ -5432,10 +5448,16 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     for lbl, url in i.get("ext") or []:
         if str(url).startswith(("http://", "https://")):
             out.append(f"<a class=btn href='{_e(url)}' target=_blank rel='noopener noreferrer'>{_e(lbl)} ↗</a>")
-    o = i.get("overlay") if isinstance(i.get("overlay"), dict) else None
+    o, keep_ = i.get("overlay") if isinstance(i.get("overlay"), dict) else None, ""
     if o:
-        b_ = overlay_buttons(ov, o.get("instance"), o.get("item"), o.get("title") or "", o.get("year"),
-                             only=o.get("only"), back=back if flat else None)
+        def stage_(only):
+            return overlay_buttons(ov, o.get("instance"), o.get("item"), o.get("title") or "", o.get("year"),
+                                   only=only, back=back if flat else None)
+        # 1.3.0 (X2-5): a Replaced with worse card shows Search and Keep this copy; the rest is under Other actions
+        keep_ = stage_("Keep") if flat == "bar" and i.get("area") == "loops" and not o.get("only") else ""
+        if keep_:
+            out.append(keep_)
+        b_ = stage_("Efficient") if keep_ else stage_(o.get("only"))
         sv = i.get("setup_variant") if isinstance(i.get("setup_variant"), dict) else {}
         if not b_ and sv.get("href") and o.get("instance"):
             # a Keep / Efficient row in a library that can't stage it yet: where to read how, instead of nothing
@@ -5446,6 +5468,13 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     if isinstance(i.get("snooze"), dict):
         out.append(snooze_menu(i["snooze"], back, inline=True))
     out = [x for x in out if x]
+    if fine:
+        # both answers to the row's question, side by side; what only shows the file goes under More
+        rep = [x for x in out if x in del_html][:1]
+        rest_ = [x for x in out if x not in rep]
+        if flat == "bar":
+            return fine + "".join(rep), "".join(rest_)
+        out = [fine] + rep + rest_
 
     def is_del(x):
         return x in del_html or " del'" in x or "class='del" in x or "class=del" in x
@@ -5457,7 +5486,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
         if lead_q:
             out = [lead_q] + [x for x in out if x != lead_q]
     # a row whose buttons are one per season (Interactive Search season 1, season 2, …) shows them all
-    shown = max(FIX_ACTS_SHOWN, min(_int(i.get("acts_shown")), SEASON_BUTTONS + 1))
+    shown = max(FIX_ACTS_SHOWN, min(_int(i.get("acts_shown")), SEASON_BUTTONS + 1), 1 + len(rep) if fine else 0)
     if i.get("area") == "problem" and link in out:
         # Broken now: the action first (Run again, Check apps again; Apply failed's Run plan again), then the place
         # it is fixed (Apps, Its log, Changes), both on the row in Status' order, never under More (round 26, D6;
@@ -5494,6 +5523,9 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
             # (Open the title, a page to go to) stays secondary: green is for the action, not for looking (§9.2)
             lead_[0] = re.sub(r"<button class='((?:small)?)'", lambda m: f"<button class='{(m.group(1) + ' pri').strip()}'",
                               lead_[0], count=1)
+        if i.get("area") == "loops" and flat == "bar":
+            show_ = [x for x in lead_[1:] if x == keep_]
+            dels_, lead_ = [x for x in lead_[1:] if x not in show_] + dels_, lead_[:1] + show_
         others = "".join(lead_[1:]) + (
             "<details class=rvother><summary>Other actions</summary><div class=acts>" + "".join(dels_) +
             "</div></details>" if dels_ else "")
@@ -5963,7 +5995,11 @@ def fix_kinds_line(area, ordered, cap, pg, srt, href=None):
         lbl = f"{_e(g)} <b>{c[g]:,}</b>"
         parts.append(f"<a href='{_e(href(pgn))}'>{lbl}</a> <span class=mut>(page {pgn})</span>"
                      if href and pgn and pgn != pg else lbl)
-    return (f"<p class=kinds>{len(c)} kinds here, worst first: " + " · ".join(parts) + "</p>")
+    # 1.3.0 (F2-8): what only measures small or short is counted apart from what looks broken
+    fine = sum(c[k] for k in IMPORT_MAY_BE_FINE)
+    split = (f"<b>{sum(c.values()) - fine:,}</b> {'looks' if sum(c.values()) - fine == 1 else 'look'} broken, <b>{fine:,}</b> may be "
+             "fine: play one to know. ") if 0 < fine < sum(c.values()) else ""
+    return (f"<p class=kinds>{split}{len(c)} kinds here, worst first: " + " · ".join(parts) + "</p>")
 
 
 FILED_SHOWN = 200
@@ -6434,6 +6470,14 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # outside the closed fold (CSS shows it under 761 px only; the line above stays the fold's, as on a wide screen)
         rv_phone = (f"<p class=rvph><a class='btn rvall' href='/fix/review?area={FIX_REVIEW_TAB_AREA[tab]}'>Review "
                     f"{tabs[tab]:,} one by one →</a></p>")
+    elif tab in FIX_TABS and not area and tabs[tab] > FIX_REVIEW_ALL_MAX and not lib and not q:
+        # 1.3.0 (F2-7): too many to go through at once: the first section, a list one can finish
+        a1 = next((a_ for a_ in areas if a_ not in FIX_BROKEN_AREAS and counts[a_] >= FIX_REVIEW_MIN), None)
+        if a1:
+            go_ = f"<a class='btn rvall' href='/fix/review?area={_e(a1)}'>Review the first list one by one</a>"
+            out.append(f"<p class=rvall>{go_} <span class=mut>({_e(FIX_AREAS[a1])}: {counts[a1]:,} of the {tabs[tab]:,}, one card "
+                       "per screen)</span></p>")
+            rv_phone = f"<p class=rvph>{go_.replace('</a>', ' →</a>')}</p>"
     out.append(fix_check_all_html())
     # A2: the main tab's order (Storage ideas: the biggest saving first, A6); an area's own page sorts by its headings
     tab_sort = fix_tab_sort(tab, sort) if not area else None
@@ -6849,7 +6893,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 gan = row_id("grp", i["id"])
                 see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
                        f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
-            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see)
+            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see,
+                               fine=looks_fine_form(i, {"back": f"{hide_url}&row={rid}"}))
             # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
             # review 6: a detail that is only the exact error (no plain words before it) is split the same way
             det_plain, _sep, det_exact = (" " + plural_fix(i["detail"] or "")[:400]).partition(" The exact error: ")
@@ -6862,7 +6907,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                     f"{' · ' if i['library'] and det_plain and not lines else ''}"
-                    f"{'' if lines else semi_lines(det_plain)}"
+                    f"{'' if lines else semi_lines(det_plain)}{' · ' + play_links_html(i) if i.get('play') else ''}"
                     f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{stage_hint_html(i)}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"

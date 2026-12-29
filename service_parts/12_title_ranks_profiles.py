@@ -3767,7 +3767,7 @@ def fix_group_row(gid, ms, cfg=None):
         if any(isinstance(x, dict) and x.get("do") == "delete-file" for m in ms for x in m.get("acts") or ()):
             # 1.1.3 (FIX-4): Replace file… acts on one file, so a season's row has none: where it is, said
             g["fix_each"] = g["fix"]
-            g["fix"] += (" This row is a whole season: Replace file… is on each episode. Press See the episodes, or open "
+            g["fix"] += (" This row is a whole season: the buttons for one file are on each episode. Press See the episodes, or open "
                          "the title.")
     elif kind == "libraries":
         g["what"] = f"{ms[0].get('what')} · in {plural(n, 'library', 'libraries')}"
@@ -3830,7 +3830,13 @@ def fix_row_live(i):
 def fix_review_rows(items, area):
     """one area's open rows in the order the To fix page shows them (grouped by advice); area "all" (or another
     FIX_REVIEW_TABS value): every area's of that tab, in the tab's order"""
-    areas = FIX_TABS[FIX_REVIEW_TABS[area]][1] if area in FIX_REVIEW_TABS else (area,)
+    areas = (area,)
+    if area in FIX_REVIEW_TABS:
+        # 1.3.0 (F2-7): the sections in the order the tab shows them (fix_area_rank), not the one they are written in
+        tab = FIX_REVIEW_TABS[area]
+        counts, _t, old, _o, _s = fix_tab_numbers(items)
+        old = set(old) | old_fix_areas({i["area"]: 1 for i in items if not i.get("ignored")}, JOB_INFO_FN)
+        areas = sorted(FIX_TABS[tab][1], key=lambda a: fix_area_rank(tab, a, counts, old))
     out = []
     for a in areas:
         # 1.1.3: a list that isn't counted is reviewed on its own page only, never in a tab's "Review all N"
@@ -3920,7 +3926,8 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     back = f"/fix/review?area={area}&i={i}&row={me}"
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
     # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
-    main, more = fix_actions(it, ov, arrs, back, flat="bar")
+    main, more = fix_actions(it, ov, arrs, back, flat="bar",
+                             fine=looks_fine_form(it, {"review": area, "i": i}, "pri rowpri"))
     nav, hides = [], []
     if i > 0:
         nav.append(f"<a class='btn prev' href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}' "
@@ -3929,6 +3936,8 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     if it["area"] != "problem":
         for days, words in (("30", "Hide 30 days"), ("forever", {"set": "Hide until something new",
                                                                "file": "Hide until a new import"}.get(fix_tied(it), "Hide for good"))):
+            if days == "forever" and it.get("judge"):
+                continue                 # Looks fine is that very answer
             hides.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
                                    aria=f"{words}: {str(it['what'])[:120]}"))
         nav.append(hides.pop(0))
@@ -3940,6 +3949,9 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     means = "".join(f"<p class=mut>{_e(w)}</p>" for w in _strs(it.get("why"))) + means
     if isinstance(it.get("also"), str) and it["also"].startswith("/fix?"):
         means += f"<p class=mut><a href='{_e(it['also'])}'>See it under Audio language →</a></p>"
+    if it.get("play"):
+        means += (f"<p class=mut>{play_links_html(it)}. If the page doesn't open, open "
+                  f"{_e(' or '.join(n for n, _ in it['play']))} yourself and search for the title.</p>")
     where = f"<p class=mut>{_e(FIX_AREAS.get(it['area'], it['area']))}</p>" if every else ""
     if it.get("arr_says"):
         means += f"<p class='mut arrsays'>{_e(it.get('arr_app') or arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"

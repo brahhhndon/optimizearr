@@ -716,8 +716,8 @@ class HideTiedToWhatItLists(Base):
 
     def test_a_hidden_folder_shows_again_with_another_file(self):
         def rows(svc, *names):
-            wj(self.state, "storage-audit.json", {"at": "x", "untracked": [
-                {"path": f"/m/Made Up One (2001)/{x}.mkv", "gb": 2, "instance": "radarr", "why": "no-title"} for x in names]})
+            wj(self.state, "storage-audit.json", {"at": "x", "fs": {"untracked": [
+                {"path": f"/m/Made Up One (2001)/{x}.mkv", "gb": 2, "why": "no-title"} for x in names]}})
             return [i for i in svc.fix_items() if "untracked" in i["id"]]
         svc = self.service(jobs={})
         r = rows(svc, "a")
@@ -1990,6 +1990,90 @@ class OddFileNames(Base):
             code, body = get(demo.port, path)
             self.assertEqual(code, 200, path)
         self.assertIn("Made Up", get(demo.port, "/fix?area=storage&q=Made")[1])
+
+
+class AnswersOnTheRow(Base):
+    """1.3.0 (X2-2, X2-3, X2-5, F2-6, F2-7, F2-8): a row's own answers beside each other, where to play the file, what looks
+    broken counted apart, and a review in the page's order"""
+    def imports(self, svc, *problems):
+        wj(self.state, "import-check.json", {"at": "x", "instances": {"radarr": {"app": "radarr", "rows": [
+            lrow(500 + k, 50 + k, f"Made Up {k}", p) for k, p in enumerate(problems)]}}})
+        return self.items(svc, "import")
+
+    def test_looks_fine_is_on_the_row_that_asks(self):
+        svc = self.service(jobs={})
+        with mock.patch.object(svc, "ms_search_bases", return_value=[("Plex", "http://plex.example:32400")]):
+            rows = self.imports(svc, "runs 20 min, expected about 45 (cut short, or a sample)")
+        self.assertEqual(len(rows), 1, rows)
+        r = rows[0]
+        self.assertTrue(r["judge"])
+        self.assertIn("press Looks fine", r["fix"])
+        S.PAGE_AUTH_FN = lambda: True
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        h = S.render_fix([r], area="import")
+        self.assertIn(">Looks fine</button>", h)
+        self.assertLess(h.index(">Looks fine</button>"), h.index("Replace file…</button>"))
+        self.assertNotIn("rmr", h[h.index(">Looks fine</button>"):h.index("Replace file…</button>")])      # side by side, not under More
+        self.assertIn("href='http://plex.example:32400/web/index.html#!/search?query=Made%20Up%200%20%282011%29'", h)
+        self.assertIn("Find it in Plex ↗", h)
+        form = next(f for f in re.findall(r"<form\b.*?</form>", h, re.S) if "Looks fine" in f)
+        self.assertIn("action='/fix/ignore'", form)
+        self.assertIn("value='forever'", form)
+        card = S.render_fix_review([r], "import", 0)
+        self.assertIn(">Looks fine</button>", card)
+        self.assertIn("Find it in Plex", card)
+        self.assertNotIn("Hide for good</button>", card)                 # Looks fine is that answer
+        svc.ignore_fix(r["id"], "forever")
+        self.assertNotIn(">Looks fine</button>", S.render_fix(self.items(svc, "import"), area="import", show_ignored=True))
+
+    def test_a_file_that_is_empty_is_never_called_fine(self):
+        rows = self.imports(self.service(jobs={}), "only 1 MB: the file is empty or a stub")
+        for r in rows:
+            if r["igroup"] == "Empty or far too small":
+                self.assertFalse(r.get("judge"))
+        self.assertEqual(S.looks_fine_form({"id": "import:x", "what": "x"}, {}), "")
+
+    def test_the_count_says_what_may_be_fine(self):
+        one = [{"igroup": "Unreadable"}, {"igroup": "Low bitrate"}, {"igroup": "Low bitrate"}]
+        t = text(S.fix_kinds_line("import", one, 0, 1, None))
+        self.assertIn("1 looks broken, 2 may be fine: play one to know. 2 kinds here, worst first", t)
+        self.assertNotIn("may be fine", S.fix_kinds_line("import", [{"igroup": "Unreadable"}, {"igroup": "Damaged"}], 0, 1, None))
+
+    def test_a_worse_copy_shows_its_two_answers(self):
+        S.PAGE_AUTH_FN = lambda: True
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        act = lambda do, label: {"do": do, "instance": "radarr", "item": "5", "title": "Made Up", "label": label}  # noqa: E731
+        row = {"id": "loops:radarr:5", "area": "loops", "what": "Made Up", "acts": [
+            act("search", "Search now"), act("releases", "Interactive Search")],
+            "overlay": {"instance": "radarr", "item": 5, "title": "Made Up", "year": 2001}}
+        main, more = S.fix_actions(row, {"radarr": {}}, None, "/fix", flat="bar")
+        self.assertIn("Search now", main)
+        self.assertIn("Keep", main)
+        self.assertNotIn("Efficient", main)
+        self.assertNotIn("Interactive Search", main)
+        self.assertIn("Efficient", more)
+        self.assertIn("Interactive Search", more)
+
+    def test_a_review_goes_in_the_pages_order(self):
+        def it(area, k):
+            return {"id": f"{area}:{k}", "area": area, "what": f"Made Up {k}", "library": "radarr", "detail": "", "fix": "",
+                    "ignored": False, "new": False}
+        tab = "problems"
+        areas = [a for a in S.FIX_TABS[tab][1] if a not in S.FIX_BROKEN_AREAS][:6]
+        items = [it(a, k) for n, a in enumerate(areas) for k in range(n + 1)]
+        counts = S.collections.Counter(i["area"] for i in items)
+        want = sorted(areas, key=lambda a: S.fix_area_rank(tab, a, counts, set()))
+        key = next(k for k, v in S.FIX_REVIEW_TABS.items() if v == tab)
+        with mock.patch.object(S, "old_fix_areas", return_value=set()):
+            got = list(dict.fromkeys(i["area"] for i in S.fix_review_rows(items, key)))
+        self.assertEqual(got, want)
+
+    def test_too_many_to_review_starts_with_one_list(self):
+        def it(area, k):
+            return {"id": f"{area}:{k}", "area": area, "what": f"Made Up {k}", "library": "radarr", "detail": "", "fix": "",
+                    "ignored": False, "new": False}
+        items = [it("import", k) for k in range(S.FIX_REVIEW_ALL_MAX + 5)]
+        self.assertIn("href='/fix/review?area=import'>Review the first list one by one", S.render_fix(items, tab="problems"))
 
 
 if __name__ == "__main__":
