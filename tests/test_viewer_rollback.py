@@ -464,6 +464,44 @@ class Notify(Base):
                                                            "confirmed": "1"})
         self.assertFalse(self.svc.muted("job failed: audit"))
 
+    def test_a_damaged_list_of_mutes_is_kept_and_said_once(self):
+        """1.3.0 (C15-5): the next mute wrote a new file over it, and nothing said that every mute was gone"""
+        self.push()
+        self.svc.set_mute("job failed: audit", "forever")
+        for text in ('{"schema": 1, "mutes": {"job fai', '{"schema": 1}'):
+            with open(self.svc.mutes_path, "w") as fh:
+                fh.write(text)
+            self.svc.problems.pop("state file damaged", None)
+            self.svc.alerts.pop("state file damaged", None)
+            self.assertEqual(self.svc.mutes(), {})
+            self.svc.set_mute("job failed: audit", "7")
+            bad = [f for f in os.listdir(self.svc.state_dir) if f.startswith("notify-mutes.json.bad-")]
+            self.assertEqual(len(bad), 1)
+            with open(os.path.join(self.svc.state_dir, bad[0])) as fh:
+                self.assertEqual(fh.read(), text)
+            os.remove(os.path.join(self.svc.state_dir, bad[0]))
+            self.svc._state_damage_said()
+            self.assertIn("notify-mutes.json was damaged", self.svc.problems["state file damaged"]["msg"])
+            n = len(self.calls)
+            self.svc._state_damage_said()
+            self.assertEqual(len(self.calls), n)
+
+    def test_mutes_that_cant_be_read_now_are_never_written_over(self):
+        self.push()
+        self.svc.set_mute("job failed: audit", "forever")
+        with open(self.svc.mutes_path) as fh:
+            was = fh.read()
+        real = open
+
+        def broken(p, *a, **kw):
+            if p == self.svc.mutes_path:
+                raise PermissionError(13, "Permission denied", p)
+            return real(p, *a, **kw)
+        with mock.patch.object(S, "open", broken, create=True):
+            self.assertRaisesRegex(ValueError, "can't be changed now", self.svc.set_mute, "job failed: audit", "7")
+        with open(self.svc.mutes_path) as fh:
+            self.assertEqual(fh.read(), was)
+
     def test_mute_refusals(self):
         self.push()
         self.push("verify failed", level="high")

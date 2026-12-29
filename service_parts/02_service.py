@@ -674,6 +674,11 @@ class Service(PushRetry):
             self.alert("state file damaged", f"{what}. Optimizearr started without it: the jobs' last results and "
                        "the hidden rows on To fix are forgotten. The upgrade search waits until the next nightly "
                        "config check passes.", "high")
+        what, self.mutes_damaged = getattr(self, "mutes_damaged", None), None
+        if what:                                         # the list of muted alerts (_read_mutes)
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} {what}. Alerts muted there are sent\n")
+            self.alert("state file damaged", f"{what}. The alerts you had muted are sent until you mute them again on "
+                       "Settings → Notifications.", "high")
 
     def _open_write(self, which, phase, **more):
         """save where the Apply ("apply") or the restore or rename ("page-write") is, before it goes on. Ids and names
@@ -6549,20 +6554,48 @@ class Service(PushRetry):
                            | ({"again": True} if r.get("again") is True else {}))
         return out
 
-    def _read_mutes(self):
-        try:
-            with open(self.mutes_path, encoding="utf-8") as fh:
-                d = json.load(fh)
-        except (OSError, ValueError):
+    def _read_mutes(self, write=False):
+        """1.3.0 (C15-5): a damaged file is moved aside as notify-mutes.json.bad-<time>, never written over, and said once
+        (_state_damage_said). One that can't be read just now is left where it is, and a press that would write a new one
+        (write) is refused: the mutes in it would be gone"""
+        with self.__dict__.setdefault("_mutes_lock", threading.RLock()):
+            try:
+                with open(self.mutes_path, encoding="utf-8") as fh:
+                    d = json.load(fh)
+                m = d.get("mutes") if isinstance(d, dict) else None
+                if isinstance(m, dict):
+                    self.mutes_unread = False
+                    return {k: v for k, v in m.items() if isinstance(k, str) and isinstance(v, dict)}
+                why = "it doesn't hold what this service saves"
+            except FileNotFoundError:
+                return {}
+            except OSError as e:
+                why = f"it can't be read: {e.strerror or type(e).__name__}"
+                if not getattr(self, "mutes_unread", False):       # once, until it can be read again
+                    self.mutes_unread, self.mutes_damaged = True, f"{self.mutes_path}: {why}"
+                if write:
+                    raise ValueError(f"The list of muted alerts can't be changed now: {why}. Nothing was saved") from None
+                return {}
+            except ValueError as e:
+                why = f"it is not valid JSON: {e}"
+            what = f"{self.mutes_path} was damaged ({why})"
+            if not self.safe_mode:                                 # safe mode changes nothing in the state folder
+                bad = f"{self.mutes_path}.bad-{self.clock():%Y%m%d-%H%M%S}"
+                try:
+                    os.replace(self.mutes_path, bad)
+                    what += f"; it is kept as {os.path.basename(bad)}"
+                except OSError as e:
+                    if write:
+                        raise ValueError(f"The list of muted alerts is damaged and can't be moved aside: "
+                                         f"{e.strerror or type(e).__name__}. Nothing was saved") from None
+            self.mutes_damaged = what
             return {}
-        m = d.get("mutes") if isinstance(d, dict) else None
-        return {k: v for k, v in m.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(m, dict) else {}
 
-    def mutes(self):
+    def mutes(self, write=False):
         """{key: {"until": iso or None (until unmuted), "at": iso}} for the mutes still in force"""
         now = self.clock()
         out = {}
-        for k, v in self._read_mutes().items():
+        for k, v in self._read_mutes(write).items():
             until = v.get("until")
             if until is None or (parse_iso(until) is not None and parse_iso(until) > now):
                 out[k] = {"until": until, "at": v.get("at")}
@@ -6606,9 +6639,9 @@ class Service(PushRetry):
             raise ValueError("mute for 1, 7 or 30 days, or until unmuted")
         now = self.clock()
         n = MUTE_DAYS[days]
-        lock = self.__dict__.setdefault("_mutes_lock", threading.Lock())
+        lock = self.__dict__.setdefault("_mutes_lock", threading.RLock())
         with lock:
-            m = self.mutes()
+            m = self.mutes(write=True)
             m[key] = {"until": iso(now + datetime.timedelta(days=n)) if n else None, "at": iso(now)}
             self._save_mutes(m)
         self.log("service").write(f"{now:%m-%d %H:%M} notifications for {arrtool.redact(key)} muted "
@@ -6618,9 +6651,9 @@ class Service(PushRetry):
 
     def unmute(self, key):
         key, _ = self.mute_check(key)
-        lock = self.__dict__.setdefault("_mutes_lock", threading.Lock())
+        lock = self.__dict__.setdefault("_mutes_lock", threading.RLock())
         with lock:
-            m = self.mutes()
+            m = self.mutes(write=True)
             if key not in m:
                 raise ValueError(f"\"{key}\" is not muted")
             del m[key]
