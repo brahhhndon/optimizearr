@@ -468,7 +468,10 @@ class Service(PushRetry):
         self.pw_req = None                       # the one waiting in the queue: {kind, args, meta, who}
         self.notifier = notifier or self._ntfy
         self.lock = threading.RLock()
-        self.pending_lock = threading.RLock()    # stage/unstage/discard/plan snapshot: one at a time
+        # stage/unstage/discard/plan snapshot: one at a time. LOCK_ORDER (1.3.0, C10-4): a thread that needs several of the
+        # locks takes them in this order, or two threads can wait on each other for good: pending_lock,
+        # config_write_lock, lock (this service's state), then a log's or STATE_WRITE_LOCK. A test reads the code for it
+        self.pending_lock = threading.RLock()
         self.wizard_key_errs = {}               # step 5: {variable: why its key was refused}, never a value
         self.flash = collections.OrderedDict()  # error id -> message, so /changes?error= shows only our own text
         self.typed = collections.OrderedDict()  # id -> (block, {field: text}): a refused card's typed values
@@ -3096,6 +3099,7 @@ class Service(PushRetry):
             self._update_stamps_back(now, datetime.timedelta(0))
         if self.shutdown_at is None:
             self._side("waiting pushes", self._push_tick, now)       # before the lock: a send can take 20 s
+        self._side("pending_promoted", self.pending_promoted, now)      # before it too: it takes pending_lock (LOCK_ORDER)
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
             self._state_damage_said()
@@ -3105,7 +3109,6 @@ class Service(PushRetry):
                 self.check_live_config()
             self._settle_problems()
             self._side("saved keys", self._note_store, now)
-            self._side("pending_promoted", self.pending_promoted, now)
             self._sweep_poll(now)
             self._side("digest", self._maybe_digest, now)
             self._side("weekly report", self._maybe_weekly, now)

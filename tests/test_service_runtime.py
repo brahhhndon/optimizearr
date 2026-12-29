@@ -1,7 +1,7 @@
 """The service's runtime under stress: config reloads, child processes, notifications, proxies, the page's commands.
 Each test is one failure mode from the deep review of f2f807c. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, http.client, io, json, os, subprocess, sys, threading, time, types, unittest, urllib.parse, urllib.request
+import ast, collections, datetime, http.client, io, json, os, re, subprocess, sys, threading, time, types, unittest, urllib.parse, urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -142,6 +142,61 @@ class Locks(C.ServiceBase):
         with mock.patch.object(svc, "_keep_config_copy", keep):
             svc.save_config(lambda c: c.setdefault("sweep", {}).__setitem__("pause", 901), "test")
         self.assertEqual(held, [(True, True)])
+
+    def test_locks_are_taken_in_one_order(self):
+        """1.3.0 (C10-4): nothing takes a lock of ORDER while it holds a later one, directly or through the service's own
+        functions (found by name, so this can miss a call; it can't pass one it sees)"""
+        order = ["pending_lock", "config_write_lock", "lock"]
+        funcs = collections.defaultdict(list)                   # name -> [(locks taken, calls)], each with the locks held
+
+        def lock_of(e):
+            s = ast.unparse(e)
+            m = re.search(r"\b(pending_lock|config_write_lock|_quiet_lock|self\.lock|svc\.lock)\b", s)
+            return m and (m.group(1) if m.group(1) in order else "lock")
+
+        def walk(n, held, out):
+            if isinstance(n, (ast.FunctionDef, ast.Lambda)):
+                return                                          # its body runs elsewhere
+            if isinstance(n, ast.With):
+                for it in n.items:
+                    if got := lock_of(it.context_expr):
+                        out[0].append((got, held))
+                        held = held + (got,)
+                for b in n.body:
+                    walk(b, held, out)
+                return
+            if isinstance(n, ast.Call):
+                for f in [n.func, *n.args]:                     # self.x handed on (tick's _side) counts as a call
+                    if isinstance(f, ast.Attribute) and ast.unparse(f.value) in ("self", "svc", "self.service"):
+                        out[1].append((f.attr, held))
+            for c in ast.iter_child_nodes(n):
+                walk(c, held, out)
+        parts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "service_parts")
+        for f in sorted(os.listdir(parts)):
+            if f.endswith(".py"):
+                with open(os.path.join(parts, f), encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read())
+                for fn in [x for x in ast.walk(tree) if isinstance(x, ast.FunctionDef)]:
+                    out = ([], [])
+                    for b in fn.body:
+                        walk(b, (), out)
+                    funcs[fn.name].append(out)
+        takes = {n: {k for o in v for k, _ in o[0]} for n, v in funcs.items()}
+        more = True
+        while more:
+            more = False
+            for n, v in funcs.items():
+                new = set().union(*(takes.get(c, ()) for o in v for c, _ in o[1])) - takes[n]
+                if new:
+                    takes[n] |= new
+                    more = True
+        self.assertIn("lock", takes["run_plan"])                 # the map sees through calls
+        self.assertIn("pending_lock", takes["tick"])
+        wrong = sorted({f"{n} holds {h} and takes {k}" + (f" in {c}" if c else "") for n, v in funcs.items() for o in v
+                        for k, held, c in [(k, held, "") for k, held in o[0]] +
+                        [(k, held, c) for c, held in o[1] for k in takes.get(c, ())]
+                        for h in held if h != k and order.index(h) > order.index(k) and k not in held})
+        self.assertEqual(wrong, [])
 
     def test_readers_get_copies(self):
         svc = self.service({"drift": {"enabled": False}})
