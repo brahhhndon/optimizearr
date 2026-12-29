@@ -14,6 +14,7 @@ import { urlBase } from "./net.mjs";
 const KEEP_MS = 8000;
 const KEEP_LONG_MS = 20000;
 const MAX_SHOWN = 4;
+const READ_MS = 3000; // how long a plain message holds a reload the page asked for itself (live-pulse.mjs OPEN_ASKED)
 
 /**
  * A timer that waits while it is paused (a pointer over the toast, or the focus in it), then runs out the time it
@@ -84,6 +85,22 @@ export function showToast(text, opts = {}) {
   const p = document.createElement("p");
   setText(p, text);
   t.append(p);
+  /** @type {HTMLElement | null} where the focus was before it came to this message */
+  let from = null;
+  t.addEventListener("focusin", (ev) => {
+    const was = ev.relatedTarget;
+    if (was instanceof HTMLElement && !r.contains(was)) {
+      from = was;
+    }
+  });
+  // U5-2: a message that goes by a press gives the focus back, never to the page's top
+  const leave = () => {
+    const had = t.contains(document.activeElement);
+    t.remove();
+    if (had && from?.isConnected) {
+      from.focus({ preventScroll: true });
+    }
+  };
   const row = document.createElement("div");
   row.className = "toast-btns";
   if (opts.action) {
@@ -93,8 +110,8 @@ export function showToast(text, opts = {}) {
     b.className = "small";
     setText(b, act.label);
     b.addEventListener("click", () => {
+      leave();
       b.disabled = true;
-      t.remove();
       act.run();
     });
     row.append(b);
@@ -112,10 +129,14 @@ export function showToast(text, opts = {}) {
   close.className = "small toast-x";
   close.setAttribute("aria-label", "Close this message");
   close.textContent = "✕";
-  close.addEventListener("click", () => t.remove());
+  close.addEventListener("click", leave);
   row.append(close);
   t.append(row);
   r.append(t);
+  t.setAttribute("data-hold", "1");
+  if (opts.tone !== "bad" && !opts.keep && !opts.action) {
+    setTimeout(() => t.removeAttribute("data-hold"), READ_MS);
+  }
   if (opts.tone !== "bad" && !opts.keep) {
     // it stays while the pointer is over it or the focus is in it (an Undo about to be pressed)
     const timer = pausableTimer(opts.action ? KEEP_LONG_MS : KEEP_MS, () => t.remove());

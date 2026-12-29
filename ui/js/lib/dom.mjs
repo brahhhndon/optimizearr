@@ -33,3 +33,19 @@ export function showText(value) {
 export function setText(el, value) {
   el.textContent = showText(value);
 }
+
+/**
+ * Whether a row is on its list: on screen, or in a closed section that would show it once it opens. A row the page
+ * took off (Hide, the filter) or one behind "Show N more" isn't. The row's own boxes don't tell: Chrome gives a row in
+ * a closed section one all the same, other browsers none.
+ * @param {Element} row
+ * @returns {boolean}
+ */
+export function onList(row) {
+  for (let e = /** @type {Element | null} */ (row); e && e.tagName !== "MAIN"; e = e.parentElement) {
+    if (getComputedStyle(e).display === "none") {
+      return false;
+    }
+  }
+  return true;
+}

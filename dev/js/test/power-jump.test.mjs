@@ -51,6 +51,29 @@ test("1.2.10 (X4-1): the shared words open the same place as in Find", () => {
   assert.equal(stop[0].label, "Settings › Report only");
 });
 
+test("U3-1: everyday phrases find their page, and a title finds none", () => {
+  const e = indexEntries(shared, shared.fields);
+  for (const [q, href] of shared.everyday) {
+    assert.ok(matchEntries(e, q, 6).some((x) => x.href === href), q);
+  }
+  for (const q of shared.no_page) {
+    assert.deepEqual(matchEntries(e, q, 6), [], q);
+  }
+});
+
+test("U3-1: the word that found a page is shown, and a page without every word is never picked", () => {
+  const e = indexEntries(shared, shared.fields);
+  const [codec] = matchEntries(e, "codec", 6);
+  assert.deepEqual([codec.label, codec.sub, codec.loose], ["Storage", "matches “codec”", undefined]);
+  assert.equal(matchEntries(e, "storage", 6)[0].sub, undefined); // its name says it
+  const [big] = matchEntries(e, "where are the biggest movie files", 6);
+  assert.deepEqual([big.label, big.sub, big.loose], ["Storage", "matches “biggest”", true]);
+  // a rank or group keeps its own words, and is found by its name only
+  const g = indexEntries({ g: "Tigole" });
+  assert.equal(matchEntries(g, "tigole", 6)[0].sub, "release group → Ladder");
+  assert.deepEqual(matchEntries(g, "a group of movies", 6), []);
+});
+
 test("X4-1: a broken list of names is left out, and without one the box finds what it did", () => {
   const card = "/settings?tab=rules&open=leaving_soon#int-leaving_soon";
   const p = { p: [["Settings › Leaving Soon rules", card, ""]] };

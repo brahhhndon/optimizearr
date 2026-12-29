@@ -425,8 +425,9 @@ Dictionarry differences, and titles that never find anything.
   rows a page, and a group of more than 10 rows shows its first 10 with *Show N more in this group*. Broken now is
   Status' own list, every row; a stop that worked (*Stopped itself, nothing removed*) is a section of its own under
   it. Hide keeps your place: with script the counts are rewritten in place and the focus goes to the next row;
-  without it the result shows first with *Back to the row ↓*. Keys: `j`/`k` move, `x` ticks the row, `u` goes to the
-  newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
+  without it the result shows first with *Back to the row ↓*. Undo in the message puts the row, the counts and the focus
+  back (1.3.0). Keys: `j`/`k` move, `x` ticks the row, `Shift+x` ticks every row from the last ticked one to this one,
+  `u` goes to the newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
 - **Before a library's first full Apply (1.2.3):** mis-scored files that match no rank only because the ranks aren't in
   Radarr or Sonarr yet are a note, *These wait for your first Apply*, with a link to Changes. They aren't counted here or
   on Status. Files whose name lacks the codec, and every other problem, show and count as always.
@@ -1179,7 +1180,8 @@ Storage's Space hogs and Copies side by side, and Indexers (every section: healt
 and Release groups) have the same text box (`q=`, up to 100 characters); a filter that finds nothing says Nothing
 matches, with Show all (To fix keeps every tab while a search is on, so the search reaches the other tabs too). Pages,
 sort headings, downloads and a button's way back keep it. Storage, To fix, Queue, Upgrades and Mis-scored files
-remember their library filter in a cookie (an empty `lib=` clears it).
+remember their library filter in a cookie (an empty `lib=` clears it). With script on, the library on show is also put
+  in the tab's own address, so a reload shows the same one whatever another tab picked since (1.3.0).
 
 ## Title pages
 
@@ -2234,24 +2236,30 @@ its table. The script never presses a button for you.
   opens that card at that field, 1.2.10), each Schedule row, and every rank and release group (each opens the Ladder's
   Groups tab with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked already.
   Enter with nothing picked, or typed faster than the list, opens Find for the text in the box. Find lists the matching
-  pages and settings first, then the titles.
+  pages and settings first, then the titles. Everyday words work too, and a page found by a word that isn't in its name
+  shows that word (1.3.0). Ctrl+Enter (Cmd+Enter on a Mac) opens the picked page in a new tab.
 - **Keys.** Keys do nothing while you type in a field. A key never presses a button.
-  - Every page: `/` goes to the Find box, `?` shows the keys.
-  - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the
-    row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
+  - Every page: `/` goes to the Find box, `u` to the newest message's Undo, `?` shows the keys.
+  - To fix: `j` and `k` move between rows, also into a closed section, which opens. `o` or Enter opens the row's title,
+    Ctrl+Enter or Cmd+Enter in a new tab, `e` opens Explain, `s` goes to the row's Search button, `h` goes to its
+    Hide 30 days button. You press the button yourself.
+  - A list's select: a mouse or touch pick opens its view at once. Stepping through it with the arrow keys or a letter
+    waits for Enter, or for you to leave the select (1.3.0).
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs. When Optimizearr doesn't answer, a message says since
   when, with **Try again**; it goes once there is an answer. One slow answer is no reason yet, two in a row are. A login page
   in front of Optimizearr is no answer of its own (1.2.11).
   - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
-    in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
-    reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
-    that.
+    in another tab), the page reloads itself, keeping its address, its place on the page, the sections you opened or
+    closed and the control the keyboard was on. A tab in the background reloads when you come back to it.
+    **Stop auto-refresh** beside the heading of a page that waits on a job stops that.
   - It doesn't reload while that would lose something of yours: a field you changed, a dialog, menu or pop-up that
     is open, a message with Undo, a button still sending, text you selected or the cursor in a text box. Then a quiet
     **Updated: reload** link shows beside the heading and beside the line that waits on the job, and the page reloads
     once that is over. A page that answered a form you sent only shows the link (reloading it would send the form
     again).
+  - After **Check again** the page says **Checking…** beside its heading while that check waits or runs, and **Checked
+    just now** for a minute once it worked, also when nothing changed (1.3.0).
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
 - **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
   an undo:
@@ -2265,6 +2273,8 @@ its table. The script never presses a button for you.
   screen are drawn. **Show every row** puts them all back, for the browser's own find.
 - **Trends.** Point at a small chart, or use the arrow keys once it has focus, to read the value and day. The large
   chart above the table has a toggle for each measure and each library, and takes a tap, a slide and the arrow keys too.
+- **Unsaved changes.** A Settings card with a changed field says **Not saved yet** by its Save button and on its closed
+  line (1.3.0). Settings and the setup wizard ask before you leave with one.
 - **Small things.** A Copy button follows each command, and Esc closes an open menu.
 
 The formats and ladder map is a plain page, not script: **/wizard?map=1**, linked under Setup's checklist. Per library

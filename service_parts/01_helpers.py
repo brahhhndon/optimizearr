@@ -116,6 +116,7 @@ CATCH_UP_JOBS = frozenset({"verify", "drift", "fleet", "audit", "groups-report",
 # one rule for Run now and a page toolbar's Refresh (Check again): once per job per 2 minutes
 RUN_NOW_EVERY = 120
 TOOLBAR_REFRESH_EVERY = RUN_NOW_EVERY
+JUST_CHECKED_S = 60                      # how long a page says "Checked just now" after its own check ended
 UI_THEMES = ("dark", "light", "auto")
 ACT_POST = "/act"            # the safe commands (search, refresh, Interactive Search, Bazarr, resume SABnzbd)
 # 1.1.0: Search now of one title, sent in place by the page script (JS_POSTS, the owner's decision 8 of 2026-12-18);

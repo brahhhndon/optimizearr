@@ -15,7 +15,7 @@ import test_viewer_rollback as OX  # noqa: E402
 
 TOKEN = "live-updates-test-token-0123456789"
 KEY = "apikey=" + "a" * 32
-PULSE_KEYS = {"v", "gen", "state", "running", "nav", "foot", "queue", "batch"}
+PULSE_KEYS = {"v", "gen", "state", "running", "nav", "foot", "queue", "batch", "checked"}
 
 
 # ---------------------------------------------------------------- pulse
@@ -73,6 +73,31 @@ class Pulse(OX.Base):
         self.assertEqual(row["label"], S.job_label("audit")[0])
         # the same rows Tasks draws
         self.assertEqual(p1["queue"], S.run_queue_rows(self.svc.run_queue_view(), self.svc.run_batch_view()))
+
+    def test_a_job_that_just_ended_well_is_named_for_a_minute(self):
+        """X8-4: "Checked just now" beside the page's heading, never for a run that checked nothing"""
+        self.go()
+        now = self.svc.clock()
+
+        def checked(ago, took=30.0, **job):
+            at = S.iso(now - S.datetime.timedelta(seconds=ago + took))
+            with self.svc.lock:
+                self.svc.jobs["fleet"] = dict({"last": at, "rc": 0, "duration": took, "summary": "all fine"}, **job)
+            return json.loads(self.pulse()[1])["checked"]
+        with mock.patch.object(self.svc, "clock", lambda: now):
+            self.assertEqual(checked(5), ["fleet"])
+            self.assertEqual(checked(59), ["fleet"])
+            self.assertEqual(checked(61), [])
+            self.assertEqual(checked(5, rc=99, summary="could not start"), [])
+            self.assertEqual(checked(5, rc=124, summary="TIMED OUT"), [])
+            self.assertEqual(checked(5, summary="HELD: Plex is busy"), [])
+            self.assertEqual(checked(5, not_read=True), [])
+            with self.svc.lock:
+                self.svc.jobs["fleet"].pop("not_read")
+                self.svc.running = "fleet"                      # and it runs again: not done
+            self.assertEqual(json.loads(self.pulse()[1])["checked"], [])
+            with self.svc.lock:
+                self.svc.running = None
 
     def test_running_job_and_pill(self):
         self.go()

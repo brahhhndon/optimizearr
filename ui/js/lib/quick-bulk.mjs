@@ -244,6 +244,9 @@ function whysOf(form) {
 /** The event a bar gets when script changed its tick boxes (dialog-inplace.mjs after an in-place press). */
 export const TICKS_CHANGED = "oa-ticks";
 
+/** The event a tick box gets when Shift+x pressed it (power-keys.mjs): the run from the last box to it follows. */
+export const TICK_RUN = "oa-tick-run";
+
 /**
  * Whether a tick box's row is off the list: the quick filter hides it (quick-table.mjs) or an in-place press took it
  * off (dialog-inplace.mjs). Its tick is never sent and a shift-click range skips it.
@@ -388,7 +391,40 @@ function initBar(form) {
     over.append(p);
   };
 
+  /**
+   * a run of rows: every box from the last one pressed to this one gets its state, up to the bar's cap
+   * @param {HTMLInputElement} box
+   */
+  const tickRun = (box) => {
+    if (!last || last === box) {
+      update();
+      return;
+    }
+    let n = shownTicked(all, rowHidden).length;
+    for (const x of rangeBoxes(boxes(form), last, box)) {
+      if (x === box || rowHidden(x) || x.checked === box.checked) {
+        continue;
+      }
+      if (box.checked && maxCap !== null && n >= maxCap) {
+        update();
+        tell(`At most ${maxCap} a press.`);
+        return;
+      }
+      x.checked = box.checked;
+      n += box.checked ? 1 : -1;
+    }
+    update();
+  };
+
   for (const box of all) {
+    // a tick by any key (Space, x) is where the next run starts, as a click is
+    box.addEventListener("change", () => {
+      last = box;
+    });
+    box.addEventListener(TICK_RUN, () => {
+      tickRun(box);
+      last = box;
+    });
     box.addEventListener("click", (e) => {
       const me = /** @type {MouseEvent} */ (e);
       const count = shownTicked(all, rowHidden).length; // a tick the filter hides is not sent: it takes no room
@@ -399,24 +435,12 @@ function initBar(form) {
         tell(`At most ${maxCap} a press.`);
         return;
       }
-      if (me.shiftKey && last && last !== box) {
-        let n = shownTicked(all, rowHidden).length;
-        for (const x of rangeBoxes(boxes(form), last, box)) {
-          if (x === box || rowHidden(x) || x.checked === box.checked) {
-            continue;
-          }
-          if (box.checked && maxCap !== null && n >= maxCap) {
-            update();
-            tell(`At most ${maxCap} a press.`);
-            last = box;
-            return;
-          }
-          x.checked = box.checked;
-          n += box.checked ? 1 : -1;
-        }
+      if (me.shiftKey) {
+        tickRun(box);
+      } else {
+        update();
       }
       last = box;
-      update();
       if (box.checked && !me.shiftKey) {
         clearOfBar(form, box);
       }

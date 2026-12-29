@@ -5,10 +5,11 @@
 // Every 5 seconds while the tab is shown, none while it is hidden; slower after an error (up to a minute). The browser
 // asks with the last ETag, so a pulse that didn't change costs the server almost nothing (a 304).
 // When what the page shows has changed (a job finished, the queue or the config moved: pulse "state"), the page
-// loads itself again (1.1.1, item 43), keeping its address, its anchor, its scroll position and the folds the owner
-// opened or closed. It doesn't when that would lose something of the owner's: a form field they changed, a dialog,
+// loads itself again (1.1.1, item 43), keeping its address, its anchor, its scroll position, the folds the owner
+// opened or closed and the control the keyboard stands on (1.3.0). It doesn't when that would lose something of the owner's: a form field they changed, a dialog,
 // menu or pop-up that is open, a toast (its Undo), a button still sending, text they selected or the focus in a
-// text box (not one the page itself put the focus back in: pageFocus, 1.1.3). Then the quiet "Updated: reload" link shows beside the heading and beside the line that waits on the
+// text box (not one the page itself put the focus back in: pageFocus, 1.1.3). While the page's own check waits or
+// runs, the spot beside the heading says "Checking…", and "Checked just now" once it ended well (1.3.0). Else the quiet "Updated: reload" link shows beside the heading and beside the line that waits on the
 // job, and the page reloads once that is over. Never for a page a POST answered (reloading it would send the form
 // again: the server marks the others live-reload), nor with ?norefresh=1 (Stop auto-refresh). A hidden tab doesn't
 // poll; it looks, and reloads, when it is shown again. One reload per change; a page that keeps changing reloads
@@ -33,7 +34,8 @@ export const LEAVING_MS = 60000; // how long a pressed link or form holds a relo
 export const STATE_KEY = "oaLive"; // this page's own entry in history.state (the tab's history, never storage)
 
 /**
- * @typedef {{n: number, at: number, y?: number, folds?: Fold[]}} LiveRec
+ * @typedef {{n: number, at: number, y?: number, folds?: Fold[], focus?: Place|null, jobs?: string[]}} LiveRec
+ * @typedef {{k: string, nth: number}} Place a control: its key (focusKey), and its place among those with the same one
  * @typedef {{i: number, open: boolean, s: string}} Fold
  */
 
@@ -46,7 +48,7 @@ export const STATE_KEY = "oaLive"; // this page's own entry in history.state (th
  *   log: boolean, since: string|null, started: number|null, age?: number|null}} QueueRow
  * @typedef {{v: number, gen: string, state: string, running: RunPill|null,
  *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null, more?: Count|null},
- *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, act?: {done: boolean, started: number, ok?: boolean}|null}} Pulse
+ *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, checked?: string[], act?: {done: boolean, started: number, ok?: boolean}|null}} Pulse
  */
 
 /** @type {((p: Pulse) => void)[]} */
@@ -195,8 +197,9 @@ export const OPEN_BUT_TOASTS =
   ".lgrip[aria-pressed=true], .grip[aria-pressed=true]";
 const OPEN = `${OPEN_BUT_TOASTS}, #oa-toasts > *`;
 /** 1.1.2 (S12-O10): a reload this page asked for itself (a change staged in place on Changes) waits only for a toast
- * that offers something to press (its Undo), not for a plain one that only says what was staged */
-const OPEN_ASKED = `${OPEN_BUT_TOASTS}, #oa-toasts > :has(button)`;
+ * that offers something to press (its Undo) or refuses, not for a plain one that only says what was staged. C11-5: a
+ * plain one still gets the time to be read (dialog-toast.mjs takes its data-hold off), and one being read keeps it */
+const OPEN_ASKED = `${OPEN_BUT_TOASTS}, #oa-toasts > [data-hold], #oa-toasts > :hover, #oa-toasts > :focus-within`;
 
 /**
  * The jobs the server drew this page with as running or waiting (its data-busy attribute: "plan apply"), [] when
@@ -219,6 +222,45 @@ export function busyJobs(attr) {
  */
 export function busyOver(jobs, p) {
   return jobs.length > 0 && Array.isArray(p?.queue) && !p.queue.some((r) => jobs.includes(r?.job));
+}
+
+export const CHECKING_WORDS = "Checking…";
+export const CHECKED_WORDS = "Checked just now";
+
+/**
+ * X8-4: what the page says of its own check: that it waits or runs, that it was just done (the pulse's "checked":
+ * those that ended well within the last minute), else "".
+ * @param {Iterable<string>} own the jobs this page's Check again runs, and those pressed on it
+ * @param {{queue: {job: string, state: string}[], checked?: string[]}} p the pulse
+ */
+export function checkWords(own, p) {
+  const jobs = new Set(own);
+  if (p.queue.some((r) => jobs.has(r.job) && (r.state === "waiting" || r.state === "running"))) {
+    return CHECKING_WORDS;
+  }
+  return Array.isArray(p.checked) && p.checked.some((j) => jobs.has(j)) ? CHECKED_WORDS : "";
+}
+
+/** the jobs pressed on this page (a Run now sent in place) */
+/** @type {Set<string>} */
+const pressed = new Set();
+
+/** @returns {string[]} the jobs the page's own Check again runs (service.py toolbar_actions), and those pressed on it */
+function ownJobs() {
+  const out = [...pressed];
+  for (const via of Array.from(document.querySelectorAll("main form input[name=via][value=toolbar]"))) {
+    out.push(...jobOf(via.closest("form")));
+  }
+  return out;
+}
+
+/**
+ * The job a Run now form runs, as a list of one, or none.
+ * @param {HTMLFormElement | null} form
+ */
+function jobOf(form) {
+  const f = form?.getAttribute("action")?.endsWith("/jobs/run") ? form.querySelector("input[name=job]") : null;
+  return busyJobs(f?.getAttribute("value"));
 }
 
 /** when the owner pressed a link or a form that loads another page (Date.now()), 0 when none is loading */
@@ -270,7 +312,13 @@ function watchLeaving() {
   });
   window.addEventListener("submit", (ev) => {
     const form = ev.target;
-    if (ev.defaultPrevented || !(form instanceof HTMLFormElement)) {
+    if (!(form instanceof HTMLFormElement)) {
+      return;
+    }
+    for (const j of jobOf(form)) {
+      pressed.add(j);
+    }
+    if (ev.defaultPrevented) {
       return;
     }
     const target = ev.submitter?.getAttribute("formtarget") || form.getAttribute("target") || "";
@@ -321,13 +369,7 @@ export function holdReason(asked = false) {
   if (stillLeaving(leftAt, Date.now())) {
     return "leaving";
   }
-  let open = null;
-  try {
-    open = document.querySelector(asked ? OPEN_ASKED : OPEN);
-  } catch {
-    open = document.querySelector(OPEN); // a browser without :has() waits for every toast, as before
-  }
-  if (open) {
+  if (document.querySelector(asked ? OPEN_ASKED : OPEN)) {
     return "open";
   }
   const act = document.activeElement;
@@ -376,19 +418,94 @@ function foldKey(/** @type {HTMLDetailsElement} */ d) {
   return (d.querySelector(":scope > summary")?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
 }
 
+/**
+ * A short number for some words (FNV-1a): what the history entry keeps of a control, never its words.
+ * @param {string} s
+ */
+export function shortHash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * What tells one control from the others, the same before and after a reload: its id, else its nearest id, where it
+ * goes or what its form sends, and its words without their numbers (a count moves on).
+ * @param {Element} el
+ */
+function focusKey(el) {
+  if (el.id) {
+    return `#${el.id}`;
+  }
+  const form = /** @type {{form?: HTMLFormElement | null}} */ (el).form;
+  const sends = form
+    ? Array.from(form.querySelectorAll("input[type=hidden]:not([name=cfg_stamp])"), (i) => {
+        const f = /** @type {HTMLInputElement} */ (i);
+        return `${f.name}=${f.value}`;
+      })
+    : [];
+  const words = (el.getAttribute("aria-label") || el.textContent || "").replace(/\d+/g, "").replace(/\s+/g, " ").trim();
+  const what = [el.tagName, el.closest("[id]")?.id, el.getAttribute("href"), el.getAttribute("formaction")];
+  what.push(form?.getAttribute("action"), ...sends, el.getAttribute("name"), el.getAttribute("value"), words);
+  return shortHash(what.map((w) => w ?? "").join("\n"));
+}
+
+/** what the keyboard can stand on in the page's main part: controls, and the rows the keys walk through */
+const STANDS =
+  "main :is(a[href], button, summary, input:not([type=hidden]), select, textarea, [tabindex], tr.kfocus, tr[id])";
+
+/**
+ * U5-1: the control the keyboard stands on, to put the focus back after a reload. Not one a mouse press left the focus
+ * on (nothing shows it), nor a field you type in (it holds the reload, or the page gives it the focus back itself).
+ * @returns {Place | null}
+ */
+function focusPlace() {
+  const el = document.activeElement;
+  if (!el || el === document.body || !el.matches(STANDS) || el.matches(TYPING) || !el.matches(":focus-visible")) {
+    return null;
+  }
+  const k = focusKey(el);
+  const same = Array.from(document.querySelectorAll(STANDS)).filter((e) => focusKey(e) === k);
+  return { k, nth: same.indexOf(el) };
+}
+
+/**
+ * Put the focus back on that control, if it is still on the page and shown; the page doesn't move.
+ * @param {Place | null | undefined} at
+ */
+function focusBack(at) {
+  if (!at || typeof at.k !== "string" || (document.activeElement && document.activeElement !== document.body)) {
+    return;
+  }
+  const el = Array.from(document.querySelectorAll(STANDS)).filter((e) => focusKey(e) === at.k)[at.nth];
+  if (!(el instanceof HTMLElement)) {
+    return;
+  }
+  if (el instanceof HTMLTableRowElement) {
+    el.tabIndex = -1; // the keys' own row (power-keys.mjs): j, k and x go on from it
+    el.classList.add("kfocus");
+  }
+  el.focus({ preventScroll: true });
+}
+
 /** @returns {HTMLDetailsElement[]} the page's folds, in order */
 function folds() {
   return /** @type {HTMLDetailsElement[]} */ (Array.from(document.querySelectorAll("main details")));
 }
 
 /**
- * Put back what the reload kept: the folds the owner opened or closed (when the same fold is still there) and the
- * scroll position, then hand scrolling back to the browser.
+ * Put back what the reload kept: the folds the owner opened or closed (when the same fold is still there), the control
+ * the keyboard stood on and the scroll position, then hand scrolling back to the browser. True after such a reload.
  */
 function restore() {
   const rec = liveRec();
   if (!rec || typeof rec.y !== "number") {
-    return;
+    return false;
+  }
+  for (const j of Array.isArray(rec.jobs) ? rec.jobs : []) {
+    pressed.add(String(j));
   }
   const all = folds();
   for (const f of Array.isArray(rec.folds) ? rec.folds : []) {
@@ -397,6 +514,7 @@ function restore() {
       d.open = Boolean(f.open);
     }
   }
+  focusBack(rec.focus);
   const y = rec.y;
   const back = () => {
     window.scrollTo(0, y);
@@ -407,6 +525,7 @@ function restore() {
   if (document.readyState !== "complete") {
     window.addEventListener("load", back, { once: true }); // images and fonts may still move the page
   }
+  return true;
 }
 
 /**
@@ -455,9 +574,10 @@ function updatedSpot() {
  * @param {HTMLElement} spot
  */
 function showUpdated(spot) {
-  if (spot.childNodes.length) {
+  if (spot.querySelector("a")) {
     return;
   }
+  spot.replaceChildren();
   spot.append("Updated: ");
   const a = document.createElement("a");
   a.href = location.pathname + location.search;
@@ -506,6 +626,7 @@ function start() {
   let asked = false; // the page asked for the reload itself (pollNow(true))
   let pending = false; // the state moved and the page hasn't reloaded for it yet
   let reloading = false;
+  let checking = false; // the page's own check waits or runs: nothing new to show for it yet (X8-4)
   let gen = "";
   let fails = 0;
   let missed = 0; // polls in a row the server itself didn't answer
@@ -527,7 +648,7 @@ function start() {
       return true;
     }
     if (!mayReload || holdReason(asked)) {
-      if (spot) {
+      if (spot && !checking) {
         showUpdated(spot);
         showUpdatedNearWait();
       }
@@ -545,7 +666,7 @@ function start() {
         moved.push({ i, open: d.open, s: foldKey(d) });
       }
     }
-    if (setLiveRec({ n, at: Date.now(), y: window.scrollY, folds: moved })) {
+    if (setLiveRec({ n, at: Date.now(), y: window.scrollY, folds: moved, focus: focusPlace(), jobs: [...pressed] })) {
       history.scrollRestoration = "manual"; // restore() scrolls once the folds are back as they were
     }
     location.reload();
@@ -570,6 +691,15 @@ function start() {
       reloading = true;
       again();
     }, every * 1000);
+  };
+
+  /** @param {Pulse} p say in the spot how the page's own check stands */
+  const sayCheck = (p) => {
+    const words = checkWords(ownJobs(), p);
+    checking = words === CHECKING_WORDS;
+    if (spot && spot.textContent !== words && (checking || !spot.querySelector("a"))) {
+      setText(spot, words); // "Updated: reload" stays until the page reloads, or its check runs again
+    }
   };
 
   const schedule = () => {
@@ -628,6 +758,7 @@ function start() {
       if (busyOver(busy, p)) {
         pending = true; // the job the page shows ended: its result is one reload away
       }
+      sayCheck(p);
       if (pending && tryReload()) {
         return; // the page is going: no more polls, no more drawing
       }
@@ -677,7 +808,7 @@ function start() {
   for (const d of folds()) {
     foldsAtLoad.set(d, d.open); // as the page came (before restore): a fold the reload put back is still moved
   }
-  restore();
+  const reloaded = restore();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       clearTimeout(timer);
@@ -685,7 +816,11 @@ function start() {
       poll();
     }
   });
-  schedule();
+  if (reloaded && !document.hidden) {
+    void poll(); // the page loaded itself again: it says at once how its check stands
+  } else {
+    schedule();
+  }
 }
 
 // after every module has said what it shows (onPulse), so the first pulse reaches them all (not under node:test)

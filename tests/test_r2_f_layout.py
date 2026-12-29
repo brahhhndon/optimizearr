@@ -96,8 +96,10 @@ class JumpFirstPick(unittest.TestCase):
         self.assertIn("draw(q, found && Array.isArray(found.titles) ? found : null, true);", self.s)
         catch = self.s.split("} catch {", 1)[1].split("\n  }\n", 1)[0]
         self.assertIn("draw(q, null, true);", catch)
-        self.assertIn("pick(firstPick(hits.length, n - hits.length, settled, hits.length === 1 && exactLabel(hits[0], q)));",
-                      self.s)
+        # 1.3.0: and never a page that hasn't every typed word
+        self.assertIn("const sure = !hits.some((p) => p.loose);", self.s)
+        self.assertIn("pick(sure ? firstPick(hits.length, n - hits.length, settled, "
+                      "hits.length === 1 && exactLabel(hits[0], q)) : -1);", self.s)
 
 
 class WideTables(unittest.TestCase):

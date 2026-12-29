@@ -15,7 +15,7 @@
 
 import { bulkHandled, formPairs, indexAfter, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
-import { setText } from "./dom.mjs";
+import { onList, setText } from "./dom.mjs";
 import { followResult, pollNow } from "./live-pulse.mjs";
 import { JS_POSTS, postForm, pressWords, statusWords, urlBase } from "./net.mjs";
 import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
@@ -84,7 +84,8 @@ function tickedBoxes(form) {
 
 /**
  * Take a row off the list (hidden: 85-hidden-rows.css) and close its More menu, so Show again brings the row back with
- * the menu shut, and a menu nobody sees never holds back the live updates.
+ * the menu shut, and a menu nobody sees never holds back the live updates. C11-6: its tick goes too, for the same
+ * reason, and the bar counts again.
  * @param {HTMLElement} row
  */
 function takeOff(row) {
@@ -95,6 +96,12 @@ function takeOff(row) {
     }
   }
   row.hidden = true;
+  for (const box of Array.from(row.querySelectorAll("input.bsel"))) {
+    if (box instanceof HTMLInputElement && box.checked) {
+      box.checked = false;
+      box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs
+    }
+  }
 }
 
 /**
@@ -153,7 +160,13 @@ function fieldsOf(form, submitter) {
     submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement
       ? { name: submitter.name, value: submitter.value }
       : null;
-  return formPairs(new FormData(form), by);
+  // quick-table.mjs put the filter's words in the way back for a press that leaves the page; one that stays sends the
+  // server's own, so its counts are for the headings on the page
+  const back = form.elements.namedItem("back");
+  const own = back instanceof HTMLInputElement ? back.dataset.oaBack : undefined;
+  /** @type {[string, string][]} */
+  const pairs = formPairs(new FormData(form), by);
+  return pairs.map(([k, v]) => [k, k === "back" && own !== undefined ? own : v]);
 }
 
 /**
@@ -554,6 +567,8 @@ function writeCounts(raw) {
         setText(el, chip);
         if (a instanceof HTMLElement && c.bsall === 0 && c.chip === 0 && !a.hasAttribute("aria-current")) {
           a.hidden = true; // nothing left in the section: its chip leaves the index (the heading says so)
+        } else if (a instanceof HTMLElement && c.chip) {
+          a.hidden = false; // an Undo brought a row back: so does its chip
         }
       }
     }
@@ -617,6 +632,21 @@ function writeTabs(raw, sel, before) {
 }
 
 /**
+ * The keys' ring (power-keys.mjs, tr.kfocus) and the focus on this row, and on no other.
+ * @param {HTMLTableRowElement} row
+ */
+function ringRow(row) {
+  for (const r of document.querySelectorAll("tr.kfocus")) {
+    r.classList.remove("kfocus");
+  }
+  row.classList.add("kfocus");
+  if (!row.hasAttribute("tabindex")) {
+    row.tabIndex = -1;
+  }
+  row.focus({ preventScroll: true });
+}
+
+/**
  * The keys' row (power-keys.mjs, tr.kfocus) and the focus move on to the next To fix row still on the list, so j, o
  * and h go on from there, never from a row the press took off. With none left in its section, the focus goes to the
  * section's heading (R18-04).
@@ -626,18 +656,11 @@ function writeTabs(raw, sel, before) {
 function keysToNext(row, section = null) {
   row.classList.remove("kfocus");
   let next = row.nextElementSibling;
-  while (
-    next &&
-    !(next instanceof HTMLTableRowElement && next.id.startsWith("r-fix-") && next.getClientRects().length)
-  ) {
+  while (next && !(next instanceof HTMLTableRowElement && next.id.startsWith("r-fix-") && onList(next))) {
     next = next.nextElementSibling;
   }
   if (next instanceof HTMLTableRowElement) {
-    next.classList.add("kfocus");
-    if (!next.hasAttribute("tabindex")) {
-      next.tabIndex = -1;
-    }
-    next.focus({ preventScroll: true });
+    ringRow(next);
     return;
   }
   const head = section?.querySelector("summary");
@@ -653,6 +676,7 @@ function keysToNext(row, section = null) {
  * @param {HTMLElement | null} row
  */
 async function undoNow(path, fields, row) {
+  const at = document.activeElement; // where the message gave the focus back to
   /** @type {Answer} */
   let a;
   try {
@@ -664,8 +688,19 @@ async function undoNow(path, fields, row) {
     showToast(a.error ?? "Undo didn't work. Reload the page and use Show again.", { tone: "bad" });
     return;
   }
+  writeCounts(a.counts); // C11-1: the headings, tabs and chips count the row again
+  pollNow(false); // and so does the sidebar
   if (row) {
     row.hidden = false;
+    if (
+      row instanceof HTMLTableRowElement &&
+      document.activeElement === at &&
+      !at?.matches("input, select, textarea")
+    ) {
+      // U5-2: the focus goes to the row that came back, unless the owner has moved on since
+      ringRow(row);
+      row.scrollIntoView({ block: "nearest" });
+    }
   }
   showToast(a.message);
 }

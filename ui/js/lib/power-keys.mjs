@@ -1,34 +1,35 @@
 // @ts-check
-// Keys. On every page: "/" goes to the Find box, "?" shows the keys. On To fix: j and k move from row to row, o (or
-// Enter) opens the row's title, e its Explain, and s and h put the focus on the row's Search or Hide 30 days button.
-// x ticks or unticks the row's tick box (a tick is no write: the bar's button still has to be pressed), and u goes to
-// the newest message's button (an Undo). After a confirm page, ?row= names the row the button was on: the keys go on
-// from there (1.1.2, R18-05).
+// Keys. On every page: "/" goes to the Find box, "u" to the newest message's button (an Undo), "?" shows the keys.
+// On To fix: j and k move from row to row (a closed section opens as they reach it), o (or Enter) opens the row's
+// title, e its Explain, and s and h put the focus on the row's Search or Hide 30 days button. x ticks or unticks the
+// row's tick box, Shift+x a run of rows from the last one ticked (a tick is no write: the bar's button still has to be
+// pressed). After a confirm page, ?row= names the row the button was on: the keys go on from there (1.1.2, R18-05).
 // A key never presses a button: the owner presses Enter (or clicks) on the button the key went to, so every write is
-// still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd.
+// still the owner's own press. Keys do nothing while you type in a field or hold Ctrl, Alt or Cmd (but Ctrl+Enter or
+// Cmd+Enter on a row, which opens its title in a new tab).
 
-import { setText } from "./dom.mjs";
+import { onList, setText } from "./dom.mjs";
 import { markLeaving } from "./live-pulse.mjs";
 import { keyIsOurs, keyRow } from "./power-calc.mjs";
-import { TICKS_CHANGED } from "./quick-bulk.mjs";
+import { TICK_RUN, TICKS_CHANGED } from "./quick-bulk.mjs";
 
 const SAME_SITE = /^\/(?!\/)[^\s\\]*$/;
 
 /** @type {[string, string][]} */
 const EVERY_PAGE = [
   ["/", "Go to the Find box"],
+  ["u", "Go to the newest message's button (Undo)"],
   ["?", "Show these keys"],
 ];
 /** @type {[string, string][]} */
 const TO_FIX = [
   ["j", "Next row"],
   ["k", "Previous row"],
-  ["o or Enter", "Open the row's title"],
+  ["o or Enter", "Open the row's title (Ctrl+Enter or Cmd+Enter: in a new tab)"],
   ["e", "Explain (where the row has it)"],
   ["s", "Go to the row's Search button"],
   ["h", "Go to the row's Hide 30 days button"],
-  ["x", "Tick or untick the row (Shift-click ticks a run of rows)"],
-  ["u", "Go to the newest message's button (Undo)"],
+  ["x", "Tick or untick the row (Shift+x or Shift-click: every row from the last one)"],
   ["Escape", "Back to the row from its buttons or menu"],
 ];
 
@@ -105,11 +106,11 @@ function showHelp(rows) {
   }
 }
 
-/** @returns {HTMLTableRowElement[]} To fix's rows (the server's ids r-fix-…), the ones on screen */
+/** @returns {HTMLTableRowElement[]} To fix's rows (the server's ids r-fix-…), those in closed sections too */
 function fixRows() {
   return /** @type {HTMLTableRowElement[]} */ (
     Array.from(document.querySelectorAll("main tr[id^='r-fix-']")).filter(
-      (tr) => tr instanceof HTMLTableRowElement && tr.getClientRects().length > 0,
+      (tr) => tr instanceof HTMLTableRowElement && onList(tr),
     )
   );
 }
@@ -136,6 +137,9 @@ function goRow(tr) {
   if (!tr.hasAttribute("tabindex")) {
     tr.tabIndex = -1;
   }
+  for (let d = tr.closest("details"); d; d = d.parentElement?.closest("details") ?? null) {
+    d.open = true; // j and k open the section they walk into: a row in a closed one takes no focus
+  }
   tr.focus({ preventScroll: true });
   tr.scrollIntoView({ block: "nearest" });
 }
@@ -148,7 +152,7 @@ function currentRow() {
   return keyRow(
     tr instanceof HTMLTableRowElement ? tr : null,
     marked instanceof HTMLTableRowElement ? marked : null,
-    (r) => r.getClientRects().length > 0, // hidden in place or by the filter: off the list
+    onList, // hidden in place or by the filter: off the list
   );
 }
 
@@ -191,6 +195,16 @@ function offer(el, what) {
   setText(say, `${what}: press Enter to press it, Escape to leave it.`);
 }
 
+/**
+ * how many rows of the box's bar are ticked
+ * @param {HTMLInputElement} box
+ */
+function ticks(box) {
+  return Array.from(box.form?.elements ?? []).filter(
+    (el) => el instanceof HTMLInputElement && el.classList.contains("bsel") && el.checked,
+  ).length;
+}
+
 document.body.append(say);
 const rowsHere = fixRows().length > 0;
 
@@ -204,7 +218,7 @@ function rowFromAddress() {
     return;
   }
   let tr = document.getElementById(id);
-  while (tr && !(tr instanceof HTMLTableRowElement && tr.id.startsWith("r-fix-") && tr.getClientRects().length)) {
+  while (tr && !(tr instanceof HTMLTableRowElement && tr.id.startsWith("r-fix-") && onList(tr))) {
     tr = /** @type {HTMLElement | null} */ (tr.nextElementSibling);
   }
   if (tr instanceof HTMLTableRowElement) {
@@ -221,7 +235,30 @@ if (rowsHere) {
   rowFromAddress();
 }
 
+/**
+ * Ctrl+Enter or Cmd+Enter on a row (never on a button or a field in it): its title in a new tab, this page stays.
+ * Ctrl+o and Cmd+o are the browser's own.
+ * @param {KeyboardEvent} ev
+ * @returns {boolean}
+ */
+function newTab(ev) {
+  const cur = currentRow();
+  if (ev.key !== "Enter" || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.defaultPrevented || ev.target !== cur) {
+    return false;
+  }
+  const href = cur?.querySelector("a.tl[href]")?.getAttribute("href") || "";
+  if (!SAME_SITE.test(href)) {
+    return false;
+  }
+  ev.preventDefault();
+  window.open(href, "_blank", "noopener");
+  return true;
+}
+
 document.addEventListener("keydown", (ev) => {
+  if (rowsHere && newTab(ev)) {
+    return;
+  }
   if (notOurs(ev)) {
     return;
   }
@@ -311,15 +348,23 @@ document.addEventListener("keydown", (ev) => {
       }
       return;
     }
-    case "x": {
+    case "x":
+    case "X": {
       // a tick is no write: the bar's own button still sends nothing until it is pressed (R18-02)
       const box = cur?.querySelector("input.bsel");
       if (box instanceof HTMLInputElement && !box.disabled) {
         ev.preventDefault();
+        const had = ticks(box);
         box.checked = !box.checked; // a tick box is no button: nothing is sent
+        if (ev.shiftKey) {
+          box.dispatchEvent(new Event(TICK_RUN)); // Shift: every row from the last one ticked (quick-bulk.mjs)
+        } else {
+          box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs counts it, pauses a button past its cap
+        }
         box.dispatchEvent(new Event("change", { bubbles: true }));
-        box.form?.dispatchEvent(new Event(TICKS_CHANGED)); // quick-bulk.mjs counts it and pauses a button past its cap
-        setText(say, `${box.checked ? "Ticked" : "Unticked"}: ${cur ? rowName(cur) : ""}`);
+        const n = Math.abs(ticks(box) - had);
+        const what = `${box.checked ? "Ticked" : "Unticked"}${n > 1 ? ` ${n} rows, to` : ""}`;
+        setText(say, `${what}: ${cur ? rowName(cur) : ""}`);
       } else if (cur) {
         setText(say, "This row has no tick box.");
       }
