@@ -20224,7 +20224,8 @@ class Service(PushRetry):
         # the cache pool by its name (the guard that read it may say only "cache")
         pool = next((str(b.get("cache_pool")) for b in (cfg.get("connection"), cfg.get("sweep"))
                      if isinstance(b, dict) and isinstance(b.get("cache_pool"), str) and b.get("cache_pool")), "")
-        return disk_rows(guards, {n: v.get("free_now") for n, v in libs.items()}, pool)
+        return disk_rows(guards, {n: v.get("free_now") for n, v in libs.items()}, pool,
+                         {n: (v.get("total_now"), bool(v.get("low"))) for n, v in libs.items()})
 
     def torrent_client_set_up(self):
         cfg = self.cfg or {}

@@ -1787,7 +1787,8 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
 
 def storage_disk_strip(disk, libs=None):
     """live review (library-19): Space hogs' disk space as one line, its table in a fold under it, so the first hog
-    is on the first screen. The fold opens by itself when a location is 80% used or more (amber or red)"""
+    is on the first screen. The fold opens by itself when a bar is amber or red: the cache pool from 80% used, a libraries'
+    disk when it is nearly full"""
     card = render_disk(disk, libs)
     if "<section id=disk>" not in card:
         return card                     # no total known: render_disk's own one line
@@ -1796,7 +1797,7 @@ def storage_disk_strip(disk, libs=None):
         pct = r.get("pct")
         bits.append(f"{_gb(r.get('free'))} free <span class=mut>({_e(r.get('location'))}"
                     + (f", {pct}% used" if isinstance(pct, int) else "") + ")</span>")
-    hot = any(isinstance(r.get("pct"), int) and r["pct"] >= 80 for r in disk)
+    hot = any(r["low"] if "low" in r else isinstance(r.get("pct"), int) and r["pct"] >= 80 for r in disk)
     return (f"<details class='hfold diskstrip' id=disk{' open' if hot else ''}><summary><b>Disk space:</b> "
             + " · ".join(bits) + "</summary>" + card.replace("<section id=disk>", "<section>", 1) + "</details>")
 

@@ -1417,10 +1417,11 @@ def icon_btn_html(label, icon, hint="", what=None):
             f"title='{_e(t)}'><span class=sr>{_e(name)}</span>")
 
 
-def disk_rows(guards, lib_free, pool=""):
+def disk_rows(guards, lib_free, pool="", sizes=None):
     """the Disk Space panel's rows from readings already taken: guard details that say "NN% full" (the cache pool,
     sweep.disk_guards; free space where the guard keeps it) and each library's root-folder free space (libraries
-    reporting the same number share a disk: one row). -> [{location, free, total, pct}], numbers in bytes or None"""
+    reporting the same number share a disk: one row). sizes: {library: (its disk's total or None, is it nearly full)}, from
+    trends(). -> [{location, free, total, pct}], numbers in bytes or None; a libraries' row has "low" too (nearly full)"""
     rows = []
     for g in guards or []:
         if not isinstance(g, dict):
@@ -1442,10 +1443,14 @@ def disk_rows(guards, lib_free, pool=""):
     # same_disk_groups' tolerance are one disk, one row (exact equality made one Unraid share six rows)
     for f, ns in same_disk_groups(lib_free):
         # a few libraries named in the cell; more are counted, their names in a fold (disk_location_html)
+        # 1.3.0 (X7-4): the audit saves the disk's size every night
+        of = [sizes[n] for n in ns if n in (sizes or {})]
+        total = next((t for t, _low in of if isinstance(t, (int, float)) and not isinstance(t, bool) and t >= f > 0), None)
         rows.append({"location": (", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else "")) if len(ns) <= 3
                      # R2-E (S07-08): the words Trends and Weekly use for one disk under many libraries
                      else f"one share for {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
-                     "total": None, "pct": None, "names": list(ns)})
+                     "total": total, "pct": round(100 * (total - f) / total) if total else None, "low": any(low for _t, low in of),
+                     "names": list(ns)})
     return rows
 
 
@@ -1492,7 +1497,8 @@ def _gb(b):
 
 
 def render_disk(rows, libs=None):
-    """Disk Space: Location | Free | Total | a usage bar (green under 80%, amber to 90%, red above). When no row knows
+    """Disk Space: Location | Free | Total | a usage bar (the cache pool: green under 80%, amber to 90%, red above; a
+    libraries' disk: amber when it is nearly full, as Trends and Status say it, whatever its percentage). When no row knows
     its total there is no bar to draw: one line with the free space per location. libs: the config's libraries (a
     library with no reading is named under the table)"""
     if not rows:
@@ -1508,16 +1514,19 @@ def render_disk(rows, libs=None):
     for r in rows:
         pct = r.get("pct")
         if isinstance(pct, int):
-            c = "d-bad" if pct > 90 else "d-warn" if pct >= 80 else "d-ok"
-            bar = (f"<span class=dbar role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
-                   f"</span>{pct}%")
+            c = (("d-warn" if r["low"] else "d-ok") if "low" in r else
+                 "d-bad" if pct > 90 else "d-warn" if pct >= 80 else "d-ok")
+            bar = (f"<span class='dbar{' plain' if 'low' in r else ''}' role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
+                   f"</span>{pct}%" + (" <span class=warn>nearly full</span>" if r.get("low") else ""))
         else:
             bar = "<span class=mut>total unknown (Radarr/Sonarr reports free space only)</span>"
-        approx = "≈ " if r.get("total") is not None else ""
+        approx = "≈ " if r.get("total") is not None and "low" not in r else ""
         out.append(f"<tr><td>{disk_location_html(r)}</td><td class=num>{_gb(r.get('free'))}</td>"
                    f"<td class=num>{approx}{_gb(r.get('total'))}</td><td>{bar}</td></tr>")
-    out.append("</table><p class=mut>Green under 80% used, amber from 80%, red above 90%. A total marked ≈ is "
-               "worked out from the free space and the percentage.</p>"
+    ours, pool = any(isinstance(r.get("pct"), int) and "low" in r for r in rows), any("low" not in r for r in rows)
+    out.append("</table><p class=mut>" + ("Green under 80% used, amber from 80%, red above 90%. " if pool else "")
+               + (f"{'A disk with libraries' if pool else 'A disk'} is amber only when it is nearly full, as on Trends. " if ours else "")
+               + ("A total marked ≈ is worked out from the free space and the percentage." if pool else "") + "</p>"
                # 1.1.2 layout check: the note on where the numbers come from is its own line
                + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</section>")
     return "".join(out)
