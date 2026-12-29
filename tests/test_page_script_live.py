@@ -57,7 +57,7 @@ class Page:
     def html(self):
         return (f"<!doctype html><html><head><meta charset=utf-8><title>t</title><meta name=live-state content="
                 f"'{self.pulse['state']}'><meta name=live-reload content=1>{self.head}<style>{S.CSS}</style>"
-                "<script type=module src='/ui/js/x/app.mjs'></script></head><body><nav aria-label=Main>{self.nav}</nav><main>"
+                "<script type=module src='/ui/js/x/app.mjs'></script></head><body>{self.nav or '<nav aria-label=Main></nav>'}<main>"
                 f"<div class=toolbar><h1>Made up</h1></div>{self.body}</main></body></html>")
 
 

@@ -382,7 +382,7 @@ class OwnAppsWords(unittest.TestCase):
         row = h[h.index("Made.Up.Band"):]
         row = row[:row.index("</tr>")]
         self.assertIn("Import it in Lidarr: Activity → Queue → Manual Import.", row)
-        self.assertIn("Lidarr isn't sure which album this is", row)
+        self.assertIn(S._e("Lidarr isn't sure which album this is"), row)
         for no in ("Import…", "Radarr", "Sonarr"):
             self.assertNotIn(no, row)
         self.assertIn("Import by hand in Lidarr", h)

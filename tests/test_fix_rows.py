@@ -1106,7 +1106,7 @@ class SeasonRow(Base):
              "median": 1.4, "n": 9, "res": 1080, "codec": "x265"}]}}})
         size = self.items(svc, "size")
         g = next(i for i in size if i.get("members"))
-        self.assertIn("Replace file… is on each episode", g["fix"])
+        self.assertIn("the buttons for one file are on each episode", g["fix"])
         h = text(S.render_fix(svc.fix_items(), area="size"))
         self.assertEqual(h.count("If it looks bad, Replace file…"), 1, h)            # not again under each episode
         film = next(i for i in size if i["what"].startswith("Made Up Film"))
@@ -2014,7 +2014,7 @@ class AnswersOnTheRow(Base):
         self.assertIn(">Looks fine</button>", h)
         self.assertLess(h.index(">Looks fine</button>"), h.index("Replace file…</button>"))
         self.assertNotIn("rmr", h[h.index(">Looks fine</button>"):h.index("Replace file…</button>")])      # side by side, not under More
-        self.assertIn("href='http://plex.example:32400/web/index.html#!/search?query=Made%20Up%200%20%282011%29'", h)
+        self.assertIn("href='http://plex.example:32400/web/index.html#!/search?query=Made%20Up%200'", h)
         self.assertIn("Find it in Plex ↗", h)
         form = next(f for f in re.findall(r"<form\b.*?</form>", h, re.S) if "Looks fine" in f)
         self.assertIn("action='/fix/ignore'", form)
@@ -2046,9 +2046,11 @@ class AnswersOnTheRow(Base):
         row = {"id": "loops:radarr:5", "area": "loops", "what": "Made Up", "acts": [
             act("search", "Search now"), act("releases", "Interactive Search")],
             "overlay": {"instance": "radarr", "item": 5, "title": "Made Up", "year": 2001}}
-        main, more = S.fix_actions(row, {"radarr": {}}, None, "/fix", flat="bar")
+        main, more = S.fix_actions(row, {"radarr": ["Keep", "Efficient"]}, None, "/fix", flat="bar")
+        beside, more = more.split("<details class=rvother>")
+        main += beside
         self.assertIn("Search now", main)
-        self.assertIn("Keep", main)
+        self.assertIn("Stage: Keep this copy", main)
         self.assertNotIn("Efficient", main)
         self.assertNotIn("Interactive Search", main)
         self.assertIn("Efficient", more)

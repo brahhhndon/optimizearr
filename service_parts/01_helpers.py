@@ -3362,7 +3362,7 @@ def queue_fix_words(app, can):
     """a download waiting for a person on To fix: what to do, in its own app's words. can: the row has Import…"""
     end = f" It finished downloading, but {app} didn't import it."
     return (("Press Import…: it shows what it would import and asks first." if can else
-             f"Import it by hand in {app}: Activity → Queue → Manual Import.") + end)
+             f"Do the import by hand in {app}: Activity → Queue → Manual Import.") + end)
 
 
 def path_id(path):
