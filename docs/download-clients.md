@@ -199,6 +199,8 @@ the job's dry run: which torrents it would stop at the mover's next start, and w
 moves have their own Turn … on… there too. If a mover user script (qbit_manage's `mover.py` in User Scripts, for
 example) runs the mover itself, Unraid's own mover schedule may be weekly or off: set the schedule here to when the
 mover really runs, and stop the script's own torrent pausing so the two don't fight.
+The job looks every 15 minutes, so keep the lead time at 15 or more: with less, the mover can start between two looks. The
+page warns about it, and the job's log says when a start passed without a look.
 
 ```json
 "qbit_writes": {"enabled": true, "mover_pause": {

@@ -574,6 +574,15 @@ def cron_said(mp):
     return " ".join(str((mp if isinstance(mp, dict) else {}).get("schedule") or "").split())
 
 
+def mover_lead_short_words(mp, jobs=None):
+    """1.3.0 (F19-5): the job looks every 15 minutes (or as its row on Schedule says), so a shorter lead time can fall between
+    two looks -> why that matters, or "" """
+    every = arrtool.job_every_hours(((jobs if isinstance(jobs, dict) else {}).get("mover-pause")) or {}) or 0.25
+    every, lead = round(every * 60), arrtool.mover_pause_conf({"qbit_writes": {"mover_pause": mp}})["lead_minutes"]
+    return "" if lead >= every else (f"{lead} minutes is shorter than the {every} minutes between two looks, so on some nights "
+                                     f"the mover starts without a look and no torrent is stopped. Use {every} or more.")
+
+
 def mover_pause_mutation(f, cfg):
     """Settings → Rules → Torrent jobs → Mover pause -> (mutate, what): only qbit_writes.mover_pause's cache_map,
     lead_minutes, max_per_run, max_pause_hours and schedule; never enabled (its own switch), never another key. Blank
@@ -632,8 +641,11 @@ def mover_pause_mutation(f, cfg):
             c.pop("qbit_writes", None)
     words = {"cache_map": "cache map", "lead_minutes": "lead time", "max_per_run": "most a run",
              "max_pause_hours": "longest hold", "schedule": "the mover's schedule"}
+    short = want.get("lead_minutes") and mover_lead_short_words(
+        {"lead_minutes": want["lead_minutes"]}, ((cfg or {}).get("service") or {}).get("jobs"))
     return mutate, "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
-        "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)"
+        "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)" + (
+        f". {short}" if short else "")
 
 
 def cache_map_suggestion(state_dir, cfg, pools):
@@ -699,12 +711,13 @@ def render_torrent_jobs(v):
         f"<label>{_e(label)} <input name={fk} type=number min={arrtool.MOVER_PAUSE_LIMITS[key][0]} "
         f"max={arrtool.MOVER_PAUSE_LIMITS[key][1]} class=w5 value='{_e('' if mp.get(key) is None else mp.get(key))}'"
         f"{default_placeholder(d[key])}></label>" for fk, key, label in MOVER_PAUSE_FIELDS)
+    short = mover_lead_short_words(mp, v.get("jobs"))
     # C25 (1.0.8): labels over their fields (as the Rules cards above), not long right-aligned labels beside them
     form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=mover_pause>"
             "<label>Cache map: the torrent client's path = the same folder on the cache pool<br><textarea "
             f"name=mp_cache_map rows=3 cols=60 spellcheck=false>{_e(path_map_text(shown))}</textarea>"
             + help_line("One folder a line, e.g. /data = /host/cache/library/torrents. Only torrents whose files "
-                        "are under a right-hand folder are stopped.") + "</label>" + checks + nums +
+                        "are under a right-hand folder are stopped.") + "</label>" + checks + nums + (f"<p class=warn>{_e(short)}</p>" if short else "") +
             f"<label>The mover's schedule <input name=mp_schedule size=16 maxlength=60 "
             f"value='{_e(mp.get('schedule') or '')}' placeholder='Unraid&#39;s own (default)'>"
             + help_line(Html("Five cron fields, e.g. <code class=nw>40 3 * * *</code>. Blank reads Unraid's own mover "

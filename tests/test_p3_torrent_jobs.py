@@ -186,6 +186,15 @@ class CacheMapSuggestion(unittest.TestCase):
         self.assertEqual(dict(S.cache_map_suggestion(os.path.join(tmp, "state"), {}, [])), {})
 
     def test_shown_prefilled_and_escaped(self):
+        short = "5 minutes is shorter than the 15 minutes between two looks"       # 1.3.0 (F19-5)
+        qw = {"mover_pause": {"lead_minutes": 5}}
+        self.assertIn(short, S.render_torrent_jobs({"qbit_writes": qw, "switches": {}}))
+        self.assertNotIn("between two looks", S.render_torrent_jobs({"qbit_writes": {}, "switches": {}}))
+        self.assertIn("20 minutes is shorter than the 60", S.render_torrent_jobs(
+            {"qbit_writes": {}, "switches": {}, "jobs": {"mover-pause": {"every_hours": 1}}}))
+        f = {"section": "mover_pause", "mp_lead_minutes": "5"}
+        self.assertIn(short, S.mover_pause_mutation(f, {})[1])
+        self.assertNotIn("between two looks", S.mover_pause_mutation(dict(f, mp_lead_minutes="15"), {})[1])
         h = S.render_torrent_jobs({"qbit_writes": {}, "switches": {}, "cache_map_sug": {"/d<x>": "/c"}})
         self.assertIn("filled in below: press Save mover pause… to keep it", h)
         self.assertNotIn("<x>", h)
