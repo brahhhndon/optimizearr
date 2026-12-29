@@ -94,9 +94,12 @@ versions.
   danger confirm, off until `integrity_scan.replace_corrupt`), **Leaving Soon Delete ticked…** (after the grace period, capped, every title re-checked), a torrent
   client's **Remove with files** (qBittorrent, Transmission, Deluge; rTorrent only into the quarantine; only payloads
   in a torrent folder nothing else uses), **Empty expired…** (only quarantined
-  files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days). **Quarantine** moves,
-  never deletes.
-  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. One may be
+  files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days), **Remove this fake…** (one episode file with its proof, through Sonarr).
+  **Quarantine** moves, never deletes.
+  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. The one
+  exception, which the owner approved with its card on 2026-12-29: `early-fakes` may remove a proven fake episode by itself, off until
+  `queue_clean.remove_imported_fakes`, at most 2 a day, only into Sonarr's Recycle Bin ([docs/write-gates.md](docs/write-gates.md),
+  Fake episodes). Never widen it. Another delete may be
   proposed for this project, with a card (Page writes, below); it is built only after the maintainer (the project's
   owner) said yes to that very card.
 - **A download's own files** (a torrent's, in the client; never a Usenet download's) go with these buttons too, each behind

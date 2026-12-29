@@ -135,6 +135,8 @@ class RestorePage(A.PageBase):
         self.assertEqual(code, 200, body)
         self.assertIn("2 scores would go back", body)
         self.assertIn("name=understood value=1 required", body)
+        at = [body.index(w) for w in ("<b>What happens:</b>", "<b>What stays as it is:</b>", "<b>Undo:</b>", "2 scores would")]
+        self.assertEqual(at, sorted(at))                    # 1.3.0 (X11-6): the fixed lines every other confirm has
         assert_no_script(self, body)                        # a danger confirm loads no script, not even the page's
         self.assertEqual(hd["Content-Security-Policy"], S.CSP)
         self.assertEqual(len(self.calls), 1)

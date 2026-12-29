@@ -162,6 +162,20 @@ class Alerts(C.ServiceBase):
         self.assertEqual(len(self.got), n)
         self.assertEqual(svc.digest, [])
 
+    def test_with_the_digest_off_nothing_piles_up_and_a_removed_fake_is_still_said(self):
+        """1.3.0: a file Optimizearr deleted by itself has its own notification, also in quiet hours with no digest to wait for"""
+        svc = self.svc_with({"quiet_hours": "00:00-23:59", "digest_at": "off"})
+        svc.alert("new release groups", "Foo")
+        svc.alert("fake removed", "Film A S01E01")
+        svc.alert("fake removed", "Film B S01E01")
+        self.assertEqual(len(self.got), 2)
+        self.assertEqual({d["key"] for d in svc.digest}, {"new release groups"})
+        svc._maybe_digest(self.clock())
+        self.assertEqual((svc.digest, len(self.got)), ([], 2))
+        svc.cfg["notify"]["digest_at"] = "08:00"                          # with a digest it waits, as any low alert does
+        svc.alert("fake removed", "Film C S01E01")
+        self.assertEqual((len(self.got), [d["key"] for d in svc.digest]), (2, ["fake removed"]))
+
     def test_a_digest_due_in_quiet_hours_goes_out_as_they_end(self):
         """1.1.6: with 22:00-07:00 and a digest at 23:00 it was never sent: at 07:00 today's 23:00 is still to come"""
         svc = self.svc_with({"quiet_hours": "22:00-07:00", "digest_at": "23:00"})

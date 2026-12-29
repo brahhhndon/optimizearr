@@ -247,14 +247,15 @@ INSTANCE_NAME_RX = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 # Radarr 7 (7.0.3, tested live): custom format, quality profile and quality definition resources and their PUT/POST
 # endpoints are unchanged from 6.4.4 apart from typed return values (source diff of src/Radarr.Api.V3); media info
 # gained audioStreams[]/subtitleStreams[] (read first by audio_info), and imports are scored on the renamed name
-# (doctor's naming line).
+# (doctor's naming line). 7.1.2.11103 (throwaway container, 2026-12-26): only the manual import and the indexer test
 # Lidarr: queue-clean's queue DELETE only (same parameters as Radarr/Sonarr in Lidarr 3.1.6's QueueController)
 # Prowlarr 3 (3.0 and 3.1.0.5799, stable since 2026-11-23): a .NET 10 bump and small fixes; the v1 provider routes
 # (ProviderControllerBase, IndexerController), /indexerstats, /indexer/schema and /command the fix buttons use have the
-# same routes and shapes as 2.x (source diff of src/Prowlarr.Api.V1)
+# same routes and shapes as 2.x (source diff of src/Prowlarr.Api.V1). 3.2.1.5871 ran beside Radarr for the indexer test
 # Sonarr 5 (5.0.0.3041 on a throwaway container, docs/sonarr-v5.md "Tested"): plan, apply (sizes set per
 # profile item, max/preferred and left-out keys kept), drift, verify's 53 parser checks and restore all ran clean. The
-# /qualitydefinition/update refusal below stays whatever this says.
+# /qualitydefinition/update refusal below stays whatever this says. Sonarr 4's newest run: 4.0.20.3014 (2026-12-26), the
+# manual import, and how it answers the indexer test
 TESTED_MAJOR = {"radarr": 7, "sonarr": 5, "lidarr": 3, "prowlarr": 3}
 # what decisions.allow_untested_arr_versions may list (the config check, and version_words' advice)
 ALLOW_VERSION_RX = re.compile(r"^(radarr|sonarr|lidarr|readarr|whisparr) \d+\Z")

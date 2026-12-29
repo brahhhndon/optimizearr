@@ -485,6 +485,7 @@ What each event queues (after 30 s, so a burst queues each job once; Plex jobs w
 | Radarr, Sonarr | Download (import, upgrade), ImportComplete | import-check, upgrade-report, integrity-scan‡, repair-imports\*, plex-addedat\*, media-addedat\*† |
 | Radarr, Sonarr | Rename | plex-check, media-check† |
 | Radarr, Sonarr | Grab, ManualInteractionRequired | queue-clean (removes only if `service.jobs.queue-clean.apply` is true) |
+| Sonarr | Grab | early-fakes too, 40 and 100 seconds after the grab ([Fake episodes](queue-cleaning.md#fake-episodes)) |
 | Radarr, Sonarr | Health, HealthRestored, ApplicationUpdate | fleet |
 | Tautulli | created (Recently Added) | plex-addedat\*, plex-check |
 | Seerr | MEDIA_\* (pending, approved, auto-approved, auto-requested, available, declined, failed) | requests-audit |

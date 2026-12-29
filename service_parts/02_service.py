@@ -1091,9 +1091,21 @@ class Service(PushRetry):
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
             return f"report only: {torrent_off_words(self.cfg)[0]} ({torrent_off_words(self.cfg)[1]})"
         if name == "qbit-category" and not arrtool.category_moves_conf(self.cfg or {})["enabled"]:
-            return ("report only: category moves are off (set in the config file: qbit_writes.category_moves, "
-                    "docs/download-clients.md)")
+            return ("report only: category moves are off (turn them on at Settings → Rules → Torrent "
+                    "jobs)")
         return None
+
+    def early_fakes_args(self):
+        """what early-fakes may do this run besides reading (1.3.0): --apply-queue as queue cleaning's own removals,
+        --apply only with queue_clean.remove_imported_fakes, --search for an episode one of these removals took out"""
+        if self.report_only_on() or getattr(self, "config_error", None):
+            return []
+        out = ["--search"]
+        if self.queue_apply_hold() is None and self.job_spec("queue-clean").get("enabled") is not False:
+            out.append("--apply-queue")
+        if ((self.cfg or {}).get("queue_clean") or {}).get("remove_imported_fakes") is True:
+            out.append("--apply")
+        return out
 
     def indexer_retest_apply_hold(self):
         """None when indexer-retest may send its test this run; else why it only looks and reports"""
@@ -1721,7 +1733,9 @@ class Service(PushRetry):
         self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
         if level == "high once":
             level = "high"
-        if level == "digest" or (level == "low" and self.quiet(now)):
+        # 1.3.0: with the daily digest off nothing that waits goes out, and a file Optimizearr deleted by itself is always said
+        now_or_never = key == "fake removed" and (self.cfg.get("notify") or {}).get("digest_at") == DIGEST_OFF
+        if (level == "digest" or (level == "low" and self.quiet(now))) and not now_or_never:
             self._to_digest(now, part, said, news, add=key in EVERY_RUN_ALERTS or bool(news))
             if getattr(self.notifier, "__func__", None) is Service._ntfy and \
                     any(any(str(key).startswith(p) for p in target_only(t) or ())
@@ -2103,6 +2117,11 @@ class Service(PushRetry):
                 {(p or {}).get("part") or k: p for k, p in problems.items() if not self.muted((p or {}).get("part") or k)})
 
     def _maybe_digest(self, now):
+        if (self.cfg.get("notify") or {}).get("digest_at") == DIGEST_OFF:
+            if self.digest:                      # else the first digest after it is turned on again holds months of old lines
+                self.digest = []
+                self.save()
+            return
         at = parse_hhmm((self.cfg.get("notify") or {}).get("digest_at") or "08:00")
         if at is None:
             return
@@ -2698,6 +2717,8 @@ class Service(PushRetry):
                 extra = ["--apply"]
             if name == "indexer-retest" and self.indexer_retest_apply_hold() is None:
                 extra = ["--apply"]
+            if name == "early-fakes":
+                extra = self.early_fakes_args()
             if name == "keep-fixed" and keep_fixed_apply_hold(self.cfg, getattr(self, "config_error", None)) is None:
                 extra = ["--apply"]
             if name == "posters" and _poster_night_ok(self.job_spec("posters").get("per_night")):
@@ -2793,6 +2814,11 @@ class Service(PushRetry):
         failed = False
         if name == "leaving-soon":
             self.leaving_soon_notices(lines)
+        if name == "early-fakes":
+            for x in lines:                             # one alert each, also when the run failed after it: what went and why
+                if x.startswith(("FAKE REMOVED: ", "FAKES HELD: ")):
+                    self.alert("fake removed" if x.startswith("FAKE REMOVED") else "fakes held",
+                               SECRET_RX.sub("[redacted]", x.partition(": ")[2].strip())[:600])
         if name == "verify":
             self.sweep["stopping_for_verify"] = False
             if rc == 0:
@@ -3094,6 +3120,7 @@ class Service(PushRetry):
             # 1.3.0 (S9-2): the page's buttons too, or each press is "too soon" until the old time comes round
             self.act_at.update({k: now for k, t in self.act_at.items() if t > now})
             self.act_times = collections.deque(min(t, now) for t in self.act_times)
+            self.webhook_looks = [max(now, t - back) if t > now else t for t in getattr(self, "webhook_looks", ())]
             for k, dq in list(getattr(self, "webhook_calls", {}).items()):
                 self.webhook_calls[k] = collections.deque((min(t, now) for t in dq), maxlen=dq.maxlen)
             for attr in ("last_digest", "last_weekly"):
@@ -6090,13 +6117,14 @@ class Service(PushRetry):
                 self.save()
         return f"Test sent to the {NOTIFY_TYPE_WORDS.get(kind, kind)} target."
 
-    def test_key(self, env, draft=None, manual=None):
+    def test_key(self, env, draft=None, manual=None, held=False):
         """arrtool test-key in a subprocess (saved keys load there): one read per service -> (ok, lines). draft: the
         wizard's typed addresses ({library: address}), tested there instead of the config's; manual: a library added
-        by hand on the wizard's step 2 (arrtool's --draft-lib: in that run's config only)"""
+        by hand on the wizard's step 2 (arrtool's --draft-lib: in that run's config only). held: the caller has the
+        lock (wizard_key_tests)"""
         if env not in {s["env"] for s in arrtool.secret_slots(wizard_cfg(self.cfg, None, [manual] if manual else None))}:
             raise ValueError("that is not a key this config uses")
-        if not self.key_test_lock.acquire(blocking=False):
+        if not held and not self.key_test_lock.acquire(blocking=False):
             raise ValueError(KEY_TEST_BUSY)
         try:
             r = self.key_runner([sys.executable, ARRTOOL] + self.flags() + ["test-key", env] + draft_url_args(draft)
@@ -6104,7 +6132,8 @@ class Service(PushRetry):
         except subprocess.TimeoutExpired:
             return False, [KEY_TEST_TIMEOUT]
         finally:
-            self.key_test_lock.release()
+            if not held:
+                self.key_test_lock.release()
         lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE] for x in (r.stdout or "").splitlines()
                  if x.strip().startswith(("OK", "FAILED", "SAVED", "ADDRESS", "TEST KEY"))]
         if r.returncode not in (0, 1) and not lines:
@@ -6354,6 +6383,7 @@ class Service(PushRetry):
     def _webhook_init(self, st):
         self.webhook_due = {}            # job -> when a webhook's run of it goes into the queue (debounce)
         self.webhook_ran = {}            # job -> when a webhook last queued it
+        self.webhook_looks = []          # when early-fakes looks after a grab (WEBHOOK_LOOKS): not held to one in 5 minutes
         self.webhook_calls = {}          # source -> deque of call times (rate limit)
         stats = st.get("webhook_stats") if isinstance(st.get("webhook_stats"), dict) else {}
         self.webhook_stats = {s: dict(stats[s]) for s in WEBHOOK_SOURCES if isinstance(stats.get(s), dict)}
@@ -7002,6 +7032,13 @@ class Service(PushRetry):
                     skipped[j] = why
                     continue
                 queued.append(j)
+                if j == "early-fakes":           # a fake is imported about 2 minutes after its grab
+                    for s in WEBHOOK_LOOKS:
+                        at = now + datetime.timedelta(seconds=s)
+                        if len(self.webhook_looks) < WEBHOOK_LOOKS_MAX and not any(
+                                abs((t - at).total_seconds()) < WEBHOOK_LOOKS_APART for t in self.webhook_looks):
+                            self.webhook_looks.append(at)
+                    continue
                 if j in self.webhook_due:
                     continue                     # already waiting: this event rides along
                 at = now + datetime.timedelta(seconds=WEBHOOK_SETTLE_JOB.get(j, WEBHOOK_SETTLE))
@@ -7033,6 +7070,14 @@ class Service(PushRetry):
             self.manual.add(j)                   # keeps the job's own schedule, like Run now
             self.queue_src[j] = "a webhook"
             self.webhook_ran[j] = now
+        j = "early-fakes"
+        if any(t <= now for t in self.webhook_looks) and self.running != j:
+            self.webhook_looks = [t for t in self.webhook_looks if t > now]
+            if j not in self.queue and not self.webhook_refusal(j):
+                at = next((i for i, x in enumerate(self.queue) if x not in ("verify", "plan", "apply", "page-write")), len(self.queue))
+                self.queue.insert(at, j)         # before the reports that wait: its minutes count
+                self.manual.add(j)
+                self.queue_src[j] = "a webhook"
 
     def _night_files_tick(self, now):
         """(under self.lock, from tick) 1.2.9 (F1-1): the upgrade report once more just after the night's end. Last night
@@ -10460,15 +10505,18 @@ class Service(PushRetry):
     def wizard_read_profiles(self, draft):
         """UI-FIRSTRUN-4: the profiles read as the wizard leaves step 2, so step 3 can say which libraries already
         score formats of their own. Reads only, and only a help: step 4's own button reads them again and says what
-        failed, so nothing is raised here"""
+        failed, so nothing is raised here. -> how many libraries were asked when none of them could be read, else 0"""
         cfg = self.cfg or {}
         try:
             names = [n for n, _a, _h in wizard_libraries(draft, cfg)][:arrtool.PROFILE_USAGE_MAX]
             if names and wizard_host(draft, cfg) != "":
-                self.profile_usage(names, fresh=True, draft=wizard_draft_urls(draft, cfg),
-                                   host=wizard_host_arg(draft, cfg))
+                got = self.profile_usage(names, fresh=True, draft=wizard_draft_urls(draft, cfg),
+                                         host=wizard_host_arg(draft, cfg))["libraries"]
+                if all(isinstance(got.get(n), dict) and got[n].get("error") for n in names):
+                    return len(names)
         except (ValueError, BlockingIOError, RuntimeError, OSError, subprocess.SubprocessError):
-            pass
+            pass                             # not known: no word about the address
+        return 0
 
     def profile_usage_cached(self):
         with self.lock:
@@ -10625,7 +10673,21 @@ class Service(PushRetry):
                       "base": (state.get("bases") or {}).get(n)}
         return out
 
-    def wizard_key_test(self, name, value, draft):
+    def wizard_key_tests(self, todo, draft):
+        """1.3.0 (F14-7): step 2's keys ([(library, typed key)]), at most WIZARD_AT_ONCE at a time, so one app that hangs doesn't
+        hold up the others -> [wizard_key_test's answer], in their order. The first one that raised raises here, once all
+        have ended. Two that share a variable go one after the other"""
+        if not self.key_test_lock.acquire(blocking=False):
+            raise ValueError(KEY_TEST_BUSY)
+        try:
+            envs = [(wizard_manual(draft, self.cfg or {}, n) or {}).get("env") or self.key_env_for("arr", n) for n, _v in todo]
+            with concurrent.futures.ThreadPoolExecutor(WIZARD_AT_ONCE if len(set(envs)) == len(envs) else 1) as ex:
+                runs = [ex.submit(self.wizard_key_test, n, v, draft, held=True) for n, v in todo]
+            return [r.result() for r in runs]
+        finally:
+            self.key_test_lock.release()
+
+    def wizard_key_test(self, name, value, draft, held=False):
         """step 2's Save and test for one library: the typed key (if any) saved for the address typed for it,
         then tested at that address. -> (ok, words, address tested)"""
         urls = wizard_draft_urls(draft, self.cfg or {})
@@ -10642,10 +10704,11 @@ class Service(PushRetry):
                 prev = copy.deepcopy(((self._store().get("keys") or {}).get(env)))
                 live = arrtool.saved_key_state(self.cfg or {}, self._store(), env) == "saved"
             self.save_key(env, value, draft=urls, **({"manual": man} if man else {}))
-        ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}))
+        ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}), **({"held": True} if held else {}))
         words = key_test_words(lines)
         at = next((x.split(None, 1)[1] for x in lines if re.match(r"ADDRESS http", x)), "") if not ok else ""
-        self.wizard_found = dict(self.wizard_found, **{name: at})
+        with self.lock:                      # several at once (wizard_key_tests)
+            self.wizard_found = dict(self.wizard_found, **{name: at})
         if value and not ok:
             with self.secrets_lock:
                 d = self._store()
@@ -14030,22 +14093,26 @@ class Service(PushRetry):
             f" {', '.join(kept)} didn't answer: the downloads shown for {'it' if len(kept) == 1 else 'them'} are from "
             "an earlier check." if kept else "")}
 
-    def mover_pause_preview(self):
+    def mover_pause_preview(self, job="mover-pause"):
         """1.0.7: mover pause's dry run for its turn-on confirm: `mover-pause` without --apply (reads only: the
-        schedule, the mover and the torrents) -> {"lines"} or {"error"}"""
+        schedule, the mover and the torrents) -> {"lines"} or {"error"}. 1.3.0 (F19-7): space-pause's and qbit-category's too"""
+        if job not in ("mover-pause", "space-pause", "qbit-category"):
+            raise ValueError("no such dry run")
         if not self.act_slots.acquire(blocking=False):
             return {"error": busy_words(None, ACT_AT_ONCE)}
         try:
-            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["mover-pause"], MOVER_PREVIEW_TIMEOUT)
+            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + [job], MOVER_PREVIEW_TIMEOUT)
         except Exception as e:                       # noqa: BLE001  the confirm still shows, saying why
             return {"error": arrtool.redact(str(e))[:300]}
         finally:
             self.act_slots.release()
         out = arrtool.redact(str(getattr(r, "stdout", "") or ""))
-        lines = [ln.rstrip() for ln in out.splitlines() if ln.strip() and not ln.startswith("=")][:40]
+        lines = [ln.rstrip() for ln in out.splitlines() if ln.strip() and not ln.startswith("=")]
+        lines.sort(key=lambda ln: ln.lstrip().startswith("LEAVE "))     # what would change first, then what is left alone
+        if len(lines) > 40:
+            lines = lines[:40] + [f"  and {len(lines) - 40} more"]
         if getattr(r, "returncode", 1) not in (0, 1) or not lines:
-            return {"error": stop_words(out + str(getattr(r, "stderr", "") or ""), rc=getattr(r, "returncode", 1),
-                                        cmd="mover-pause")}
+            return {"error": stop_words(out + str(getattr(r, "stderr", "") or ""), rc=getattr(r, "returncode", 1), cmd=job)}
         return {"lines": lines}
 
     def queue_bulk_preview(self):
@@ -14326,6 +14393,14 @@ class Service(PushRetry):
             if not num("file"):
                 raise ValueError("file: Radarr/Sonarr's id for the file that fails to decode")
             args.append(f"--file={f['file']}")
+        if do in arrtool.REMOVE_FAKE_ACTIONS:
+            if icfg.get("mode") == "protect" or icfg.get("app") != "sonarr":
+                raise ValueError(f"{inst} is Read only: delete the file in Sonarr" if icfg.get("app") == "sonarr" else
+                                 "only an episode in a Sonarr library is removed as a fake")
+            fname = text("fname", 400)
+            if not num("file") or not fname:
+                raise ValueError("file: Sonarr's id for the file, and its name")
+            args += [f"--file={f['file']}", f"--fname={fname}"]
         if do == "force-import":
             if icfg.get("mode") == "protect":
                 raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
@@ -16460,7 +16535,9 @@ class Service(PushRetry):
             had = bool(self.digest or self.problems)
             digest, problems = self._digest_parts(self.digest, self.problems)
         out = {"digest": None, "weekly": None}
-        if digest_due(digest, problems, self.clock()):      # the senders' own rule, so a preview is what goes
+        if (self.cfg.get("notify") or {}).get("digest_at") == DIGEST_OFF:                  # 1.3.0 (F17-8)
+            out["digest"] = {"title": "", "body": "", "items": 0, "none": "Nothing would be sent: the daily digest is off."}
+        elif digest_due(digest, problems, self.clock()):      # the senders' own rule, so a preview is what goes
             t, b = digest_message(digest, problems)
             out["digest"] = {"title": t, "body": SECRET_RX.sub("[redacted]", b), "items": len(digest),
                              # S2: the open alerts' titles, one bullet each (a title can hold ", " itself)
@@ -16680,8 +16757,31 @@ class Service(PushRetry):
                     arr_says=raw if plain_ else None)["qcat"] = "needs_you"
         done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
             if isinstance(q.get("qb_only"), list) else []
+        ef = self.report("early-fakes") or {}
+        fakes_ = [x for x in ef.get("rows") or [] if isinstance(x, dict) and x.get("fname")] if isinstance(ef.get("rows"), list) else []
+        for x in fakes_:                         # 1.3.0: looked at every half hour, with what the proof says
+            sure, n = x.get("verdict") == "certain", str(x.get("instance") or "")
+            facts = ", ".join(y for y in ("" if sure else fake_size_words(x), str(x.get("media") or "")) if y)
+            why = str(x.get("why") or "")
+            can = self._act_ok(n) and all(_int(x.get(k)) > 0 for k in ("item", "file"))
+            add("queue", n, f"early:{x.get('episodeId')}:{text_id(x.get('came_as') or x['fname'])}",
+                f"{x.get('title')} {x.get('code') or ''}".strip(),
+                (f"A fake: imported {_days_early(x)} before it airs, and {why}. " if sure else
+                 f"It may be a fake: imported {_days_early(x)} before it airs, from a file called {x.get('came_as') or x['fname']}. The "
+                 "name doesn't fit the release. ") + (f"The file: {facts}. " if facts else "")
+                + f"The release: {x.get('release') or 'not known'}.",
+                ("" if sure else "Play it before you trust it. ")
+                + ("Remove this fake… deletes the file and blocklists its release (asks first). " if can else "Delete the file in Sonarr. ")
+                + ("It isn't removed by itself: " + str(x["held"]) + "." if x.get("held") else "Nothing was changed."),
+                link=title_href(n, x["item"]) if _int(x.get("item")) > 0 else "/queue",
+                acts=[{"instance": n, "item": str(_int(x["item"])), "title": f"{x.get('title')} {x.get('code') or ''}".strip()[:200],
+                       "do": "remove-fake", "file": str(_int(x["file"])), "fname": str(x["fname"])[:400],
+                       "label": "Remove this fake…"}] if can else None)
+        told_ = {(x.get("instance"), x.get("episodeId")) for x in fakes_}
+        gone_ = {(x.get("library"), x.get("episode")) for x in ef.get("removed") or [] if isinstance(x, dict)} \
+            if isinstance(ef.get("removed"), list) else set()
         for x in q.get("early_imports") or [] if isinstance(q.get("early_imports"), list) else []:
-            if not isinstance(x, dict) or not x.get("file"):
+            if not isinstance(x, dict) or not x.get("file") or (x.get("instance"), x.get("episodeId")) in told_ | gone_:
                 continue
             sn_, en_ = x.get("season"), x.get("episode")
             ep_ = f" S{_int(sn_):02d}E{_int(en_):02d}" if isinstance(sn_, int) and isinstance(en_, int) else ""
@@ -17890,10 +17990,22 @@ class Service(PushRetry):
     def writers_on(self):
         """1.2.7 (U6-1): the jobs that change things by themselves now, by name, for the footer: turned on, set up and not
         held back by Report only (job_write_state, as Tasks' badge)"""
-        cfg = self.cfg or {}
-        on = [job_label(n)[0] for n in JOB_ORDER if self.job_spec(n).get("enabled") is not False
-              and job_write_state(n, cfg)[0] is True and not self.job_waits_setup(n)]
-        return ["Upgrade search"] * bool(self.sweep_job_on() and not self.report_only_on()) + on
+        if self.report_only_on():
+            return []
+        jobs = self.writer_jobs_on()
+        on = [w for _n, w in jobs]
+        if "--apply" in self.early_fakes_args() and self.job_spec("early-fakes").get("enabled") is not False:
+            # footer_changes_html reads it: the one delete without a press
+            on.insert(int(bool(jobs) and jobs[0][0] == "sweep"), "Removing imported fakes")
+        return on
+
+    def writer_jobs_on(self):
+        """1.3.0 (X4-4): the same jobs as [(job, its name)], also while Report only holds them back: what its card lists. A
+        switch that only allows a button is no job, so it is never here"""
+        cfg = {k: v for k, v in (self.cfg or {}).items() if k != "report_only"}
+        return [("sweep", "Upgrade search")] * bool(self.sweep_job_on()) + [
+            (n, job_label(n)[0]) for n in JOB_ORDER if self.job_spec(n).get("enabled") is not False
+            and job_write_state(n, cfg)[0] is True and not self.job_waits_setup(n)]
 
     def sweep_job_on(self):
         """is the upgrade search turned on in the schedule"""

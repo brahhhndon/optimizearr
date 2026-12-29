@@ -325,6 +325,33 @@ class ConfigBackupsPage(unittest.TestCase):
              "summary": "Before a save: Schedule, 2 changes"},
             {"name": "instances-20261213-101010.json", "at": "2026-12-13T10:10:10", "size": 900, "summary": None}]
 
+    def test_what_you_changed_from_the_defaults(self):
+        """1.3.0 (X4-3): counted first, listed on Show in Diff's table; never an address, a key or a library"""
+        self.assertEqual(S.changed_from_defaults({}), [])
+        cfg = {"service": {"allowed_hosts": ["secret.example"], "jobs": {"audit": {"at": "02:00"}, "verify": {"at": "03:30"},
+                                                                         "queue-clean": {"apply": True}, "sweep": {"enabled": True}}},
+               "queue_clean": {"strikes": 9, "min_hours": S.arrtool.QUEUE_CLEAN_DEFAULTS["min_hours"]},
+               "plex": {"url": "http://secret.example:32400", "api_key_env": "SECRET_ENV", "timeout": 60},
+               "sweep": {"pause": 900, "batch": 7}, "instances": {"radarr": {"mode": "tiered"}},
+               "notify": {"targets": [{"ntfy": "secret"}]}, "report_only": {"enabled": True}}
+        rows = S.changed_from_defaults(cfg)
+        self.assertEqual({r["key"]: (r["live"], r["backup"]) for r in rows}, {
+            "service.jobs.audit.at": ("daily at 02:00", "daily at 04:00"), "service.jobs.queue-clean.apply": (True, None),
+            "service.jobs.sweep.enabled": (True, False), "queue_clean.strikes": (9, S.arrtool.QUEUE_CLEAN_DEFAULTS["strikes"]),
+            "sweep.batch": (7, 5), "report_only.enabled": (True, False)})
+        self.assertIsNone(S.changed_from_defaults({"service": {"nope": 1}}))
+        h = S.render_config_backups(self.ROWS, defaults=rows)
+        self.assertIn("Changed from the defaults: <b>6</b> · <a href='/settings?tab=general&amp;diff=defaults#diff'>Show</a>", h)
+        self.assertLess(h.index("Changed from the defaults"), h.index("<table"))
+        self.assertNotIn("id=diff", h)
+        for have in (self.ROWS, []):
+            h = S.render_config_backups(have, {"name": "defaults"}, defaults=rows)
+            sec = h[h.index("<section id=diff>"):]
+            self.assertIn("<th>now</th><th>default</th>", sec)
+            self.assertIn("<td>daily at 02:00</td><td>daily at 04:00</td>", sec)
+            self.assertNotIn("Roll back", sec)
+        self.assertNotIn("Changed from", S.render_config_backups(self.ROWS))                # not known: not said
+
     def test_no_warning_without_backups_and_changes_linked_once(self):
         h = S.render_config_backups([], staged=True)
         self.assertNotIn("Roll back… is off", h)

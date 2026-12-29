@@ -4,6 +4,27 @@
 quality sizes inside each quality profile, so the plan shows size floors per profile (`SIZE FLOOR  profile '…'`)
 instead of one global change. The rest of this page is what was checked and how.
 
+## Moving from 4
+
+On 2026-12-29 Sonarr 5 is still a beta: version 4 is the stable release, and 5 comes on the `develop` tag
+([Sonarr's announcement](https://forums.sonarr.tv/t/sonarr-v5-beta/41099)). Before you change the tag:
+
+1. **Back up first, and keep the copy somewhere else.** In Sonarr: System → Backup → Backup Now, then download the file.
+   There is no way back to 4 without a backup made in 4.
+2. **Let a running search or Apply finish**, and take a backup here too: `arrtool.py backup`.
+3. **Basic login is gone.** Sonarr 5 uses its own login form, or a single sign-on. A script or proxy that logs in to Sonarr with
+   a basic login needs the API key instead. Optimizearr already uses the API key, so nothing changes here.
+4. **Quality sizes move into the profiles.** Sonarr copies your global sizes into every profile. From then on each profile
+   has its own, and a size you change in one profile stays there.
+5. **After the move, press Run plan and read it** before the next Apply. Size floors are now listed per profile.
+
+A database that was already damaged can fail to move, even when 4 still ran on it: that is one more reason for the backup.
+
+**The older API.** Optimizearr talks to Sonarr's v3 API. Sonarr 5 still answers it and calls it deprecated: it will go in some
+later version, and no date is known. Nothing to do now.
+
+## What was checked
+
 What changes for this tool on Sonarr 5, and what was checked against Sonarr's own source and a live Sonarr 5.
 
 Source checked on 2026-12-07: Sonarr's `develop` branch is v5 (it has `src/Sonarr.Api.V5`; `main` is v4 and has

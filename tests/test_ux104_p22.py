@@ -23,6 +23,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -109,6 +110,76 @@ class ZeroFailures(unittest.TestCase):
         self.assertEqual(kept, 0)
         h, _ = S.log_view([ln], "")
         self.assertNotIn("lerr", h)
+
+    # 1.3.0 (F16-1, F16-2): lines as arrtool prints them (made-up names), and whether each is a failure
+    LINES = (
+        (False, "  radarr: Radarr 5.14, health 0 error(s), 0 warning(s)"),
+        (False, "FLEET: 0 serious, 0 warnings, 0 health errors on 2 apps"),
+        (False, "652 parser checks, 0 failures, 0 inconclusive"), (False, "0 health error(s), 0 not reachable"),
+        (False, "  LEAVING SOON: The Terror (2018) S01, 24 days left"), (False, "  Terrorvision (1986): kept"),
+        (False, "===== radarr (test title: x)"), (False, "  [ok  ] a release that scores 3700"), (False, "VERIFY PASSED"),
+        (False, "  read 1500 titles"), (False, "restore STOP point: none"),
+        (True, "FLEET: 10 health errors on 2 apps"), (True, "  radarr: health 1 error(s), 0 warning(s)"),
+        (True, "STOP: not found / not reachable: radarr (name not found)"), (True, "STOP: nothing to do here"),
+        (True, "not reachable: sonarr-4k (HTTP 401 Unauthorized)"), (True, "STOP: permission denied: /config/x"),
+        (True, "  sonarr: HTTP 503"), (True, "  sonarr: HTTP Error 500: Internal"), (True, "Killed"),
+        (True, "WARNING: could not write fleet.json"), (True, "couldn't read it"), (True, "KeyError: 'qualityProfileId'"),
+        (True, "Traceback (most recent call last):"), (True, "  [FAIL] radarr: x"), (True, "VERIFY FAILED - locked"),
+        (True, "         formats: ['a']  missing: ['b']  unexpected: ['a']"), (True, "SAFETY STOP: 40 titles"),
+        (True, "TIMED OUT: audit ran past its limit"), (True, "ABORT: radarr: connection refused"))
+
+    def test_a_table_of_real_lines(self):
+        for want, ln in self.LINES:
+            for stamp in ("", "03:30:01 ", "12-14 09:00 "):
+                self.assertEqual(S.log_line_is_error(stamp + ln), want, stamp + ln)
+
+    def test_what_to_do_goes_by_the_jobs_result(self):
+        """a run that ended well gets no What to do box, whatever its log says; a failed one does"""
+        d = logs_dir({"fleet": ["===== 2026-12-14 09:00:00 arrtool fleet"] + stamped(
+            ["  sonarr: HTTP 503", "FLEET: 1 health error on 2 apps"])})
+        now = "2026-12-14T09:01:00"
+        for j, box in (({"rc": 0, "last": now, "summary": "FLEET: 1 health error on 2 apps"}, False),
+                       ({"rc": 2, "fails": 1, "last": now, "summary": "ABORT: sonarr: HTTP 503"}, True),
+                       ({"rc": 2, "fails": 1, "last": now, "summary": "ABORT: sonarr: HTTP 503", "running": True}, False), ({}, True)):
+            self.assertEqual("What to do:" in S.render_logs(d, "fleet", jobs={"fleet": j}), box, j)
+
+    def test_a_search_reads_the_whole_log_and_its_older_copies(self):
+        """1.3.0 (F16-4): before, only the lines shown were searched"""
+        run = lambda day, *x: [f"===== 2026-12-{day} 03:30:00 arrtool audit"] + stamped(x)  # noqa: E731
+        d = logs_dir({"audit": run("13", "  a needle in the hay", "x failed: far up") + run("14", *[f"line {i}" for i in range(900)]),
+                      "audit.log.1x": ["needle"], "service": ["12-14 09:00 ALERT nothing like it"]})
+        with open(os.path.join(d, "logs", "audit.log.1"), "w") as fh:
+            fh.write("\n".join(run("01", "old NEEDLE", "apikey=SECRETSECRETSECRET1234") + [""]))
+        h = S.render_logs(d, "audit", q="needle")
+        self.assertIn("2 lines in the whole log and its older copies", h)
+        self.assertLess(h.index("old NEEDLE"), h.index("a needle in the hay"))
+        self.assertIn("id='run-20261213-0330'", h)
+        self.assertIn("x failed: far up", S.render_logs(d, "audit", level="error"))
+        self.assertIn("No line matches", S.render_logs(d, "audit", q="nowhere"))
+        # a key in a log is blanked, and a search for it says nothing
+        self.assertIn("[redacted]", S.render_logs(d, "audit", q="apikey"))
+        self.assertIn("No line matches", S.render_logs(d, "audit", q="SECRETSECRET"))
+        self.assertIn("No line matches", S.render_logs(d, q="SECRETSECRET"))
+        with mock.patch.object(S, "LOG_LINES", 5):
+            h = S.render_logs(d, "audit", q="line")
+            self.assertIn("The newest 5 lines in the whole log and its older copies; older ones are left out.", h)
+            self.assertIn("line 899", h)
+            self.assertNotIn("line 894<", h)
+
+    def test_one_box_searches_every_log_and_a_hit_opens_its_run(self):
+        d = logs_dir({"audit": ["===== 2026-12-13 03:30:00 arrtool audit", "03:30:01 one needle", "===== 2026-12-14 03:30:00 arrtool audit",
+                                "03:30:01 two"], "service": ["12-14 09:00 a needle too"]})
+        self.assertIn("placeholder='find in all logs'", S.render_logs(d))
+        h = S.render_logs(d, q="needle")
+        self.assertIn("2 lines in all logs", h)
+        self.assertIn("href='/system/logs?job=audit&amp;run=run-20261213-0330'", h)
+        self.assertIn("href='/system/logs?job=service&amp;q=needle'", h)
+        one = S.render_logs(d, "audit", run="run-20261213-0330")
+        self.assertIn("one needle", one)
+        self.assertNotIn("03:30:01 two", one)
+        self.assertIn("03:30:01 two", S.render_logs(d, "audit", run="run-20261213-0331"))       # not there: the newest lines
+        with mock.patch.object(S, "LOG_FIND_BYTES", 40):
+            self.assertIn("not everything was read", S.render_logs(d, q="needle"))
 
     def test_big_demo_errors_only(self):
         st, page = get(DEMO.port, "/system/logs?job=verify&level=error")
@@ -356,7 +427,10 @@ class TimedOut(unittest.TestCase):
                  "TIMED OUT: trash-watch ran past its 30-minute limit and was stopped"]
         h = S.log_what_to_do("trash-watch", lines)
         self.assertIn("its time limit", h)
-        self.assertIn("config file", h)
+        self.assertIn("<a href='/settings?tab=schedule&amp;open=trash-watch#limit-trash-watch'>Settings → Schedule</a>", h)
+        self.assertNotIn("config file", h)
+        self.assertIn("in the config file (service.jobs.apply.timeout_min)", S.log_what_to_do("apply", [
+            "TIMED OUT: apply ran past its 30-minute limit and was stopped"]))      # no Schedule row
         self.assertNotIn("Read the last red lines", h)
         self.assertIn("<code>TIMED OUT: trash-watch ran past its 30-minute limit and was stopped</code>", h)
         self.assertIn("Open it on Tasks", h)

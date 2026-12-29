@@ -70,7 +70,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
   [theme](#theme-switch-the-header)
 - [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
-  [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122).
+  [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122) ·
+  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130).
 - [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
   [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
 - [Apps fix buttons](#apps-fix-buttons): one named field of an app;
@@ -502,7 +503,7 @@ everywhere.
   (`draft.dropped`, until the wizard is past step 2), and step 2 says which library or app reads its variable. Only a newly named or changed field is refused: two libraries that
   already share a variable in an existing config stay as they are. The hint names the blank field's variable only
   when it is valid and free, else a free one.
-- **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
+- **Rules → Quarantine rules: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
   confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
 - **Schedule saves only what changed (1.1.2, the owner's decision of 2026-12-21).** The Schedule form still posts
@@ -637,13 +638,16 @@ everywhere.
   any other field (`MOVER_PAUSE_FORM_KEYS`), so `enabled` is never one of them, and every other key of the block and
   of `qbit_writes` stays. Blank takes a key out (its default). A blank cache map is shown pre-filled from the torrent
   check's folders and the pools the container sees (`cache_map_suggestion`), saved only by this Save…; each saved line
-  says whether this container sees its right-hand folder. **Turn mover pause on…**, **Turn space pause on…** and
+  says whether this container sees its right-hand folder. **Space pause** (`space_pause`, `space_pause_mutation`: only
+  `pause_below_gb`, `resume_above_gb` and `path`) and **Category moves** (`category_moves`, `category_moves_mutation`: only
+  `rules`, a circle or two rules from one category refused) are the same kind of save (1.3.0), and `enabled` is never one of
+  their fields either. **Turn mover pause on…**, **Turn space pause on…** and
   **Turn category moves on…** (`qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
   `qbit_writes.category_moves.enabled`) are three more `writer_switch` saves (`PAGE_SWITCHES`,
   `writer_switch_mutation`: that one key of its own sub-block, every other key kept). On is the red danger confirm with
   its tick box (`understood`), checked by the service (`torrent_job_switch_confirm_text`: what it stops or changes,
   its caps, what it never touches, the seed-goal risk, a mover user script running the mover on its own schedule, and
-  whether a torrent client's buttons and its job are on); mover pause's also shows its dry run (`mover-pause` without
+  whether a torrent client's buttons and its job are on); each also shows its dry run (the job without
   `--apply`, only reads, `Service.mover_pause_preview`). **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). Each job still needs its own Schedule switch (`service.jobs.<job>.enabled`; category moves
   also its write tick). Undo: Turn off; the torrents they hold are started by their jobs' next run or To fix's Start
@@ -1109,6 +1113,50 @@ failed (`arrtool_parts/indexer_retest.py`). The limits are fixed in code, not se
   answer is never sent again by itself.
 - **Undo:** none is needed. To stop it, untick it and save.
 
+### Fake episodes, before and after the import (`early-fakes`, 1.3.0)
+
+Approved by the owner on 2026-12-29: "Both, part 2 off at first", and the button for one file (question 5). In
+`arrtool_parts/early_fakes.py`. The limits are fixed in code, not settings. Never movies.
+
+**The proof.** One Sonarr episode that airs more than 24 hours later and hasn't aired yet; a torrent; one download for one
+episode, with its grab in Sonarr's history; and one of two signs:
+
+- *A:* the file is under 85% of the size the indexer gave (but not about half of it: 48% to 52%).
+- *B:* the file has exactly the size, to the byte, of an import of another episode from another download in the last 90 days
+  (in the same show only when the file's name fits nothing of it either).
+
+The date alone, a name alone, or anything that can't be read is no proof.
+
+- **Before the import** (part 1): queue cleaning removes a proven download at its first look, without strikes. It is the
+  normal queue removal with all of its guards, and only while queue cleaning's own removals and its `fake` category are on.
+  The release is blocklisted and nothing is searched, since the episode hasn't aired. A Grab webhook from Sonarr makes
+  `early-fakes` look 40 and 100 seconds after the grab (`queue-clean` limited to proven downloads: it gives no strikes and
+  removes nothing else).
+- **After the import, by hand:** **Remove this fake…** on a To fix row (`act --do=remove-fake`). One file a press, a red
+  confirm with a tick box. Without a Recycle Bin in Sonarr it says that the file is gone for good. Never in bulk.
+- **After the import, by itself** (part 2): off until `queue_clean.remove_imported_fakes` is turned on (red confirm).
+  - Only with the proof above, seen in two looks at least 25 minutes apart.
+  - At most one a library in a run, 2 in 24 hours over all libraries, 2 ever for one episode, and never the same episode and
+    size twice. More than 2 proven at once: nothing is removed, and an alert says so.
+  - **No Recycle Bin set in Sonarr: nothing is removed.** It is read right before the delete.
+  - Each removal sends one alert: what, why, both sizes, and how long the Recycle Bin keeps it.
+- **What is sent:** `DELETE /episodefile/<id>`, then `POST /history/failed/<the grab's history id>` (no body), each once, in
+  that order (`Client._early_fake_write`). While it is bound, every other write is refused.
+- **Sonarr may search at once:** with its Redownload Failed on, marking a grab as failed starts a search for that episode, and
+  its API has no way to say no. The confirm pages and the alert say so.
+- **The search once it airs:** one `EpisodeSearch` for that one episode, 3 hours to 7 days after it airs, only when it is
+  monitored and still has no file, once. Only for an episode one of the two removals above took out.
+- **Held (nothing is removed):** a Read only library; Report only; safe mode; a config that can't be read; queue cleaning's
+  quiet hours; a file in a Usenet folder; another library that lists the same file or can't be read
+  (`file_delete_check`); a file, episode, grab or history that can't be read or changed since; a release already marked
+  failed; its own record (`state/early-fakes-state.json`) unreadable. A record that is gone is made again from the last report.
+- **Journal:** `journals/actions-*.jsonl`, before and after each request (the episode, the file, both sizes, when it airs, the
+  sign). An answer that isn't clear counts as done and is never sent again.
+- **Undo:** none from here. The Recycle Bin keeps the file for the days set in Sonarr. The release can be taken off the
+  blocklist in Sonarr.
+- **Schedule:** every 30 minutes, on by default: it only reads and reports, except for the parts above. Never in `RUN_NOW`,
+  `JS_POSTS` or a bulk form.
+
 ## Safe commands (one click) and confirmed commands
 
 `POST /act`, `arrtool.py act`. The list is fixed in code: `SAFE_ACTIONS`, `SAFE_COMMAND_SHAPES`, `CONFIRM_ACTIONS`,
@@ -1212,7 +1260,7 @@ These may act on any library in the config, protect mode included, unless noted.
   the dry run `act --do=queue-keep --preview` (only reads: the live record, its client and the exact DELETE); a
   refused dry run shows no button. One row a press (no bulk form), never a schedule, Run now or webhook. Journaled
   first (`_ActJournal` "Remove from queue, keep the torrent: …", the downloadId; attempt → ok / error / unknown).
-  Undo: none: the torrent stays in the client; Radarr/Sonarr may grab it again.
+  Undo: none needed; Radarr/Sonarr may grab it again.
 - **Replace file…** / **Delete this copy…**: one file through the arr (the one file `delete_file` names), then search
   again (Replace file…) or unmonitor the title (Delete this copy…). The search is the movie's (`MoviesSearch`) or,
   since 1.1.3, the file's own episodes' (`EpisodeSearch`), read from Sonarr before the delete and each checked to be
@@ -1252,7 +1300,7 @@ These may act on any library in the config, protect mode included, unless noted.
     storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
     can list an old size); for any other name nobody looked whether it is on the disk: the confirm names that library
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
-  - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file…, Leaving Soon's delete and
+  - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file…, Remove this fake…, Leaving Soon's delete and
     Empty expired… take one lock (`delete-file.lock`), so two presses can't each count on the other's copy. A new delete of a title's file takes it too.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
@@ -1662,7 +1710,8 @@ only with the `slow` category on, which is off by default). A test compares this
     qBittorrent has its own `writes` (`QBIT_SERVER_SWITCH`);
   - torrent jobs: `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
     `qbit_writes.category_moves.enabled`, `qbit_writes.remove_files_to_quarantine`;
-  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`;
+  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`,
+    `queue_clean.remove_imported_fakes`;
   - Leaving Soon: `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
     `leaving_soon.delete.allow_protected`, `leaving_soon.delete.add_import_exclusion`,
     `leaving_soon.plex_promote.home`, `leaving_soon.plex_promote.shared_home`,
@@ -1708,17 +1757,19 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
   service and arrtool both check the tick box.
 - Leaving Soon's **Turn delete on…** (`leaving_soon.delete.enabled` off to on; 1.1.2, the owner's decision 8 of
   2026-12-21; below).
+- **Remove this fake…** (`remove-fake`, above).
 - Settings → Integrations / Rules turning qBittorrent's buttons, removing torrents from the client, Empty expired…,
-  Replace corrupt file… or a Keep it fixed switch on (`writer_switch`, above).
+  Replace corrupt file…, removing imported fakes or a Keep it fixed switch on (`writer_switch`, above).
 - Settings → Libraries adding a Read only library to a protect-mode exception (`ro_exceptions`, above).
 - To fix's **Monitor the ticked…** (1.1.1, above): at most 25 titles or seasons a press; it turns searching on.
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
   downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** and To fix's
-  **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back) and a
-  webhook's **Remove…** (each described in its own section). Amber, no tick box (1.0.6: the change can be put right
-  again): Changes to apply's **Discard staged changes…**, Keys' **Remove…**, a webhook's **Rotate…**, the viewer
-  token's **Rotate…** and Login's **Log out everywhere…**.
+  **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back; each
+  described in its own section). Red, no tick box: a webhook's **Remove…** (making a new one puts it right, but its
+  address must then be changed in the app too). Amber, no tick box (1.0.6: the change can be put right again):
+  Changes to apply's **Discard staged changes…**, Keys' **Remove…**, a webhook's **Rotate…**, the viewer token's
+  **Rotate…** and Login's **Log out everywhere…**.
 
 ## Restore and rename from the page
 

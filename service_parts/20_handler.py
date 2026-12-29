@@ -1386,7 +1386,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/system/logs":
             job = q.get("job")
             return self._send(200, render_logs(self.service.state_dir, job if job in log_names() else None,
-                                               level=q.get("level", ""), q=q.get("q", ""),
+                                               level=q.get("level", ""), q=q.get("q", ""), run=q.get("run", ""),
                                                jobs=self.service.mark_counted(self.service.job_runs())),
                               "text/html; charset=utf-8")
         if path == "/system/about":
@@ -1522,7 +1522,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     view["dl_pool"] = downloads_pool(svc, view["pools"])
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
-                if q.get("diff"):
+                view["default_changes"] = changed_from_defaults(svc.cfg)
+                if q.get("diff") == "defaults":
+                    view["diff"] = {"name": "defaults"}
+                elif q.get("diff"):
                     try:
                         view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:
@@ -1532,6 +1535,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 1.0.7: a blank cache map pre-filled from the torrent client's folders and the pools seen here
                 view["cache_map_sug"] = cache_map_suggestion(getattr(svc, "state_dir", None), svc.cfg,
                                                              arrtool.pool_candidates())
+            if qtab == "rules":
+                view["torrent_categories"] = (svc.report("torrents") or {}).get("categories")
             if qtab == "libraries" and q.get("remove") in (view.get("modes") or {}):
                 view["remove"] = q["remove"]          # a library named by the config: its Remove… row opened
             if qtab == "libraries" and not view.get("static"):
@@ -1671,12 +1676,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with svc.lock:
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
             ups, seen = svc.report("upgrades"), recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL)
-            night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen)
+            night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen, libs)
             reads = dict(night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2]),
                          search=svc.nav_foot_state().get("sweep"))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
-            failed_ = failed_runs_beside(jobs, night)
+            failed_ = failed_runs_beside(jobs, night, libs)
             runs_ = [e for e in night[0] if e.get("log")] + failed_
             shown_ = log_shown_anchors(svc.state_dir, sorted({e["log"] for e in runs_}))
             for e in runs_:
@@ -4419,12 +4424,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 lk = svc.wizard_lib_keys()
                 good, bad = [], []
                 tests, bases = dict(state.get("keytest") or {}), dict(state.get("bases") or {})
+                todo = []
                 for n in names:
                     v = str(f.get(f"key~{n}") or "").strip()
                     if not v and (lk.get(n) or {}).get("state") in (None, "unset", "moved"):
                         bad.append(f"{n}: paste its API key first, then Save and test.")
-                        continue
-                    ok, words, url = svc.wizard_key_test(n, v, draft)
+                    else:
+                        todo.append((n, v))
+                for (n, v), (ok, words, url) in zip(todo, svc.wizard_key_tests(todo, draft) if todo else ()):
                     bases.pop(n, None)
                     if svc.wizard_found.get(n):
                         bases[n] = {"from": url, "to": svc.wizard_found[n]}
@@ -4527,9 +4534,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
                         svc.cfg or {}, wizard_draft_urls(draft, svc.cfg or {}))).items()}
                     warned = set(state.get("warned") or [])
-                    quiet = [(n, u, s) for n, u in sorted(urls.items()) if u and _url_ok(u) and n not in gone
-                             and wiz_plain_address(u) and wiz_plain_address(u) not in warned
-                             for s in [svc.url_ping(u)] if s != 200]
+                    ask = [(n, u) for n, u in sorted(urls.items()) if u and _url_ok(u) and n not in gone
+                           and wiz_plain_address(u) and wiz_plain_address(u) not in warned]
+                    with concurrent.futures.ThreadPoolExecutor(WIZARD_AT_ONCE) as ex:
+                        quiet = [(n, u, s) for (n, u), s in zip(ask, ex.map(svc.url_ping, [u for _n, u in ask])) if s != 200]
                     if quiet:
                         found = {n: {"from": u, "to": b} for n, u, s in quiet if s in (301, 302, 303, 307, 308)
                                  for b in [svc.url_base(u)] if b}
@@ -4549,7 +4557,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
                 if i == 2:
-                    svc.wizard_read_profiles(draft)
+                    none = svc.wizard_read_profiles(draft)
+                    host = wizard_host(draft, svc.cfg or {})
+                    said_ = f"http://{host}"                # a local connection: said once, as an address above
+                    if none and host and said_ not in (state.get("warned") or []):
+                        svc.wizard_store(dict(state, draft=draft, step=2, typed=None,
+                                              warned=sorted({*(state.get("warned") or []), said_})))
+                        return to(2, here=True, err=(f"None of the {none} libraries" if none > 1 else "The library")
+                                  + f" could {'' if none > 1 else 'not '}be read at {host}: check the server's address ("
+                                  + ("the field above" if draft.get("host") else "Settings → General → Connection")
+                                  + "), and that the apps run. Next again goes on anyway.")
                 if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
                         wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
                     # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too
@@ -4847,7 +4864,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if sw == "leaving_soon.enabled" and f.get("from") == "leaving-soon":
                             sback = settings_form_back(f, tab)      # B31 (1.0.8): Cancel goes back to the steps
                         # 1.0.7: mover pause's own dry run (reads only) on its turn-on confirm
-                        prev = (svc.mover_pause_preview() if sw == "qbit_writes.mover_pause.enabled" and sw_on
+                        # 1.3.0 (F19-7): space pause's and category moves' too
+                        prev = (svc.mover_pause_preview(TORRENT_JOB_SWITCH_WORDS[sw][0]) if sw in TORRENT_JOB_SWITCHES and sw_on
                                 and hasattr(svc, "mover_pause_preview") else None)
                         return self._send(200, render_confirm(
                             "Confirm", writer_switch_confirm_text(sw, "on" if sw_on else "off", svc.cfg or {},
@@ -4856,7 +4874,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                   backlog=keep_fixed_backlog_of(
                                                                       svc.state_dir, sw[len("keep_fixed."):])
                                                                   if sw.startswith("keep_fixed.") and sw_on
-                                                                  else None),
+                                                                  else None,
+                                                                  also=bulk_remove_starts(svc.cfg, mutate)),
                             CONFIG_POST, self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             spec[2].rstrip("…") if sw_on else writer_switch_off_label(sw, srv), sback, danger=sw_on,
                             check=spec[3] if sw_on else None), "text/html; charset=utf-8")
@@ -4902,6 +4921,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             lead += [x + "." for x in profile_pick_said(svc.cfg, after_, live_quality_profiles(svc))]
                         except (KeyError, TypeError, ValueError, AttributeError):
                             pass
+                    lead += bulk_remove_starts(svc.cfg, mutate)
                     if f.get("section") == "general":
                         lead += variants_left_words(f, svc.cfg or {})
                     if f.get("section") == "start_jobs":
@@ -4921,6 +4941,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             "<p class=mut>Nothing changes: the form matches the config.</p>" if not ch and not lead
                             else "<p>What changes:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in lead)
                             + "".join(f"<li>{made_name_words(x, typed_names)}</li>" for x in words or []) + "</ul>")
+                    diff = page_host_lost_html(self.headers.get("Host"), svc.cfg, mutate) + diff
                     nothing = ch is not None and not ch and not lead and not keys_going and \
                         f.get("section") != "job_on"
                     sbody, slots = save_confirm_page(f, what, diff, ch, keys_going, mode_edits + file_edits, svc.cfg)
@@ -5564,12 +5585,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             svc.activity_backups(), name, [inst]), inst)] if w) + restore_dry_run_html(text, inst)
                     + "<p class='warn rcnote'>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
                                                                       else None, after_apply=pre_apply, lines=True)
-                    + "</p>"
-                    "<p>A backup of the library as it is now is taken first. The upgrade search is held until the "
-                    "config check passes again, which needs your config to match the restored library (see above).</p>"
-                    "<p><b>Undo:</b> restore the backup it takes first (a Restore… button for it appears on Undo an "
-                    "apply after the run).</p>",
-                    RESTORE_POST, meta, f"Restore {inst}", "/backups", danger=True, check=restore_understood(text)),
+                    + "</p>",
+                    RESTORE_POST, meta, f"Restore {inst}", "/backups", danger=True, check=restore_understood(text),
+                    does=f"A backup of {_e(inst)} as it is now is taken first, then the values listed below go back. The upgrade "
+                         "search is held until the config check passes again, which needs your config to match the restored "
+                         "library (see below).",
+                    keeps="Your movies and shows, every other library and Optimizearr's own settings. No quality profile is "
+                          "deleted.",
+                    undo="restore the backup it takes first (a Restore… button for it appears on Undo an apply after the "
+                         "run)."),
                     "text/html; charset=utf-8")
             if f.get("understood") != "1":
                 raise ValueError("tick that you read the dry run: nothing was restored")

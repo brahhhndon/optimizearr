@@ -505,7 +505,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
         self.assertEqual(r.count("whose buttons are on"), 0)
         self.assertIn("Not set up: does nothing yet.", r)
         h = sched({"qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
-        self.assertIn("by the rules set in the config file", words(row(h, "qbit-category")))
+        self.assertIn("by the rules on their own card", words(row(h, "qbit-category")))
 
     def test_results_link_not_doubled(self):
         h = self.page()

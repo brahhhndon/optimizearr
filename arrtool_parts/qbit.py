@@ -3064,6 +3064,17 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                 lines.append(seed_note)
             lines += outside
             st["window"] = nxt.isoformat(timespec="minutes") if apply else st.get("window")
+    # 1.3.0 (F19-5): the mover start this job last looked forward to came and went between two runs
+    try:
+        lnxt, lat = (datetime.datetime.fromisoformat(str((st.get("last") or {}).get(k))) for k in ("next", "at"))
+        passed = bool(conf["enabled"] and fields and lat < lnxt - lead and lnxt <= when and
+                      cron_next(fields, lnxt - datetime.timedelta(minutes=1)) == lnxt)
+    except (AttributeError, TypeError, ValueError):
+        passed = False                                   # no run before this one, or its times can't be read
+    if passed:
+        lines.append(f"MOVER PAUSE: the mover's start at {lnxt:%a %H:%M} passed without a look, so nothing was stopped for "
+                     f"it: the run before it was at {lat:%H:%M}, and torrents are stopped only in the last "
+                     f"{conf['lead_minutes']} minutes before a start")
     if not lines:
         lines.append(f"MOVER PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held")
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300], "mover": mstate,
@@ -3673,11 +3684,12 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
                                                if failed else "") +
                          (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                          (f"; {over} more past max_per_run" if over else ""))
-    if gb is None and conf["enabled"] and not held:
+    if gb is None and (conf["enabled"] or not apply) and not held:
         lines.append(f"SPACE PAUSE: can't tell how much space is free, so nothing is stopped however full the disk "
                      f"gets: {where}")
     if not lines:
-        lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held")
+        lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held" + (
+            f"; {gb:.0f} GB free" if gb is not None else ""))
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300],
                   "free_gb": round(gb, 1) if gb is not None else None}
     if apply:

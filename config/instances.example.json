@@ -209,6 +209,8 @@
   "slow_blocklist": true,
   "_slow_blocklist_why": "only with categories.slow on: a slow torrent it removes is blocklisted and searched again. false: it only leaves the queue, so the same release may come back",
   "remove_from_client": true,
+  "remove_imported_fakes": false,
+  "_remove_imported_fakes_why": "true lets early-fakes delete an imported episode that is proven a fake (over a day before it airs, and by its size) into Sonarr's Recycle Bin, at most 2 a day. Turn it on from the page (Settings > Rules > Queue cleaning rules)",
   "keep_in_client_indexers": [],
   "_keep_in_client_indexers_why": "indexer names (as Radarr/Sonarr show them) whose torrents keep seeding: private trackers with ratio rules",
   "max_removals": 25,

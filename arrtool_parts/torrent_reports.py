@@ -642,6 +642,8 @@ def cmd_torrent_audit(model, args):
         # what the qBittorrent buttons would act on; listed here, sent only from the page
         rep["qbit_candidates"] = qbit_candidates(snap, clients, qbit_writes_conf(model),
                                                  lib=qbit_library_guard(model, clients, snap, full=False), model=model)
+    # 1.3.0 (F19-7): the categories in use, offered on Settings → Rules → Torrent jobs → Category moves
+    rep["categories"] = sorted({str(t["category"])[:64] for _h, t in torrent_rows_all(snap) if t.get("category")})[:200]
     rep["seed_value"] = seed_value(snap)
     rep["at"] = now().isoformat(timespec="seconds")
     write_json_atomic(state_path(model, "torrent-audit.json"), rep)

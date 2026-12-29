@@ -218,6 +218,22 @@ def sched_view(**kw):
     return v
 
 
+class ShortSentences(unittest.TestCase):
+    def test_the_long_ones_are_short_now(self):
+        """1.3.0 (U6-8): four sentences nobody could follow"""
+        low = S.rule_switch_confirm_text("sub_audit.low_score_real_groups", "on", {})
+        risk = re.search(r"<p class=dlg-risk><b>.*?</b> (.*?)</p>", low, re.S)
+        keep = S.act_confirm_text({"do": "queue-keep", "title": "Heat", "instance": "radarr"})
+        texts = {"risk": risk.group(1) if risk else re.search(r"The new copy may.*?second\.", low).group(0),
+                 "slow": S.QC_CATEGORY_HINT["slow"], "upgrades": S.PAGE_INTRO["Upgrades"][1],
+                 "keep": ". ".join(str(getattr(keep, "slots", {}).get(k)) for k in ("does", "keeps", "undo"))}
+        for k, t in texts.items():
+            for x in re.split(r"[.:?] ", t):
+                self.assertLessEqual(len(x.split()), 26, (k, x))
+        self.assertIn("For torrents only.", texts["keep"])
+        self.assertIn("None needed; Radarr/Sonarr may grab it again.", texts["keep"])
+
+
 class ScheduleFolds(unittest.TestCase):
     def test_jobs_fold_by_kind_with_on_counts(self):
         html = S.render_config_tab("schedule", sched_view(), True)
@@ -248,6 +264,37 @@ class ScheduleFolds(unittest.TestCase):
             self.assertEqual(S.schedule_group(n), "Downloads", n)
             self.assertIn("Only reads until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
         self.assertNotIn("qbit_manage", S.job_label("qbit-tag")[1])
+
+    def test_two_jobs_that_belong_together_are_one_entry(self):
+        """1.3.0 (I6-7): the date snapshot sits with the date fix it is for, the two tag jobs together; every job keeps its own
+        tick, time and address, and the folds count both"""
+        v = sched_view(blocks={"qbit": {}, "plex": {}})
+        v["jobs"] = {n: {"enabled": True, "every_hours": 6} for n in (
+            "plex-check", "plex-snapshot", "plex-addedat", "qbit-tag", "qbit-signals")}
+        h = S.render_config_tab("schedule", v, True)
+        folds = {re.search(r"<summary><b>(.*?)</b>", x).group(1): x for x in h.split("<details class=sched")[1:]}
+        writers = next(x for k, x in folds.items() if k.startswith("Writers"))
+        self.assertEqual(re.findall(r"<tr id='job-(\S+?)' class=(pair\d)>", writers), [("plex-snapshot", "pair1"), ("plex-addedat", "pair2")])
+        self.assertIn("<div class=pairhd>Keep the original date added in Plex</div>", writers)
+        self.assertEqual(re.findall(r"<tr id='job-(\S+?)' class=pair", folds["Downloads"]), ["qbit-tag", "qbit-signals"])
+        self.assertIn("<div class=pairhd>Tag torrents</div>", folds["Downloads"])
+        for n in v["jobs"]:
+            self.assertEqual(h.count(f"id='job-{n}'"), 1, n)
+            self.assertEqual(h.count(f"name='en_{n}'"), 1, n)
+            self.assertEqual(h.count(f"name='every_{n}'"), 1, n)
+        self.assertIn("1 can change your apps", writers)                       # the snapshot only reads
+        self.assertIn(", and Plex dates snapshot (Writers). Nothing", folds["Media server"])     # Run these now still runs it
+        for a, (b, _name, _w) in S.SCHEDULE_PAIRS.items():
+            self.assertEqual(S.JOB_ORDER.index(b), S.JOB_ORDER.index(a) + 1)
+        del v["jobs"]["plex-addedat"]                                          # alone: an entry of its own, in its own fold
+        self.assertNotIn("Keep the original date added in Plex", S.render_config_tab("schedule", v, True))
+
+    def test_a_time_of_your_own_names_the_default(self):
+        """1.3.0 (X4-2)"""
+        v = sched_view()
+        v["jobs"] = {"audit": {"at": "02:00"}, "verify": {"at": "03:30"}, "hdr-audit": {"every_hours": 6}}
+        h = S.render_config_tab("schedule", v, True)
+        self.assertEqual(re.findall(r"<div class=mut>(default: .*?)</div>", h), ["default: daily at 04:00", "default: every Sun at 06:00"])
 
     def test_under_an_hour_reads_in_minutes(self):
         self.assertIn("(15 min)", S.every_minutes(0.25))

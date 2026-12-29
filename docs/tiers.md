@@ -660,6 +660,25 @@ where the image's data had the group when you moved it. Every command loads `dat
 top (`arrtool.load_tier_data`; `--rank-moves FILE` names another file). A move to a rank a later version no longer
 has is left out and said, never a stop. `tools/generate.py` exports the shipped ranks only.
 
+### One library first, from a terminal
+
+A new version's ranks, or a move for every library, reach all your Managed libraries with one Apply on the page. To see it in
+one library first, use the terminal. (A change you made for one library only, such as its own `score_overrides`, needs none
+of this.) `plan` reads the saved settings, not what is staged on the page.
+
+1. `plan --only sonarr` (your library's name). Read it. Its last lines name the plan file and the command for step 2.
+2. `apply <plan file>`, with the flags that line shows. `apply` takes no `--only`: it writes what the plan holds, one library.
+3. `verify --only sonarr` checks that library.
+4. Look at the result: the Ladder, and what Sonarr or Radarr grabs over the next days.
+5. Then `plan`, `apply <plan file>` and `verify` without `--only`, or **Run plan** and **Apply** on the page, for the rest.
+
+Between steps 3 and 5 the other libraries still have the old scores, and the tool says so. That is expected:
+
+- **Check for edits** and the full config check name them as different, or as waiting for Apply after an update. You may get an alert.
+- The upgrade search doesn't start while a Managed library it would search isn't checked, and queue
+  cleaning may leave "not an upgrade" downloads alone.
+- **Apply** on the page writes every library, so don't press it before step 5.
+
 ### Moving a group in one library only
 
 A library here is one Radarr or Sonarr in your config (a Managed one): its formats are its own, so a group can sit in

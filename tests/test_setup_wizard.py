@@ -3,7 +3,7 @@ the Settings forms (so every check Settings makes applies), one config save behi
 Changes has staged edits, the auto-open on a first run with Not now, the static connection's add-by-hand, a re-run
 that shows only what changes, and no writer switch, ever. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
-import copy, json, os, re, sys, unittest
+import copy, json, os, re, sys, types, unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -378,6 +378,14 @@ class Page(ST.D.HttpBase):
     def post(self, form, headers=None):
         return self.req("POST", "/wizard", headers or self.h, form)
 
+    def libraries_answer(self):
+        """step 2's Next reads each library's profiles (1.3.0: said once when none could be read): here they all answer"""
+        def run(args, *a, **k):
+            names = args[args.index("--names") + 1].split(",")
+            return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+                {"libraries": {n: {"profiles": [], "error": None} for n in names}}) + "\n")
+        self.svc.explain_runner = run
+
     def confirm_save(self):
         """Save…, then its confirm page's own form, with the mark of the answers it listed"""
         page = self.post({"step": "7", "go": "save"})[1].decode()
@@ -425,6 +433,7 @@ class Page(ST.D.HttpBase):
     def test_full_run_saves_once_through_the_confirm_page(self):
         cfg = local()
         self.start(cfg)
+        self.libraries_answer()
         self.svc.discover_cache = (S.time.monotonic(), FOUND)
         self.svc.detect_cache = (S.time.monotonic(), DETECTED)
         self.post({"step": "1", "go": "start"})

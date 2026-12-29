@@ -108,6 +108,23 @@ class RoundTrip(SCF.Base):
         S.integration_mutation({"block": "sub_audit", "languages": "en, nl"}, {})[0](c)   # languages still part there
         self.assertEqual(c["sub_audit"]["languages"], ["en", "nl"])
 
+    def test_the_slow_rule_needs_a_limit(self):
+        """1.3.0 (F3-5): on with no limit it never found one; both limits only the config file had are fields"""
+        with self.assertRaisesRegex(ValueError, "Remove: slow needs a limit"):
+            S.integration_mutation({"block": "queue_clean", "categories.slow": "on"}, {})
+        c = {}
+        S.integration_mutation({"block": "queue_clean", "categories.slow": "on", "slow_min_kbps": "100"}, {})[0](c)
+        self.assertEqual((c["queue_clean"]["categories"]["slow"], c["queue_clean"]["slow_min_kbps"]), (True, 100))
+        with self.assertRaisesRegex(ValueError, "Remove: slow needs a limit"):                 # its only limit taken away
+            S.integration_mutation({"block": "queue_clean", "categories.slow": "on", "slow_min_kbps": "0"}, c)
+        # a config that already has it on without one still saves its other rules
+        S.integration_mutation({"block": "queue_clean", "categories.slow": "on", "strikes": "4"},
+                               {"queue_clean": {"categories": {"slow": True}}})[0](c)
+        self.assertEqual(c["queue_clean"]["strikes"], 4)
+        h = S._integration_card("queue_clean", {"slow_max_hours": 48}, None, None)
+        self.assertIn("Slow: under (KB/s) <input name='slow_min_kbps'", h)
+        self.assertIn("name='slow_max_hours' value='48'", h)
+
     def all_untouched(self):
         checked, changed = 0, []
         for tab in TABS:

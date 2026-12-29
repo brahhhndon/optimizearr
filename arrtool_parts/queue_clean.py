@@ -43,6 +43,9 @@ QUEUE_CLEAN_DEFAULTS = {
     # hours a torrent must be stuck fetching metadata / below availability 1 (besides the strikes)
     "metadata_stuck_hours": 6,
     "low_availability_hours": 24,
+    # 1.3.0: remove an episode file that is a proven fake after its import, into Sonarr's Recycle Bin, at most 2 a day
+    # (early-fakes; docs/write-gates.md). Off until the owner turns it on
+    "remove_imported_fakes": False,
     # torrents never removed, by tracker host, qBittorrent category or tag
     "ignore": {"trackers": [], "categories": [], "tags": []},
     # the owner's own malware file-name patterns, as regexes matched against the whole base name (case-insensitive),
@@ -187,7 +190,7 @@ def queue_clean_settings(model):
         if cfg[k] > 100:
             die(f"config: queue_clean.{k} is a percentage, 0 to 100")
     for k in ("remove_from_client", "reset_on_progress", "content_blocker", "slow_pause_on_limits", "slow_blocklist",
-              "change_category"):
+              "change_category", "remove_imported_fakes"):
         if not isinstance(cfg[k], bool):
             die(f"config: queue_clean.{k} must be true or false")
     errs = extra_malware_errors(cfg["extra_malware_patterns"])
@@ -626,6 +629,93 @@ def early_files_proof(rs, files, rules):
     if not vids:
         return "no video file in the torrent"
     return early_names_proof(rs, vids) if any(on and ext[x] in video for x, on in names) else ""
+
+
+# 1.3.0 (opt-1020): the proof that an episode grabbed before it airs is a fake (docs/write-gates.md, "Fake episodes"). It
+# removes a download here at the first look, and in early_fakes.py a file that was imported. Measured on 14,964 imports:
+# each sign together with the date found the 7 fakes and nothing else. Never widen it
+EARLY_FAKE_HOURS = 24                  # it airs more than this long after the grab or the import
+EARLY_FAKE_SHARE = 0.85                # sign A: smaller than this share of the size the indexer gave...
+EARLY_FAKE_HALF = (0.48, 0.52)         # ...but not about half of it: some indexers count double
+EARLY_FAKE_TWIN_DAYS = 90              # sign B: the same size, to the byte, as an earlier import of another episode
+
+
+def _fake_bytes(v):
+    """a size in bytes from a number or the text history keeps, or None"""
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,15}", v):
+        v = int(v)
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def early_fake_short(size, said):
+    """sign A in words, or "": this many bytes, of the size the indexer gave"""
+    if not size or not said or size / said >= EARLY_FAKE_SHARE or EARLY_FAKE_HALF[0] <= size / said <= EARLY_FAKE_HALF[1]:
+        return ""
+    return f"it is {size / 1e6:,.0f} MB, and the indexer said {said / 1e6:,.0f} MB"
+
+
+def early_fake_refs(cli, now_ts, cache):
+    """the imports of the last EARLY_FAKE_TWIN_DAYS days, read once a library a run (cache). Raises when they can't be read"""
+    if "refs" not in cache:
+        since = utc_from_ts(now_ts - EARLY_FAKE_TWIN_DAYS * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+        cache["refs"] = [(_fake_bytes((x.get("data") or {}).get("size")), x.get("seriesId"), x.get("episodeId"),
+                          str(x.get("downloadId") or "").upper(), str(x.get("date") or "")[:19])
+                         for x in history_since(cli, since, ["downloadFolderImported"])
+                         if isinstance(x, dict) and isinstance(x.get("data") or {}, dict)]
+    return cache["refs"]
+
+
+def early_fake_twin(refs, size, series, episode, dl, at, odd_name=False):
+    """sign B in words, or "": an import before `at` of another episode, by another download, had exactly this size. In the
+    same show only with odd_name (the file's name fits nothing of it): a show's renumbered episodes share a file"""
+    if any(n == size and _plain_int(e) and e != episode and d and d != str(dl).upper() and when < at[:19]
+           and _plain_int(s) and (s != series or odd_name) for n, s, e, d, when in refs):
+        return f"it has exactly the size ({size:,} bytes) of another episode imported before"
+    return ""
+
+
+def early_grab(recs, dl, episode):
+    """what history says of the one grab of a download for one episode -> {"id", "size" (the smallest an indexer gave),
+    "release"}, or None: no grab, another episode in it too, not a torrent, or a size that isn't known"""
+    grabs = [x for x in recs if isinstance(x, dict) and x.get("eventType") in ("grabbed", 1) and
+             str(x.get("downloadId") or "").upper() == str(dl).upper()]
+    data = [x["data"] if isinstance(x.get("data"), dict) else {} for x in grabs]
+    sizes = [_fake_bytes(d.get("size")) for d in data]
+    if not grabs or not all(sizes) or any(x.get("episodeId") != episode for x in grabs) or \
+            any(str(d.get("protocol") or "").strip().lower() not in ("2", "torrent") for d in data):
+        return None
+    last = max(grabs, key=lambda x: str(x.get("date") or ""))
+    return {"id": last.get("id"), "size": min(sizes), "release": str(last.get("sourceTitle") or "")[:300]}
+
+
+def early_queue_proof(cli, rs, t, run_at, cache):
+    """why this queued download is a proven fake, or "". One episode, over EARLY_FAKE_HOURS before it airs and not aired
+    yet, a torrent whose size its client knows by now. Anything that can't be read is no proof"""
+    r = rs[0]
+    ep, state = r.get("episode"), str(r.get("trackedDownloadState") or "").lower()
+    if len(rs) != 1 or queue_grouped(r) or not isinstance(ep, dict) or not _plain_int(r.get("episodeId")) or \
+            not _plain_int(r.get("seriesId")) or not r.get("downloadId") or state in ("importing", "imported"):
+        return ""
+    added, air = _utc(r.get("added")), _utc(ep.get("airDateUtc"))
+    if not added or not air or air <= utc_from_ts(run_at) or air - added <= datetime.timedelta(hours=EARLY_FAKE_HOURS):
+        return ""
+    if t is not None and t.get("has_metadata", True) is False:
+        return ""
+    sizes = [x for x in (_fake_bytes(r.get("size")), _fake_bytes((t or {}).get("size")),
+                         _fake_bytes((t or {}).get("total_size"))) if x]
+    if not sizes:
+        return ""
+    size, dl = max(sizes), r["downloadId"]           # files the client is set to skip don't make it small
+    try:
+        h = cli.get(f"/history?page=1&pageSize=50&downloadId={urllib.parse.quote(str(dl))}")
+        recs, total = h.get("records"), h.get("totalRecords")
+        g = early_grab(recs, dl, r["episodeId"]) if isinstance(recs, list) and _plain_int(total) and total <= len(recs) else None
+        sign = g and (early_fake_short(size, g["size"]) or early_fake_twin(
+            early_fake_refs(cli, run_at, cache), size, r["seriesId"], r["episodeId"], dl, str(r.get("added") or "")))
+    except Exception as e:                           # noqa: BLE001  not read: no proof, today's rules go on
+        print(f"  a new grab couldn't be judged ({type(e).__name__})")
+        return ""
+    return f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {air:%Y-%m-%d %H:%M} UTC; {sign}" if sign else ""
 
 
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
@@ -1405,6 +1495,11 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             counts = False
         if cat is None and low_note:
             cat, detail, low_note = "low_availability", low_note, ""        # reported before anyone turns it on
+        if app == "sonarr" and proto == "torrent" and cat != "malware":
+            proof = early_queue_proof(cli, rs, t, run_at, ctx.setdefault("_early", {}).setdefault(n, {}))
+            if proof:                       # 1.3.0: goes at once, before Sonarr imports it (a fake is in after 2 minutes)
+                cat, detail, low_note = "fake", proof, ""
+                extra.update(proven=True, no_research="the episode hasn't aired yet")
         if cat in QUEUE_NOT_UNMATCHED and queue_unmatched(app, rs):
             # 1.1.9: the client's state, the speed or a rule put it back in a category that removes: never for a download
             # that is linked to no title (nothing would be blocklisted or searched for it either)
@@ -1470,7 +1565,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
         s["seen"] = run_at
         enabled = cat not in ("needs_you", "will_resolve", "early") and cfg["categories"].get(cat, False)
-        needs = QUEUE_CATEGORIES[cat][2]
+        needs = QUEUE_CATEGORIES[cat][2] and not extra.get("proven")
         hours = (run_at - s["first"]) / 3600
         n_str = queue_strikes(cfg, cat)
         min_h = max(cfg["min_hours"], float(cfg.get(f"{cat}_hours") or 0))
@@ -2400,9 +2495,14 @@ def cmd_queue_clean(model, args):
 
 def _cmd_queue_clean(model, args):
     preview, look = bool(getattr(args, "preview", False)), bool(getattr(args, "look", False))
+    # 1.3.0: early-fakes' look at new grabs: proven fakes alone, no strike, nothing saved but the journal of a removal
+    grabs = bool(getattr(args, "grabs", False))
     only = queue_bulk_ids(args)
-    banner(model, "queue-clean")
+    if not grabs:
+        banner(model, "queue-clean")
     cfg = queue_clean_settings(model)
+    if grabs:
+        cfg.update(lidarr=False, manualimport_max=0)
     clients = connect(model, args.only, queue_clean=True)
     missed, failed = [], []                          # Lidarrs that didn't answer; libraries whose own read broke off
     if cfg.get("lidarr", True):
@@ -2419,7 +2519,7 @@ def _cmd_queue_clean(model, args):
         strikes = {}
     # another shape (a hand edit, a bad restore) counts as none, as the strike log below does
     strikes = {k: v for k, v in strikes.items() if isinstance(v, dict)} if isinstance(strikes, dict) else {}
-    if preview or look:
+    if preview or look or grabs:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
     slp = state_path(model, QUEUE_STRIKE_LOG)
     try:
@@ -2460,6 +2560,8 @@ def _cmd_queue_clean(model, args):
     ctx["strike_log"], ctx["clients"] = slog, clients
     if look:
         ctx.update(look=True, content_path=None, block_path=None)
+    if grabs:
+        ctx.update(look=True, loops_on=False)
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             try:
@@ -2492,6 +2594,9 @@ def _cmd_queue_clean(model, args):
                 for r in rows:
                     if r["act"] and queue_row_id(r) not in only:
                         r["act"] = False
+            if grabs:
+                for r in rows:
+                    r["act"] = r["act"] and r.get("proven") is True
             todo = [r for r in rows if r["act"]]
             note = ""
             if model.protected(n) and n not in (cfg.get("protected_libraries") or []):
@@ -2583,7 +2688,7 @@ def _cmd_queue_clean(model, args):
     except BaseException:
         # a library that couldn't be read, or a stop: keep every strike counted so far (unfiltered: the
         # libraries not reached this run keep theirs), so the next run doesn't start them over
-        if not preview and not look:
+        if not preview and not look and not grabs:
             for k, v in strikes.items():        # the time until a run reads them again is not time seen stuck
                 if v.get("seen") != run_at and k.split(":", 1)[0] not in (ctx.get("read") or ()):
                     v["unread"] = True
@@ -2596,6 +2701,8 @@ def _cmd_queue_clean(model, args):
                           "unread": libs_not_read(model, ["Lidarr" if x == "?" else x for x in missed]),
                           "cut": sorted(set(clients) - ctx.get("read", set()) - set(failed))}))     # longer than it reads
         return 0
+    if grabs:
+        return [r for r in out if r["act"]]
     if not look:
         # forget strikes for downloads that are gone or fine now
         strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
