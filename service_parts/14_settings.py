@@ -4226,6 +4226,14 @@ SCHEDULE_DOWNLOADS = ("usenet-audit", "torrent-audit", "import-check", "qbit-tag
 
 
 
+# 1.3.0 (I6-7): two jobs that are one thing to an owner, drawn as one entry with two ticks in the second one's fold: {the first
+# job: (the second, right after it in JOB_ORDER; the entry's name; how they work together)}. Each keeps its own tick, time and id
+_DATES_WORDS = "Two jobs that need each other: the first writes the dates down, the second puts them back after an upgrade."
+SCHEDULE_PAIRS = {"plex-snapshot": ("plex-addedat", "Keep the original date added in Plex", _DATES_WORDS),
+                  "media-snapshot": ("media-addedat", "Keep the original date added in Jellyfin or Emby", _DATES_WORDS),
+                  "qbit-tag": ("qbit-signals", "Tag torrents", "Two jobs, each with its own ticks. They only add tags.")}
+
+
 def schedule_group(n, missing=None):
     """the Schedule fold a job sits in"""
     if missing:
@@ -4689,13 +4697,19 @@ def _render_config_tab(tab, v, auth):
             if n != "sweep" and n in runs:
                 la_ = v.get("log_anchors") if isinstance(v.get("log_anchors"), dict) else None
                 extra += schedule_run_line(n, runs[n], on, v.get("now"), shown=la_.get(n) if la_ is not None else None)
-            grp = schedule_group(n, missing)
+            grp = own_grp = schedule_group(n, missing)
+            pair = SCHEDULE_PAIRS.get(n) if (SCHEDULE_PAIRS.get(n) or ("",))[0] in jobs else None
+            if pair:
+                grp = schedule_group(pair[0], job_missing_app(pair[0], configured))
+            pcls = (" class=pair1" if pair else
+                    " class=pair2" if any(p[0] == n and k_ in jobs for k_, p in SCHEDULE_PAIRS.items()) else "")
+            phead = f"<div class=pairhd>{_e(pair[1])}</div><div class='mut pairw'>{_e(pair[2])}</div>" if pair else ""
             if n in SCHEDULE_RECOMMENDED and not on and not missing:
                 rec_off.setdefault(grp, []).append(n)
             line = job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, "")
             line_h = marked_html(JOB_WORDS[n]) if n in JOB_WORDS else _e(line)
             rows.setdefault(grp, []).append(
-                f"<tr id='job-{_e(n)}'><td><label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
+                f"<tr id='job-{_e(n)}'{pcls}><td>{phead}<label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
                 f"{' disabled' if locked else ''}> "
                 f"<b title='job id: {_e(n)}'>{_e(job_label(n)[0])}</b></label>{wpill}"
                 f"{REC_PILL if n in SCHEDULE_RECOMMENDED else ''}<div class=mut title='Config file: service.jobs.{_e(n)}'>"
@@ -4709,8 +4723,10 @@ def _render_config_tab(tab, v, auth):
                 offs.setdefault(grp, []).append(n)       # C18 (1.0.8): named in the group's summary line
             # Run these now (1.0.7): the fold's read-only checks that are on, not queued or running already
             rv_ = runs.get(n) or {}
-            rows[grp + "#ra"] = rows.get(grp + "#ra", 0) + bool(
-                on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
+            ra_now = bool(on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
+            rows[own_grp + "#ra"] = rows.get(own_grp + "#ra", 0) + ra_now
+            if ra_now and own_grp != grp:                   # Run these now of its own fold still runs it: named there
+                rows.setdefault(own_grp + "#raelse", []).append(f"{job_label(n)[0]} ({grp.split(':')[0]})")
             if on and not missing and not (recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running")):
                 # live review 2026-12-21 (system-3): an on job Run these now leaves out is named beside its count
                 rows.setdefault(grp + "#raout", []).append(
@@ -4726,7 +4742,7 @@ def _render_config_tab(tab, v, auth):
             # 1.35: a writer that is on but only reports (its remove or write tick off) changes nothing; 3.5: nor
             # does one whose config block isn't set up
             rows[grp + "#writes"] = rows.get(grp + "#writes", 0) + bool(
-                on and not missing and not unset and
+                on and not missing and not unset and own_grp == grp and
                 not ((n == "queue-clean" or n in APPLY_TICK) and spec.get("apply") is not True))
         folds, ra_forms = [], []
         want = v_open_job()
@@ -4772,14 +4788,15 @@ def _render_config_tab(tab, v, auth):
                     state += " · off: " + ", ".join(o_names)
             # the one group a link asked for (?open=<job>, checked against the jobs) opens; without such a link, a
             # group with a recommended job off opens (5.F2)
-            opened = " open" if (f"<tr id='job-{_e(want)}'>" in "".join(rows[grp]) if want else off) else ""
+            opened = " open" if (f"<tr id='job-{_e(want)}'" in "".join(rows[grp]) if want else off) else ""
             ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
             # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
             ra_out = rows.get(grp + "#raout") or []
             out_w = (". Left out: " + " · ".join(f"{job_label(x)[0]} ({w})" for x, w in ra_out[:4])
                      + (f" and {len(ra_out) - 4} more" if len(ra_out) > 4 else "")) if ra_out else ""
             ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
-                  f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read. Nothing "
+                  f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read"
+                  + _e("".join(f", and {x}" for x in rows.get(grp + "#raelse") or [])) + f". Nothing "
                   f"here changes anything{_e(out_w)}</span></div>") if ra_n else ""
             if ra:
                 ra_forms.append(f"<form id='ra-{SCHEDULE_GROUPS.index(grp)}' class=inline method=post "

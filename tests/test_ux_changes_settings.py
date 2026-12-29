@@ -249,6 +249,30 @@ class ScheduleFolds(unittest.TestCase):
             self.assertIn("Only reads until you tick its box on Settings → Schedule", S.job_label(n)[1], n)
         self.assertNotIn("qbit_manage", S.job_label("qbit-tag")[1])
 
+    def test_two_jobs_that_belong_together_are_one_entry(self):
+        """1.3.0 (I6-7): the date snapshot sits with the date fix it is for, the two tag jobs together; every job keeps its own
+        tick, time and address, and the folds count both"""
+        v = sched_view()
+        v["jobs"] = {n: {"enabled": True, "every_hours": 6} for n in (
+            "plex-check", "plex-snapshot", "plex-addedat", "qbit-tag", "qbit-signals")}
+        h = S.render_config_tab("schedule", v, True)
+        folds = {re.search(r"<summary><b>(.*?)</b>", x).group(1): x for x in h.split("<details class=sched")[1:]}
+        writers = next(x for k, x in folds.items() if k.startswith("Writers"))
+        self.assertEqual(re.findall(r"<tr id='job-(\S+?)' class=(pair\d)>", writers), [("plex-snapshot", "pair1"), ("plex-addedat", "pair2")])
+        self.assertIn("<div class=pairhd>Keep the original date added in Plex</div>", writers)
+        self.assertEqual(re.findall(r"<tr id='job-(\S+?)' class=pair", folds["Downloads"]), ["qbit-tag", "qbit-signals"])
+        self.assertIn("<div class=pairhd>Tag torrents</div>", folds["Downloads"])
+        for n in v["jobs"]:
+            self.assertEqual(h.count(f"id='job-{n}'"), 1, n)
+            self.assertEqual(h.count(f"name='en_{n}'"), 1, n)
+            self.assertEqual(h.count(f"name='every_{n}'"), 1, n)
+        self.assertIn("1 can change your apps", writers)                       # the snapshot only reads
+        self.assertIn(", and Plex date snapshot (Writers). Nothing", folds["Media server"])     # Run these now still runs it
+        for a, (b, _name, _w) in S.SCHEDULE_PAIRS.items():
+            self.assertEqual(S.JOB_ORDER.index(b), S.JOB_ORDER.index(a) + 1)
+        del v["jobs"]["plex-addedat"]                                          # alone: an entry of its own, in its own fold
+        self.assertNotIn("Keep the original date added in Plex", S.render_config_tab("schedule", v, True))
+
     def test_under_an_hour_reads_in_minutes(self):
         self.assertIn("(15 min)", S.every_minutes(0.25))
         self.assertEqual(S.every_minutes(6), "")
