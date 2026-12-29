@@ -1644,6 +1644,20 @@ def act_back(b):
     return b if m and (m.group(1) in FIX_AREAS or m.group(1) in FIX_REVIEW_TABS) else "/fix"
 
 
+def gate_back(f, back):
+    """1.3.0 (X2-4): the review card a gate's button was pressed on (its back field, checked as act_back does), else back,
+    the button's own list"""
+    b = act_back(f.get("back"))
+    return b if REVIEW_BACK_RX.match(b) else back
+
+
+def gate_keeps(p, back):
+    """a gate's confirm page -> (its Cancel, the fields it sends on): the review card it was pressed on (p["back"], from
+    gate_back) kept through both, or its own list"""
+    b = gate_back(p, back)
+    return b, {"back": b} if b != back else {}
+
+
 def review_answered(back):
     """1.2.8 (X2-1): where a button that did what it says goes on from a review card: the next card (did= names the
     answered row). Any other back as it is; a refusal and Cancel keep the card's own address"""
@@ -1684,7 +1698,7 @@ def back_with(back, key, value):
 
 # where a title page's back link may lead: ?from=KEY, or the page the browser came from when it is one of these
 TITLE_FROM = {"status": ("/", "Status"), "fix": ("/fix", "To fix"), "queue": ("/queue", "Queue"),
-              "changes": ("/changes", "Changes to apply"), "wanted": ("/wanted", "Wanted"),
+              "changes": ("/changes", "Changes to apply"), "wanted": ("/wanted", "Wanted"), "review": ("/fix", "Review"),
               "upgrades": ("/upgrades", "Upgrades"), "search": ("/search", "Upgrade search"), "why-not": ("/search", "Upgrade search"),
               "mismatches": ("/mismatches", "Mis-scored files"), "language": ("/language", "Not in your language"), "naming": ("/naming", "Naming fix"),
               "storage": ("/storage", "Storage"), "find": ("/find", "Find a title"),
@@ -1697,11 +1711,24 @@ TITLE_FROM_RX = re.compile(r"^[a-z-]{1,20}\Z")
 _BACK_QUERY_RX = re.compile(r"^[\w=&%.+-]{1,1400}\Z")
 
 
+# 1.3.0 (X2-4): a review card as a title link's &row=: its place, the row on it and the review (review_row_param)
+REVIEW_ROW_RX = re.compile(r"^r-rv-(\d{1,5})-([0-9a-f]{12})-([a-z-]{1,40})\Z")
+
+
+def review_row_param(area, i, me):
+    """the &row= that brings a title page back to one review card"""
+    return f"r-rv-{int(i)}-{me}-{area}"
+
+
 def title_back(frm=None, referer=None, host=None, row=None):
     """a title page's way back: (href, label) or None. ?from= names one of TITLE_FROM (or fix-<area>, and &row= the
     row it was opened from); without it, the page the browser came from when it is this page's own host and one
     of TITLE_FROM's paths (its query kept when it is plain)"""
     k = title_from_key(frm)
+    if k == "review":
+        m = REVIEW_ROW_RX.match(str(row or ""))
+        b = act_back(f"/fix/review?area={m.group(3)}&i={m.group(1)}&row={m.group(2)}") if m else "/fix"
+        return b, "To fix" if b == "/fix" else "Review"
     if k:
         href, label = (f"/fix?area={k[4:]}", "To fix") if k.startswith("fix-") else TITLE_FROM[k]
         return (href + (f"#{row}" if row and ROW_FRAG_RX.match(str(row)) else ""), label)
@@ -2451,6 +2478,7 @@ def render_remuxlabel_confirm(p):
     """Fix the label…: every file the dry run would set (title, file, library, label now → after, why), the files it
     leaves as they are and why, the cap, the undo, and the tick box. Only the To fix row ids go back; arrtool reads
     each file again."""
+    back, keep = gate_keeps(p, "/fix?area=mislabeled-remux")
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div>"
                   f"<div class=mut>{_e(why_sentence(x.get('why')))}</div></td><td>{_e(x.get('library'))}</td>"
@@ -2473,8 +2501,8 @@ def render_remuxlabel_confirm(p):
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
         "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
-        "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
-        "/fix?area=mislabeled-remux", tone="warn",
+        "Fix the label", body, REMUX_POST, keep, f"Fix the label of {plural(n, 'file')}" if n else None,
+        back, tone="warn",
         check=one_file_words(REMUX_LABEL_UNDERSTOOD, n) if n else None, inputs=inputs,
         does="Each file's quality in Radarr/Sonarr changes to what the file is, and Radarr/Sonarr renames those files (a name "
              "that carries the label gets the new one).",
@@ -2490,6 +2518,7 @@ def render_reslabel_confirm(p):
     """Set to 1080p…: every file the dry run would set (title, file, library, measured frame, label now → after),
     the files it leaves as they are and why, the cap, the undo, and the tick box. Only the To fix row ids go back;
     arrtool reads each file again."""
+    back, keep = gate_keeps(p, "/fix?area=hdr")
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div></td>"
                   f"<td>{_e(x.get('library'))}</td><td>{_e(x.get('video'))}</td>"
@@ -2517,8 +2546,8 @@ def render_reslabel_confirm(p):
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
         "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
-        "Set the quality label", body, RESLABEL_POST, {}, f"Set the label of {plural(n, 'file')}" if n else None,
-        "/fix?area=hdr", tone="warn", check=reslabel_check_words(n) if n else None, inputs=inputs,
+        "Set the quality label", body, RESLABEL_POST, keep, f"Set the label of {plural(n, 'file')}" if n else None,
+        back, tone="warn", check=reslabel_check_words(n) if n else None, inputs=inputs,
         does="Each file's quality label in Radarr/Sonarr changes, and nothing else.",
         keeps=("The files themselves: nothing is renamed, moved, deleted or searched. So a file name that carries the "
                "label (such as “[Bluray-2160p]”) keeps the old one until the file is next renamed: the rename on "
@@ -2688,7 +2717,7 @@ def render_replabel_confirm(p):
     reads each file again."""
     rows = p.get("rows") or []
     ids = [str(i) for i in p.get("ids") or []]
-    back = replabel_back(ids)
+    back, keep = gate_keeps(p, replabel_back(ids))
 
     have = {str(x.get("reason")) for x in rows} or set(arrtool.REPLABEL_REASONS)
     why_words = " or ".join(v["lead"] for k, v in arrtool.REPLABEL_REASON_TABLE.items() if k in have)
@@ -2742,7 +2771,7 @@ def render_replabel_confirm(p):
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + "".join(
         f"<input type=hidden name=file value='{_e(v)}'>" for v in shown if arrtool.REPLABEL_FILE_RX.match(v))
     return render_confirm(
-        "Let the upgrade search replace", body, REPLABEL_POST, {},
+        "Let the upgrade search replace", body, REPLABEL_POST, keep,
         f"Give {plural(n, 'file')} the low score" if n else None, back, tone="warn",
         check=low_score_check(REPLABEL_UNDERSTOOD, n, held_n) if n else None, inputs=inputs,
         does=(f"{'The' if one else 'Each'} file's release group label in Radarr/Sonarr becomes the low-scoring legacy "
@@ -2775,7 +2804,7 @@ def render_realow_confirm(p):
     back; arrtool reads each file again."""
     rows = [x for x in p.get("rows") or [] if isinstance(x, dict)]
     ids = [str(i) for i in p.get("ids") or []]
-    back = replabel_back(ids)
+    back, keep = gate_keeps(p, replabel_back(ids))
     have = {str(x.get("reason")) for x in rows}
     label = _e(p.get("label") or "LEGACYREPLACE")
     fmt = _e(p.get("format") or "Legacy import (replace)")
@@ -2867,7 +2896,7 @@ def render_realow_confirm(p):
     inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in ids) + "".join(
         f"<input type=hidden name=file value='{_e(v)}'>" for v in shown if arrtool.REALLOW_FILE_RX.match(v))
     return render_confirm(
-        "Let the upgrade search replace", body, REALLOW_POST, {},
+        "Let the upgrade search replace", body, REALLOW_POST, keep,
         f"Give {plural(n, 'file')} the low score" if go else None, back, danger=True,
         aside=(None if go or not n else ("/changes#plan", "Open Changes to apply") if plan else
                ("/settings?tab=rules&open=sub_audit#int-sub_audit", "Open its switch on Settings")),
@@ -2897,6 +2926,7 @@ def render_realow_confirm(p):
 def render_relabel_confirm(p):
     """Relabel…: every file the dry run would relabel (title, file, stored → new group), counted and capped, the
     undo, and the danger confirm's tick box. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
+    back, keep = gate_keeps(p, "/fix?area=group")
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
                   f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
@@ -2915,7 +2945,7 @@ def render_relabel_confirm(p):
     inputs = (f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
               f"<input type=hidden name=files value='{_e('.'.join(str(_int(x.get('id'))) for x in rows))}'>")
     return render_confirm(
-        "Relabel files", body, RELABEL_POST, {}, f"Fix the group of {plural(n, 'file')}", "/fix?area=group",
+        "Relabel files", body, RELABEL_POST, keep, f"Fix the group of {plural(n, 'file')}", back,
         danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
         does=f"This corrects what {lib} remembers as each file's release group.",
         keeps="The files themselves: nothing is renamed, moved or deleted.",

@@ -3922,7 +3922,9 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     i = min(max(0, i), len(rows) - 1)
     it = rows[i]
     ref = fix_ref(it)
-    what = title_link(it["what"], ref[0], ref[1], libs) if ref else _e(it["what"])
+    me = review_row_id(it)
+    what = (title_link(it["what"], ref[0], ref[1], libs, frm="review", row=review_row_param(area, i, me)) if ref else
+            _e(it["what"]))
     files = ""
     if isinstance(it.get("files"), list) and it["files"]:
         fl = it["files"]
@@ -3932,8 +3934,10 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                  "</ul></details>")
     last = i + 1 >= len(rows)
-    me, label = review_row_id(it), fix_done_html(it, sent)[0]
+    label = fix_done_html(it, sent)[0]
     back = f"/fix/review?area={area}&i={i}&row={me}"
+    if isinstance(it.get("gate"), dict):         # 1.3.0 (X2-4): Set to 1080p… and its kin come back to this card (gate_back)
+        it = dict(it, gate=dict(it["gate"], fields=dict(it["gate"].get("fields") or {}, back=back)))
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
     # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
     main, more = fix_actions(it, ov, arrs, back, flat="bar")
