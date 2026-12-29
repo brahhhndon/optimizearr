@@ -3218,13 +3218,15 @@ def explain_file(cli, app, live, title=""):
         return done(True, "episodes", f"Counts as an upgrade for all {ups} episodes.{gone}")
     if not ups and not unsure:
         return done(False, "episodes", f"It isn't an upgrade for any of its {len(rows)} episodes.")
-    if info.get("fullSeason"):                           # 4.0.20 refuses the pack for one such episode; later ones have a setting
+    four = _sonarr_4(cli)                                # it refuses the pack for one such episode; 5 has a setting for it
+    if info.get("fullSeason") and not four:
         return done(None, "episodes", (
             f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell} Because of the others Sonarr may refuse the "
             "whole pack: that depends on its version and settings."))
     if ups + unsure == len(rows):
         return done(None, "episodes", f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
-    return done(False, "episodes", f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}")
+    return done(False, "episodes", f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses "
+                f"{'the whole pack' if info.get('fullSeason') else 'it'}.{tell}")
 
 
 # explain_stops' plain refusals: no Apply of this tool changes them

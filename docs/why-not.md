@@ -73,8 +73,14 @@ own against the same names. From a terminal: `arrtool.py explain --title A --tit
 **Would it replace your file?** For one release name, the library that holds the title answers first, in a sentence:
 "Your file scores 1,895. This release scores 4,860, so it counts as an upgrade." It compares in the app's own order:
 what the profile refuses, Upgrades Allowed, the goal, quality, proper or repack, then score. For a season pack it says
-for how many episodes. It goes by quality and score only: size limits, language, delays and the blocklist can still
-stop a release. An answer is kept for up to 10 minutes; the page then says when your file was read, with a link to read
+for how many episodes; Sonarr 4 refuses the whole pack when one of them is no upgrade, Sonarr 5 has a setting for it.
+
+Some releases are refused whatever they score, and the answer says so (1.3.0): a pack of several seasons, a season that
+hasn't all aired, a part of an episode, a release without an episode that your file also holds, and in Radarr a language
+the profile doesn't want. A title that isn't monitored is never taken by itself. A proper is taken by itself only for a
+file added in the last 7 days, and only when the app is set to upgrade to propers; a search can still take it.
+
+Size limits, delays, release profiles, the queue and the blocklist aren't checked and can still stop a release. An answer is kept for up to 10 minutes; the page then says when your file was read, with a link to read
 it again. The libraries that don't hold the title are folded under it. `--json` has the answer as `file`.
 
 A name has no size, but Radarr and Sonarr also give points for size once they see the release. Explain reads the

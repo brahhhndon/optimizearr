@@ -637,6 +637,24 @@ class WhatStopsIt(unittest.TestCase):
         # not a pack: Sonarr doesn't look at the date
         self.assertIs(self.ask("sonarr", self.show(1, eps={0: {"airDateUtc": day(99)}}))["upgrade"], True)
 
+    def test_a_mixed_season_pack_by_version(self):
+        live = self.show(4, 3000, {"fullSeason": True}, eps={3: {"episodeFileId": 0}})
+        def ask(version, *scores):
+            files = [{"id": 70 + i, "quality": self.quality(), "customFormatScore": s} for i, s in enumerate(scores)]
+            return T.explain_file(type("Cli", (), {"version": version, "get": staticmethod(
+                lambda p: [ReleaseOverFile.PROF] if p == "/qualityprofile" else files)})(), "sonarr", live)
+        got = ask("4.0.20", 100, 4000, 100)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Counts as an upgrade for only 3 of its 4 episodes, so Sonarr refuses "
+                                                                 "the whole pack."))
+        for ver in ("5.0.0", None, ""):                                     # 5 has a setting, and a version not read may be 5
+            got = ask(ver, 100, 4000, 100)
+            self.assertIsNone(got["upgrade"])
+            self.assertIn("may refuse the whole pack: that depends on its version and settings", got["words"])
+        # an episode that can't be told isn't one that stops the pack
+        got = ask("4.0.20", 100, None, 100)
+        self.assertEqual((got["upgrade"], got["words"]), (None, "Counts as an upgrade for 3 of 4 episodes. You have no file for 1 of those. "
+                                                                "Can't tell for 1 of them."))
+
     def test_not_monitored(self):
         self.assertEqual(self.ask("radarr", self.movie()), {"upgrade": True, "why": "score", "words": self.YES, "read_at": mock.ANY})
         got = self.ask("radarr", self.movie(monitored=False))
