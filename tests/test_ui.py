@@ -251,7 +251,7 @@ class StatusPage(C.ServiceBase):
         row = re.search(r"<tr id='job-drift'.*?</tr>", jobs, re.S).group(0)
         self.assertIn("<details><summary>log</summary><pre>", row)
         # off jobs are folded away, with no Run now
-        self.assertRegex(jobs, r"<details><summary>\d+ jobs? off</summary>")
+        self.assertRegex(jobs, r"<details class=toffs><summary><b class=tcn>\d+</b> jobs? off</summary>")
         folded = jobs[jobs.index(" off</summary>"):]
         self.assertIn("id='job-plex-addedat'", folded)
         self.assertIn("id='job-queue-clean'", folded)

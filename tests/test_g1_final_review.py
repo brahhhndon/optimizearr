@@ -19,6 +19,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
+from _csscheck import sentence  # noqa: E402
 from _bigdemo import big_demo, get, text  # noqa: E402
 
 
@@ -125,8 +126,8 @@ class TasksBadge(unittest.TestCase):
         # jobs' fold. Every table after the first sits in its own labeled fold.
         tables = [m.start() for m in re.finditer(r"<table class='cards tasks'", h)]
         self.assertEqual(len(tables), 3)
-        self.assertRegex(h[tables[0]:tables[1]], r"<details[^>]*><summary>\d+ more jobs? on, nothing to look at")
-        self.assertRegex(h[tables[1]:tables[2]], r"<details[^>]*><summary>\d+ jobs? off")
+        self.assertRegex(sentence(h[tables[0]:tables[1]]), r"<details[^>]*><summary>\d+ more jobs? on, nothing to look at")
+        self.assertRegex(sentence(h[tables[1]:tables[2]]), r"<details[^>]*><summary>\d+ jobs? off")
 
 
 class NumbersAgree(unittest.TestCase):
