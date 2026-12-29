@@ -238,7 +238,7 @@ INSERT INTO regular_expressions (name, pattern, description) VALUES ('HBO', '\b(
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDCTV', '^(?:10bit-|8bit-)?(HDCTV)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDHUB4U', '^(?:10bit-|8bit-)?(HDHUB4U)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDMaNiAcS', '^(?:10bit-|8bit-)?(HDMaNiAcS)$', '');
-INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDR/DV', '(?<![A-Za-z0-9])((dv(5|p[578])?|dovi(p?[578])?)(hdr(10(P(lus)?)?)?)?|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?|vivid)?|pq|hlg)(?![A-Za-z0-9])', '');
+INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDR/DV', '(?<![A-Za-z0-9])((hdr(10(P(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ ._-]?v(ision)?)(hdr(10(P(lus)?)?|vivid)?)?|hdr(10(P(lus)?)?|vivid)?|(pq|hlg)(10)?)(?![A-Za-z0-9])', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDS', '^(?:10bit-|8bit-)?(HDS)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDT', '^(?:10bit-|8bit-)?(HDT)$', '');
 INSERT INTO regular_expressions (name, pattern, description) VALUES ('HDTime', '^(?:10bit-|8bit-)?(HDTime)$', '');

@@ -13,7 +13,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "(?<![A-Za-z0-9])((dv(5|p[578])?|dovi(p?[578])?)(hdr(10(P(lus)?)?)?)?|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?|vivid)?|pq|hlg)(?![A-Za-z0-9])"
+        "value": "(?<![A-Za-z0-9])((hdr(10(P(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ ._-]?v(ision)?)(hdr(10(P(lus)?)?|vivid)?)?|hdr(10(P(lus)?)?|vivid)?|(pq|hlg)(10)?)(?![A-Za-z0-9])"
       }
     }
   ]

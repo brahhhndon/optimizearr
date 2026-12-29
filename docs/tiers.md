@@ -411,7 +411,8 @@ How a pack library behaves:
 - **`verify`** runs the pack's own parser titles (`packs.<pack>.verify`) through the arr's `/parse`, on top of the guard
   cases, and checks the pack's promises (`packs.<pack>.checks`, see below) on the live profiles. Pack formats are not
   x265 tiers: the upgrade search, `what-if` and the mis-scored-file reports don't rank by them.
-- **Sources.** Formats, conditions, regexes and `trash_id`s are copied unchanged from TRaSH-Guides/Guides at commit
+- **Sources.** Formats, conditions, regexes and `trash_id`s are copied from TRaSH-Guides/Guides, unchanged except for the
+  HDR and Dolby Vision names below and one group's typing slip (`tests/trash-kept.json` lists both), at commit
   `a4a5b72` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
   TRaSH `trash_id` per app and TRaSH's score. `tools/generate.py` also writes the pack formats to
   `dist/packs/<pack>/docs/json/<app>/cf/`. Those generated files carry their own `trash_id`, named after the pack (md5 of `arr-tiers:<app>:pack:<pack>:<name>`), not TRaSH's: a pack's `Repack/Proper` or `Remux Tier 01` differs from the main set's or another pack's format of that name, so two definitions never share an id.
@@ -440,6 +441,9 @@ profile's quality order, not by these scores), **then audio and repacks** as tie
   fallback)` -10000 refuses a DV WEB release with no HDR10 layer (profile 5, wrong colors on a player without DV);
   Hulu (whose DV WEB keeps HDR10) and Flights are excepted, as in TRaSH. `DV (Disk)` (FraMeSToR DV remuxes) is not
   included.
+- **Names in one word** (1.3.0, not in TRaSH). `DVHDR10`, `HDR10DV`, `DoViHDR`, `HDRVivid`, `PQ10` and `HLG10` count like the
+  same words apart. `DVP5`, `DV5` and `DoVi5` name profile 5, so a WEB release with one is refused; `DVP7`, `DVP8` and `DoVi8`
+  name a profile with an HDR10 layer.
 - **HDR10+ / HDR10 / HLG / PQ.** `HDR` +500 for any of them, `HDR10+ Boost` +100 on top. `HLG` matches HLG without
   HDR10/HDR10+/PQ.
 - **SDR at 2160p.** `SDR (no WEBDL)` -10000 refuses SDR UHD Bluray encodes and remuxes but allows an SDR 2160p WEB-DL

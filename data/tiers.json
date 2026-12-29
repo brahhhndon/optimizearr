@@ -7,7 +7,7 @@
   "x264": "[xh][ ._-]?264|\\bAVC\\b",
   "x265_encode_text": "\\bx[ ._-]?265\\b",
   "h265_text": "\\bh[ ._-]?265\\b|\\bHEVC\\b",
-  "hdr": "(?<![A-Za-z0-9])((dv(5|p[578])?|dovi(p?[578])?)(hdr(10(P(lus)?)?)?)?|dolby[ ._-]?v(ision)?|hdr(10(P(lus)?)?|vivid)?|pq|hlg)(?![A-Za-z0-9])",
+  "hdr": "(?<![A-Za-z0-9])((hdr(10(P(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ ._-]?v(ision)?)(hdr(10(P(lus)?)?|vivid)?)?|hdr(10(P(lus)?)?|vivid)?|(pq|hlg)(10)?)(?![A-Za-z0-9])",
   "season_pack_title": "^(?!.*\\bS\\d{1,4}[ ._-]?E\\d{1,4}\\b).*\\b(?:S\\d{1,4}|Season[ ._-]?\\d{1,4})\\b",
   "edition": "\\b(?:4K|2160p|UHD)[ ._-]*to[ ._-]*1080p\\b|\\bRE?M[ ._-]?4K\\b|\\bRM(?=[ ._-]+\\(?(?:REPACK|PROPER|(?:480|576|720|1080|2160)p)\\b)|(?<!\\bAI[ ._-])\\bRemaster(?:ed)?\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bExtended(?![ ._-]Clip)\\b|\\bDirector'?s?[ ._-]*Cut\\b|(?<!NON[ ._-])\\bIMAX\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*(?<!-)\\bhybrid(?:\\b|\\d)",
   "foreign": "[Ѐ-ӿ]{2}|\\b(?:[MDAL]VO|Rus|Ukr)\\b|\\bMULTi(?=[ ._-]+(?:\\d{3,4}p|WEB|Blu-?Ray|BDRip|HDTV|DL|HDR|DV|UHD|HEVC|x26[45]|H\\.?26[45]|REPACK|PROPER)\\b)|\\bPL[ ._-]?SUBS?\\b|\\bLEKTOR(?:[ ._-]?PL)?\\b|\\bDUBBING[ ._-]PL\\b|\\b(?:DUBLAJ|DABING|SZINKRON|SZINKRONIZ[AÁ]LT|DUBLAT|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|GESPROKEN|SYNCHRONISIERT)\\b|吹替|国配|國配|台配|中配|配音|مدبلج|דובב|מדובב",
@@ -2065,7 +2065,7 @@
      "why": "TRaSH default: DV (with an HDR10/HDR10+ layer) above plain HDR, crosses group tiers on purpose",
      "trash": {"file": "docs/json/{app}/cf/dv-boost.json", "trash_id": {"radarr": "b337d6812e06c200ec9a2d3cfa9d20a7", "sonarr": "7c3a61a9c6cb04f52f1544be6d44a026"}, "score": 1000},
      "specs": [
-      ["title", "DV", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, false]
+      ["title", "DV", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, false]
      ]
     },
     {
@@ -2075,12 +2075,12 @@
      "why": "TRaSH default: any HDR (HDR10, HDR10+, DV with HDR10 fallback, HLG, PQ)",
      "trash": {"file": "docs/json/{app}/cf/hdr.json", "trash_id": {"radarr": "493b6d1dbec3c3364c59d7607f7e3405", "sonarr": "505d871304820ba7106b693be6fe4a9e"}, "score": 500},
      "specs": [
-      ["title", "DV With HDR10 fallback", "^(?=.*\\b(dv|dovi|dolby[ .]?v(ision)?)\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))", false, false],
-      ["title", "HDR", "\\b(HDR)\\b", false, false],
-      ["title", "HDR10", "\\b(HDR10(?![+]|P(lus)?))", false, false],
-      ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false],
-      ["title", "HLG", "\\b(HLG)\\b", false, false],
-      ["title", "PQ", "\\b(PQ)\\b", false, false],
+      ["title", "DV With HDR10 fallback", "^(?=.*\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b)(?!(?=.*\\b(WEB[ ._-]?(DL|Rip)?)\\b)(?!.*\\b(hulu)\\b))", false, false],
+      ["title", "HDR", "\\b(HDR(Vivid|dv|dovi|dolby[ .]?v(ision)?)?|(dv|dovi|dolby[ .]?v(ision)?)HDR(Vivid)?|(dvp|dovip?)[78])\\b", false, false],
+      ["title", "HDR10", "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?![+]|P(lus)?))", false, false],
+      ["title", "HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?=[+]|P(lus)?))", false, false],
+      ["title", "HLG", "\\bHLG(10)?\\b", false, false],
+      ["title", "PQ", "\\bPQ(10)?\\b", false, false],
       ["title", "RlsGrp (Missing HDR)", "^(?=.*\\b(FraMeSToR|HQMUX|SiCFoI)\\b)(?=.*\\b(2160p)\\b)(?!.*\\b(HDR10([+]|P(lus)?)))(?!.*\\b(SDR)\\b).*", false, false]
      ]
     },
@@ -2091,7 +2091,7 @@
      "why": "TRaSH default: HDR10+ a little above HDR10",
      "trash": {"file": "docs/json/{app}/cf/hdr10plus-boost.json", "trash_id": {"radarr": "caa37d0df9c348912df1fb1d88f9273a", "sonarr": "0c4b99df9206d2cfac3c05ab897dd62a"}, "score": 100},
      "specs": [
-      ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false]
+      ["title", "HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?=[+]|P(lus)?))", false, false]
      ]
     },
     {
@@ -2103,8 +2103,8 @@
      "specs": [
       ["resolution", "2160p", 2160, false, true],
       ["title", "MP4 in the release name", "\\bMP4\\b(?!(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?$)", false, true],
-      ["title", "HDR or Dolby Vision", "\\bHDR(\\b|10)|\\bPQ\\b|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, true],
-      ["title", "Not HLG", "\\bHLG\\b", true, true]
+      ["title", "HDR or Dolby Vision", "\\bHDR(\\b|10|Vivid)|\\bPQ(10)?\\b|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, true],
+      ["title", "Not HLG", "\\bHLG(10)?\\b", true, true]
      ]
     },
     {
@@ -2115,19 +2115,19 @@
      "trash": {"file": "docs/json/{app}/cf/dv-wo-hdr-fallback.json", "trash_id": {"radarr": "923b6abef9b17f937fab56cfcf89e1f1", "sonarr": "9b27ab6498ec0f31a3353992e19434ca"}, "score": -10000},
      "specs_by_app": {
       "radarr": [
-       ["title", "Dolby Vision", "\\b(dv|dovi|dolby[ .]?V(ision)?)\\b", false, true],
+       ["title", "Dolby Vision", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, true],
        ["source", "WEBDL", "webdl", false, false],
        ["source", "WEBRIP", "webrip", false, false],
        ["group", "Not RlsGrp", "\\b(Flights)\\b", true, true],
-       ["title", "Not HDR", "\\bHDR(\\b|\\d)", true, true],
+       ["title", "Not HDR", "\\bHDR(\\b|\\d|Vivid|dv|dovi|dolby[ .]?v(ision)?)|\\b(dv|dovi|dolby[ .]?v(ision)?)HDR|\\b(dvp|dovip?)[78]\\b", true, true],
        ["title", "Not Hulu", "\\b(hulu)\\b", true, true]
       ],
       "sonarr": [
-       ["title", "Dolby Vision", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, true],
+       ["title", "Dolby Vision", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, true],
        ["source", "WEBDL", "webdl", false, false],
        ["source", "WEBRIP", "webrip", false, false],
        ["group", "Not RlsGrp", "\\b(Flights)\\b", true, true],
-       ["title", "Not HDR", "\\bHDR(\\b|\\d)", true, true],
+       ["title", "Not HDR", "\\bHDR(\\b|\\d|Vivid|dv|dovi|dolby[ .]?v(ision)?)|\\b(dv|dovi|dolby[ .]?v(ision)?)HDR|\\b(dvp|dovip?)[78]\\b", true, true],
        ["title", "Not Hulu", "\\b(hulu)\\b", true, true]
       ]
      }
@@ -2139,10 +2139,10 @@
      "why": "POLICY: TRaSH -10000. Here -500 cancels the +500 HDR gives HLG, so an HLG-only release ranks like SDR instead of being refused (mostly BBC/broadcast 4K, often the only 4K there is)",
      "trash": {"file": "docs/json/{app}/cf/hlg.json", "trash_id": {"radarr": "9364dd386c9b4a1100dde8264690add7", "sonarr": "17e889ce13117940092308f48b48b45b"}, "score": -10000},
      "specs": [
-      ["title", "HLG", "\\b(HLG)\\b", false, true],
-      ["title", "Not HDR10+", "\\bHDR10(\\+|P(lus)?\\b)", true, true],
-      ["title", "Not HDR10", "\\bHDR10(?!\\+|Plus)\\b", true, true],
-      ["title", "Not PQ", "\\b(PQ)\\b", true, true]
+      ["title", "HLG", "\\bHLG(10)?\\b", false, true],
+      ["title", "Not HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?HDR10(\\+|P(lus)?(dv|dovi|dolby[ .]?v(ision)?)?\\b)", true, true],
+      ["title", "Not HDR10", "\\b(dv|dovi|dolby[ .]?v(ision)?)?HDR10(?!\\+|Plus)(dv|dovi|dolby[ .]?v(ision)?)?\\b", true, true],
+      ["title", "Not PQ", "\\bPQ(10)?\\b", true, true]
      ]
     },
     {
@@ -2154,14 +2154,14 @@
      "specs_by_app": {
       "radarr": [
        ["resolution", "2160p", 2160, false, true],
-       ["title", "HDR Formats", "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)", true, false],
+       ["title", "HDR Formats", "\\bHDR(\\b|\\d|Vivid)|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\bPQ(10)?\\b|\\bHLG(\\b|\\d)", true, false],
        ["title", "SDR", "\\bSDR\\b", false, false],
        ["source", "Not WEBDL", "webdl", true, true],
        ["source", "Not WEBRIP", "webrip", true, true]
       ],
       "sonarr": [
        ["resolution", "2160p", 2160, false, true],
-       ["title", "HDR Formats", "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)", true, false],
+       ["title", "HDR Formats", "\\bHDR(\\b|\\d|Vivid)|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\bPQ(10)?\\b|\\bHLG(\\b|\\d)", true, false],
        ["title", "SDR", "\\bSDR\\b", false, false],
        ["source", "Not WEBDL", "webdl", true, true],
        ["source", "Not WEBRip", "webrip", true, true]
@@ -2186,8 +2186,8 @@
       ["group", "VD0N", "^(VD0N)$", false, false],
       ["group", "VECTOR", "^(VECTOR)$", false, false],
       ["group", "VisionXpert", "^(VisionXpert)$", false, false],
-      ["title", "DV", "\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, false],
-      ["title", "HDR10+", "\\bHDR10(\\+|P(lus)?\\b)", false, false]
+      ["title", "DV", "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b", false, false],
+      ["title", "HDR10+", "\\b(dv|dovi|dolby[ .]?v(ision)?)?HDR10(\\+|P(lus)?(dv|dovi|dolby[ .]?v(ision)?)?\\b)", false, false]
      ]
     },
     {
