@@ -18565,7 +18565,9 @@ class Service(PushRetry):
             else:
                 what, fix = (f"4K only, transcoded {plural(r.get('transcodes'), 'time')}" +
                              (f"; add it to {r['suggest_in']}" if r.get("suggest_in") else ""),
-                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file.")
+                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file." if r.get("picture") else
+                             "Look in Tautulli first: was the picture converted, or only the sound? A 1080p copy helps with the "
+                             "picture only.")
             ov = {"instance": r.get("instance"), "item": r.get("id"), "title": r.get("title"), "year": r.get("year")} \
                 if r["kind"] in ("efficient", "keep") and r.get("instance") and r.get("id") is not None else None
             want = "Keep" if r["kind"] == "keep" else "Efficient" if r["kind"] == "efficient" else None

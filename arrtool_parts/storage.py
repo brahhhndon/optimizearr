@@ -4285,11 +4285,76 @@ def _counts_as_play(h):
     return True
 
 
+PICTURE_CACHE = "tautulli-picture.json"      # {a play's number in Tautulli: was the picture converted}: numbers only
+PICTURE_ASK_MAX = 100                         # plays asked about a run, and of one title
+PICTURE_ASK_TITLE = 5
+
+
+def tautulli_picture(conf, row_id):
+    """was the picture converted in this play (get_stream_data)? True, False ("copy" and "direct play": only the sound,
+    the subtitles or the container were) or None when Tautulli doesn't say. Raises RuntimeError when it can't be read"""
+    key = os.environ.get(conf["api_key_env"]) or ""
+    if not key:
+        raise RuntimeError(f"environment variable {conf['api_key_env']} (the Tautulli API key) is not set")
+    add_secret(key)
+    q = urllib.parse.urlencode({"apikey": key, "cmd": "get_stream_data", "row_id": row_id})
+    try:
+        with _SIDE_OPENER.open(conf["url"].rstrip("/") + "/api/v2?" + q, timeout=min(conf.get("timeout") or 20, 20)) as r:
+            body = json.loads(r.read() or b"{}")
+        resp = body["response"]
+        if resp["result"] != "success":
+            raise RuntimeError("Tautulli: get_stream_data was refused")
+        said = str(resp["data"].get("stream_video_decision") or resp["data"].get("video_decision") or "").strip().lower()
+    except (http.client.HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise RuntimeError("Tautulli: " + redact(str(e)).replace(key, "[redacted]")) from None
+    return {"transcode": True, "copy": False, "direct play": False}.get(said)
+
+
+def watch_pictures(model, rows):
+    """1.3.0 (F12-5): Tautulli calls a play "transcode" when the picture or only the sound was converted. A 1080p copy helps
+    with the picture only, so each listed 4K title's plays are asked about (cached, capped). -> the rows without the titles
+    whose every such play kept its picture; "picture": True when one didn't, None when that isn't known"""
+    p = state_path(model, PICTURE_CACHE)
+    known, conf = read_json_quiet(p), model.c.get("tautulli")
+    known, left, out, used = known if isinstance(known, dict) else {}, PICTURE_ASK_MAX, [], {}
+    for r in rows:
+        ids = r.pop("tr", None) or []
+        if r["kind"] != "transcoded_4k":
+            out.append(r)
+            continue
+        said = []
+        for i in ids[:PICTURE_ASK_TITLE]:
+            got = known.get(str(i))
+            if not isinstance(got, bool) and conf and left:
+                left -= 1
+                try:
+                    got = tautulli_picture(conf, i)
+                except RuntimeError as e:
+                    print(f"  note: whether the picture was converted isn't known ({redact(str(e))[:100]})")
+                    left = 0
+            if isinstance(got, bool):
+                used[str(i)] = got
+            said.append(got)
+            if got:
+                break
+        if any(said):
+            r["picture"] = True
+        elif said and len(said) == r["transcodes"] and all(x is False for x in said):
+            continue
+        else:
+            r["picture"] = None
+        out.append(r)
+    if used != known:
+        write_json_atomic(p, used)
+    return out
+
+
 def tautulli_watch_stats(conf, days, now_ts=None):
     """{watch key: {"last": epoch, "plays": n, "transcodes": n}} over the last `days`. Same hashed keys as
     tautulli_history, and each movie or show once more under its Plex item (_plex_key). A movie's plays are its finished viewings; a show's are the finished plays of its episodes
     divided by the episodes played (about how many times the part that was watched was seen). transcodes: rows whose
-    transcode_decision is "transcode" ("copy" and "direct play" are not)."""
+    transcode_decision is "transcode" ("copy" and "direct play" are not). "tr", only with a transcode: the numbers of
+    the latest of those plays, for watch_pictures."""
     now_ts = now_ts or time.time()
     out, eps = {}, collections.defaultdict(set)
     # grouping=1: a viewing paused and resumed later is one row, not two plays
@@ -4303,6 +4368,8 @@ def tautulli_watch_stats(conf, days, now_ts=None):
                 s["last"] = max(s["last"], int(h.get("date") or h.get("stopped") or 0))
                 if str(h.get("transcode_decision") or "").strip().lower() == "transcode":
                     s["transcodes"] += 1
+                    if _plain_int(h.get("row_id")) and len(s.setdefault("tr", [])) < PICTURE_ASK_TITLE + 1:
+                        s["tr"].append(h["row_id"])
                 if _counts_as_play(h):
                     s["plays"] += 1
                     if h.get("media_type") == "episode":
@@ -4689,7 +4756,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             size = (it.get("movieFile") or {}).get("size") if app == "radarr" else \
                 (it.get("statistics") or {}).get("sizeOnDisk")
             row("transcoded_4k", n, app, it, profiles.get(it.get("qualityProfileId"), ""), w,
-                (size or it.get("sizeOnDisk") or 0) / 1e9, 0, suggest_in=targets)
+                (size or it.get("sizeOnDisk") or 0) / 1e9, 0, suggest_in=targets, tr=w.get("tr"))
     order = {"efficient": 0, "keep": 1, "rule": 2, "transcoded_4k": 3}
     rows.sort(key=lambda r: (order[r["kind"]], -r["gb_reclaimable"], -r["plays"], -r["transcodes"], -r["gb"],
                              str(r["title"] or "")))
@@ -4730,7 +4797,7 @@ def cmd_watch_audit(model, args):
     plays = server_plays(model)
     clients = connect(model, args.only)
     rep = watch_audit(model, clients, stats, now_ts, since, who, plays)
-    rows = rep["rows"]
+    rows = watch_pictures(model, rep["rows"])
     eff = [r for r in rows if r["kind"] == "efficient"]
     keep = [r for r in rows if r["kind"] == "keep"]
     k4 = [r for r in rows if r["kind"] == "transcoded_4k"]
@@ -4770,7 +4837,8 @@ def cmd_watch_audit(model, args):
         print(f"\n## TRANSCODED 4K: {len(k4)} 4K title(s) Plex had to transcode, with no 1080p copy")
         for r in k4[:show]:
             print(f"  {r['transcodes']:3} transcodes  {r['instance']:14} {what(r)}: {r['gb']:.1f} GB; a 1080p copy "
-                  f"in {' or '.join(r['suggest_in'])} could spare the transcode")
+                  f"in {' or '.join(r['suggest_in'])} could spare the transcode"
+                  + ("" if r.get("picture") else " if it was the picture (it may be only the sound: look in Tautulli)"))
     by_rule = collections.OrderedDict()
     for r in ruled:
         by_rule.setdefault((r["rule_index"], r["rule"], r["variant"]), []).append(r)
