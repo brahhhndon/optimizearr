@@ -2372,6 +2372,19 @@ def oldest_place(rows, state, share, now_ts):
     return rows
 
 
+def recent_retry_due(r, last, sw, now_ts):
+    """a missing title released in the last recent_release_retry.hours, last searched at least every_hours ago:
+    -> when its window ends (the sweep may search it again now), else None"""
+    rc = recent_retry_conf(sw)
+    rel = r.get("released")
+    if not rc.get("hours") or r.get("lane") != "missing" or not isinstance(rel, (int, float)) or rel > now_ts:
+        return None
+    until = rel + rc["hours"] * 3600
+    if now_ts >= until or now_ts - (last or 0) < rc["every_hours"] * 3600:
+        return None
+    return until
+
+
 def missing_first(rows, sw, state, share, now_ts):
     """the missing lane's last word on its order, in place: a title in its window after release (recent_release_retry) goes
     first, a retry or one never searched yet (1.3.0, F6-2), since that window is short; then oldest_place"""

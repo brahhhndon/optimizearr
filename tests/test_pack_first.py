@@ -196,6 +196,29 @@ class Search(Base):
         self.assertEqual(getattr(self.sonarr, "release_calls", 0), 1)
         self.assertEqual(self.sonarr.commands, [{"name": "EpisodeSearch", "episodeIds": [103]}])
 
+    def history(self, **files):
+        """the grab history's cache: {file id: the release it was grabbed as}"""
+        T.write_json_atomic(T.state_path(self.model, T.PROV_FILE), {"schema": 1, "instances": {"sonarr": {
+            "app": "sonarr", "imports": {str(i): [1, 1000 + i, 5, "Search", int(f[1:]), "x", 5, name]
+                                         for i, (f, name) in enumerate(files.items())}}}})
+
+    def test_the_pack_its_files_came_from_is_not_grabbed_again(self):
+        """1.3.0 (opt-1002): only when each file of the season is on record as exactly that release"""
+        other = "Example.Keep.Show.S01.1080p.BluRay.x265-Other"
+        for tier in (None, "tigole"):
+            self.model.dec["sweep_min_tier"] = tier
+            for files, first in ((dict(f21=PACK, f22=PACK.upper(), f23=PACK), False), (dict(f21=PACK, f22=PACK), True),
+                                 (dict(f21=PACK, f22=PACK, f23=other), True), (dict(f21=PACK, f22=PACK, f23=None), True), ({}, True),
+                                 (dict(f21=PACK, f22=PACK, f99=PACK), True)):
+                with self.subTest(tier=tier, files=files):
+                    self.history(**files)
+                    self.sonarr.releases = [rel(PACK, 2700)]
+                    self.assertEqual(self.search(self.row())[1], PACK if first else None)
+        self.model.dec["sweep_min_tier"] = None
+        self.history(f21=PACK, f22=PACK, f23=PACK)                      # another release is still taken
+        self.sonarr.releases = [rel(PACK, 2700), rel(other, 2600, weight=2)]
+        self.assertEqual(self.search(self.row())[1], other)
+
     def test_sweep_min_tier_picks_the_pack_then_falls_back(self):
         self.model.dec["sweep_min_tier"] = "tigole"
         self.sonarr.releases = [rel("Example.Keep.Show.S01.1080p.WEB.x264-NTb", 9000), rel(PACK, 2700)]
@@ -346,6 +369,7 @@ class Loop(SB._Sweep):
     EPS = [102]
 
     def hook(self, plan):
+        self.sonarr.items[0]["qualityProfileId"] = 1        # one that allows upgrades: looked at again before each search (1.3.0)
         for rs in plan.values():
             for r in rs:
                 r["skip"] = "not in this test"

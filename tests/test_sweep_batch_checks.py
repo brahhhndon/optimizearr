@@ -411,6 +411,19 @@ class ClearedAfterTheAudit(_Sweep):
         T.sweep_change_apply(meta, {"key": "", "gone": ["radarr:2:", "radarr:4:", "radarr:8:"]})
         self.assertEqual(list(meta), ["radarr:2:"])
 
+    def test_the_audit_does_it_and_never_stops_for_it(self):
+        T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), dict(self.meta, **{"radarr:0:": {"last": 5}}))
+        rc, out = self.run_cmd(T.cmd_audit, only=None)
+        self.assertEqual(rc, 0, out[-900:])
+        self.assertIn("for titles no longer in the library: 1 row of the upgrade search", out)
+        with open(T.state_path(self.model, "sweep-meta.json"), "w") as fh:
+            fh.write("{broken")
+        T.write_json_atomic(T.state_path(self.model, "sweep-provenance.json"), {"instances": {"radarr": {"imports": {"1": [0, 1]}}}})
+        with mock.patch.object(T, "load_provenance", side_effect=RuntimeError("disk")):
+            rc, out = self.run_cmd(T.cmd_audit, only=None)
+        self.assertEqual(rc, 0, out[-900:])
+        self.assertIn("what is kept of removed titles was not cleared: disk", out)
+
 
 class ClockRanAhead(_Sweep):
     """1.3.0 (S9-6): searches stamped days ahead by a clock that is right again"""

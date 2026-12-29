@@ -436,6 +436,26 @@ class Reports(RV.Base):
         self.assertEqual([(r["key"], r["manual"]) for r in rep["snoozed"]], [("sonarr:1:1", True), ("sonarr:1:2", False)])
         self.assertEqual(rep["give_up"], [])                                 # 1.1.9: skipped by you, so it is decided
 
+    def test_the_skipped_table_and_stop_skipping_name_the_later_date(self):
+        """1.3.0 (F6-3): a title is searched recheck_days after its last search at the earliest, also after Stop skipping"""
+        t = time.time()
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, recheck_days=30)
+        rows = {"radarr:1:": (t - 86400, t + 2 * 86400), "radarr:2:": (t - 29 * 86400, t + 9 * 86400)}
+        T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), dict({
+            "_data_sha": self.model.tool_info()["data_sha"]},
+            **{k: {"lane": "x264", "streak": 2, "next": n, "last": last} for k, (last, n) in rows.items()}))
+        T.write_json_atomic(T.state_path(self.model, "sweep-state.json"), {k: last for k, (last, _n) in rows.items()})
+        self.model._pcli = None
+        rc, out = self.run_cmd(T.cmd_search_report)
+        self.assertEqual(rc, 0, out)
+        rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
+        by = {r["key"]: r for r in rep["snoozed"]}
+        self.assertAlmostEqual(by["radarr:1:"]["turn"], t + 29 * 86400, delta=5)
+        self.assertNotIn("turn", by["radarr:2:"])                            # its rest ends later than the 30 days
+        words = T.sweep_snooze(self.model, "radarr", "radarr", 1, None, None, "Example Movie", os.path.join(self.model.state_dir, "j.jsonl"))
+        day = datetime.datetime.fromtimestamp(t + 29 * 86400)
+        self.assertIn(f"it may pick it again from {day:%b} {day.day} on, 30 days after its last search", words)
+
     def test_load_report_flags_idle_library(self):
         self.radarr.config_indexer = {"rssSyncInterval": 60}
         self.radarr.indexers = [{"id": 1, "name": "A", "enableRss": True}, {"id": 2, "name": "B", "enableRss": True}]

@@ -1085,7 +1085,8 @@ failed (`arrtool_parts/indexer_retest.py`). The limits are fixed in code, not se
   24 hours or of the last hour used up (`sweep.quiet_hours`, `sweep.max_searches_per_day`,
   `sweep.max_searches_per_hour`); an indexer whose name isn't the one Prowlarr has under its number (renamed there and
   not synced since, or from another Prowlarr). With two Prowlarrs, only the one in the `prowlarr` block is asked, so
-  indexers of the other are held. Status and Indexers say which library is held, and why.
+  indexers of the other are held. Also while the upgrade search is stopped by you, or waits for a config check that
+  passes: a test only helps a search that goes on by itself. Status and Indexers say which library is held, and why.
 - **Limits:** one test an hour a library. After 3 in a row that didn't help, 24 hours' rest. A test didn't help when, by
   its own answer or at the next look, enough indexers still fail to hold the search. A refused test, or one with no
   clear answer, didn't help either. Only a test that helped starts the count over. A state file that can't be read, or

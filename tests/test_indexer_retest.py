@@ -970,6 +970,13 @@ class Service(CH.Base):
         with mock.patch.object(self.svc, "report_only_on", lambda: True):
             self.assertEqual(self.svc.indexer_retest_apply_hold(), S.REPORT_ONLY_HOLD)
             self.assertFalse(self.sends())
+        for key, words in (("user_stopped", "the upgrade search is stopped"), ("blocked", "waits for the next config check")):
+            with self.subTest(key), mock.patch.dict(self.svc.sweep, {key: "STOP: verify" if key == "blocked" else True}):
+                self.svc.sweep["blocked_verified"] = self.svc.verified_mtime           # 1.3.0 (S2-2)
+                self.assertIn(words, self.svc.indexer_retest_apply_hold())
+                self.assertFalse(self.sends())
+                self.svc.sweep["blocked_verified"] = self.svc.verified_mtime - 1        # a check passed since
+                self.assertEqual(self.svc.indexer_retest_apply_hold() is None, key == "blocked")
         self.svc.config_error = "instances.json: Expecting value"
         self.assertIn("tests paused", self.svc.indexer_retest_apply_hold())
         self.assertFalse(self.sends())
