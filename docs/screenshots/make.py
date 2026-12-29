@@ -2240,9 +2240,11 @@ def _demo_your_file(app, live):
 
     class Cli:
         def get(self, path):
-            return [prof] if path == "/qualityprofile" else [{"id": 70, "quality": q, "customFormatScore": 1895}]
+            return [prof] if path == "/qualityprofile" else ep if path.startswith("/episode?") else [
+                {"id": 70, "quality": q, "customFormatScore": 1895}]
+    ep = [{"id": 5, "seriesId": 1, "episodeFileId": 70}]
     who = {"movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}} if app == "radarr" else {
-        "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"episodeFileId": 70}]}
+        "series": {"id": 1, "qualityProfileId": 1}, "episodes": ep}
     return T.explain_file(Cli(), app, dict(who, customFormatScore=live["score"], **{
         "parsedMovieInfo" if app == "radarr" else "parsedEpisodeInfo": {"quality": q}}))
 

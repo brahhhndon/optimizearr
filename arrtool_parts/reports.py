@@ -3047,6 +3047,29 @@ def _explain_not_aired(at):
         return False
 
 
+def explain_other_episodes(cli, live):
+    """1.3.0 (C5-1): the episodes that the files this release would replace hold and the release doesn't, as ["S01E02", ...];
+    None when that can't be told. Sonarr refuses such a release (SameEpisodesSpecification). One GET"""
+    eps = [e for e in live.get("episodes") or [] if isinstance(e, dict)]
+    ids = {e["episodeFileId"] for e in eps if _cf_int(e.get("episodeFileId")) and e["episodeFileId"] > 0}
+    show, seasons = (live.get("series") or {}).get("id"), {e.get("seasonNumber") for e in eps}
+    if not ids:
+        return []
+    if len(ids) > 1 and (len(seasons) > 1 or not all(_cf_int(s) for s in seasons)):
+        return None                                      # a file holds episodes of one season, and one read covers one season
+    try:
+        rows = cli.get(f"/episode?episodeFileId={min(ids)}" if len(ids) == 1 else
+                       f"/episode?seriesId={show}&seasonNumber={min(seasons)}")
+        held = {e["id"]: e for e in rows if e["seriesId"] == show and e.get("episodeFileId") in ids}
+    except Exception:                                    # noqa: BLE001  only an Explain line
+        return None
+    mine = {e.get("id"): e for e in eps}
+    if any(e.get("episodeFileId") in ids and i not in held for i, e in mine.items()):
+        return None                                      # it doesn't even name the release's own: not an answer to go by
+    return [f"S{_int0(e.get('seasonNumber')):02}E{_int0(e.get('episodeNumber')):02}" for e in sorted(
+        held.values(), key=lambda e: (_int0(e.get("seasonNumber")), _int0(e.get("episodeNumber")))) if e["id"] not in mine]
+
+
 def explain_file(cli, app, live, title=""):
     """1.2.5 (F9-7): would this release replace the file you have, by itself? live: the /parse answer that names the title. Reads its
     file(s) and the profiles, and the propers setting and the formats (for points by size) only when they decide. -> {"upgrade": True, False or None, "why",
@@ -3115,6 +3138,13 @@ def explain_file(cli, app, live, title=""):
         """the answer by quality and score, and what stops the app all the same (explain_stops): said only for a yes or
         an open answer"""
         stops = explain_stops(cli, app, live) if up is not False else []
+        if up and app == "sonarr" and not info.get("fullSeason") and not any(k == "no" for k, _y, _w in stops):
+            more = explain_other_episodes(cli, live)     # the one read more, only when the answer would be yes
+            if more:
+                stops.append(("no", "more episodes", f"Your file also holds {', '.join(more[:3])}{' and more' if len(more) > 3 else ''}, "
+                              "so Sonarr refuses a release without it."))
+            elif more is None:
+                stops.append(("maybe", "more episodes?", "Can't tell if your file holds other episodes too: then Sonarr refuses this."))
         no = next((s for s in stops if s[0] == "no"), None)
         if no:                                           # said first, and alone: no score changes it
             also = " By quality and score alone it would count as an upgrade." if up and why != "no file" else ""
@@ -3161,7 +3191,7 @@ def explain_file(cli, app, live, title=""):
 
 
 # explain_stops' plain refusals: no Apply of this tool changes them
-EXPLAIN_REFUSED = ("several seasons", "part of an episode", "not aired")
+EXPLAIN_REFUSED = ("several seasons", "part of an episode", "not aired", "more episodes")
 # explain_file's answers that hang on no score: quality, a proper or repack, or no file to compare with
 EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack")
 

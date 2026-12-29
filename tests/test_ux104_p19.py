@@ -354,10 +354,11 @@ class YourFile(unittest.TestCase):
         return T.explain_file(cli, "radarr", live)
 
     def show(self, score, files, eps, full=False):
-        live = {"series": {"id": 9, "qualityProfileId": 1}, "episodes": [{"id": i, "episodeFileId": e, "airDateUtc": "2020-01-01T00:00:00Z"} for i, e in enumerate(eps)],
+        live = {"series": {"id": 9, "qualityProfileId": 1}, "episodes": [{"id": i, "seriesId": 9, "seasonNumber": 1, "episodeFileId": e, "airDateUtc": "2020-01-01T00:00:00Z"} for i, e in enumerate(eps)],
                 "customFormatScore": score, "parsedEpisodeInfo": {"quality": self.quality(7), "fullSeason": full}}
         cli, self.log = self.cli({"/qualityprofile": [ReleaseOverFile.PROF], "/episodefile": files if isinstance(files, Exception)
-                                  else [{"id": i, "quality": self.quality(7), "customFormatScore": s} for i, s in files.items()]})
+                                  else [{"id": i, "quality": self.quality(7), "customFormatScore": s} for i, s in files.items()],
+                                  "/episode": live["episodes"]})
         return T.explain_file(cli, "sonarr", live)
 
     def test_the_sentences_for_a_movie(self):
@@ -407,7 +408,7 @@ class YourFile(unittest.TestCase):
     def test_one_episode(self):
         got = self.show(4860, {90: 1895}, [90])
         self.assertEqual(got["words"], "Your file scores 1,895. This release scores 4,860, so it counts as an upgrade.")
-        self.assertEqual(self.log, ["/qualityprofile", "/episodefile?episodeFileIds=90"])
+        self.assertEqual(self.log, ["/qualityprofile", "/episodefile?episodeFileIds=90", "/episode?episodeFileId=90"])
         self.assertEqual(self.show(20, {}, [0])["words"], "You have no file for this yet.")
         self.assertEqual(self.log, ["/qualityprofile"])
         # absolute numbers Sonarr can't place, and a file it names but doesn't give
@@ -506,6 +507,34 @@ class WhatStopsIt(unittest.TestCase):
         self.assertIs(self.ask("sonarr", self.show(2, info=info), None)["upgrade"], False)
         self.assertEqual(self.ask("sonarr", self.show(2, info=info), 4900)["words"], "It isn't an upgrade for any of its 2 episodes.")
 
+    def test_the_file_holds_an_episode_the_release_does_not(self):
+        live = self.show(1)
+        mine = live["episodes"]
+        other = [dict(mine[0], id=200 + i, episodeNumber=n) for i, n in enumerate((2, 3, 4, 5))]
+        got = self.ask("sonarr", live, held=mine + other[:1])
+        self.assertEqual((got["upgrade"], got["why"], got["words"]), (
+            False, "more episodes", "Your file also holds S01E02, so Sonarr refuses a release without it. By quality and score alone it "
+                                    "would count as an upgrade."))
+        self.assertEqual(self.log[-1], "/episode?episodeFileId=70")
+        self.assertIn("also holds S01E02, S01E03, S01E04 and more, so", self.ask("sonarr", live, held=mine + other)["words"])
+        got = self.ask("sonarr", live)
+        self.assertEqual((got["upgrade"], got["words"]), (True, self.YES))
+        # not read, or an answer that isn't about this file: can't tell, never a yes
+        for held in (RuntimeError("500"), [], {}, "x", other[:1], [dict(mine[0], seriesId=8)], [None]):
+            got = self.ask("sonarr", live, held=held)
+            self.assertIsNone(got["upgrade"], held)
+            self.assertIn("Can't tell if your file holds other episodes too", got["words"])
+        # read only for a yes that is no season pack, and once for several files
+        for live, score, pack in ((self.show(1), 4900, False), (self.show(2), 1895, True), (self.show(1, eps={0: {"episodeFileId": 0}}), 0, False)):
+            live["parsedEpisodeInfo"]["fullSeason"] = pack
+            self.ask("sonarr", live, score)
+            self.assertFalse([p for p in self.log if p.startswith("/episode?")], (score, pack))
+        two = self.show(2)
+        self.assertIs(self.ask("sonarr", two)["upgrade"], True)
+        self.assertEqual([p for p in self.log if p.startswith("/episode?")], ["/episode?seriesId=9&seasonNumber=1"])
+        third = [dict(two["episodes"][1], id=300, episodeNumber=3), dict(two["episodes"][1], id=301, episodeNumber=4, episodeFileId=99)]
+        self.assertIn("also holds S01E03, so", self.ask("sonarr", two, held=two["episodes"] + third)["words"])
+
     def test_a_season_that_has_not_all_aired(self):
         def day(hours):
             return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + hours * 3600))
@@ -556,7 +585,7 @@ class YourFileAndSize(unittest.TestCase):
         info = {"releaseGroup": ctx["group"], "quality": {"quality": {
             "id": i, "name": "x", "source": src, "resolution": ctx["resolution"], "modifier": "none"}, "revision": {"version": 1}}}
         who = {"movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}, "parsedMovieInfo": info} if app == "radarr" else {
-            "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"episodeFileId": 70}],
+            "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"id": 5, "seriesId": 1, "episodeFileId": 70}],
             "parsedEpisodeInfo": dict(info, releaseType="seasonPack" if ctx["release_type"] == 3 else "singleEpisode")}
         return dict(who, title=title, customFormats=[{"name": n} for n in got],
                     customFormatScore=sum(R["scores"].get(n, 0) for n in got), **more)
@@ -575,6 +604,8 @@ class YourFileAndSize(unittest.TestCase):
                 if isinstance(cfs, Exception):
                     raise cfs
                 return cfs
+            if path == "/episode?episodeFileId=70":
+                return live["episodes"]
             return [prof] if path == "/qualityprofile" else [
                 {"id": 70 + i, "quality": q, "customFormatScore": s} for i, s in enumerate(files)]
         return T.explain_file(type("Cli", (), {"get": staticmethod(get)})(), app, live)
