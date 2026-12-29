@@ -168,6 +168,25 @@ class Batch(_Sweep):
         self.assertEqual(saved[1], [self.calls[0]])
 
 
+class KindsTakeTurns(_Sweep):
+    """1.3.0 (F6-4): a run starts with the kind searched longest ago, and the preview file shows the same order"""
+
+    def test_the_run_and_its_preview_go_by_it(self):
+        def two(p):
+            rows = [r for rs in p.values() for r in rs]
+            for lane in p:
+                p[lane] = []
+            p["x264"] = [dict(rows[0], id=1000 + i, lane="x264", skip="", guard=None, hot=False) for i in range(3)]
+            p["missing"] = [dict(rows[0], id=2000 + i, lane="missing", skip="", guard=None, hot=False) for i in range(3)]
+        with open(os.path.join(self.model.state_dir, "sweep-meta.json"), "w") as fh:
+            json.dump({"radarr:900:": {"lane": "x264", "last": time.time() - 90000}}, fh)
+        with mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "lossless_now", lambda *a: ""):
+            out = self.sweep(plan_hook=two, max_searches_per_day=1)
+        self.assertEqual(self.calls, ["radarr:2000:"], out)
+        with open(os.path.join(self.model.state_dir, T.SWEEP_PREVIEW_FILE)) as fh:
+            self.assertEqual([r["id"] for r in json.load(fh)["first"]][:2], [2000, 1000])
+
+
 class ClockRanAhead(_Sweep):
     """1.3.0 (S9-6): searches stamped days ahead by a clock that is right again"""
     def day(self, start, hours, stamps, meta=None):

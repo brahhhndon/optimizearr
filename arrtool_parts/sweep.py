@@ -3694,6 +3694,24 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     return plan
 
 
+def lane_place(lane):
+    """a kind's place in LANE_ORDER"""
+    return LANE_ORDER.index(lane) if lane in LANE_ORDER else len(LANE_ORDER)
+
+
+def lane_turns(plan, meta, when=None):
+    """1.3.0 (F6-4): the plan with the kind that was searched longest ago first (LANE_ORDER where that is the same). Each
+    run starts its turns there: a day's limit below the number of kinds then reaches every kind, a few of them a day"""
+    when, last = when or time.time(), collections.defaultdict(float)
+    for m in meta.values():
+        if isinstance(m, dict):
+            for t, lane, *_ in [(m.get("last"), m.get("lane"))] + [e for e in m.get("earlier") or []
+                                                                   if isinstance(e, list) and len(e) == 3]:
+                if isinstance(t, (int, float)) and isinstance(lane, str):
+                    last[lane] = max(last[lane], min(t, when))
+    return collections.OrderedDict((k, plan[k]) for k in sorted(sorted(plan, key=lane_place), key=lambda k: last[k]))
+
+
 def interleave(plan, priority=None):
     """round-robin over the lanes, eligible targets only. priority (sweep_priority: {library: N}): within each lane a
     library with a higher N comes first, its own order kept (a stable sort); the order only, never more searches"""
@@ -3893,7 +3911,8 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
     out = {"schema": 1, "at": utc_from_ts(now_ts or time.time()).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "preview": bool(preview), "eligible": pv["eligible"],
            # 1.1.3 (C-03): what waits per kind of search, of the kind's whole list
-           "lanes": {lane: {"waiting": sum(not r.get("skip") for r in rs), "total": len(rs)} for lane, rs in plan.items()},
+           "lanes": {lane: {"waiting": sum(not r.get("skip") for r in rs), "total": len(rs)}
+                     for lane, rs in sorted(plan.items(), key=lambda x: lane_place(x[0]))},
            "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
            "first": [_preview_row(r) for r in pv["first"][:SWEEP_PREVIEW_FIRST]],
@@ -4587,6 +4606,7 @@ def _cmd_sweep(model, args):
     if args.apply and own_score_rounds(meta) != rounds:     # a round judged now rests from today, also when nothing is searched
         save_meta(model, meta)
     path, plan_ts = write_sweep_targets(model, plan), time.time()
+    plan = lane_turns(plan, meta)                       # the preview, a probe and the run all go by it
     if not getattr(args, "probe", None):
         write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None, now_ts=plan_ts)
     print("  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"

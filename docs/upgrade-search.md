@@ -347,7 +347,8 @@ the page picks up an edit within a minute, with no restart):
   The confirm that turns the search on says how many searches a day it may send, how many files are x264 or below the
   wanted quality, about how much replacing them all would download, and which library has no Recycle Bin.
 - `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
-  higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
+  higher first; a library not named is 0). The search still takes turns between the lanes (from 1.3.0 each run starts with the lane
+  searched longest ago, so a small daily limit reaches them all) and keeps each library's own
   order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**
   picks one library; Upgrade search's **Searched first** section puts a library ahead of the others (one above the
   highest number) or takes it out, one press and a confirm each.
