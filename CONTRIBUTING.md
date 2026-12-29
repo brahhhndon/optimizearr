@@ -366,6 +366,12 @@ the first public release:
   renamed without an alias, a different volume layout, a command that's gone), or a large rework. The maintainer
   decides when that is; a PR never bumps the major version on its own.
 
+**Ranks and scores change at most once every two to four weeks.** A new score can make Radarr and Sonarr replace files, and
+everyone has to read a plan and press Apply for it. So a change to `data/tiers.json` that moves a rank, a score or a format
+waits for the next round and ships together with the others. The exception is shipped data that does harm now, such as a
+blocked release that gets through: that fix goes out at once. Fixes in the code keep their own pace. Until the next round,
+anyone can block a bad group on their own server: **Move a release group** on the Ladder.
+
 Bump the version in the PR that should ship it. `tools/release.py` then heads its part of `CHANGELOG.md`.
 When something acts differently for someone who changed nothing, add up to three lines for the version to
 `ACTS_DIFFERENTLY` (`service_parts/08_setup_wizard.py`): Status shows them after the update, and About keeps them.

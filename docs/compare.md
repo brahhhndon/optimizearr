@@ -131,7 +131,7 @@ format; doesn't rename files. (4) Reads Recyclarr templates.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Web UI | Y (works without JavaScript) | Y | Y | - | Y (hosted) | Y | Y | Y | - | ? | Y | - | Y |
 | Viewer login | Y | ? | ? | - | ? | - | - | ? | - | - | - (no login of its own) | - | - |
-| Single sign-on | P (forward auth) | Y (OIDC) | Y (OIDC) | - | ? | - | - | Y (OIDC) | - | - | - | - | - |
+| Single sign-on | P ([forward auth](status-page.md#single-sign-on-behind-authentik-or-authelia-forwardauth)) | Y (OIDC) | Y (OIDC) | - | ? | - | - | Y (OIDC) | - | - | - | - | - |
 | Notifications | Y (8) | Y (Apprise) | Y | ? | Y (Discord) | ? | ? | Y | ? | Y (Notifiarr, Apprise) | Y | ? | ? |
 | Prometheus metrics | Y | Y | - | - | - | - | - | ? | - | - | P (health) | - | P (InfluxDB) |
 | Journal of every write | Y (each one before it is sent, Undo where one exists) | P (sync history) | - | - | - | - | - | - | - | - | - | - | - |
