@@ -186,5 +186,42 @@ class ConfigTypes(unittest.TestCase):
             self.assertIn(name, str(cm.exception))
 
 
+class FailedAfterAnOldUpdate(C.ServiceBase):
+    """S15-4"""
+    FAIL = ["  FAIL  radarr: live differs from desired (25 change(s)); run plan + apply first",
+            "VERIFY FAILED - the sweep is locked. Why: radarr: live differs from desired (25 change(s)); run plan + apply first"]
+    SAID = f"Optimizearr was updated to {T.VERSION} since the last check that passed, so this may only be the update: read the plan"
+
+    def check(self, lines=None, updated=True, record=None):
+        svc = self.service({"sweep": {"enabled": True}, "queue-clean": {"enabled": True, "apply": True}})
+        svc.run_job("verify")
+        self.clock.advance(hours=1)
+        if updated:
+            svc.ver_changed_at = S.iso(self.clock())
+        if record is not None:
+            with open(os.path.join(svc.state_dir, T.LAST_MATCH_FILE), "w") as fh:
+                json.dump(record, fh)
+        self.runner.rcs["verify"], self.runner.lines = 1, {"verify": lines or self.FAIL}
+        self.clock.advance(hours=1)
+        svc.run_job("verify")
+        self.assertTrue(svc.sweep["blocked"])
+        self.assertIn("removals paused", svc.queue_apply_hold())
+        return svc.problems["verify failed"]["msg"]
+
+    def test_the_alert_names_the_update(self):
+        self.assertIn(self.SAID, self.check())
+
+    def test_only_where_the_update_can_be_the_reason(self):
+        for kw in ({"updated": False}, {"record": {"libraries": {"radarr": {}}}},
+                   {"lines": ["  FAIL  radarr: Made.Up.2020.1080p", "VERIFY FAILED - the sweep is locked. Why: radarr: Made.Up.2020.1080p"]}):
+            with self.subTest(kw):
+                self.tearDown()
+                self.setUp()
+                self.assertNotIn("may only be the update", self.check(**kw))
+        self.tearDown()
+        self.setUp()
+        self.assertIn(self.SAID, self.check(record=[]))
+
+
 if __name__ == "__main__":
     unittest.main()

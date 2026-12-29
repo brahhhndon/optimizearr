@@ -2856,8 +2856,8 @@ class Service(PushRetry):
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
                                               "(no alert: none has passed before)\n")
                 elif not self.config_unedited() and not self._app_down(name, end):
-                    self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}. The upgrade "
-                                                "search waits until it passes.")
+                    self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}.{self._maybe_the_update(lines)} "
+                                                "The upgrade search waits until it passes.")
             self.verify_quiet_once = False          # one check only: the next one alerts as always
         elif name == "drift" and rc == 1 and only_unreachable(summ) and \
                 not {"edits", "key"} & set((job.get("libraries") or {}).values()):
@@ -2985,6 +2985,23 @@ class Service(PushRetry):
         if f"Optimizearr {ver} " not in str(self.alert_said.get(UPDATE_ALERT) or ""):
             self.alert(UPDATE_ALERT, said)
             self.alert_said[UPDATE_ALERT] = said[:400]
+
+    def _maybe_the_update(self, lines):
+        """1.3.0 (S15-4): one sentence for a config check that fails after an update from a version that kept no record of what
+        matched (last-match.json, 1.1.6), so arrtool can't prove the update is all of it. It only says so: the check
+        failed, and what that locks stays locked"""
+        passed = parse_iso((self.jobs.get("verify") or {}).get("passed"))
+        since = parse_iso(getattr(self, "ver_changed_at", None))
+        libs = {m.group(1) for m in (_NOT_APPLIED_RX.match(re.sub(r"^\s*FAIL\s+", "", str(x))) for x in lines or [] if "FAIL" in str(x))
+                if m}
+        if not (passed and since and passed < since and libs):
+            return ""
+        rec = arrtool.read_json_quiet(os.path.join(self.state_dir, arrtool.LAST_MATCH_FILE))
+        rec = rec.get("libraries") if isinstance(rec, dict) else None
+        if isinstance(rec, dict) and libs & set(rec):
+            return ""
+        return (f" Optimizearr was updated to {arrtool.VERSION} since the last check that passed, so this may only be the update: "
+                "read the plan on Changes.")
 
     def _update_line(self):
         """this version's own changes still wait for Apply: {"since", "msg"} of the check that found that, else None. Only a
