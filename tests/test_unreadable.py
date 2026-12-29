@@ -396,6 +396,48 @@ class GoneMount(_Callers):
             self.assertEqual(self.asked(), [])
             os.remove(os.path.join(self.where, name))
 
+    def in_transmission(self):
+        """the other torrent is in Transmission, which writes X.mkv.part until the file is done"""
+        real = self.snap
+
+        def snap():
+            s = real()
+            s["path_maps"] = dict(s["path_maps"], transmission=s["path_maps"]["qbit"])
+            s["clients"] = dict(s.get("clients") or {}, qbit=self.qb, transmission=self.qb)
+            return s
+        self.torrents["o1"].update(client_kind="transmission", progress=0.5, state="downloading", size=2, amount_left=1)
+        p = mock.patch.object(self, "snap", snap)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_transmissions_unfinished_file_is_here(self):
+        """1.3.0 (168a, the owner's yes of 2026-12-29): a .part beside it held back a finished torrent of the same size"""
+        self.gone()
+        self.in_transmission()
+        self.all_keep(self.MISSING)
+        for content, name in (("/data/other/b.mkv", "b.mkv.part"),               # its one file; a folder's; one with no folder
+                              ("/data/other/Theirs", "Theirs/b.mkv.part"), ("/data/other", "Theirs/b.mkv.part")):
+            with self.subTest(content):
+                self.forget()
+                self.lists["o1"] = [{"name": name[:-len(".part")], "size": 1}]
+                self.torrents["o1"].update(content_path=content, amount_left=0 if content.endswith("Theirs") else 1)
+                p = self.write(name, 1)
+                self.goes()
+                with mock.patch.dict(self.torrents["o1"], client_kind="qbit"):  # not that client's ending: it stays
+                    if not content.endswith("Theirs"):
+                        self.all_keep(self.MISSING)
+                os.remove(p)
+                self.all_keep(self.MISSING)
+                os.link(self.mine, p)                                            # seen now, and so are its links
+                self.all_keep("cross-seeded")
+                os.remove(p)
+                os.symlink(self.mine, p)
+                self.all_keep("cross-seeded")
+                os.remove(p)
+                os.symlink("/nowhere/at/all", p)                                 # leads nowhere: not here
+                self.all_keep(self.MISSING)
+                os.remove(p)
+
     def test_a_file_list_nobody_can_read(self):
         self.gone()
         for bad in ([], [{"name": "Theirs/b.mkv"}], [{"name": "Theirs/b.mkv", "size": "1"}], None, ["x"]):

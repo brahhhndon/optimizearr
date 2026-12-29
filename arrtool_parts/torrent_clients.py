@@ -2415,10 +2415,17 @@ def _untold_client_reason(snap, st):
 AWAY_SECONDS = 20                     # reading file lists of torrents whose files are missing here, a snapshot
 
 
-def _payload_gone(lp):
+def _unfinished_exts(x):
+    """the endings this torrent's client gives a file it hasn't finished: Transmission's .part counts for its own torrents
+    only (1.3.0, the owner's yes of 2026-12-29)"""
+    return UNFINISHED_EXTS if id_kind(tid(x)) == "transmission" else (PARTIAL_EXT,)
+
+
+def _payload_gone(lp, exts=(PARTIAL_EXT,)):
     """1.2.7: is nothing of this torrent here? Its file or folder isn't there or can't be looked at, or the folder holds no
-    file (a hidden one, such as .DS_Store, is none). That is what it looks like when its mount is gone"""
-    for p in (lp, lp + PARTIAL_EXT):
+    file (a hidden one, such as .DS_Store, is none). That is what it looks like when its mount is gone. exts:
+    _unfinished_exts, for a single file its client is still writing"""
+    for p in (lp, *(lp + e for e in exts)):
         try:
             if not stat.S_ISDIR(os.stat(p).st_mode):
                 return False
@@ -2450,14 +2457,14 @@ def _payload_short(x, lp, dirs):
     return not _byte_count(size) or not _byte_count(left) or here < size - left
 
 
-def _listed_gone(files, at, sizes):
+def _listed_gone(files, at, sizes, exts=(PARTIAL_EXT,)):
     """is a file of one of these sizes, of a torrent's [(name, size)], at none of the places it could be? at: (its folders
-    here, its own path here)"""
+    here, its own path here). exts: _unfinished_exts"""
     for name, size in files:
         if size not in sizes:
             continue
         ps = [f"{d}/{name}" for d in at[0]] + [f"{at[1]}/{name.split('/', 1)[-1]}"]
-        if not any(os.path.exists(p) or os.path.exists(p + PARTIAL_EXT) for p in ps):
+        if not any(os.path.exists(p + e) for p in ps for e in ("", *exts)):
             return True
     return False
 
@@ -2536,7 +2543,7 @@ def _away_rows(snap):
             continue
         dirs = [os.path.normpath(p) for p in (_map_path(x[k], pm) for k in ("save_path", "download_path")
                                               if isinstance(x.get(k), str) and x[k]) if p]
-        gone = _payload_gone(lp) or _started_over(x)          # no name or size here speaks for one that started over
+        gone = _payload_gone(lp, _unfinished_exts(x)) or _started_over(x)          # no name or size here speaks for one that started over
         if not gone and not _payload_short(x, lp, dirs):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None
@@ -2583,7 +2590,7 @@ def _away_reason(t, snap, st, files):
         sizes |= more - {0}
     for row in sorted(rows, key=lambda r: r[2] is None):           # what is known first
         o, x, got, at = row
-        if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes):
+        if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes, _unfinished_exts(x)):
             got = None                          # a kept list may be old (a file renamed or no longer wanted): ask first
         if got is None and st["away_left"] <= 0:
             late += 1
@@ -2601,7 +2608,7 @@ def _away_reason(t, snap, st, files):
             row[2], news = got, news or bool(got)
         if got == "":
             unread = unread or o                # one that keeps failing doesn't stop the others from being read
-        elif got is False or (_listed_gone(got, at, sizes) if at else got & sizes):
+        elif got is False or (_listed_gone(got, at, sizes, _unfinished_exts(x)) if at else got & sizes):
             why = f"cross-seed check incomplete (the files of {_xs_names({o}, snap)} are missing here)"
             break
     if news and snap.get("away_sizes"):

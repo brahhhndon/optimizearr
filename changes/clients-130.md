@@ -7,6 +7,7 @@
 
 **Torrent clients**
 
+- **An unfinished Transmission file no longer holds back a finished torrent.** Transmission adds `.part` to a file it is still writing. Such a file counts as there now, so another torrent with a file of the same size can be removed without waiting for it. A shared or linked file still keeps both.
 - **A lost connection tags nothing as dead.** While no torrent of a client has a peer or any speed, `qbit-signals` counts no stalled torrent there, and its log says why. Before, three such runs tagged them all.
 - **What a client doesn't say is said.** Transmission doesn't tell whether peers have a full copy, so the log counts the stalled torrents left out. A seed goal's reason no longer reads "seeded 0 h" where rTorrent gives no time.
 

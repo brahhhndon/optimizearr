@@ -2429,7 +2429,9 @@ it wrongly.
     fewer bytes than the client has of it, or it has no folder of its own): the files its client lists are looked for by name,
     and one that is missing and has a size of this torrent's files keeps it. For those the state file holds the names too, and
     a kept name is asked for again before it keeps anything. Its limit: it only compares bytes, so another file in that folder can
-    hide one that is missing. Not for malware: that row leaves the queue at once, and its torrent stays in the client.
+    hide one that is missing. Since 1.3.0 (the owner's yes of 2026-12-29) a file of a Transmission torrent that is here with
+    `.part` at its end isn't missing (`_unfinished_exts`), and its links are checked like any other file's; another client's
+    torrent still counts `.!qB` alone. Not for malware: that row leaves the queue at once, and its torrent stays in the client.
   - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
     torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
     only, and only when all of this holds:
