@@ -2664,14 +2664,14 @@ def overnight_window(now):
     return start, end
 
 
-def night_job_rows(n, j, rec):
+def night_job_rows(n, j, rec, libs=()):
     """1.1.3 (STATUS-2): one job's Last night rows from its night record (night_add): each failed run, then one row for
     the runs that worked, one for those that found something and one for those that need a setting, with how many and
     the last one's time"""
     label, last = job_label(n)[0], str((j or {}).get("last") or "")
     base = {"kind": "job", "pill_whole": True, "log": n}
     out = [dict(base, at=str(r.get("at")), what=f"{label} ran", bad=True, pill="", run_at=r.get("at"),
-                change=run_why_words(n, r), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
+                change=run_why_words(n, r, libs), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
            for r in rec["failed"] if local_dt(r.get("at"))]
     more = _int((rec["n"].get("failed") or [0])[0]) - len(rec["failed"])
     if more > 0 and out:
@@ -2694,10 +2694,10 @@ def night_job_rows(n, j, rec):
     return out
 
 
-def overnight_events(ev, jobs, upgrades, now, searches=None):
+def overnight_events(ev, jobs, upgrades, now, searches=None, libs=()):
     """Overnight: the Activity log's entries in the last night, merged with each job's runs (Tasks' history), the
     imports the upgrade report saw and the upgrade search's night (searches: recent_searches, newest first: one
-    summary row, then a row per grab), newest first"""
+    summary row, then a row per grab), newest first. libs: the config's library names (run_why_words)"""
     start, end = overnight_window(now)
 
     def inside(at):
@@ -2723,7 +2723,7 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
         nights = (j or {}).get("night")
         rec = nights.get(night_key) if isinstance(nights, dict) else None
         if night_ok(rec):
-            out += night_job_rows(n, j, rec)
+            out += night_job_rows(n, j, rec, libs)
             continue
         # no record of that night (its runs are from before 1.1.3 kept one): the runs Tasks' dots hold
         for r in (j or {}).get("runs") or []:
@@ -2737,7 +2737,7 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
                             "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
                             "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
                             "pill_whole": True,
-                            "change": run_why_words(n, r) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]})
+                            "change": run_why_words(n, r, libs) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]})
     for u in upgrades or []:
         if inside(u.get("date")):
             word = {"up": "upgraded", "down": "downgraded"}.get(u.get("change"), "imported")

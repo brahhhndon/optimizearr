@@ -1667,7 +1667,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with svc.lock:
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
             ups, seen = svc.report("upgrades"), recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL)
-            night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen)
+            night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen, libs)
             reads = dict(night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2]),
                          search=svc.nav_foot_state().get("sweep"))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too

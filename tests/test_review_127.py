@@ -343,6 +343,21 @@ class Night(C.ServiceBase):
         self.assertEqual(S.last_run_words("audit", {"summary": why, "rc": 2}).kind, "unknown")
         self.assertEqual(S.run_why_words("audit", {"why": why, "rc": 2}), why[len("STOP: "):])
 
+    def test_a_library_that_is_down_is_named(self):
+        """169e (1.3.0): "It isn't answering" left out which one, though the reason names it"""
+        def said(why, libs=("radarr", "radarr-4k", "sonarr")):
+            return S.run_why_words("audit", {"why": why, "rc": 2}, libs)
+        one = "STOP: not found / not reachable: radarr-4k (connection refused)"
+        self.assertEqual(said(one), "radarr-4k isn't answering: is it running?")
+        self.assertEqual(said(one, ()), "It isn't answering: is it running?")
+        self.assertEqual(said("STOP: not reachable: radarr (connection refused), sonarr (connection refused)"),
+                         "radarr (and sonarr) isn't answering: is it running?")
+        self.assertEqual(said("STOP: http://radarr:7878: connection refused"), "It isn't answering: is it running?")
+        rec = {"n": {"failed": [1, "2026-12-15T02:00:00"]}, "failed": [{"at": "2026-12-15T02:00:00", "rc": 2, "why": one}]}
+        for j in ({"night": {"2026-12-14": rec}}, {"runs": [dict(rec["failed"][0], kind="failed")]}):
+            rows, _a, _b = S.overnight_events([], {"audit": j}, [], datetime.datetime(2026, 12, 15, 9, 0), libs=("radarr-4k",))
+            self.assertEqual([r["change"] for r in rows], ["radarr-4k isn't answering: is it running?"])
+
     def test_a_footer_that_cant_name_the_jobs(self):
         def broken():
             raise RuntimeError("no")
