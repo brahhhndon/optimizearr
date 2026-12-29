@@ -279,7 +279,9 @@ The `qbit-signals` job tags torrents worth a look, in qBittorrent and Transmissi
 ```
 
 - **dead** (`dead_tag`): stalled with no seeders and under one full copy, or the tracker says unregistered, for
-  `checks` (3) runs in a row; not while most of a tracker's torrents say unregistered at once (an outage).
+  `checks` (3) runs in a row; not while most of a tracker's torrents say unregistered at once (an outage). A run in
+  which no torrent of the client has a peer or any speed (the internet or its VPN may be down, or its session is paused)
+  counts no stalled torrent there: each keeps the count it had, and the job's log says why.
 - **noHL** (`nohl_tag`): finished `nohl_min_hours` (24) ago or more, and no file has a link outside the torrent
   folders, so no library copy shares its space. A torrent whose finish time the client doesn't say is left alone, and
   the job's log says how many (`nohl_min_hours: 0` checks without the wait). `nohl_exclude_tags` and `nohl_categories` narrow it.

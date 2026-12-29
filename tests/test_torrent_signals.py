@@ -180,7 +180,8 @@ class Signals(unittest.TestCase):
         return T.qbit_signals_scan(snap, QW.qb_client(fake), sconf or self.sconf(), seen, time.time())
 
     def test_dead_needs_checks_runs(self):
-        ts = [QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4)]
+        ts = [QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4),
+              QW.tor(H2, num_seeds=1)]                             # one with a peer: the client reaches someone
         seen = {}
         for n in (1, 2, 3):
             rows, _ = self.scan(ts, {}, seen)
@@ -188,6 +189,23 @@ class Signals(unittest.TestCase):
         ts[0]["num_seeds"] = 2                                     # alive again: the count starts over
         rows, _ = self.scan(ts, {}, seen)
         self.assertEqual((rows, seen), ([], {}))
+
+    def test_no_run_counts_while_the_client_reaches_nobody(self):
+        """1.3.0 (C1-2): after a lost VPN every torrent reads as stalled without seeders: three such runs tagged them all"""
+        unreg = [{"url": "https://t.example/a", "status": 4, "msg": "Torrent not registered with this tracker"}]
+        dead = dict(state="stalledDL", progress=0.3, num_seeds=0, availability=0)
+        ts = [QW.tor(H1, **dead), QW.tor(H2, **dead), QW.tor(H3, tracker="")]
+        seen = {H1: {"dead": 2}}
+        for _ in range(4):
+            rows, notes = self.scan(ts, {H3: unreg}, seen)
+            self.assertEqual({r["hash"]: (r["count"], r["ready"], r.get("held")) for r in rows if r["hash"] != H3},
+                             {H1: (2, False, "not counted this run"), H2: (0, False, "not counted this run")})
+            self.assertEqual(len([x for x in notes if "the internet or its VPN may be down" in x]), 1)
+        self.assertEqual(seen, {H1: {"dead": 2}, H3: {"dead": 4}})       # what the tracker says still counts
+        ts.append(QW.tor(H4, state="uploading"))                          # back: it goes on from where it was
+        rows, notes = self.scan(ts, {H3: unreg}, seen)
+        self.assertEqual({r["hash"]: (r["count"], r["ready"]) for r in rows if r["hash"] != H3}, {H1: (3, True), H2: (1, False)})
+        self.assertEqual(notes, [])
 
     def test_unregistered_outage_tags_nothing(self):
         unreg = [{"url": "https://t.example/a", "status": 4, "msg": "Torrent not registered with this tracker"}]
@@ -227,7 +245,7 @@ class Signals(unittest.TestCase):
         m = G7.Model({"qbit": {"url": "http://q"}, "qbit_writes": {"enabled": True, "signals": {"checks": 1,
                                                                                                 "nohl_tag": ""}}}, tmp)
         fake = QW.FakeQbHttp()
-        ts = {H1: QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4)}
+        ts = {H1: QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4), H2: QW.tor(H2, num_seeds=1)}
         snap = {"ok": True, "torrents": ts, "clients": {"qbit": QW.qb_client(fake)}}
         rc, out = quiet(T.qbit_signals_run, m, False, snap=snap)
         self.assertEqual(fake.posts, [])
@@ -336,7 +354,7 @@ class EveryClient(unittest.TestCase):
                 "stalled": True, "quiet": True}
         no_cat = T.TORRENT_CANT["transmission", "category"]
         differs = {
-            "qbit": {"signals": [("Done", "nohl", True), ("Stuck", "dead", True)], "queue rule": "low_availability"},
+            "qbit": {"signals": [("Done", "nohl", True), ("Stuck", "dead", False)], "queue rule": "low_availability"},
             # no availability: a torrent nobody seeds is never dead there, nor low on availability
             "transmission": {"signals": [("Done", "nohl", True)], "category": {"Done": no_cat, "Stuck": no_cat}},
             "deluge": {},

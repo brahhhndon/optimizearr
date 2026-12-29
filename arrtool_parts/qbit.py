@@ -3226,7 +3226,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
         name = str(t.get("name") or h)[:200]
         kind, host, msg = trk.get(h, ("", "", ""))
         held = {"held": SIGNAL_NAMED_HOLD} if kind and t.get("tracker") else {}
-        dead_why = ""
+        dead_why = quiet = ""
         if kind == "unreg":
             if host in outage:
                 if host not in told:
@@ -3239,11 +3239,19 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 _qb_num(t.get("num_seeds")) and t.get("num_seeds") == 0 and \
                 _qb_num(t.get("availability")) and 0 <= t["availability"] < 1:
             dead_why, held = f"no seeders and no full copy among peers ({str(t.get('state'))})", {}
+            quiet = client_quiet(snap, tid(t))         # nothing tells that this client reaches anyone: no run against it
+            if quiet:
+                held = {"held": "not counted this run"}
+                if quiet not in told and "dead" in tags_on:
+                    told.add(quiet)
+                    notes.append(f"{quiet}: no stalled torrent there is counted or tagged as dead this run")
         c = {k: v for k, v in (seen.get(h) or {}).items() if k in ("dead", "err")} if h in skipped else {}
         if dead_why and "dead" in tags_on:
-            c["dead"] = int((seen.get(h) or {}).get("dead") or 0) + 1
+            n = int((seen.get(h) or {}).get("dead") or 0) + (not quiet)
+            if n:
+                c["dead"] = n
             rows.append({"hash": h, "name": name, "signal": "dead", "tag": tags_on["dead"], "why": dead_why,
-                         "count": c["dead"], "ready": c["dead"] >= sconf["checks"] and not held,
+                         "count": n, "ready": n >= sconf["checks"] and not held,
                          "has": tags_on["dead"] in have, **held})
         if kind == "error" and "tracker_error" in tags_on and host in err_outage:
             if host + " " not in told:

@@ -2296,7 +2296,8 @@ it wrongly.
   - **Signal tags** (`qbit-signals`): the same `torrents/addTags` shape as Tag by tracker,
     journaled as `qbit-tag-signal` under one batch (To fix offers Undo: `removeTags`). Three signals, each a tag in
     `qbit_writes.signals` (`""` leaves it out): dead (stalled with no seeders and no full copy, or the tracker says
-    unregistered; not while most of a tracker's torrents say so at once), tracker error (no tracker works; never
+    unregistered; not while most of a tracker's torrents say so at once; a run in which no torrent of the client has a
+    peer or any speed, `client_quiet`, counts no stalled one), tracker error (no tracker works; never
     for qBittorrent 5's "unreachable", most often a short outage, nor while most of a tracker's torrents fail at once), each
     only after `checks` (3) runs in a row, and never tagged, only listed, when the client still names the failing
     tracker (qBittorrent 5.1 and newer always does); and noHL (finished at least `nohl_min_hours` ago, no file with a link
