@@ -39,6 +39,11 @@ class Offered(unittest.TestCase):
             self.assertIn(S._e(n), h)
             for w in ws:
                 self.assertIn(S._e(w), h)
+            # 1.3.0 (U1-4): one plain sentence shows, the ladder's words are in the fold under it
+            self.assertRegex(S.WIZ_PRESET_SAID[_k], r"\A[^0-9]{20,130}\Z")
+            self.assertNotRegex(S.WIZ_PRESET_SAID[_k], r"x26|QxR|rank|guards|ladder")
+            self.assertIn(f"<b>{S._e(n)}</b><span class=mut>{S._e(S.WIZ_PRESET_SAID[_k])}", h)
+            self.assertLess(h.index(S._e(S.WIZ_PRESET_SAID[_k])), h.index("What it sets", h.index(f"<b>{S._e(n)}</b><span")))
         self.assertIn("name=go value=preset", h)
         self.assertIn("3,700", h)
         self.assertNotIn("Start from a preset", S._wiz_taste(S.wizard_draft_from_config(W.local()), W.ctx(W.local())))

@@ -2927,7 +2927,7 @@ QUARANTINE_UNDERSTOOD = "I understand the Quarantine buttons move library files 
 
 
 def quarantine_on_mutation(f, cfg):
-    """Settings → General → Quarantine: Turn quarantine on… / Turn off. Only quarantine.enabled; the confirm, backup
+    """Settings → Rules → Quarantine rules: Turn quarantine on… / Turn off. Only quarantine.enabled; the confirm, backup
     and model check are the usual config save's. Never cleanup_enabled (Empty expired… is a switch of its own)"""
     want = f.get("enabled")
     if want not in ("on", "off"):
@@ -2978,7 +2978,8 @@ WRITER_ON_BTN = "small amber"
 
 
 def render_quarantine_switch(v, auth):
-    """Settings → General: the quarantine switch, its state and the one button (on is a danger confirm)"""
+    """Settings → Rules → Quarantine rules: the quarantine switch, its state and the one button (on is a danger confirm);
+    1.3.0 (F17-8): with its limits, not on General"""
     q = v.get("quarantine") or {}
     on = q.get("enabled") is True
     btn = ("" if not auth else post_form(CONFIG_POST, {"section": "quarantine_on", "enabled": "off" if on else "on"},
@@ -2988,14 +2989,12 @@ def render_quarantine_switch(v, auth):
     first = ("<p class=warn><b>Fill in Folders first:</b> quarantine needs to know where your media folders are. "
              "<a href='/settings?tab=general#folders'>Settings → General → Folders</a></p>" if no_roots and not on
              else "")
-    return ("<section id=quarantine><h2>Quarantine</h2><p>Quarantine is " + _e(QUARANTINE_WHAT) + ".</p>"
+    return ("<div class=wswitch id=quarantine><p>Quarantine is " + _e(QUARANTINE_WHAT) + ".</p>"
             "<p>Quarantine is <b>" + ("on" if on else "off") + "</b>: "
             + ("untracked and orphaned library files can be moved into a dated quarantine folder, one confirm at a "
                "time. " if on else "the Quarantine… buttons on To fix and Storage are hidden. ")
             + "<a href='/storage?view=quarantine'>Storage → Quarantine</a> lists what is in it.</p>"
-            + "<p class=mut>How many files a press may move, how long they wait, and Empty expired…: <a href='/settings?"
-              "tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p>" + first
-            + (f"<div>{btn}</div>" if btn else "") + "</section>")
+            + first + (f"<div>{btn}</div>" if btn else "") + "</div>")
 
 
 MOVER_PREVIEW_TIMEOUT = 90

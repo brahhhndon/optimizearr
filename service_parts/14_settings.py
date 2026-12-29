@@ -150,7 +150,19 @@ def render_report_only_switch(v, auth):
             + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>"
             + "<p class='mut ronote'>Each job keeps its own setting, so turning report only off brings back exactly "
               "what was on.</p>"
+            + writer_jobs_line(v.get("writer_jobs"), on)
             + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
+
+
+def writer_jobs_line(jobs, held):
+    """1.3.0 (X4-4): the Report only card's line of the jobs that change things on their own now, each a link to its row on
+    Schedule. jobs: Service.writer_jobs_on; None: not known, so nothing is said"""
+    if jobs is None:
+        return ""
+    links = ", ".join(f"<a href='{schedule_href(n)}'>{_e(w)}</a>" for n, w in jobs)
+    return ("<p class=ronote>" + (("<b>Held now, on again when report only goes off:</b> " if held else
+                                   "<b>On now, without a press:</b> ") + links if links else
+                                  "<b>On now:</b> no job that changes things on its own.") + "</p>")
 
 
 # the writer switches on Settings → Integrations and Rules (section writer_switch). Each sets one
@@ -320,6 +332,16 @@ def page_switch_on(cfg, switch):
     return _switch_on(cfg or {}, blk, key)
 
 
+def torrent_job_clients(cfg, job):
+    """1.3.0 (F19-6): the torrent clients with their buttons on that this job can change ([id]): category moves leave out
+    Transmission, which has no categories"""
+    try:
+        kinds = list(arrtool.qbit_writes_conf(cfg or {})["kinds"])
+    except (TypeError, ValueError, AttributeError):
+        return []
+    return [k for k in kinds if job != "qbit-category" or not arrtool.torrent_can(arrtool.id_kind(k), "category")]
+
+
 def category_circle_words(cfg):
     """why the category rules move nothing (they go in a circle), or "" """
     try:
@@ -345,6 +367,9 @@ def writer_switch_mutation(f, cfg):
     if sub and isinstance((cfg or {}).get(blk), dict) and cfg[blk].get(sub) is not None and \
             not isinstance(cfg[blk].get(sub), dict):
         raise ValueError(f"{blk}.{sub} is not a block in the config: edit it in instances.json")
+    if sub == "category_moves" and want == "on" and not arrtool.category_moves_conf(cfg or {})["rules"]:
+        raise ValueError("category moves stay off: there is no rule yet, so nothing would move. Add one first (Settings → Rules → "
+                         "Torrent jobs → Category moves)")
     circle = category_circle_words(cfg) if sub == "category_moves" and want == "on" else ""
     if circle:
         raise ValueError(f"category moves stay off: {circle}")
@@ -479,9 +504,12 @@ def client_switch_confirm_text(kind, want, cfg):
                "next run: " + _e(", ".join(jobs)) + ".</p>" if jobs else ""))
 
 
-def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog=None):
+def writer_switch_confirm_text(sw, want, cfg, server=None, preview=None, backlog=None, also=()):
     """the switch's confirm: on is what becomes possible, what is never touched and the undo; off is plain. server:
-    one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview)"""
+    one qBittorrent server's switch (QBIT_SERVER_SWITCH). preview: mover pause's dry run (Service.mover_pause_preview).
+    also: lines on what the same save brings with it (bulk_remove_starts)"""
+    if also:
+        return writer_switch_confirm_text(sw, want, cfg, server, preview, backlog) + "".join(f"<p>{_e(x)}</p>" for x in also)
     if sw == QBIT_SERVER_SWITCH:
         return qbit_server_switch_confirm_text(server, want, cfg)
     if sw.startswith("keep_fixed."):
@@ -566,6 +594,20 @@ MOVER_PAUSE_FORM_KEYS = frozenset({"section", "confirmed", "cfg_stamp", "mp_cach
 _CRON_RX = re.compile(r"^[0-9*/,-]{1,40}( [0-9*/,-]{1,40}){4}\Z")
 
 
+def cron_said(mp):
+    """the mover's schedule as a mover_pause block has it, with single spaces"""
+    return " ".join(str((mp if isinstance(mp, dict) else {}).get("schedule") or "").split())
+
+
+def mover_lead_short_words(mp, jobs=None):
+    """1.3.0 (F19-5): the job looks every 15 minutes (or as its row on Schedule says), so a shorter lead time can fall between
+    two looks -> why that matters, or "" """
+    every = arrtool.job_every_hours(((jobs if isinstance(jobs, dict) else {}).get("mover-pause")) or {}) or 0.25
+    every, lead = round(every * 60), arrtool.mover_pause_conf({"qbit_writes": {"mover_pause": mp}})["lead_minutes"]
+    return "" if lead >= every else (f"{lead} minutes is shorter than the {every} minutes between two looks, so on some nights "
+                                     f"the mover starts without a look and no torrent is stopped. Use {every} or more.")
+
+
 def mover_pause_mutation(f, cfg):
     """Settings → Rules → Torrent jobs → Mover pause -> (mutate, what): only qbit_writes.mover_pause's cache_map,
     lead_minutes, max_per_run, max_pause_hours and schedule; never enabled (its own switch), never another key. Blank
@@ -596,6 +638,8 @@ def mover_pause_mutation(f, cfg):
         sc = " ".join(str(f.get("mp_schedule") or "").split())
         if sc and (not _CRON_RX.match(sc) or arrtool.cron_fields(sc) is None):
             raise ValueError("The mover's schedule: five cron fields, e.g. 40 3 * * * (blank: read Unraid's own)")
+        if sc and sc != cron_said((qw or {}).get("mover_pause")) and cron_next(sc, datetime.datetime.now()) is None:
+            raise ValueError(f"The mover's schedule: {sc} never comes: {CRON_NEVER_WORDS}")
         want["schedule"] = sc or None
     if not want:
         raise ValueError("nothing to save: fill in a field; nothing was changed")
@@ -604,26 +648,126 @@ def mover_pause_mutation(f, cfg):
     if not changed:
         raise NothingToSave()
 
-    def mutate(c):
-        q = c.get("qbit_writes") if isinstance(c.get("qbit_writes"), dict) else collections.OrderedDict()
-        mp = q.get("mover_pause") if isinstance(q.get("mover_pause"), dict) else collections.OrderedDict()
-        for k, v in want.items():
-            if v is None:
-                mp.pop(k, None)
-            else:
-                mp[k] = v
-        if mp:
-            q["mover_pause"] = mp
-        else:
-            q.pop("mover_pause", None)
-        if q:
-            c["qbit_writes"] = q
-        else:
-            c.pop("qbit_writes", None)
     words = {"cache_map": "cache map", "lead_minutes": "lead time", "max_per_run": "most a run",
              "max_pause_hours": "longest hold", "schedule": "the mover's schedule"}
-    return mutate, "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
-        "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)"
+    short = want.get("lead_minutes") and mover_lead_short_words(
+        {"lead_minutes": want["lead_minutes"]}, ((cfg or {}).get("service") or {}).get("jobs"))
+    return torrent_job_set("mover_pause", want), "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
+        "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)" + (
+        f". {short}" if short else "")
+
+
+SPACE_PAUSE_FIELDS = (("sps_below", "pause_below_gb", "Stop downloads below this much free space (GB)"),
+                      ("sps_above", "resume_above_gb", "Start them again above (GB)"))
+CATEGORY_RULES_MAX = 50
+_CATEGORY_FIELD_RX = re.compile(r"^cm_(from|to|hours)_(\d{1,2})\Z")
+
+
+def torrent_job_block(cfg, sub):
+    """qbit_writes.<sub> as saved ({} when not set); refused when it isn't the usual shape"""
+    qw = (cfg or {}).get("qbit_writes")
+    b = qw.get(sub) if isinstance(qw, dict) else None
+    if qw is not None and not isinstance(qw, dict) or b is not None and not isinstance(b, dict):
+        raise ValueError(f"qbit_writes.{sub} isn't the usual shape: edit it in the config file")
+    return b or {}
+
+
+def torrent_job_set(sub, want):
+    """-> mutate(cfg) that sets these keys of qbit_writes.<sub> (None: takes one out) and keeps every other"""
+    def mutate(c):
+        q = c.get("qbit_writes") if isinstance(c.get("qbit_writes"), dict) else collections.OrderedDict()
+        b = q.get(sub) if isinstance(q.get(sub), dict) else collections.OrderedDict()
+        for k, v in want.items():
+            if v is None:
+                b.pop(k, None)
+            else:
+                b[k] = v
+        q.pop(sub, None) if not b else q.update({sub: b})
+        c.pop("qbit_writes", None) if not q else c.update(qbit_writes=q)
+    return mutate
+
+
+def _stays_words(cur):
+    return f" (it stays {'on' if cur.get('enabled') is True else 'off'}: its switch is its own button)"
+
+
+def space_pause_mutation(f, cfg):
+    """1.3.0 (F19-7): Settings → Rules → Torrent jobs → Space pause -> (mutate, what): only pause_below_gb, resume_above_gb and
+    path of qbit_writes.space_pause; never enabled (its own switch). Blank takes a key out (its default)"""
+    extra = sorted(str(k) for k in f if k not in {"section", "confirmed", "cfg_stamp", "sps_path"} | {x[0] for x in SPACE_PAUSE_FIELDS})
+    if extra:
+        raise ValueError(f"the space pause form sets only its own fields: {', '.join(extra[:5])} refused; nothing was changed")
+    cur, want = torrent_job_block(cfg, "space_pause"), {}
+    for fk, key, label in SPACE_PAUSE_FIELDS:
+        raw = str(f.get(fk) or "").strip().replace(",", "")
+        if fk in f and raw and (not re.match(r"^\d{1,6}(\.\d{1,2})?\Z", raw) or not 1 <= float(raw) <= 100000):
+            raise ValueError(f"{label}: a number from 1 to 100,000")
+        if fk in f:
+            want[key] = None if not raw else int(float(raw)) if float(raw).is_integer() else float(raw)
+    if "sps_path" in f:
+        p = str(f.get("sps_path") or "").strip()
+        if p and (not p.startswith("/") or ".." in p.split("/") or len(p) > 300):
+            raise ValueError("Download folder: a full path as this container sees it, e.g. /host/media/downloads")
+        want["path"] = p or None
+    now = {**arrtool.SPACE_PAUSE_DEFAULTS, **{k: v for k, v in {**cur, **want}.items() if v is not None}}
+    if not now["resume_above_gb"] > now["pause_below_gb"]:
+        raise ValueError(f"Start them again above ({now['resume_above_gb']:g} GB) must be more than the free space it stops "
+                         f"downloads below ({now['pause_below_gb']:g} GB): with no gap it would stop and start them all the time")
+    names = {"pause_below_gb": "the free space it stops below", "resume_above_gb": "the free space it starts above",
+             "path": "download folder"}
+    changed = [k for k, v in want.items() if cur.get(k) != v]
+    if not changed:
+        raise NothingToSave()
+    return torrent_job_set("space_pause", want), "space pause's " + ", ".join(names[k] for k in changed) + _stays_words(cur)
+
+
+def category_moves_mutation(f, cfg):
+    """1.3.0 (F19-7): Settings → Rules → Torrent jobs → Category moves -> (mutate, what): only qbit_writes.category_moves.rules,
+    one row each (from, to, hours). A row with both names blank is taken out; a rule's trackers, which have no field, stay.
+    Never enabled (its own switch)"""
+    extra = sorted(str(k) for k in f if k not in ("section", "confirmed", "cfg_stamp", "cm_n") and not _CATEGORY_FIELD_RX.match(str(k)))
+    if extra:
+        raise ValueError(f"the category moves form sets only its own fields: {', '.join(extra[:5])} refused; nothing was changed")
+    cur = torrent_job_block(cfg, "category_moves")
+    old = cur.get("rules") or []
+    if not isinstance(old, list) or not all(isinstance(r, dict) for r in old):
+        raise ValueError("The category rules aren't the usual shape: edit them in the config file")
+    if str(f.get("cm_n")) != str(len(old)):
+        raise ValueError("The category rules changed since this page was drawn: reload it; nothing was changed")
+    rows = sorted({int(m.group(2)) for m in map(_CATEGORY_FIELD_RX.match, map(str, f)) if m} | set(range(len(old))))
+    rules = []
+    for i in rows:
+        r = dict(old[i]) if i < len(old) else {}
+        if f"cm_from_{i}" not in f and i < len(old):
+            rules.append(r)                              # not on the form: kept as it is
+            continue
+        a, b, h = (str(f.get(f"cm_{k}_{i}") or "").strip() for k in ("from", "to", "hours"))
+        if not a and not b:
+            continue
+        for v in (a, b):
+            if not arrtool._QB_CATEGORY.match(v) or ".." in v:
+                raise ValueError(f"Rule {i + 1}: fill in both categories, each as the torrent client names it (letters, digits, "
+                                 "space . _ / -)")
+        if a == b:
+            raise ValueError(f"Rule {i + 1}: from and to are the same category")
+        if h and (not h.isdigit() or int(h) > 8760):
+            raise ValueError(f"Rule {i + 1}: hours is a whole number from 0 to 8760")
+        r.update({"from": a, "to": b})
+        r.pop("min_hours", None)
+        rules.append(dict(r, min_hours=int(h)) if h else r)
+    if len(rules) > CATEGORY_RULES_MAX:
+        raise ValueError(f"At most {CATEGORY_RULES_MAX} category rules")
+    plain = [r["from"] for r in rules if not r.get("trackers")]
+    twice = sorted({x for x in plain if plain.count(x) > 1})
+    if twice:
+        raise ValueError(f"Two rules start from {twice[0]}: a category can move to one place only")
+    circle = arrtool.category_moves_circle(rules)
+    if circle:
+        raise ValueError(f"The rules go in a circle ({circle}): each run would move the same torrents again. Take one of them out")
+    if rules == old:
+        raise NothingToSave()
+    return torrent_job_set("category_moves", {"rules": rules or None}), (
+        f"category moves' rules ({len(rules) or 'none'})" + _stays_words(cur))
 
 
 def cache_map_suggestion(state_dir, cfg, pools):
@@ -662,9 +806,81 @@ def cache_map_suggestion(state_dir, cfg, pools):
     return out
 
 
+def torrent_job_card(cid, name, pill, what, body, opened, both=""):
+    """one card of Settings → Rules → Torrent jobs: a summary with its pill and Edit, the body folded. both: its switch and
+    its job in one line (split_state_line)"""
+    body = (f"<p>{both}</p>" if both else "") + body
+    return (f"<details class=icard id={cid}{' open' if opened else ''}><summary><span class=iname>{_e(name)}</span>{pill}"
+            f"<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>{_e(what)}</span></summary>{body}</details>")
+
+
+def space_pause_card(v, qw, on):
+    """1.3.0 (F19-7): space pause's three fields; its switch stays under On or off"""
+    sp = qw.get("space_pause") if isinstance(qw.get("space_pause"), dict) else {}
+    path, d = sp.get("path"), arrtool.SPACE_PAUSE_DEFAULTS
+    seen = "" if not path else (f"<p class=ok>{_e(path)} exists ✓</p>" if container_readable(str(path)) else
+                                f"<p class=warn>This container can't see {_e(path)}, so it can't tell how much space is free and "
+                                "stops nothing.</p>")
+    nums = "".join(f"<label>{_e(label)} <input name={fk} inputmode=decimal pattern='[0-9.,]+' class=w5 "
+                   f"value='{_e('' if sp.get(key) is None else sp.get(key))}'{default_placeholder(d[key])}></label>"
+                   for fk, key, label in SPACE_PAUSE_FIELDS)
+    form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=space_pause>" + nums
+            + f"<label>Download folder, as this container sees it <input name=sps_path size=32 maxlength=300 value='{_e(path or '')}' "
+              "placeholder='qBittorrent&#39;s own answer (default)'>"
+            + help_line("Blank asks qBittorrent how much space is free. With several qBittorrents, or with another torrent client "
+                        "only, it needs this folder.")
+            + "</label>" + seen + _pw_field() + "<div class=saverow><button>Save space pause…</button></div></form>")
+    return torrent_job_card(
+        "space-pause", "Space pause", on_off_pill(on), "Stops the torrents that are downloading while the disk is nearly full, and "
+        "starts them again once there is room.",
+        help_list(["Seeding, finished and forced torrents are left alone, and so are Usenet downloads.",
+                   "It starts only the torrents it stopped."]) + form, v_open_card() == "space_pause",
+        split_state_line(on, "space-pause", v.get("jobs")))
+
+
+def category_moves_card(v, qw, on):
+    """1.3.0 (F19-7): category moves' rules, a row each and two blank ones; its switch stays under On or off"""
+    cm = qw.get("category_moves") if isinstance(qw.get("category_moves"), dict) else {}
+    rules = cm.get("rules") or []
+    what = ("Moves a finished torrent to another category, for example the one your seeding limits use, once Radarr or Sonarr has "
+            "imported it.")
+    pill = on_off_pill(on) + ("" if rules else " <span class='pill p-find'>no rules yet</span>")
+    opened = v_open_card() == "category_moves" or (on and not rules)
+    if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+        return torrent_job_card("category-moves", "Category moves", pill, what, "<p class=warn>The saved rules aren't the usual shape: "
+                                "edit them in the config file (<code>qbit_writes.category_moves.rules</code>).</p>", opened)
+    known = [str(x) for x in v.get("torrent_categories") or [] if arrtool._QB_CATEGORY.match(str(x))][:200]
+    dl = "<datalist id=torrent-cats>" + "".join(f"<option value='{_e(x)}'>" for x in known) + "</datalist>" if known else ""
+    lst = " list=torrent-cats" if known else ""
+    wait = cm.get("min_hours") if isinstance(cm.get("min_hours"), int) else arrtool.CATEGORY_MOVES_DEFAULTS["min_hours"]
+    rows = ""
+    for i, r in enumerate((rules + [{}, {}])[:max(CATEGORY_RULES_MAX, len(rules))]):
+        trk = r.get("trackers") if isinstance(r.get("trackers"), list) else []
+        cell = "".join(
+            f"<td><input name=cm_{k}_{i}{lst} maxlength=64 size=16 aria-label='Rule {i + 1}: {w}' value='{_e(r.get(k) or '')}'>"
+            + (f"<div class=mut>only from {_e(', '.join(map(str, trk[:5])))}</div>" if trk and k == "from" else "") + "</td>"
+            for k, w in (("from", "from category"), ("to", "to category")))
+        rows += (f"<tr>{cell}<td><input name=cm_hours_{i} type=number min=0 max=8760 class=w5 aria-label='Rule {i + 1}: hours after it "
+                 f"finished' value='{_e('' if r.get('min_hours') is None else r.get('min_hours'))}'{default_placeholder(wait)}></td></tr>")
+    form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=category_moves>"
+            f"<input type=hidden name=cm_n value={len(rules)}>{dl}<table class=catrules><tr><th>From category</th><th>To category</th>"
+            f"<th>Hours after it finished</th></tr>{rows}</table>"
+            + help_line("Empty both names to take a rule out. Both categories must exist in the torrent client: it never makes one.")
+            + _pw_field() + "<div class=saverow><button>Save category rules…</button></div></form>")
+    return torrent_job_card("category-moves", "Category moves", pill, what, help_list(
+        ["A torrent an app still has in its queue is left alone.", "So is one whose files would move with it, or are shared with "
+         "another torrent.", "Transmission has no categories."]) + form, opened,
+        split_state_line(on, "qbit-category", v.get("jobs")))
+
+
+def on_off_pill(on):
+    return "<span class='pill p-ok'>On</span>" if on else "<span class='pill p-mut'>Off</span>"
+
+
 def render_torrent_jobs(v):
     """1.0.7: Settings → Rules → Torrent jobs: mover pause's settings (its cache map pre-filled from what was found,
-    each folder checked here), then the three torrent jobs' switches, each on behind its own red confirm"""
+    each folder checked here), 1.3.0: space pause's and category moves' too, then the three torrent jobs' switches, each
+    on behind its own red confirm"""
     qw = v.get("qbit_writes") if isinstance(v.get("qbit_writes"), dict) else {}
     mp = qw.get("mover_pause") if isinstance(qw.get("mover_pause"), dict) else {}
     sw = v.get("switches") or {}
@@ -689,22 +905,24 @@ def render_torrent_jobs(v):
         f"<label>{_e(label)} <input name={fk} type=number min={arrtool.MOVER_PAUSE_LIMITS[key][0]} "
         f"max={arrtool.MOVER_PAUSE_LIMITS[key][1]} class=w5 value='{_e('' if mp.get(key) is None else mp.get(key))}'"
         f"{default_placeholder(d[key])}></label>" for fk, key, label in MOVER_PAUSE_FIELDS)
+    short = mover_lead_short_words(mp, v.get("jobs"))
     # C25 (1.0.8): labels over their fields (as the Rules cards above), not long right-aligned labels beside them
     form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=mover_pause>"
             "<label>Cache map: the torrent client's path = the same folder on the cache pool<br><textarea "
             f"name=mp_cache_map rows=3 cols=60 spellcheck=false>{_e(path_map_text(shown))}</textarea>"
             + help_line("One folder a line, e.g. /data = /host/cache/library/torrents. Only torrents whose files "
-                        "are under a right-hand folder are stopped.") + "</label>" + checks + nums +
+                        "are under a right-hand folder are stopped.") + "</label>" + checks + nums + (f"<p class=warn>{_e(short)}</p>" if short else "") +
             f"<label>The mover's schedule <input name=mp_schedule size=16 maxlength=60 "
             f"value='{_e(mp.get('schedule') or '')}' placeholder='Unraid&#39;s own (default)'>"
             + help_line(Html("Five cron fields, e.g. <code class=nw>40 3 * * *</code>. Blank reads Unraid's own mover "
                              "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
-    switches = torrent_switch_list(sw)
+    cm = qw.get("category_moves") if isinstance(qw.get("category_moves"), dict) else {}
+    switches = torrent_switch_list(sw, jobs=v.get("jobs"), rules=len(cm["rules"]) if isinstance(cm.get("rules"), list) else 0)
     mp_on = bool(sw.get("qbit_writes.mover_pause.enabled"))
-    mp_pill = ("<span class='pill p-ok'>On</span>" if mp_on else "<span class='pill p-mut'>Off</span>") + (
+    mp_pill = on_off_pill(mp_on) + (
         "" if cmap else " <span class='pill p-find'>no cache map yet</span>")
-    mp_open = " open" if v_open_card() == "mover_pause" or (mp_on and not cmap) else ""
+    mp_open = v_open_card() == "mover_pause" or (mp_on and not cmap)
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
     # first, then the three switches under their own heading, apart from its Save
     # review 2 (19): short lines, not paragraphs: what each job needs, what mover pause does, and the mover script
@@ -715,19 +933,40 @@ def render_torrent_jobs(v):
                          "Each has its own switch at the bottom of this card. Turning one on asks first."],
                         lead="Jobs that stop, start or recategorize torrents on their own.")
             # live review (system-21): Mover pause's settings are a summary card with Edit, as the Rules cards
-            + "<div class='igrid rgrid'>" + f"<details class=icard id=mover-pause{mp_open}><summary><span class=iname>"
-            "Mover pause</span>" + mp_pill + f"<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>"
-            "Stops the torrents Unraid's mover can't move while they seed, just before it runs, and starts them "
-            "after.</span></summary>"
-            + help_list(["Unraid's mover can't move a file a torrent is seeding.",
+            + "<div class='igrid rgrid'>" + torrent_job_card(
+                "mover-pause", "Mover pause", mp_pill, "Stops the torrents Unraid's mover can't move while they seed, just before "
+                "it runs, and starts them after.", help_list(["Unraid's mover can't move a file a torrent is seeding.",
                          "Mover pause stops those torrents just before the mover runs, and starts them after.",
                          "It follows Unraid's mover schedule, or the Mover's schedule field below."],
-                        more=MOVER_SCRIPT_LINES)
-            + lead + form + "</details></div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
+                        more=MOVER_SCRIPT_LINES) + lead + form, mp_open, split_state_line(mp_on, "mover-pause", v.get("jobs")))
+            + space_pause_card(v, qw, bool(sw.get("qbit_writes.space_pause.enabled")))
+            + category_moves_card(v, qw, bool(sw.get("qbit_writes.category_moves.enabled"))) + "</div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
-def torrent_switch_list(sw, auth=True):
-    """C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
+def split_state_line(on, job, jobs, what="Switch"):
+    """1.3.0 (F17-8): one line with both halves of a job that needs its switch on Rules and its job on Schedule ("Switch on ·
+    job off"); "" when the jobs aren't known. what: the half that is on the card"""
+    spec = (jobs if isinstance(jobs, dict) else {}).get(job)
+    if not isinstance(spec, dict):
+        return ""
+    jon = _sched_on(job, spec)
+    half = "its apply tick off" if jon and job in APPLY_TICK and spec.get("apply") is not True else ""
+    return (f"<span class='mut splitst'>{_e(what)} {'on' if on else 'off'} · <a href='{schedule_href(job)}'>job "
+            f"{'on' if jon else 'off'}</a>" + (f", {half}" if half else "")
+            + (". It changes things only with both on." if on != (jon and not half) else "") + "</span>")
+
+
+def sched_when_words(spec):
+    """when a job runs, in words: "daily at 04:00", "every Sun at 06:00", every so many hours, or its cron line's"""
+    wd = str(spec.get("weekday") or "")[:3].title()
+    return (cron_words(str(spec["cron"])) if spec.get("cron") else
+            every_hours_words(spec.get("every_hours") or 6) if "every_hours" in spec else
+            f"{'every ' + wd if wd else 'daily'} at {spec.get('at') or '04:00'}")
+
+
+def torrent_switch_list(sw, auth=True, jobs=None, rules=None):
+    """rules: how many category rules are saved (None: not known). 1.3.0 (I6-3): with none, category moves has no button to turn
+    it on, only the words that say why. C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
     that means, and the one button (on is the red confirm, as before; the form is render_writer_switch's)"""
     rows = []
     for s_ in TORRENT_JOB_SWITCHES:
@@ -738,24 +977,32 @@ def torrent_switch_list(sw, auth=True):
                                                            "enabled": "off" if on else "on"},
                                              "Turn off…" if on else word, "small" if on else WRITER_ON_BTN))
         pill = "<span class='pill p-ok'>On</span>" if on else "<span class='pill p-mut'>Off</span>"
+        if auth and rules == 0 and not on and s_ == "qbit_writes.category_moves.enabled":
+            btn = ("<span class=mut>Add a rule first: <a href='/settings?tab=rules&amp;open=category_moves#category-moves'>Category "
+                   "moves</a></span>")
+        both = split_state_line(on, TORRENT_JOB_SWITCH_WORDS[s_][0], jobs)
         rows.append(f"<tr class=wswitch id='sw-{_e(s_.replace('.', '-'))}'><td class=nw><b>{_e(lbl)}</b></td>"
-                    f"<td>{pill}</td><td>{_e(what[:1].upper() + what[1:])}</td><td class=act>{btn}</td></tr>")
+                    f"<td>{pill}</td><td>{_e(what[:1].upper() + what[1:])}"
+                    + (f"<div>{both}</div>" if both else "") + f"</td><td class=act>{btn}</td></tr>")
     return ("<table class=swlist><tr><th>Job</th><th>State</th><th>What it does now</th><th class=act><span class=sr>"
             "Turn on or off</span></th></tr>" + "".join(rows) + "</table>")
 
 
-def mover_preview_html(preview):
-    """mover pause's dry run on its confirm page: the lines `mover-pause` prints without --apply (reads only), or why
-    it couldn't run"""
+TORRENT_PREVIEW_DID = {"mover-pause": "nothing was stopped", "space-pause": "nothing was stopped", "qbit-category": "nothing was moved"}
+
+
+def mover_preview_html(preview, job="mover-pause"):
+    """a torrent job's dry run on its confirm page: the lines the job prints without --apply (reads only), or why it
+    couldn't run"""
     if not isinstance(preview, dict):
         return ""
     if preview.get("error"):
         return (f"<p class=warn>The dry run couldn't run: {_e(friendly_error(preview['error']))}. Turning it on still "
-                "works.<br>Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
+                f"works.<br>Its log on Settings → Schedule ({_e(job_label(job)[0])}) says later what it does.</p>")
     # mover-pause's own lines: its state line, "would stop N …", and each torrent indented under it. Anything else a
     # run prints (a JSON line, a log marker) is left out: the page says it in words
     lines = [str(x)[:300] for x in preview.get("lines") or [] if str(x).strip()
-             and not str(x).lstrip().startswith(("{", "[", "demo:"))][:40]
+             and not str(x).lstrip().startswith(("{", "[", "demo:"))][:41]
     if not lines:
         return ""
     out, items = [], []
@@ -764,15 +1011,21 @@ def mover_preview_html(preview):
         if items:
             out.append("<ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in items) + "</ul>")
             items.clear()
+    left = False
     for ln in lines:
         if ln[:1].isspace():
-            items.append(ln.strip())
+            t = ln.strip()
+            if t.startswith("LEAVE ") and not left:       # 1.3.0 (F19-7): category moves' own words for each torrent
+                flush()
+                left = True
+                out.append("<p class=mut>Left alone, and why:</p>")
+            items.append(re.sub(r"^(?:LEAVE|MOVE) +", "", t).replace(" -> ", " → "))
             continue
         flush()
-        t = re.sub(r"^(?:mover-pause|MOVER PAUSE):\s*", "", ln.strip())
+        t = re.sub(r"^(?:mover-pause|MOVER PAUSE|space-pause|SPACE PAUSE|qbit-category):\s*", "", ln.strip())
         out.append(f"<p class=mut>{_e(t[:1].upper() + t[1:])}</p>")
     flush()
-    return ("<p><b>What it would do now</b> (a dry run, just read: nothing was stopped):</p>"
+    return (f"<p><b>What it would do now</b> (a dry run, just read: {TORRENT_PREVIEW_DID[job]}):</p>"
             "<div class=mpprev>" + "".join(out) + "</div>")
 
 
@@ -794,7 +1047,7 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
         job_on = service_config(cfg)["jobs"].get(job, {}).get("enabled") is True
     except ValueError:
         job_on = False
-    clients = bool(arrtool.qbit_writes_conf(cfg).get("kinds"))
+    clients = bool(torrent_job_clients(cfg, job))
     if want != "on":
         held = (" Torrents it stopped and still holds are started again at its next run, as long as its job is on."
                 if job in ("mover-pause", "space-pause") else "")
@@ -826,21 +1079,20 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
         sp, blind = arrtool.space_pause_conf(cfg), space_pause_blind_words(cfg)
         body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
                 "downloading now, and starts them again once there is room.</p>"
-                + (f"<p class=bad>{blind}</p>" if blind else "") + confirm_lines(
+                + (f"<p class=bad>{blind}</p>" if blind else "") + mover_preview_html(preview, job) + confirm_lines(
                     does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
                          f"torrents a run. Above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
                          "journaled.",
                     keeps="Seeding and finished torrents, forced ones, Usenet downloads, and SABnzbd and NZBGet.",
                     undo="turn it off here (it then starts the ones it holds at its next run). To fix → Storage ideas "
                          "→ Start the torrents paused for low space… starts them now.",
-                    detail="<code>qbit_writes.space_pause</code> (its floor and path are in the config file). "
-                           + CONFIG_SAVED_DETAIL))
+                    detail="<code>qbit_writes.space_pause</code>. " + CONFIG_SAVED_DETAIL))
     else:
         rules = arrtool.category_moves_conf(cfg).get("rules") or []
         body = ("<h2>Turn category moves on?</h2><p>A finished torrent in a rule's category moves to the rule's new "
                 "category (for example, to the one your seeding limits use).</p>"
-                + ("" if rules else "<p class=bad>No rules yet, so nothing moves until they are in the config file "
-                   "(<code>qbit_writes.category_moves.rules</code>).</p>") + confirm_lines(
+                + ("" if rules else "<p class=bad>No rules yet, so nothing moves until you add one (Settings → Rules → Torrent "
+                   "jobs → Category moves).</p>") + mover_preview_html(preview, job) + confirm_lines(
                     does="Its job moves finished torrents' categories, one torrent a change, each journaled. It changes things "
                          "only with its own tick on Settings → Schedule.",
                     keeps="A torrent an app still has in its queue, a cross-seed, and anything that would move its "
@@ -849,8 +1101,9 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "(the old categories back).",
                     detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
     if not clients:
-        body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "
-                 "(Settings → Integrations, on the client's card).</p>")
+        body += (f"<p class=warn>No torrent client {'with categories ' if job == 'qbit-category' else ''}has its buttons on "
+                 "yet, so it changes nothing until one does (Settings → Integrations, on the client's card)."
+                 + (" Transmission has no categories." if torrent_job_clients(cfg, "") else "") + "</p>")
     if not job_on:
         body += (f"<p class=warn>Its job is off on Settings → Schedule ({_e(job_label(job)[0])}): it runs only once "
                  "that is on too.</p>")
@@ -918,9 +1171,8 @@ def rule_switch_confirm_text(sw, want, cfg):
                     keeps="Read only and add-on libraries are refused. It never runs on a schedule, from Run now, a "
                           "webhook or Keep it fixed. Nothing is deleted when you press it: Radarr/Sonarr replaces each file "
                           "only when a better copy is imported.",
-                    risk="The new copy is picked by rank: it can be the same release again (To fix → Replaced with worse, or back "
-                         "and forth shows that), for a title with no subtitle another copy without one, or for a "
-                         "language not first another copy with it second.",
+                    risk="The new copy may be no better: the same release, still without subtitles, or with your language "
+                         "still second.",
                     undo="turn it off here at any time. Each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "queue_clean.slow_blocklist":
@@ -2533,7 +2785,7 @@ JOB_NOTES["mover-pause"] = ("changes the torrent clients whose buttons are on: s
                             "cache before the Unraid mover and "
                             "starts them again after (also needs Mover pausing set up in the config file)")
 SETTINGS_SECTION_TAB["ls_delete"] = "general"          # Leaving Soon's "Turn delete on/off…"
-SETTINGS_SECTION_TAB["quarantine_on"] = "general"      # General's "Turn quarantine on…" / "Turn off…"
+SETTINGS_SECTION_TAB["quarantine_on"] = "rules"        # Quarantine rules' "Turn quarantine on…" / "Turn off…"
 SETTINGS_SECTION_TAB["report_only"] = "general"        # General's "Turn report only on…" / "Turn writers back on…"
 SETTINGS_SECTION_TAB["ignored_downloads"] = "rules"    # Rules' "Ignored downloads"
 SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection: the cache, mover and parity rows
@@ -2543,6 +2795,7 @@ SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only l
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
 SETTINGS_SECTION_TAB["cloudflare"] = "integrations"     # 1.0.7: the Cloudflare cache card
 SETTINGS_SECTION_TAB["mover_pause"] = "rules"           # 1.0.7: Torrent jobs → Mover pause's settings
+SETTINGS_SECTION_TAB["space_pause"] = SETTINGS_SECTION_TAB["category_moves"] = "rules"      # 1.3.0: beside it
 SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="libraries", instance_remove="libraries",
                             integration="integrations", integration_remove="integrations", rules="rules",
                             integration_add="integrations", integration_server="integrations",
@@ -2595,7 +2848,7 @@ FLASH_FIXES.update({f"reload_{k}": (f"/settings?tab={k}", "Reload this tab")
 
 
 # live review (system-21): the Rules tab's own cards a link may open (?open=), beside the Integrations ones
-RULES_PAGE_CARDS = ("mover_pause", "ignored_downloads")
+RULES_PAGE_CARDS = ("mover_pause", "space_pause", "category_moves", "ignored_downloads")
 
 
 def settings_form_back(f, tab):
@@ -2606,8 +2859,10 @@ def settings_form_back(f, tab):
     tab = tab if tab in dict(SETTINGS_TABS) else SETTINGS_FIRST
     base = f"/settings?tab={tab}"          # always named: the card links below add &open=..., which needs a ?
     sec, blk = f.get("section"), f.get("block")
-    if sec == "mover_pause":
-        return f"{base}&open=mover_pause#mover-pause"
+    if sec in ("mover_pause", "space_pause", "category_moves"):
+        return f"{base}&open={sec}#{sec.replace('_', '-')}"
+    if sec == "quarantine_on":
+        return f"{base}&open=quarantine#int-quarantine"
     if sec == "ignored_downloads":
         return f"{base}&open=ignored_downloads#ignored-downloads"
     if sec == "cloudflare":
@@ -3127,7 +3382,7 @@ def settings_view(svc):
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
-            "report_only": arrtool.report_only_conf_on(cfg),
+            "report_only": arrtool.report_only_conf_on(cfg), "writer_jobs": svc.writer_jobs_on(),
             "ignored": arrtool.ignored_conf(cfg) if not arrtool.ignored_downloads_errors(cfg) else {},
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
             "cfg_stamp": svc.drawn_stamp() if hasattr(svc, "drawn_stamp") else None,
@@ -3629,16 +3884,36 @@ def weekly_when_words(spec):
     return f"{WEEKDAY_WORDS[m.group(1).lower()]} at {int(m.group(2)):02d}:{m.group(3)}"
 
 
+def weekly_when_parts(spec):
+    """notify.weekly_at -> ("sun", "09:00"), or ("", "") when it can't be read (it is then not sent)"""
+    words_ = weekly_when_words(spec).split(" at ")
+    return (words_[0][:3].lower(), words_[1]) if len(words_) == 2 else ("", "")
+
+
 def weekly_when_html(spec):
-    """the weekly report's day and time, read only, under When and how: where it is set and where its page is"""
-    when = weekly_when_words(spec)
-    now = (f"The weekly report goes out on <b>{_e(when)}</b>" if when else
-           "The weekly report's day and time in the config file can't be read, so it is <b>not sent</b>")
-    # §9.3 (1.0.6): the key on hover, not as words in the sentence
-    return ("<p id=weekly-when class=mut>" + now + " (container time). Change the day and time in the "
-            "<span title='Config file: notify.weekly_at'>config file</span> (for example <code>Sat 18:00</code>). "
-            "Its page is "
-            "<a href='/report/weekly'>the weekly report</a>.</p>")
+    """1.3.0 (F17-8): the weekly report's day and time as fields of When and how (they were in the config file only)"""
+    day, at = weekly_when_parts(spec)
+    return ("<label id=weekly-when title='Config file: notify.weekly_at'>Weekly report on <select name=weekly_day>"
+            + ("" if day else "<option value='' selected>not sent</option>")
+            + "".join(f"<option value={d}{' selected' if d == day else ''}>{w}</option>" for d, w in WEEKDAY_WORDS.items())
+            + f"</select> at <input name=weekly_time value='{_e(at)}' size=5 maxlength=5 class='w5 hhmm' inputmode=numeric "
+            f"pattern='{HHMM_TYPED}' title='24-hour clock, for example 0900 or 09:00'>"
+            + ("" if day else "<span class='fhelp warn'>The day and time in the config file can't be read, so it is not sent. "
+                              "Pick a day and a time here.</span>")
+            + help_line(Html("The container's time. Its page is <a href='/report/weekly'>the weekly report</a>.")) + "</label>")
+
+
+DIGEST_OFF = "off"            # notify.digest_at while the daily digest is turned off (Service._maybe_digest sends at a time only)
+
+
+def digest_when_html(nt):
+    """1.3.0 (F17-8): the daily digest's tick and its time; without the tick no digest goes out"""
+    off = nt.get("digest_at") == DIGEST_OFF
+    return ("<input type=hidden name=digest_shown value=1><label class=tick><input type=checkbox class=sw name=digest_on"
+            + ("" if off else " checked") + "> Send a daily digest</label>"
+            + help_line("Off: what waits for it (low alerts held by quiet hours, news, problems open for over 72 hours) isn't "
+                        "sent. High alerts still go out at once.").replace("<span class=fhelp>", "<p class='mut relhelp'>").replace("</span>", "</p>")
+            + f"<label>Daily digest at <input name=digest_at value='{_e('08:00' if off else nt.get('digest_at') or '08:00')}' ")
 
 
 def what_sent_html(nt):
@@ -3646,6 +3921,7 @@ def what_sent_html(nt):
     Read only; the digest time and quiet hours are the settings above and below it"""
     nt = nt if isinstance(nt, dict) else {}
     dig = nt.get("digest_at") or "08:00"
+    dig_off = dig == DIGEST_OFF
     qh = nt.get("quiet_hours")
     always = ", ".join(sorted(ALWAYS_PUSH))
     items = [
@@ -3661,7 +3937,7 @@ def what_sent_html(nt):
                      "targets that got the problem."),
         ("Sent again", "a message a target didn't take because it gave no answer or had an error of its own is sent to it "
                        "again for up to 24 hours, unless the problem is fixed by then."),
-        ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
+        ("Daily digest", "off: what would wait for it isn't sent. Turn it on under When and how.") if dig_off else ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
                          "the news that is never sent at once, and any open problem past its 72 hour reminder. A time "
                          "inside quiet hours is sent when they end."),
         ("Weekly report", f"one message a week ({weekly_when_words(nt.get('weekly_at')) or 'day not readable'}): "
@@ -3840,10 +4116,29 @@ def render_moves_backups(rows, staged=False):
 CONFIG_BACKUPS_OPEN = 5             # config backups listed open; older ones fold under "Older backups (N)" (C30)
 
 
-def render_config_backups(rows, diff=None, staged=False, moves=()):
+def config_diff_table(rows, other):
+    """Diff's table: a setting a row, its value now and the other one (other: that column's name)"""
+    labels = _config_labels()
+    return (f"<table><tr><th>setting</th><th>now</th><th>{_e(other)}</th></tr>" + "".join(
+        f"<tr><td><span title='{_e(r['key'])}'>{_e(config_key_name(r['key'], labels))}</span></td>"
+        f"<td>{_e(_v(r.get('live')))}</td><td>{_e(_v(r.get('backup')))}</td></tr>" for r in rows) + "</table>")
+
+
+def defaults_diff_html(rows):
+    """1.3.0 (X4-3): Config backups → Changed from the defaults → Show: read only, nothing to roll back"""
+    return ("<section id=diff><h2>Changed from the defaults</h2><p class=mut>Now is the config in use. Only settings that have a "
+            "default are here: addresses, keys, folders, notification targets and your libraries are not.</p>"
+            + (config_diff_table(rows, "default") if rows else "<p class=mut>Nothing differs.</p>")
+            + "<div class=dacts><a class=btn href='/settings?tab=general#config-backups'>Close</a></div></section>")
+
+
+def render_config_backups(rows, diff=None, staged=False, moves=(), defaults=None):
     """Settings → General → Config backups: the copies the Settings saves kept, each with the save that replaced it
     ("Before a save: Schedule, 2 changes"), a redacted diff of one against the live config in plain names, and
-    Roll back… (a confirm page; the backup must pass the same check a save does first)"""
+    Roll back… (a confirm page; the backup must pass the same check a save does first). defaults: changed_from_defaults'
+    rows, counted in the first line (None: not known)"""
+    show_dfl = defaults is not None and (diff or {}).get("name") == "defaults"
+    diff = None if show_dfl else diff
     out = ["<section id=config-backups><h2>Config backups</h2>" + help_list(
         [Html("<b>Diff</b> compares one with the live config, with keys, passwords, tokens, URL paths and host names "
               "hidden."),
@@ -3853,12 +4148,15 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         lead=Html(f"Every save from Settings keeps the old <span title='instances.json, kept in state/config-backups'>"
                   f"config file</span> here: the newest {CONFIG_BACKUPS_KEEP}, and the first of each of the last "
                   f"{CONFIG_RUNS_KEEP} groups of saves made close together."))]
+    if defaults is not None:
+        out.append(f"<p class=cfgdfl>Changed from the defaults: <b>{len(defaults)}</b>"
+                   + (" · <a href='/settings?tab=general&amp;diff=defaults#diff'>Show</a>" if defaults else "") + "</p>")
     if staged and (rows or moves):
         out.append("<p class=warn>Roll back… is off while <a href='/changes'>Changes</a> holds staged edits: a roll "
                    "back would leave them made from the old config. Apply or discard them there first.</p>")
     if not rows:
         out.append("<p class='mut emptyl'>None yet: one is kept before every save from Settings.</p>"
-                   + render_moves_backups(moves, staged) + "</section>")
+                   + render_moves_backups(moves, staged) + "</section>" + (defaults_diff_html(defaults) if show_dfl else ""))
         return "".join(out)
     open_name = (diff or {}).get("name")
     # C30 (1.0.8): what replaced it and when lead; the file name is small under them. The newest few are open, the
@@ -3887,6 +4185,8 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         out.append(f"<details class=hfold id=older-config-backups{op}><summary>Older backups ({len(older)})</summary>"
                    + head + "".join(trs[CONFIG_BACKUPS_OPEN:]) + "</table></details>")
     out.append(render_moves_backups(moves, staged) + "</section>")
+    if show_dfl:
+        out.append(defaults_diff_html(defaults))
     if diff:
         rs = diff.get("rows") or []
         name = diff.get("name")
@@ -3898,13 +4198,8 @@ def render_config_backups(rows, diff=None, staged=False, moves=()):
         if not rs:
             out.append("<p class=mut>No difference: the live config matches this backup.</p>")
         else:
-            labels = _config_labels()
             out.append("<p class=mut>Now is the config in use. Backup is what Roll back… would put back. "
-                       "[redacted] hides a secret-looking value.</p><table><tr><th>setting</th><th>now</th>"
-                       "<th>backup</th></tr>" + "".join(
-                           f"<tr><td><span title='{_e(r['key'])}'>{_e(config_key_name(r['key'], labels))}</span></td>"
-                           f"<td>{_e(_v(r.get('live')))}</td><td>{_e(_v(r.get('backup')))}</td></tr>" for r in rs)
-                       + "</table>")
+                       "[redacted] hides a secret-looking value.</p>" + config_diff_table(rs, "backup"))
         out.append(acts + "</section>")
     return "".join(out)
 
@@ -3967,6 +4262,14 @@ SCHEDULE_MEDIA = ("plex-check", "plex-snapshot", "media-check", "media-snapshot"
 SCHEDULE_DOWNLOADS = ("usenet-audit", "torrent-audit", "import-check", "qbit-tag", "qbit-signals", "qbit-category",
                       "blocklist-report", "removal-regret")
 
+
+
+# 1.3.0 (I6-7): two jobs that are one thing to an owner, drawn as one entry with two ticks in the second one's fold: {the first
+# job: (the second, right after it in JOB_ORDER; the entry's name; how they work together)}. Each keeps its own tick, time and id
+_DATES_WORDS = "Two jobs that need each other: the first notes the dates, the second puts them back after an upgrade."
+SCHEDULE_PAIRS = {"plex-snapshot": ("plex-addedat", "Keep the original date added in Plex", _DATES_WORDS),
+                  "media-snapshot": ("media-addedat", "Keep the original date added in Jellyfin or Emby", _DATES_WORDS),
+                  "qbit-tag": ("qbit-signals", "Tag torrents", "Two jobs, each with its own ticks. They only add tags.")}
 
 
 def schedule_group(n, missing=None):
@@ -4084,8 +4387,8 @@ def form_config_paths(form):
         return ["connection"]
     if sec == "storage_folders":
         return ["storage"]
-    if sec == "mover_pause":
-        return ["qbit_writes.mover_pause"]
+    if sec in ("mover_pause", "space_pause", "category_moves"):
+        return [f"qbit_writes.{sec}"]
     if sec == "cloudflare":
         return ["cloudflare"]
     if sec == "host_guards":
@@ -4131,7 +4434,7 @@ SCHED_OFF_NAMES = 4                 # jobs a Schedule group's summary names as o
 WIDTH_SET_WORDS = "Page width set, for this browser only. Nothing else on the General card changed."
 # the saves whose answer names the one card that went in (the card forms of a tab with several Save buttons)
 CARD_ONLY_SECTIONS = ("general", "schedule", "notify", "connection", "storage_folders", "host_guards", "ro_exceptions", "library_language",
-                      "ignored_downloads", "mover_pause")
+                      "ignored_downloads", "mover_pause", "space_pause", "category_moves")
 
 
 def card_save_marks(html_, tab, saved=None, now=None):
@@ -4226,7 +4529,8 @@ def locked_form_name(got, tab=""):
     if sec == "writer_switch" and switch_spec(got) is not None:
         return switch_spec(got)[1]
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
-            "storage_folders": "Folders", "mover_pause": "Mover pause", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
+            "storage_folders": "Folders", "mover_pause": "Mover pause", "space_pause": "Space pause",
+            "category_moves": "Category moves", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
             "report_only": "Report only", "ignored_downloads": "Ignored downloads",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions", "library_language": "Your language",
@@ -4322,10 +4626,12 @@ def _render_config_tab(tab, v, auth):
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
+                chosen = sched_when_words(spec)
+                # 1.3.0 (X4-2): its own time, beside one of the owner's
+                usual = sched_when_words(DEFAULTS["jobs"].get(n) or {})
+                usual = f"<div class=mut>default: {_e(usual)}</div>" if n in DEFAULTS["jobs"] and usual != chosen else ""
                 crons = str(spec.get("cron") or "")
                 wd = str(spec.get("weekday") or "")[:3].lower()
-                chosen = (cron_words(crons) if crons else every_hours_words(spec.get("every_hours") or 6) if every
-                          else f"{'every ' + wd.title() if wd else 'daily'} at {spec.get('at') or '04:00'}")
                 kind_t = tv(f"kind_{n}", "cron" if crons else "every" if every else "at")
                 kind_every = kind_t == "every"
                 wd_t = tv(f"wd_{n}", wd)
@@ -4356,7 +4662,7 @@ def _render_config_tab(tab, v, auth):
                         f"> cron <input name='cron_{n}' value='{_e(cron_t)}' size=14 maxlength=80 class=cron "
                         f"spellcheck=false autocomplete=off aria-label='{lbl}: cron line'{was(f'cron_{n}', crons)}>"
                         "</label>" + field_help(CRON_HELP, block=True)
-                        + job_limit_field(n, spec, typed) + ferr + "</details>")
+                        + job_limit_field(n, spec, typed) + ferr + "</details>" + usual)
             extra = ""
             if n == "queue-clean":
                 qc_t = ("qc_apply" in typed) if typed else bool(spec.get("apply"))
@@ -4431,13 +4737,19 @@ def _render_config_tab(tab, v, auth):
             if n != "sweep" and n in runs:
                 la_ = v.get("log_anchors") if isinstance(v.get("log_anchors"), dict) else None
                 extra += schedule_run_line(n, runs[n], on, v.get("now"), shown=la_.get(n) if la_ is not None else None)
-            grp = schedule_group(n, missing)
+            grp = own_grp = schedule_group(n, missing)
+            pair = SCHEDULE_PAIRS.get(n) if (SCHEDULE_PAIRS.get(n) or ("",))[0] in jobs else None
+            if pair:
+                grp = schedule_group(pair[0], job_missing_app(pair[0], configured))
+            pcls = (" class=pair1" if pair else
+                    " class=pair2" if any(p[0] == n and k_ in jobs for k_, p in SCHEDULE_PAIRS.items()) else "")
+            phead = f"<div class=pairhd>{_e(pair[1])}</div><div class='mut pairw'>{_e(pair[2])}</div>" if pair else ""
             if n in SCHEDULE_RECOMMENDED and not on and not missing:
                 rec_off.setdefault(grp, []).append(n)
             line = job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, "")
             line_h = marked_html(JOB_WORDS[n]) if n in JOB_WORDS else _e(line)
             rows.setdefault(grp, []).append(
-                f"<tr id='job-{_e(n)}'><td><label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
+                f"<tr id='job-{_e(n)}'{pcls}><td>{phead}<label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
                 f"{' disabled' if locked else ''}> "
                 f"<b title='job id: {_e(n)}'>{_e(job_label(n)[0])}</b></label>{wpill}"
                 f"{REC_PILL if n in SCHEDULE_RECOMMENDED else ''}<div class=mut title='Config file: service.jobs.{_e(n)}'>"
@@ -4451,8 +4763,10 @@ def _render_config_tab(tab, v, auth):
                 offs.setdefault(grp, []).append(n)       # C18 (1.0.8): named in the group's summary line
             # Run these now (1.0.7): the fold's read-only checks that are on, not queued or running already
             rv_ = runs.get(n) or {}
-            rows[grp + "#ra"] = rows.get(grp + "#ra", 0) + bool(
-                on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
+            ra_now = bool(on and not missing and recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running"))
+            rows[own_grp + "#ra"] = rows.get(own_grp + "#ra", 0) + ra_now
+            if ra_now and own_grp != grp:                   # Run these now of its own fold still runs it: named there
+                rows.setdefault(own_grp + "#raelse", []).append(f"{job_label(n)[0]} ({grp.split(':')[0]})")
             if on and not missing and not (recheck_ok_job(n) and not rv_.get("queued") and not rv_.get("running")):
                 # live review 2026-12-21 (system-3): an on job Run these now leaves out is named beside its count
                 rows.setdefault(grp + "#raout", []).append(
@@ -4468,7 +4782,7 @@ def _render_config_tab(tab, v, auth):
             # 1.35: a writer that is on but only reports (its remove or write tick off) changes nothing; 3.5: nor
             # does one whose config block isn't set up
             rows[grp + "#writes"] = rows.get(grp + "#writes", 0) + bool(
-                on and not missing and not unset and
+                on and not missing and not unset and own_grp == grp and
                 not ((n == "queue-clean" or n in APPLY_TICK) and spec.get("apply") is not True))
         folds, ra_forms = [], []
         want = v_open_job()
@@ -4514,14 +4828,15 @@ def _render_config_tab(tab, v, auth):
                     state += " · off: " + ", ".join(o_names)
             # the one group a link asked for (?open=<job>, checked against the jobs) opens; without such a link, a
             # group with a recommended job off opens (5.F2)
-            opened = " open" if (f"<tr id='job-{_e(want)}'>" in "".join(rows[grp]) if want else off) else ""
+            opened = " open" if (f"<tr id='job-{_e(want)}'" in "".join(rows[grp]) if want else off) else ""
             ra_n = rows.get(grp + "#ra", 0) if grp in SCHEDULE_GROUPS[:-1] else 0
             # its button submits a form of its own after the Save form (forms can't nest): no JavaScript
             ra_out = rows.get(grp + "#raout") or []
             out_w = (". Left out: " + " · ".join(f"{job_label(x)[0]} ({w})" for x, w in ra_out[:4])
                      + (f" and {len(ra_out) - 4} more" if len(ra_out) > 4 else "")) if ra_out else ""
             ra = (f"<div class='btnrow runall'><button class=small form='ra-{SCHEDULE_GROUPS.index(grp)}'>Run these "
-                  f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read. Nothing "
+                  f"now ({ra_n})</button> <span class=mut>the checks in this group that are on and only read"
+                  + _e("".join(f", and {x}" for x in rows.get(grp + "#raelse") or [])) + f". Nothing "
                   f"here changes anything{_e(out_w)}</span></div>") if ra_n else ""
             if ra:
                 ra_forms.append(f"<form id='ra-{SCHEDULE_GROUPS.index(grp)}' class=inline method=post "
@@ -4560,15 +4875,14 @@ def _render_config_tab(tab, v, auth):
                       "back to this page.</span>") + "</label>"
                    # K24: a 24-hour HH:MM text field, as the Schedule's and quiet hours' times (a time field shows
                    # "08:00 AM" in some browsers)
-                   f"<label>Daily digest at <input name=digest_at value='{_e(nt.get('digest_at') or '08:00')}' "
+                   + digest_when_html(nt) +
                    "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='" + HHMM_TYPED + "' "
                    "title='24-hour clock, for example 0800 or 08:00'>"
                    f"</label><label>Quiet hours for notifications <input name=quiet_hours size=14 value='{_e(nt.get('quiet_hours') or '')}' "
                    "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest, "
                    "and a digest due inside them goes out when they end "
-                   "(<a href='#what-sent'>what gets sent</a>)</span></label>" +
-                   _pw_field() + "<div class=saverow><button>Save…</button></div></form>"
-                   + weekly_when_html(nt.get("weekly_at")) + "</section>")
+                   "(<a href='#what-sent'>what gets sent</a>)</span></label>" + weekly_when_html(nt.get("weekly_at")) +
+                   _pw_field() + "<div class=saverow><button>Save…</button></div></form></section>")
         ts = [t for t in nt.get("targets") or [] if isinstance(t, dict)] if isinstance(nt.get("targets"), list) else []
         saved = v.get("target_saved") or []
         rows = []
@@ -4786,9 +5100,8 @@ def _render_config_tab(tab, v, auth):
                    + (confirm_dialog_note_html() if v.get("confirm_dialog") else "") + "</section>")
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
-        out.append(render_quarantine_switch(v, auth))
         out.append(render_config_backups(v.get("backup_rows") or [], v.get("diff"), staged=bool(v.get("staged")),
-                                         moves=v.get("moves_backup_rows") or ()))
+                                         moves=v.get("moves_backup_rows") or (), defaults=v.get("default_changes")))
     return "".join(out)
 
 
@@ -4838,10 +5151,9 @@ RULE_DEFAULT_CARDS = ("queue_clean", "quarantine", "integrity_scan", "detect_del
 # K16: each starts with a capital, as every help line under a field does
 QC_CATEGORY_HINT = {
     "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
-    "slow": "Still downloading too slowly or for too long, by its speed over an hour. Set a limit too: Slow: time left "
-            "over (days) here, or slow_min_kbps or slow_max_hours in the config. With none, nothing counts as slow. After "
-            "strikes: only a good speed starts them again. Nearly done is left alone. A slow torrent is then blocklisted and "
-            "searched again, unless you turn that off below",
+    "slow": "A download that would take too long at its speed over the last hour. It needs at least one of the three Slow limits "
+            "above. After strikes, which reset only when it speeds up. Nearly finished downloads are left alone. A slow torrent "
+            "is then blocklisted and searched again, unless you turn that off below",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
     "fake": "Far too small, or an episode grabbed over two days before it airs with a second sign that it isn't real (such as "
             "a file whose name doesn't fit). Early alone is only listed. After strikes",
@@ -4922,6 +5234,9 @@ INTEGRATION_EDITORS = {
         ("reset_on_progress", "bool", "Progress resets strikes", None),
         ("min_progress_reset_pct", "int", "Progress to reset strikes (%)", (0, 100)),
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
+        # 1.3.0 (F3-5): the other two limits, which only the config file had
+        ("slow_min_kbps", "int", "Slow: under (KB/s)", (0, 1000000)),
+        ("slow_max_hours", "int", "Slow: not done after (hours)", (0, 8760)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
         ("never_above_percent", "int", "Leave alone past (% done)", (0, 100)),
@@ -5042,6 +5357,10 @@ INTEGRATION_FIELD_HELP = {
                                                "means only a good speed does.",
     ("queue_clean", "slow_days"): "A download counts as slow when its time left, also at its speed over an hour, is "
                                   "over this many days (0 = off).",
+    ("queue_clean", "slow_min_kbps"): "A download counts as slow when its speed over an hour is under this, and what is left "
+                                      "would take over 2 hours more (0 = off).",
+    ("queue_clean", "slow_max_hours"): "A download counts as slow when it is still downloading this long after the grab, and "
+                                       "at its speed needs as long again (0 = off).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "
                                        "activity (0 = no extra wait).",
     ("queue_clean", "never_above_percent"): "A stuck torrent this far along or further is never removed from its client (0 = no "
@@ -5092,7 +5411,7 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
 # a long card's fields in groups: (heading, its fields' keys), in order
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
     ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
-                                         "slow_days", "stall_min_days",
+                                         "slow_days", "slow_min_kbps", "slow_max_hours", "stall_min_days",
                                          "ignore_above_gb", "never_above_percent", "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",
@@ -5545,6 +5864,12 @@ def integration_mutation(f, cfg):
             if _sections_has((cur or {}).get("sections"), ref) and not _sections_has(new.get("sections"), ref):
                 raise ValueError(f"{title}: {ref} is Leaving Soon's library for {', '.join(insts)}: keep it ticked, "
                                  "or take it out of Leaving Soon first (Settings → Rules → Leaving Soon)")
+    slow_ = ("slow_days", "slow_min_kbps", "slow_max_hours")
+    if name == "queue_clean" and _edit_get(new, "categories.slow") is True and not any(new.get(k) for k in slow_) and \
+            set(changed) & {"categories.slow", *slow_}:
+        # 1.3.0 (F3-5): it would be on and never find one (a config that already is so can still save its other rules)
+        raise ValueError("Remove: slow needs a limit, or nothing counts as slow: fill in Slow: time left over (days), Slow: under "
+                         "(KB/s) or Slow: not done after (hours), or leave slow off")
     # one variable, one consumer: a key saved for it would go to every address that names it
     block_key_env_check(cfg, name, cur, new, changed, filled)
     if any(k == "url" for k, *_ in fields) and not new.get("url"):

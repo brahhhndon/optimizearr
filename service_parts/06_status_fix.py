@@ -2974,7 +2974,7 @@ QUEUE_REMOVE_LABEL = {"usenet": "Take it off the queue", "torrent": "Remove and 
                       "blocklist": "Remove, delete its files and blocklist", "unknown": "Remove it from the queue"}
 # decision 7 (2026-12-21): the Queue row's "Remove from the queue, keep the torrent and its files" (queue-keep)
 QUEUE_KEEP_LABEL = "Take it off the queue, keep the torrent"
-QUEUE_KEEP_UNDO = "none: the torrent stays in the client; Radarr/Sonarr may grab it again."
+QUEUE_KEEP_UNDO = "none needed; Radarr/Sonarr may grab it again."
 
 
 def queue_remove_needs_tick(f, preview):
@@ -3427,7 +3427,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             does=_e("Radarr/Sonarr forgets this download: its queue entry goes. Nothing is blocklisted and no search "
                     "starts. It is never imported from here."),
             keeps=_e("The torrent, its downloaded files and its seeding stay in the download client, as they are. "
-                     "Only a torrent: a Usenet download is refused."),
+                     "For torrents only."),
             undo=_e(QUEUE_KEEP_UNDO[0].upper() + QUEUE_KEEP_UNDO[1:]),
             detail=_e(f"One write: {pv['sends']} (read again right before it is sent: still this title's, still "
                       "a torrent). Journaled in the Activity log.") if pv.get("sends") else None)
@@ -5475,7 +5475,7 @@ REMOVE_ASKS = "remove it (Remove… asks first, once its seed goal is met)."
 # (the note at the top says there is no Remove… button: not again in every band, round 26, D8)
 REMOVE_OFF = "remove it in the torrent client."
 # a file-not-in-any-arr row's note while quarantine is off: Storage ideas says it once at the top instead (A6)
-STORAGE_QOFF = " · No Quarantine… button: quarantine is off (Settings → General → Quarantine)"
+STORAGE_QOFF = " · No Quarantine… button: quarantine is off (Settings → Rules → Quarantine rules)"
 
 
 def storage_ideas_head(live, items):
@@ -5529,7 +5529,7 @@ def storage_ideas_head(live, items):
                   "</p></div>")
     if qoff:
         html_ += ("<p class=mut>Quarantine is off, so files not in any app have no Quarantine… button: turn it on at "
-                  "<a href='/settings?tab=general#quarantine'>Settings → General → Quarantine</a>.</p>")
+                  "<a href='/settings?tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p>")
     return html_, out_items
 
 

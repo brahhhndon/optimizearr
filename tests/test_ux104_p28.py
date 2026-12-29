@@ -78,15 +78,52 @@ class WhatGetsSent(unittest.TestCase):
         self.assertEqual(h.count("href='#what-sent'"), 2)
         self.assertIn("<label>Send <select name=min_level>", h)
 
-    def test_weekly_day_and_time_read_only(self):
+    def test_weekly_day_and_time_are_fields(self):
+        """1.3.0 (F17-8): they were in the config file only"""
         self.assertEqual(S.weekly_when_words(None), "Sunday at 09:00")
         self.assertEqual(S.weekly_when_words("Mon 8:30"), "Monday at 08:30")
         self.assertEqual(S.weekly_when_words("Fri 25:00"), "")
         h = self.tab({"weekly_at": "Wed 18:05"})
         self.assertIn("Wednesday at 18:05", h)
-        self.assertIn("weekly_at", h)                                   # where it is set
-        self.assertNotIn("name=weekly_at", h)                           # read only: no field
+        self.assertIn("weekly_at", h)                                   # its key, on hover
+        self.assertIn("<option value=wed selected>Wednesday</option>", h)
+        self.assertIn("<input name=weekly_time value='18:05'", h)
+        self.assertLess(h.index("name=weekly_day"), h.index("</form>", h.index("name=digest_at")))    # the same form
         self.assertIn("not sent", S.weekly_when_html("someday"))
+        self.assertNotIn("not sent", S.weekly_when_html(None))
+
+    def test_the_digest_can_be_turned_off(self):
+        """1.3.0 (F17-8)"""
+        self.assertIn("name=digest_on checked", self.tab())
+        h = self.tab({"digest_at": "off"})
+        self.assertNotIn("name=digest_on checked", h)
+        self.assertIn("<input name=digest_at value='08:00'", h)
+        self.assertIn("Daily digest: off:", words(h))
+
+        def save(cfg, **f):
+            f = dict({"section": "notify", "digest_shown": "1", "digest_on": "on", "digest_at": "08:00", "weekly_day": "sun",
+                      "weekly_time": "09:00"}, **f)
+            S.config_mutation({k: v for k, v in f.items() if v is not None}, cfg)[0](cfg)
+            return cfg.get("notify")
+        self.assertIsNone(save({}))                                              # untouched: nothing written
+        self.assertEqual(save({}, digest_on=None), {"digest_at": "off"})
+        self.assertEqual(save({"notify": {"digest_at": "off"}}), {"digest_at": "08:00"})
+        self.assertEqual(save({"notify": {"digest_at": "off"}}, digest_on=None), {"digest_at": "off"})
+        self.assertEqual(save({}, weekly_day="mon", weekly_time="830"), {"weekly_at": "Mon 08:30"})
+        self.assertEqual(save({"notify": {"weekly_at": "someday"}}, weekly_day="", weekly_time=""), {"weekly_at": "someday"})
+        self.assertEqual(save({"notify": {"digest_at": "07:00"}}, digest_shown=None, digest_on=None, digest_at=""),
+                         {"digest_at": "07:00"})                                 # a form without the tick: as before
+        for bad in ({"digest_at": ""}, {"weekly_day": "xyz"}, {"weekly_time": "25:00"}, {"weekly_day": ""}):
+            with self.assertRaises(ValueError, msg=bad):
+                save({}, **bad)
+        # the sender: off sends nothing, whatever waits
+        sent = []
+        svc = mock.Mock(cfg={"notify": {"digest_at": "off"}}, last_digest=None, quiet=lambda t: False, send_digest=sent.append)
+        S.Service._maybe_digest(svc, S.datetime.datetime(2026, 12, 20, 23, 0))
+        self.assertEqual(sent, [])
+        svc.cfg = {}
+        S.Service._maybe_digest(svc, S.datetime.datetime(2026, 12, 20, 23, 0))
+        self.assertEqual(len(sent), 1)
 
     def test_blank_address_says_no_links(self):
         self.assertIn("notifications then carry no links", self.tab())

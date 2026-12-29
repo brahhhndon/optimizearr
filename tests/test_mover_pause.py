@@ -154,6 +154,18 @@ class Run(unittest.TestCase):
         with open(os.path.join(self.tmp, T.MOVER_PAUSE_STATE)) as fh:
             return json.load(fh)
 
+    def test_a_mover_start_without_a_look_is_said(self):
+        """1.3.0 (F19-5): with 5 minutes of lead, a run at 02:50 and one at 03:05 both miss the start at 03:00"""
+        self.c["qbit_writes"]["mover_pause"]["lead_minutes"] = 5
+        self.run_(DT(2026, 12, 9, 2, 50))
+        rc, out = self.run_(DT(2026, 12, 9, 3, 5))
+        self.assertIn("the mover's start at Wed 03:00 passed without a look, so nothing was stopped for it: the run before it "
+                      "was at 02:50", out)
+        self.assertEqual((rc, self.fake.posts), (0, []))
+        self.assertNotIn("without a look", self.run_(DT(2026, 12, 9, 3, 20))[1])       # said once
+        self.run_(DT(2026, 12, 10, 2, 56))                                             # a look inside the lead time
+        self.assertNotIn("without a look", self.run_(DT(2026, 12, 10, 3, 11))[1])
+
     def test_stops_seeding_on_cache_then_starts_them_after(self):
         rc, out = self.run_(DT(2026, 12, 9, 1, 0))                    # far from 03:00: nothing
         self.assertEqual(self.fake.posts, [])

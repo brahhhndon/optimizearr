@@ -63,8 +63,8 @@ Welcome's sentence and links back to the steps before it.
    127.0.0.1, and steps 4 and 5 say to set it here first. Save writes it as `connection.host`. Folders named
    `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Taking a library out is Settings → Libraries' **Remove…**.
 3. **What you want:** on a new setup (the config is still the first start's, or has no Radarr or Sonarr yet) the
-   step opens with **Start from a preset**: four presets, each with the lines it sets listed under its name, and
-   **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
+   step opens with **Start from a preset**: four presets, each in one plain sentence with **What it sets** in a fold
+   under it, and **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
    until Save on Review, behind its confirm page). **Best encoders, still small** is the default below: the best encoders'
    x265 wins, upgrades stop at x265 QxR (3,700) for TV and at 4,100, between QxR and Sartre, for movies,
    lossless audio kept, language guards on. **Smallest files** ranks
@@ -96,9 +96,9 @@ Welcome's sentence and links back to the steps before it.
    with it changes another answer: it names which). On a
    re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never
    suggested away (a first-start config still gets its suggestions), and step 3 says so when nothing is marked
-   Suggested. Not sure about a library? The step gives one
-   answer: keep the type it has, and for a new one pick Read only (it changes nothing; Settings → Libraries changes it
-   later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
+   Suggested. The step says when to take which: Suggested is the usual choice, Read only is for looking around (it
+   changes nothing; Settings → Libraries changes it later). Under each library's name stand its titles, files
+   and size, and for Radarr how many of its files are x265,
    once the libraries were read.
    Language guards only keeps the library's own formats and scores and adds just the language guards. Managed (4K)
    and Managed (anime) keep the library's own profiles and qualities and add TRaSH's 2160p HDR/DV/Atmos or anime
@@ -1641,7 +1641,9 @@ button at all.
   column and All undos say "at least" for such a journal too. The upgrade report runs once more at 08:05, so files from the night's
   last hours are in it (1.2.9); not when it is off, or runs again that day anyway. After a night without a search the second
   line says whether the search is held, paused or off now, and the first names a library the last upgrade report couldn't
-  read. The hours and what the list holds are in a fold under them.
+  read. When that report is from before the night began, the first line says that the files aren't known yet, and its date.
+  The hours and what the list holds are in a fold under them. The four lines come first, above the filters. A failed job
+  names the library that didn't answer.
   A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
@@ -2016,9 +2018,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   mover and parity checks, either **Check it, reading:** a path or **This server has none (the search won't wait for
   it)** (a red confirm names what stops being checked; the queue, disk, indexer and arr-health checks can't be skipped
   here; its own section, each row's "Now:" reading first, each row's box `#guard-cache`, `#guard-mover`,
-  `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), **Quarantine** (what
-  it is, **Turn quarantine on…**, a red confirm, and "Fill in Folders first" while no media folder is known; see
-  [storage.md](storage.md#quarantine)) and **Config backups** (the newest five, the rest under **Older**): each
+  `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups**: first how
+  many settings differ from their defaults, with **Show** for each one now and by default (read only; addresses, keys, folders,
+  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest under **Older**: each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
   a staged config live, kept in `state/config-backup-notes.json` and written once the new file is in place; older
@@ -2479,7 +2481,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   Dictionarry list changes, a job's first failure (a job that runs every hour and got no answer from an app, or couldn't
   read a library, says so only when it lasts: twice for the same reason, or three failed runs in a row), a safety
   check holding the upgrade search for over 12 hours (48 for a search limit, quiet hours or making room).
-- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
+- **Digest**, one notification a day at `notify.digest_at` (08:00; `"off"`: none): edits in Radarr or Sonarr (drift), plus any low
   alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed

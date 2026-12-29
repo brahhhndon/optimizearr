@@ -231,7 +231,7 @@ class Pages(unittest.TestCase):
         self.assertIn("<table class=swlist>", h)
         self.assertEqual(h.count("<tr class=wswitch"), 3)
         self.assertIn("<span class='pill p-ok'>On</span>", h)
-        self.assertEqual(h.count("<span class='pill p-mut'>Off</span>"), 2)
+        self.assertEqual(h.count("<span class='pill p-mut'>Off</span>"), 4)      # their rows, and the two new cards (F19-7)
         self.assertIn("class=stackform", h)
         self.assertIn("#int-torrent_jobs form.stackform>label{display:grid;grid-template-columns:minmax(0,560px)", S.CSS)
 

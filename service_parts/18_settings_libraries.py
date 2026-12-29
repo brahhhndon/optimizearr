@@ -395,6 +395,8 @@ SAVE_CONFIRM_WORDS = {
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
     "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
+    "space_pause": ("Save space pause's settings?", "Save space pause's settings"),
+    "category_moves": ("Save the category rules?", "Save the category rules"),
     "cloudflare": ("Change the Cloudflare cache?", "Save the Cloudflare cache"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
@@ -450,6 +452,45 @@ def remove_library_keeps(name, cfg):
     return (f"{_e(name)}'s formats and scores stay in {_e(app)} and keep working: Optimizearr only stops looking "
             "after them. To roll them back first, press Restore… for this library on <a href='/backups'>Undo an "
             "apply</a> (its confirm shows what it changes), then remove the library.")
+
+
+def page_host_lost_html(host, cfg, mutate):
+    """1.3.0 (F17-4): the confirm's red line when this save makes the page refuse the address it was opened at (host: the
+    request's Host header), with the way back in; "" when it doesn't"""
+    def names(c):
+        sv, con = c.get("service"), c.get("connection")
+        con = str((con if isinstance(con, dict) else {}).get("host") or "").lower()
+        hosts = (sv if isinstance(sv, dict) else {}).get("allowed_hosts")
+        hosts = [str(h).strip().lower().rstrip(".") for h in hosts if h] if isinstance(hosts, list) else []
+        return {"localhost", *hosts, *([con] if con else [])}, con
+    new = copy.deepcopy(cfg or {})
+    try:
+        mutate(new)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return ""                                    # the save itself says what is wrong
+    if not host_allowed(host, names(cfg or {})[0]) or host_allowed(host, names(new)[0]):
+        return ""
+    con = names(new)[1]
+    try:
+        at = f" ({ipaddress.ip_address(con)})"
+    except ValueError:
+        at = ""
+    return (f"<section class=bad id=host-lost><p><b>You have this page open at {_e(urllib.parse.urlsplit('//' + host).hostname)}. After "
+            f"this save it no longer opens there.</b> Open it at your server's IP address{_e(at)} with the page's port instead. "
+            "To keep this address, press Cancel and leave its name in Other host names.</p></section>")
+
+
+def bulk_remove_starts(cfg, mutate):
+    """1.3.0 (F17-5): the confirm's line when this save writes the first queue cleaning rule, which also offers the Queue
+    page's bulk Remove (Service.queue_bulk_off); [] when it doesn't"""
+    new = copy.deepcopy(cfg or {})
+    try:
+        mutate(new)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return []
+    return ["The Queue page then also offers its bulk button, Remove the flagged downloads…: it comes with the first rule "
+            "you save. It removes nothing by itself and asks first, each time."] \
+        if new.get("queue_clean") and not (cfg or {}).get("queue_clean") else []
 
 
 def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
@@ -703,6 +744,20 @@ def config_mutation(f, cfg):
             raise ValueError("digest: a time like 0800 or 08:00 (24-hour clock)")
         if qh and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z", qh):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
+        if quiet_never(qh) and qh != str((cfg.get("notify") or {}).get("quiet_hours") or ""):
+            raise ValueError(f"quiet hours: {QUIET_NEVER_WORDS}")
+
+        dig_off = f.get("digest_shown") == "1" and f.get("digest_on") != "on"
+        if f.get("digest_shown") == "1" and not dig_off and not dig:
+            raise ValueError("digest: type a time like 08:00, or untick Send a daily digest")
+        # 1.3.0 (F17-8): the weekly report's day and time, checked by the sender's own rule (weekly_when_words)
+        week = ""
+        if "weekly_day" in f or "weekly_time" in f:
+            day, at = str(f.get("weekly_day") or "").lower(), typed_hhmm(f.get("weekly_time", ""))
+            if day or at:
+                if day not in WEEKDAY_WORDS or not _HHMM.match(at):
+                    raise ValueError("weekly report: pick a day and type a time like 0900 or 09:00 (24-hour clock)")
+                week = f"{day.title()} {at}"
 
         def mutate(c):
             # only what the owner changed: a field equal to what the file already says (or to its default, when
@@ -713,8 +768,13 @@ def config_mutation(f, cfg):
                 want["base_url"] = base
             if qh != str(cur.get("quiet_hours") or ""):
                 want["quiet_hours"] = qh
-            if dig and dig != str(cur.get("digest_at") or "08:00"):
+            if dig_off:
+                if cur.get("digest_at") != DIGEST_OFF:
+                    want["digest_at"] = DIGEST_OFF
+            elif dig and dig != str(cur.get("digest_at") or "08:00"):
                 want["digest_at"] = dig
+            if week and weekly_when_words(week) != weekly_when_words(cur.get("weekly_at")):
+                want["weekly_at"] = week
             if want:
                 if not isinstance(c.get("notify"), dict):       # a hand-edited "notify": null starts fresh
                     c["notify"] = {}
@@ -1037,6 +1097,10 @@ def config_mutation(f, cfg):
         return storage_folders_mutation(f, cfg)
     if sec == "mover_pause":
         return mover_pause_mutation(f, cfg)
+    if sec == "space_pause":
+        return space_pause_mutation(f, cfg)
+    if sec == "category_moves":
+        return category_moves_mutation(f, cfg)
     if sec == "cloudflare":
         return cloudflare_mutation(f, cfg)
     if sec == "connection":
@@ -2600,14 +2664,14 @@ def overnight_window(now):
     return start, end
 
 
-def night_job_rows(n, j, rec):
+def night_job_rows(n, j, rec, libs=()):
     """1.1.3 (STATUS-2): one job's Last night rows from its night record (night_add): each failed run, then one row for
     the runs that worked, one for those that found something and one for those that need a setting, with how many and
     the last one's time"""
     label, last = job_label(n)[0], str((j or {}).get("last") or "")
     base = {"kind": "job", "pill_whole": True, "log": n}
     out = [dict(base, at=str(r.get("at")), what=f"{label} ran", bad=True, pill="", run_at=r.get("at"),
-                change=run_why_words(n, r), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
+                change=run_why_words(n, r, libs), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
            for r in rec["failed"] if local_dt(r.get("at"))]
     more = _int((rec["n"].get("failed") or [0])[0]) - len(rec["failed"])
     if more > 0 and out:
@@ -2630,7 +2694,7 @@ def night_job_rows(n, j, rec):
     return out
 
 
-def job_run_row(n, j, r):
+def job_run_row(n, j, r, libs=()):
     """one of a job's kept runs (the ones Tasks' dots show) as an Activity log row"""
     kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
     # live re-check system-14/15: a run's result is the pill every row has; its last run says what it
@@ -2641,22 +2705,22 @@ def job_run_row(n, j, r):
             "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
             "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
             "pill_whole": True,
-            "change": run_why_words(n, r) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]}
+            "change": run_why_words(n, r, libs) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]}
 
 
-def failed_runs_beside(jobs, night):
+def failed_runs_beside(jobs, night, libs=()):
     """1.3.0 (F16-5): the failed runs outside last night's hours that Tasks still shows as dots, for All entries: a job that
     fails by day showed on no list. Last night's own are in its rows"""
     start, end = night[1], night[2]
-    return [job_run_row(n, j, r) for n, j in (jobs or {}).items() for r in (j or {}).get("runs") or []
+    return [job_run_row(n, j, r, libs) for n, j in (jobs or {}).items() for r in (j or {}).get("runs") or []
             if isinstance(r, dict) and r.get("kind") == "failed" and (t := local_dt(r.get("at"))) is not None
             and not start <= t <= end]
 
 
-def overnight_events(ev, jobs, upgrades, now, searches=None):
+def overnight_events(ev, jobs, upgrades, now, searches=None, libs=()):
     """Overnight: the Activity log's entries in the last night, merged with each job's runs (Tasks' history), the
     imports the upgrade report saw and the upgrade search's night (searches: recent_searches, newest first: one
-    summary row, then a row per grab), newest first"""
+    summary row, then a row per grab), newest first. libs: the config's library names (run_why_words)"""
     start, end = overnight_window(now)
 
     def inside(at):
@@ -2682,12 +2746,12 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
         nights = (j or {}).get("night")
         rec = nights.get(night_key) if isinstance(nights, dict) else None
         if night_ok(rec):
-            out += night_job_rows(n, j, rec)
+            out += night_job_rows(n, j, rec, libs)
             continue
         # no record of that night (its runs are from before 1.1.3 kept one): the runs Tasks' dots hold
         for r in (j or {}).get("runs") or []:
             if isinstance(r, dict) and inside(r.get("at")):
-                out.append(job_run_row(n, j, r))
+                out.append(job_run_row(n, j, r, libs))
     for u in upgrades or []:
         if inside(u.get("date")):
             word = {"up": "upgraded", "down": "downgraded"}.get(u.get("change"), "imported")
@@ -2714,6 +2778,7 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
     at = local_dt((rep or {}).get("at")) if isinstance(rep, dict) else None
     if at is None or at < end:
         out["files_at"] = at
+        out["files_old"] = at is not None and at < start         # F1-2 (1.3.0): it saw nothing of this night
     insts = rep.get("instances") if isinstance(rep, dict) else None
     unread = sorted(n for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict) and v.get("not_read"))
     if unread:
@@ -2834,7 +2899,10 @@ def night_lines(rows, href, only="", reads=None, filtered=False):
     parts = [a(k, f"{lines[k]:,} {k}") for k in ("upgraded", "imported", "downgraded") if lines[k]]
     files = (least("files", n) + a("files", plural(n, "file")) + " came in: " + ", ".join(parts)) if n else \
         none("file", "No file came in")
-    if "files_at" in reads:
+    if "files_at" in reads and reads.get("files_old") and not n:
+        at = reads["files_at"]
+        files = f"Files not known yet <span class=mut>(the last upgrade report is from {at:%b} {at.day} {at:%H:%M})</span>"
+    elif "files_at" in reads:
         at = reads["files_at"]
         files = (files + f" <span class=mut>(files as of {at:%a %H:%M}, the last upgrade report)</span>") if at else \
             files if n else "Files: no upgrade report yet"
@@ -3352,7 +3420,6 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                               [n for n in (libs or {}) if FIX_LIB_RX.match(str(n))],
                               keep=dict({"kind": kind, "only": only}, **({"sort": sort, "dir": d} if sort else {})),
                               placeholder="filter by what, type or result"))
-    lead_in = ""                          # a line inside the rows' card, above the table (Overnight's window)
     if kind == "overnight" and n_start:
         z = zone_name()
         # 1.0.10 (36): the window, what it holds and how it differs from All entries: a line each
@@ -3367,6 +3434,8 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
                    "<span class=ln>A job's runs that worked are one row each night. All entries holds these rows "
                    "too, and the runs that failed at other hours.</span></p></details>")
+        # 1.3.0 (X1-5): the answer first, then the tabs and the filter
+        out.insert(0, "<section id=night><h2>Last night</h2>" + lead_in + "</section>")
         out.append(zone_note("These hours"))
     if kind == "write":
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
@@ -3395,13 +3464,13 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                        "be put back.</p></section>")
     elif not shown and (q or lib or only):
         none = nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""), f" in {lib}" if lib and q else "")
-        out.append("<section class=hist>" + lead_in + none + "</section>" if lead_in else none)
+        out.append(none)
     elif not shown:
         h2, words = HISTORY_EMPTY.get(kind, HISTORY_EMPTY[""])
         out.append(f"<section class=empty><h2>{_e(h2)}</h2><p>{words if isinstance(words, Html) else _e(words)}</p>"
-                   + lead_in + "</section>")
+                   "</section>")
     else:
-        out.append("<section class=hist>" + lead_in + "<table><tr>" + sort_th("when", "when", sort or "when", d, href)
+        out.append("<section class=hist><table><tr>" + sort_th("when", "when", sort or "when", d, href)
                    + sort_th("type", "type", sort, d, href) + "<th>what</th><th>result</th></tr>"
                    + "".join(history_unit_html(u, now, libs, runs_listed) for u in shown) + "</table>")
         out.append(pager(lambda n: page_url("/activity", kind=kind, page=n, **keep), pg, pages))

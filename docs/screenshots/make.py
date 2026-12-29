@@ -3451,7 +3451,7 @@ def _job(svc, name, hours, rc, summary, dur=30, runs=None, log_runs=None, log_li
     with open(os.path.join(svc.state_dir, "logs", f"{name}.log"), "w") as fh:
         for s in keep:
             fh.write(f"\n===== {s:%Y-%m-%d %H:%M:%S} arrtool {name} (demo: answered from memory)\n")
-            fh.write("\n".join(log_lines if (log_lines and s == t) else [summary]) + "\n")
+            fh.write("\n".join(stamped(log_lines if (log_lines and s == t) else [summary], s)) + "\n")
     return j
 
 
@@ -4711,6 +4711,11 @@ def make_empty(svc):
             j.update(rc=0, summary="nothing to look at", fails=0)
 
 
+def stamped(lines, at):
+    """a run's printed lines as the service's pump writes them: each with its time (one that has it already stays)"""
+    return [x if S.LOG_STAMP_RX.match(x) else f"{at:%H:%M:%S} {x}" for t in lines for x in str(t).split("\n")]
+
+
 def fill_job_logs(svc):
     """every job Tasks says ran has a log (its last run's summary), as the service's own runs leave one: the Logs list
     and a job's log link never say "nothing yet" for a job that ran (round 26)"""
@@ -4725,7 +4730,7 @@ def fill_job_logs(svc):
         t = S.parse_iso(j["last"]) or NOW
         with open(f, "w") as fh:
             fh.write(f"\n===== {t:%Y-%m-%d %H:%M:%S} arrtool {n} (demo: answered from memory)\n"
-                     f"{j.get('summary') or 'done'}\n")
+                     + "\n".join(stamped([j.get("summary") or "done"], t)) + "\n")
         ts = time.mktime(t.timetuple())
         os.utime(f, (ts, ts))                     # Logs' "Last written" is the run's time, as Tasks says it
 

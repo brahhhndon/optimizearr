@@ -953,12 +953,19 @@ def _night_count(rec, run):
         rec["failed"] = (rec["failed"] + [dict({"at": str(run["at"]), "rc": run.get("rc")}, **why)])[-NIGHT_FAILED_KEPT:]
 
 
-def run_why_words(n, r):
-    """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7)"""
+def run_why_words(n, r, libs=()):
+    """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7). libs: the
+    config's library names: one its reason names is said instead of "It" (169e, 1.3.0)"""
     why = str(r.get("why") or "") if isinstance(r, dict) else ""
     ew = last_run_words(n, {"summary": why, "rc": r.get("rc")}) if why else None
     if ew and ew.kind == "unknown":                     # no words for it: the reason itself, which was redacted when it was kept
         return re.sub(r"^\s*(?:STOP:\s*)+", "", why)[:RUN_WHY_MAX] or ew.said
+    if ew and ew.kind in ERROR_WORDS and ew.head.startswith("It "):
+        text = re.sub(r"https?://\S+", "", why)                # a host's name in an address isn't a library
+        named = [str(x) for x in libs or () if _lib_named(x, text)]
+        if named:
+            more = "" if len(named) == 1 else f" (and {named[1] if len(named) == 2 else f'{len(named) - 1} more'})"
+            return f"{named[0]}{more} {ew.said[3:]}"[:RUN_WHY_MAX]
     return ew.said[:RUN_WHY_MAX] if ew else ""
 
 

@@ -2037,10 +2037,8 @@ PAGE_INTRO = {
                  "formats score the names.",
                  "Look at Replaced with worse, or back and forth. Fix them on To fix has each title's buttons (pick "
                  "a release, keep the copy you have, or press Skip in upgrade search). A downgraded movie in "
-                 "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
-                 "scored only from a legacy label, or the file on disk now is another copy that scores at least what "
-                 "the replaced one scores, both by this tool's rules today (Radarr/Sonarr's score from the time is "
-                 "never compared with this tool's). Hide it on To fix."),
+                 "Imports has its own Interactive Search. Probably fine needs nothing: the drop is only on "
+                 "paper, or you already have an equally good copy again. Hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. It only reads, apart from the "
                "buttons.",
                "For a title searched again and again: keep the copy you have (where its library has a Keep "
@@ -2131,8 +2129,8 @@ PAGE_INTRO = {
     "Setup": ("The first-run steps, in order.", "Press each step's button. The next one opens when it's done."),
     "Setup wizard": ("Seven short steps from a fresh install to a first plan: your libraries, what you want, "
                      "profiles, apps and reports.",
-                     "Answer each step and press Next. Nothing in the config changes until Save on the last step, "
-                     "and Radarr and Sonarr only when you press Apply on Changes after that."),
+                     "Answer each step and press Next. Settings are saved at the last step. An API key is saved as soon as you "
+                     "test or enter it. Radarr and Sonarr change only when you press Apply on Changes after that."),
     "Jellyfin / Emby": ("Where Jellyfin or Emby, Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
                         "collection there.",
                         "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "
@@ -2281,7 +2279,7 @@ JUMP_SETTINGS = (
     ("Config backups", "/settings?tab=general#config-backups", "backup restore"),
     ("Connection", "/settings?tab=general#connection", "unraid static local"),
     ("Folders", "/settings?tab=general#folders", "path map"),
-    ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
+    ("Quarantine", "/settings?tab=rules&open=quarantine#int-quarantine", "expire days rules"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
     ("Notification targets", "/settings?tab=notifications#notify-targets",
@@ -2316,6 +2314,8 @@ JUMP_SETTINGS = (
     ("Leaving Soon libraries", "/settings?tab=rules&open=leaving_soon#ls-libraries", "collection server"),
     ("Torrent jobs", "/settings?tab=rules#int-torrent_jobs", "tag space pause category moves on or off"),
     ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
+    ("Space pause", "/settings?tab=rules&open=space_pause#space-pause", "disk full low free space stop downloads torrents"),
+    ("Category moves", "/settings?tab=rules&open=category_moves#category-moves", "torrent label seeding finished rules"),
     ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
     ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
 )
@@ -2354,6 +2354,8 @@ JUMP_FIELDS = {
     "/settings?tab=general#folders": ("Folder paths",),
     "/settings?tab=rules&open=mover_pause#mover-pause": (
         "Cache map: the torrent client's path = the same folder on the cache pool", "The mover's schedule"),
+    "/settings?tab=rules&open=space_pause#space-pause": (
+        "Stop downloads below this much free space (GB)", "Start them again above (GB)", "Download folder, as this container sees it"),
     "/settings?tab=rules&open=ignored_downloads#ignored-downloads": ("Downloads to leave alone, one a line",),
     "/settings?tab=integrations#cloudflare": ("The solver's address, as this container reaches it",),
 }

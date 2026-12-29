@@ -149,7 +149,7 @@ class JobCounts(unittest.TestCase):
         self.assertEqual(on.group(1), on.group(2))
         self.assertIn(f"data-count-on='{on.group(1)}'><span>Tasks</span>", page("/"))
         sched = page("/settings?tab=schedule")
-        self.assertIn("<span class='mut scnt' data-count-on='4' data-count-jobs='10'>4 of 10 on", sched)
+        self.assertIn("<span class='mut scnt' data-count-on='4' data-count-jobs='11'>4 of 11 on", sched)
 
 
 class QueueCounts(unittest.TestCase):
