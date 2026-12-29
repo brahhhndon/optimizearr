@@ -358,8 +358,8 @@ class EveryClient(unittest.TestCase):
             # no availability: a torrent nobody seeds is never dead there, nor low on availability
             "transmission": {"signals": [("Done", "nohl", True)], "category": {"Done": no_cat, "Stuck": no_cat}},
             "deluge": {},
-            # no limit of a torrent's own, and no seeding time
-            "rtorrent": {"ratio goal": False, "time goal": False, "the arr's goal": None}}
+            # no limit of a torrent's own
+            "rtorrent": {"ratio goal": False, "the arr's goal": None}}
         self.assertEqual(set(differs), set(T.TORRENT_CAN))
         for kind, own in differs.items():
             with self.subTest(kind):
@@ -377,15 +377,53 @@ class EveryClient(unittest.TestCase):
 
     def test_a_seed_time_that_isnt_given_is_said(self):
         """1.3.0 (F19-4): "seeded 0 h of 72 h" for a torrent that seeded for a month, in the client that keeps no clock"""
-        rt = self.snap("rtorrent")["torrents"][self.DONE]
+        rt = dict(self.snap("rtorrent")["torrents"][self.DONE], completion_on=None)
         self.assertEqual(T.qbit_seed_done(rt, None, None, {self.DONE: (3, 72 * 60, "Ix")}),
                          "ratio 2.50 of 3, how long it has seeded isn't known (the goal is 72 h) (the seed settings of indexer Ix)")
         de = self.snap("deluge")["torrents"][self.DONE]
         self.assertEqual(T.qbit_seed_done(dict(de, ratio_limit=3, seeding_time=7200), None), "ratio 2.50 of 3, seeded 2 h")
-        # an idle limit alone is no goal here, and the words say so
-        tr = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=30)
-        self.assertEqual(T.qbit_seed_done(tr, None), "no seed goal is set for it (torrent or global share limit; its limit of 30 "
+        # an idle limit of the whole session is no goal, and the words say so
+        tr = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=-2)
+        self.assertEqual(T.qbit_seed_done(tr, {"inactive": 30}), "no seed goal is set for it (torrent or global share limit; its limit of 30 "
                                                      "idle minutes isn't read as one), so it is never done")
+
+    def test_transmissions_own_idle_limit_is_its_time_goal(self):
+        """1.3.0 (F19-4, the owner's yes of 2026-12-29): the arrs write a seeding time into it"""
+        def why(limit, fallback=None, conf=None, **kw):
+            t = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=limit)
+            return T.qbit_seed_done(dict(t, **kw), None, conf, fallback)
+        self.assertEqual(why(72 * 60), "")
+        self.assertEqual(why(72 * 60, seeding_time=71 * 3600), "ratio 2.50, seeded 71 h of 72 h")
+        self.assertEqual(why(72 * 60, ratio_limit=3), "")                       # either is enough, as with the other limits
+        for unknown in (None, "9999999", True):
+            self.assertIn("isn't known (the goal is 72 h)", why(72 * 60, seeding_time=unknown))
+        self.assertIn("seeded 2 h of 72 h", why(30, {self.DONE: (None, 72 * 60, "Ix")}, seeding_time=7200))     # the indexer's is longer
+        self.assertIn("seeded 2 h of 72 h", why(72 * 60, {self.DONE: (1, 30, "Ix")}, seeding_time=7200))
+        both = {"seed_goal_and": ["tracker.example.org"]}
+        self.assertIn("only one is set", why(72 * 60, conf=both))
+        self.assertIn("of 3", why(72 * 60, conf=both, ratio_limit=3))
+        for none in (-1, 0, None, "60", True):
+            self.assertIn("no seed goal is set", why(none))
+        t = dict(self.snap("deluge")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=60)
+        self.assertIn("no seed goal is set", T.qbit_seed_done(t, None))         # another client's idle limit is none
+
+    def test_rtorrents_time_counts_from_when_it_finished(self):
+        """1.3.0 (F19-4): only while it seeds now, and only against a goal that is known"""
+        goal = {self.DONE: (None, 72 * 60, "Ix")}
+        t = self.snap("rtorrent")["torrents"][self.DONE]
+
+        def why(hours, fallback=goal, **kw):
+            with mock.patch.object(T.time, "time", lambda: self.NOW):
+                return T.qbit_seed_done(dict(t, completion_on=self.NOW - hours * 3600, **kw), None, None, fallback)
+        self.assertEqual(why(73), "")
+        self.assertEqual(why(71), "ratio 2.50, seeded 71 h of 72 h (the seed settings of indexer Ix)")
+        self.assertIn("no seed goal is set", why(9999, None))
+        for state in ("stoppedUP", "pausedUP", "checkingUP", "error", "missingFiles", None):
+            self.assertIn("isn't known (the goal is 72 h)", why(9999, state=state), state)
+        for at in (None, 0, -1, "x", self.NOW + 3600):
+            with mock.patch.object(T.time, "time", lambda: self.NOW):
+                self.assertIn("isn't known", T.qbit_seed_done(dict(t, completion_on=at), None, None, goal), at)
+        self.assertIsNone(T.arr_seed_limit_reached(t, None, self.NOW))          # the pause jobs still can't tell
 
     def test_the_buttons_go_by_the_table(self):
         """a client is refused with TORRENT_CANT's words for what TORRENT_CAN doesn't give it, and for nothing else"""

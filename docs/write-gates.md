@@ -2243,6 +2243,9 @@ it wrongly.
     `qbit_writes.seed_goal_and`; every limit that is set, the inactive one too, when qBittorrent 5.3's torrent,
     category or app says all share limits must be met, and "not done" when that can't be read). A torrent qBittorrent gives no goal at all takes its indexer's seed settings from the
     arr (the grab's history names the indexer); with no such settings it is never done. Re-checked at send time.
+  - 1.3.0 (the owner's yes of 2026-12-29), in `qbit_seed_done`: a Transmission torrent's own idle limit is its seeding time
+    goal (the arrs write it there), never below the indexer's known one, and never the session's. rTorrent's time counts from
+    `d.timestamp.finished` while the torrent seeds now (`_seeded_seconds`). A goal or a time that isn't known: not done.
   - Page buttons only, each behind a confirm page: removing torrents done seeding (**Remove N torrents…**, **Remove
     with files: N torrents…**) and unregistered ones (**Remove…**, **Remove with files…**), Skip unwanted files, Tag
     by tracker, Tag obsolete, Recheck, Seed without limit, and Undo (restores file priorities and share limits,
@@ -2438,7 +2441,9 @@ it wrongly.
     fewer bytes than the client has of it, or it has no folder of its own): the files its client lists are looked for by name,
     and one that is missing and has a size of this torrent's files keeps it. For those the state file holds the names too, and
     a kept name is asked for again before it keeps anything. Its limit: it only compares bytes, so another file in that folder can
-    hide one that is missing. Not for malware: that row leaves the queue at once, and its torrent stays in the client.
+    hide one that is missing. Since 1.3.0 (the owner's yes of 2026-12-29) a file of a Transmission torrent that is here with
+    `.part` at its end isn't missing (`_unfinished_exts`), and its links are checked like any other file's; another client's
+    torrent still counts `.!qB` alone. Not for malware: that row leaves the queue at once, and its torrent stays in the client.
   - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
     torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
     only, and only when all of this holds:
