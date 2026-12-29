@@ -423,7 +423,7 @@ def write_audit_snapshot(sd, files):
         inst.setdefault(f["lib"], {"app": f["app"], "files": []})["files"].append(
             {"item": f["item"], "title": f["title"], "year": f.get("year"), "season": f.get("season"),
              "tvdbId": f.get("tvdb"), "tmdbId": f.get("tmdb"), "name": name, "scene": True,
-             "group": grp.group(1) if grp else "", "size": f["size"], "res": 2160 if "2160p" in name else 1080,
+             "group": grp.group(1) if grp else "", "size": f["size"], "hours": f.get("hours"), "res": 2160 if "2160p" in name else 1080,
              "codec": f["codec"], "monitored": True, "profile": "1080p"})
     with gzip.open(os.path.join(sd, "snapshot-files.json.gz"), "wb") as fh:
         fh.write(json.dumps({"at": at(0, 10), "instances": inst}).encode("utf-8"))

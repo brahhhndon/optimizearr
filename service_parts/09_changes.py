@@ -1740,13 +1740,14 @@ def estimate_beside_html(got, lanes):
         else:
             x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
             est, size = x.get("est_saved_gb"), x.get("size_gb")
+            size = x["est_size_gb"] if "est_size_gb" in x else size     # what the estimate covers (1.3.0)
             pct = lambda saved, of: f"{abs(saved) * 100 / of:.0f}% {'smaller' if saved >= 0 else 'larger'}"     # noqa: E731
             if no:
                 did = (f"x265 replaced {plural(n + no, 'x264 file')} in the last {days} days. Both sizes are known for {n:,} of "
                        "them")
             out.append(f"{did}: {_e(size_words(old / 1e9))} before, {_e(size_words(new / 1e9))} after "
                        f"({pct(old - new, old)})."
-                       + (f" The estimate above goes by {pct(est, size)}." if isinstance(est, (int, float)) and
+                       + (f" The estimate below goes by {pct(est, size)}." if isinstance(est, (int, float)) and
                           _num(size) > 0 else ""))
     return ("<p class=mut><b>What really happened here</b></p><ul class='alist mut'>"
             + "".join(f"<li>{x}</li>" for x in out) + "</ul>") if out else ""
@@ -1774,7 +1775,7 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
                f"({when_text(sim.get('files_at')) if sim.get('files_at') else 'never'}), with "
                + ("the scores that are live now (this plan changes none of them)" if nothing else
                   "this plan's scores and moves") + ". Sizes come from your own "
-               "files (median per rank). Real releases differ, and the upgrade search takes a few titles a day.</p>")
+               "files: GB per hour at the same resolution. Real releases differ, and the upgrade search takes a few titles a day.</p>")
     notes = [x for x in sim.get("notes") or [] if not sim_no_snapshot(x)]
     if any(sim_no_snapshot(x) for x in sim.get("notes") or []):
         out.append(no_estimate_html())
@@ -1803,6 +1804,12 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
         head = (f" · {xw}, {est_saved_words(x264.get('est_saved_gb'), x264.get('size_gb'))}"
                 if nx and x264.get("est_saved_gb") is not None else f" · {xw}" if nx else "")
         out.append(f"<details class=planlib><summary><b>{_e(n)}</b>{_e(head)}</summary>")
+        got = (beside or {}).get(n)
+        really, sw = estimate_beside_html(got, dict(lanes)), got.get("x265_swaps") if isinstance(got, dict) else None
+        # 1.3.0 (M5-4): enough real swaps to show sizes: they come first, the estimate second
+        lead = isinstance(sw, dict) and _int(sw.get("files")) >= arrtool.SWAP_PAIRS_MIN and _num(sw.get("old_bytes")) > 0
+        if lead:
+            out.append(really)
         rows = sim_mix_rows(res.get("mix"))
         # 1.1.3 (CHG-2): points this estimate couldn't count (an estimate from before 1.1.3 counted none of them)
         if res.get("own_missing") or "own_missing" not in res and _int((dict(lanes).get("cf_score") or {}).get("files")):
@@ -1837,13 +1844,16 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
                 none_ = not _int(ln.get("files"))            # nothing in this lane: no size, no estimate
                 up.append([_e(lane_label(lane)), f"{_int(ln.get('files')):,}",
                            "-" if none_ else f"{_e(size_words(size))} now" if isinstance(size, (int, float)) else "",
-                           "-" if none_ else _e(est_saved_words(ln.get("est_saved_gb"), size))])
+                           "-" if none_ else _e(est_saved_words(ln.get("est_saved_gb"), size)
+                                                + (f" for {_int(ln['est_files']):,} of them" if 0 < _int(ln.get("est_files"))
+                                                   < _int(ln.get("files")) else ""))])
             gl.append(("Would upgrade", up, ""))
         if gl:
             # one table per library: the ranks and what would upgrade share its columns, so Files lines up
             out.append(grouped_table((("Name", False), ("Files", True), ("Size", True), ("Est. change", True)), gl,
                                      "simtab"))
-        out.append(estimate_beside_html((beside or {}).get(n), dict(lanes)))
+        if not lead:
+            out.append(really)
         out.append("</details>")
     if no_rank:
         # one library a line
@@ -1868,7 +1878,8 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
         # folded: why a number is missing is detail. One sentence, then each library's two counts (not a clause each)
         out.append(f"<details class=planlib><summary>Why unknown?</summary><p class=mut>An estimate needs at least {k} "
                    f"files on each side: files that would upgrade, and files already at the target to measure "
-                   "from. As a rough guide, a careful x265 encode of a 10 GB x264 film is often 4 to 6 GB (<a href='"
+                   "from. Only files at the same resolution and with a known running time are compared (the audit notes the "
+                   "time since 1.3.0). As a rough guide, a careful x265 encode of a 10 GB x264 film is often 4 to 6 GB (<a href='"
                    + REPO_URL + "#how-much-space' target=_blank rel=noopener>How much space? ↗</a>).</p>"
                    "<table class=simwhy>" + cap_ + "<tr><th>library</th><th class=num>to upgrade</th><th class=num>to measure from"
                    "</th></tr>" + "".join(rows_) + "</table></details>")

@@ -672,6 +672,15 @@ def own_scored_formats(live, foreign):
     return out
 
 
+def snapshot_hours(it, f):
+    """a file's running time in hours, or None when it isn't known: MediaInfo's, else a movie's own runtime (a Sonarr file
+    can hold several episodes, so a series' runtime says nothing about it)"""
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    rt = it.get("runtime") if f.get("seasonNumber") is None else None
+    h = runtime_hours({"runTime": str(mi.get("runTime") or "")}, rt if _plain_int(rt) and rt > 0 else 0)
+    return round(h, 3) if h > 0.05 else None
+
+
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
     # 1.2.10 (M2-2): a file of a season that isn't monitored isn't searched for, though its show is monitored
@@ -686,6 +695,9 @@ def snapshot_file(it, f, profiles):
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": False if off else it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
+    hours = snapshot_hours(it, f)
+    if hours:
+        row["hours"] = hours           # 1.3.0 (M5-4): the Estimate compares GB per hour; without a time it can't
     if f.get("qualityCutoffNotMet") is True:
         row["low_q"] = True            # 1.2.11 (M2-2): the arr wants it in a better quality, whatever it scores
     if f.get("dateAdded"):
@@ -1976,11 +1988,36 @@ def finish_group(line, score, lane, low_q, left, classes, streak):
     return "asked" if streak >= FINISH_ASKED else "can"
 
 
+def estimate_change(cands, target):
+    """what replacing cands by files like target would save, by GB per hour at the same resolution (1.3.0, M5-4: the plain
+    sizes took short files for small ones) -> (GB or None, files it covers, their GB, files it measured from). A
+    resolution counts with SIMULATE_MIN_SAMPLE files of a known running time on each side; the others are left out"""
+    def by_res(rows):
+        out = collections.defaultdict(list)
+        for r in rows:
+            h = r.get("hours")
+            if isinstance(h, (int, float)) and not isinstance(h, bool) and 0 < h < float("inf") and r["size"] > 0:
+                out[r["res"]].append(r)
+        return out
+
+    def rate(rows):
+        return _median([r["size"] / r["hours"] for r in rows])
+    src, tgt = by_res(cands), by_res(target)
+    saved = size = files = 0
+    for res, rows in src.items():
+        if len(rows) >= SIMULATE_MIN_SAMPLE and len(tgt.get(res) or ()) >= SIMULATE_MIN_SAMPLE:
+            files, had = files + len(rows), sum(r["size"] for r in rows)
+            size += had
+            saved += had * (1 - rate(tgt[res]) / rate(rows))
+    most = max((len(tgt.get(res) or ()) for res in src), default=0)
+    return round(saved / 1e9, 1) if files else None, files, round(size / 1e9, 1), most
+
+
 def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
-    from the owner's own files (median size per tier, per library). An estimate: no arr is called, nothing changes,
-    and a lane's GB is "unknown" when either side has fewer than SIMULATE_MIN_SAMPLE files."""
+    from the owner's own files (GB per hour at the same resolution, per library: estimate_change). An estimate: no arr is
+    called, nothing changes, and a lane's GB is "unknown" when either side has fewer than SIMULATE_MIN_SAMPLE files."""
     state_dir = state_dir or model.state_dir
     plan, notes, bad_snap = None, [], False
     try:
@@ -2110,30 +2147,28 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             if lane and left:
                 unmon_files += 1
                 lane = None
-            rows.append({"label": label, "size": f["size"], "lane": lane, "x265": label in R["tier_cf"].values(),
+            rows.append({"label": label, "size": f["size"], "hours": f.get("hours"), "res": f.get("res"), "lane": lane,
+                         "x265": label in R["tier_cf"].values(),
                          "done": score >= (stop if stop is not None else cutoff) if isinstance(cutoff, int) else False})
         by_tier = collections.defaultdict(list)
         for r in rows:
             by_tier[r["label"]].append(r["size"])
-        x265_sizes = [r["size"] for r in rows if r["x265"]]
+        x265 = [r for r in rows if r["x265"]]
         lanes = {}
         x264, low = ([r for r in rows if r["lane"] == ln] for ln in ("x264", "cf_score"))
-        good = [r["size"] for r in rows if r["x265"] and r["done"]]
-        for lane, cands, target in (("x264", x264, x265_sizes), ("cf_score", low, good)):
-            gb = None
-            src = [r["size"] for r in cands]
-            if len(src) >= SIMULATE_MIN_SAMPLE and len(target) >= SIMULATE_MIN_SAMPLE:
-                ratio = _median(target) / _median(src) if _median(src) else None
-                if ratio is not None:
-                    gb = round(sum(src) * (1 - ratio) / 1e9, 1)
+        good = [r for r in x265 if r["done"]]
+        for lane, cands, target in (("x264", x264, x265), ("cf_score", low, good)):
+            gb, covers, covers_gb, measured = estimate_change(cands, target)
             lanes[lane] = {"files": len(cands), "size_gb": round(sum(r["size"] for r in cands) / 1e9, 1),
-                           "est_saved_gb": gb, "target_files": len(target)}
+                           "est_saved_gb": gb, "target_files": measured,
+                           # the files the change is worked out for, and what they weigh now
+                           "est_files": covers, "est_size_gb": covers_gb}
         lanes["cutoff"] = lanes["missing"] = {"files": None, "size_gb": None, "est_saved_gb": None}
         out["instances"][n] = {
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
             # what the GB estimate measures from (x265 files at a ranked tier) and what it leaves out
             # (unmon_files: they would be taken, but the search never looks for them)
-            "ranked_x265": len(x265_sizes), "noup_files": noup_files, "unmon_files": unmon_files,
+            "ranked_x265": len(x265), "noup_files": noup_files, "unmon_files": unmon_files,
             # files each of the owner's formats holds at the score where upgrades stop (None: can't be told), and
             # the formats no score here counts
             "own_holds": None if own_missing or plan is None else own_holds_count(
@@ -2180,7 +2215,7 @@ def cmd_simulate(model, args):
         print("  tier mix (files, median size):")
         for m in res["mix"][:15]:
             print(f"    {m['files']:>6}  {m['median_gb']:>6.2f} GB  {m['tier']}")
-        print("  upgrade candidates per lane (est. GB saved from your own median sizes; unknown under "
+        print("  upgrade candidates per lane (est. GB saved from your own GB per hour at the same resolution; unknown under "
               f"{SIMULATE_MIN_SAMPLE} files a side):")
         if res.get("noup_files"):
             print(f"  {res['noup_files']} file(s) on profiles with upgrades off (not turned on by this config) are "
@@ -2194,7 +2229,9 @@ def cmd_simulate(model, args):
                 print(f"    {lane:<9} unknown (the audit snapshot holds files, not {lane} titles; see search-report)")
                 continue
             est = "unknown" if ln["est_saved_gb"] is None else f"~{ln['est_saved_gb']} GB"
-            print(f"    {lane:<9} {ln['files']:>6} files, {ln['size_gb']} GB now, est. saved {est}")
+            print(f"    {lane:<9} {ln['files']:>6} files, {ln['size_gb']} GB now, est. saved {est}"
+                  + (f" for {ln['est_files']} of them" if ln["est_saved_gb"] is not None and ln["est_files"] < ln["files"]
+                     else ""))
     print(f"\n{SIMULATE_LABEL} only: real releases differ in size, and the sweep searches a few titles a day.")
     return 0
 

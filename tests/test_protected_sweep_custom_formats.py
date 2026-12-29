@@ -271,7 +271,7 @@ class CustomFormatPlan(RV.Base):
 
 def snap_file(i, name, group, size_gb, codec, profile="HD-1080p"):
     return {"item": i, "title": f"Plain Title {i}", "year": 2010, "season": None, "name": name, "scene": True,
-            "group": group, "size": int(size_gb * 1e9), "res": 1080, "codec": codec, "monitored": True,
+            "group": group, "size": int(size_gb * 1e9), "hours": 2.0, "res": 1080, "codec": codec, "monitored": True,
             "profile": profile}
 
 
@@ -301,7 +301,7 @@ class Simulate(RV.Base):
         x = r["lanes"]["x264"]
         self.assertEqual(x["files"], 6)
         self.assertEqual(x["size_gb"], 60.0)
-        self.assertEqual(x["est_saved_gb"], 36.0)            # 60 GB * (1 - 4/10), from the owner's own medians
+        self.assertEqual(x["est_saved_gb"], 36.0)            # 60 GB * (1 - 4/10), from the owner's own files
         self.assertIsNone(r["lanes"]["missing"]["files"])
 
     def test_too_few_files_is_unknown(self):
@@ -309,6 +309,47 @@ class Simulate(RV.Base):
         r = T.day_one_estimate(self.model)["instances"]["radarr"]
         self.assertEqual(r["lanes"]["x264"]["files"], 6)
         self.assertIsNone(r["lanes"]["x264"]["est_saved_gb"])
+
+    def mixed(self, short=30, long=10, **kw):
+        """20 long x264 films; x265 so far: many short ones and a few long ones"""
+        fs = [dict(snap_file(i, f"Plain.Title.{i}.2010.1080p.BluRay.x264-DON", "DON", 10, "x264"), hours=2.5) for i in range(20)]
+        return fs + [dict(snap_file(100 + i, f"Plain.Title.{100 + i}.2010.1080p.BluRay.x265-Prof", "Prof",
+                                    *((2, "x265") if i < short else (6, "x265"))), hours=2.5 / 3 if i < short else 2.5, **kw)
+                     for i in range(short + long)]
+
+    def x264_lane(self, files):
+        self.write(files)
+        return T.day_one_estimate(self.model)["instances"]["radarr"]["lanes"]["x264"]
+
+    def test_short_files_do_not_make_long_ones_look_smaller(self):
+        """1.3.0 (M5-4): 20 films of 10 GB whose x265 is 6 GB save 80 GB, not the 160 the plain sizes said"""
+        x = self.x264_lane(self.mixed())
+        self.assertAlmostEqual(x["est_saved_gb"], 80.0, delta=0.2)
+        self.assertEqual((x["target_files"], x["est_files"], x["files"]), (40, 20, 20))
+
+    def test_only_files_that_can_be_compared_count(self):
+        x = self.x264_lane(self.mixed(res=2160))                                 # another resolution says nothing
+        self.assertEqual((x["est_saved_gb"], x["target_files"]), (None, 0))
+        fs = self.mixed()
+        for f in fs[20:]:
+            del f["hours"]                                                       # an audit from before 1.3.0
+        x = self.x264_lane(fs)
+        self.assertEqual((x["est_saved_gb"], x["target_files"]), (None, 0))
+        for bad in (0, None, "2", True, float("inf")):
+            self.assertIsNone(self.x264_lane([dict(f, hours=bad) for f in fs])["est_saved_gb"], bad)
+        x = self.x264_lane(self.mixed() + [dict(f, item=500 + i, res=2160) for i, f in enumerate(self.mixed()[:3])])
+        self.assertAlmostEqual(x["est_saved_gb"], 80.0, delta=0.2)
+        self.assertEqual((x["files"], x["est_files"], x["est_size_gb"]), (23, 20, 200.0))
+
+    def test_the_audit_notes_the_running_time(self):
+        def hours(it, f):
+            return T.snapshot_file(dict({"id": 1, "title": "A"}, **it), dict({"id": 5}, **f), {}).get("hours")
+        self.assertEqual(hours({"runtime": 90}, {"mediaInfo": {"runTime": "2:30:00"}}), 2.5)
+        self.assertEqual(hours({"runtime": 90}, {}), 1.5)
+        self.assertIsNone(hours({"runtime": 45}, {"seasonNumber": 1}))           # a file can hold several episodes
+        self.assertEqual(hours({"runtime": 45}, {"seasonNumber": 1, "mediaInfo": {"runTime": "45:00"}}), 0.75)
+        for bad in ({}, {"runtime": 0}, {"runtime": None}, {"runtime": "90"}):
+            self.assertIsNone(hours(bad, {"mediaInfo": None}))
 
     def test_keep_titles_are_not_candidates(self):
         fs = self.library()
