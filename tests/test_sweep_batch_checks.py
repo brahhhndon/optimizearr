@@ -349,6 +349,69 @@ class SameReleaseAgain(_Sweep):
             self.assertEqual(T.search_min_tier(self.model, Cli(both), "radarr", row, "tigole"), want, row)
 
 
+class ClearedAfterTheAudit(_Sweep):
+    """1.3.0 (S11-6): what is kept of titles a library no longer lists, only when it answered"""
+    ITEMS = [{"id": 1}, {"id": 5}, {"id": 9}]
+
+    def setUp(self):
+        super().setUp()
+        self.t = time.time()
+        old = self.t - 60 * 86400
+        self.meta = {"_data_sha": self.model.tool_info().get("data_sha"), "radarr:1:": {"last": old},
+                     "radarr:2:": {"last": old, "streak": 2},
+                     "radarr:12:": {"last": old}, "sonarr:2:1": {"last": old}, "radarr:3:": {"last": self.t - 5 * 86400}}
+        for i, kw in enumerate(({"manual": "forever", "next": T.SNOOZE_FOREVER}, {"was_skipped": ["7", 1]}, {"allow": {"guards": ["until"]}},
+                                {"own": {"rounds": 1}}, {"loop_rest": "x"}, {"fix_rest": 1}, {"pending": 5}, {"hot_last": self.t})):
+            self.meta[f"radarr:2:{100 + i}"] = dict({"last": old}, **kw)
+        T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"), self.meta)
+        row = lambda i: [i, 5, 9, "Search", 40 + i, "x", 9, "y"]  # noqa: E731
+        T.write_json_atomic(T.state_path(self.model, T.PROV_FILE), {"schema": 1, "instances": {
+            n: {"app": n, "read": 1, "read_to": "2026-01-01T00:00:00Z", "imports": {str(i): row(i) for i in (1, 2, 12)}} for n in ("radarr", "sonarr")}})
+        self.posters = os.path.join(self.model.state_dir, T.POSTER_DIR, "radarr")
+        os.makedirs(self.posters)
+        for f, days in (("1.jpg", 60), ("2.jpg", 60), ("2.miss", 60), ("3.jpg", 5), ("12.jpg", 60), ("note.txt", 60)):
+            p = os.path.join(self.posters, f)
+            open(p, "w").close()
+            os.utime(p, (self.t - days * 86400,) * 2)
+
+    def left(self):
+        with open(T.state_path(self.model, "sweep-meta.json")) as fh:
+            meta = json.load(fh)
+        return (set(self.meta) - set(meta), {n: sorted(c["imports"], key=int) for n, c in T.load_provenance(self.model).items()},
+                sorted(os.listdir(self.posters)))
+
+    WHOLE = (set(), {"radarr": ["1", "2", "12"], "sonarr": ["1", "2", "12"]}, ["1.jpg", "12.jpg", "2.jpg", "2.miss", "3.jpg", "note.txt"])
+    CLEARED = ({"radarr:2:"}, {"radarr": ["1", "12"], "sonarr": ["1", "2", "12"]}, ["1.jpg", "12.jpg", "3.jpg", "note.txt"])
+
+    def test_only_what_nothing_reads(self):
+        rep = []
+        for none in ([], None, [None], [{"id": "x"}]):
+            T.drop_unlisted(self.model, "radarr", none, rep)
+        self.assertEqual((self.left(), rep), (self.WHOLE, []))
+        T.drop_unlisted(self.model, "radarr", self.ITEMS, rep)
+        self.assertEqual(self.left(), self.CLEARED)
+        self.assertEqual(rep, ["- cleared from this tool's own state, for titles no longer in the library: "
+                               "1 import, 1 row of the upgrade search, 2 posters"])
+        T.drop_unlisted(self.model, "radarr", self.ITEMS, rep)
+        self.assertEqual(len(rep), 1)                                   # nothing left: nothing written, nothing said
+
+    def test_a_running_search_takes_it_in_and_a_skip_pressed_since_stays(self):
+        def busy(_held):
+            raise AssertionError
+        lock = T.take_sweep_lock(T.state_path(self.model, "sweep.lock"), busy)
+        try:
+            T.drop_unlisted(self.model, "radarr", self.ITEMS, [])
+            self.assertEqual(self.left()[0], set())                     # its file: only the search writes it now
+            meta = T.load_meta(self.model)
+            T.take_sweep_inbox(self.model, meta)
+            self.assertEqual(self.left(), self.CLEARED)
+        finally:
+            lock.release()
+        meta = {"radarr:2:": {"manual": "7", "next": self.t + 9e5}, "radarr:4:": {"last": 5}}
+        T.sweep_change_apply(meta, {"key": "", "gone": ["radarr:2:", "radarr:4:", "radarr:8:"]})
+        self.assertEqual(list(meta), ["radarr:2:"])
+
+
 class ClockRanAhead(_Sweep):
     """1.3.0 (S9-6): searches stamped days ahead by a clock that is right again"""
     def day(self, start, hours, stamps, meta=None):

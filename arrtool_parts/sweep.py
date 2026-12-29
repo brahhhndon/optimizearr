@@ -3314,9 +3314,94 @@ class SweepBusy(Exception):
     """a search (or a probe) holds the sweep lock"""
 
 
+GONE_KEEP_DAYS = 30
+
+
+def gone_row_kept(m, now_ts):
+    """whether a title's row in sweep-meta.json stays when its library no longer lists it: the owner's Skip or Allow, a rest, a
+    round of own_score, a search still waited for, or one the limits may count"""
+    return not isinstance(m, dict) or any(m.get(k) for k in ("manual", "was_skipped", "own_rest", "allow", "own", "loop_rest",
+                                                             "fix_rest", "pending")) or any(
+        isinstance(m.get(k), (int, float)) and m[k] >= now_ts - GONE_KEEP_DAYS * 86400 for k in ("last", "hot_last"))
+
+
+def drop_unlisted(model, n, items, rep, now_ts=None):
+    """1.3.0 (S11-6), from the audit: what this tool still keeps of titles that library n, which just answered, no longer lists:
+    their imports in the grab history's cache, their rows in sweep-meta.json (not gone_row_kept) and their posters (not
+    touched for GONE_KEEP_DAYS). An empty list drops nothing, nor does an id above the highest listed one: that title came
+    after the list was read. A side job: it never stops the audit"""
+    now_ts, ids = now_ts or time.time(), {i.get("id") for i in items or () if isinstance(i, dict) and _plain_int(i.get("id"))}
+
+    def gone(i):
+        return _plain_int(i) and i not in ids and i < max(ids)
+    if not ids:
+        return
+    done = []
+    try:
+        caches = load_provenance(model)
+        imps = (caches.get(n) or {}).get("imports") if isinstance(caches.get(n), dict) else None
+        old = [k for k, v in imps.items() if isinstance(v, list) and v and gone(v[0])] if isinstance(imps, dict) else []
+        if old:
+            for k in old:
+                del imps[k]
+            write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+            done.append(plural_n(len(old), "import"))
+        k = _drop_unlisted_rows(model, n, gone, now_ts)
+        if k:
+            done.append(plural_n(k, "row") + " of the upgrade search")
+        k, folder = 0, os.path.join(model.state_dir, "posters", str(n))             # POSTER_DIR
+        for f in os.listdir(folder) if os.path.isdir(folder) and not os.path.islink(folder) else []:
+            m = re.fullmatch(r"(\d{1,10})\.(?:jpg|miss)", f)
+            if m and gone(int(m.group(1))) and os.path.getmtime(os.path.join(folder, f)) < now_ts - GONE_KEEP_DAYS * 86400:
+                os.remove(os.path.join(folder, f))
+                k += 1
+        if k:
+            done.append(plural_n(k, "poster"))
+    except (Abort, Exception) as e:                     # noqa: BLE001
+        rep.append(f"- what is kept of removed titles was not cleared: {redact(str(e))[:100]}")
+    if done:
+        rep.append(f"- cleared from this tool's own state, for titles no longer in the library: {', '.join(done)}")
+
+
+def _drop_unlisted_rows(model, n, gone, now_ts):
+    """drop_unlisted's part in sweep-meta.json, under the search's lock, or through its inbox while it runs -> how many rows"""
+    def busy(_held):
+        raise SweepBusy()
+
+    def old(meta):
+        return [k for k, v in meta.items() if k.startswith(n + ":") and k.split(":")[1].isdigit() and gone(int(k.split(":")[1]))
+                and not gone_row_kept(v, now_ts)]
+    if not old(read_json_quiet(state_path(model, "sweep-meta.json")) or {}):
+        return 0
+    try:
+        handle = take_sweep_lock(state_path(model, "sweep.lock"), busy)
+    except SweepBusy:
+        keys, fh = old(load_meta(model)), _sweep_inbox(model)
+        try:
+            if keys and not any(ch.get("gone") for ch in _inbox_changes(fh)):
+                _inbox_add(fh, {"key": "", "gone": keys})
+        finally:
+            fh.close()
+        return len(keys)
+    try:
+        meta = load_meta(model)
+        take_sweep_inbox(model, meta)
+        keys = old(meta)
+        for k in keys:
+            del meta[k]
+        save_meta(model, meta)
+        return len(keys)
+    finally:
+        handle.release()
+
+
 def sweep_change_apply(meta, ch):
     """one change of sweep-meta.json: {"key", "set": {...}, "drop": [...]} or {"key", "remove": true}. "wake": true
     also ends the rest of the season's missing episodes (Stop skipping), "wake_own" one of own_score's rounds"""
+    if ch.get("gone"):                                  # drop_unlisted: looked at again, a press may have come since
+        for k in [k for k in ch["gone"] if k in meta and not gone_row_kept(meta[k], time.time())]:
+            del meta[k]
+        return
     own = meta.get(ch["key"] + SWEEP_MISSING_KEY)
     if ch.get("wake") and isinstance(own, dict):
         own.update(next=0, streak=0, pending=None)
