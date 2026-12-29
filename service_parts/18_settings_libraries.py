@@ -4092,7 +4092,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(f"<tr><td>{_e(r.get('indexer'))}</td><td class=num>{_int(r.get('grabs'))}</td>"
                    f"<td class='num {cls}'>{_e(ok if ok is not None else '-')}{'%' if ok is not None else ''}</td>"
                    f"<td class=num>{_h(r.get('median_h'))} / {_h(r.get('p90_h'))}</td><td class=num>{_int(r.get('x265'))}%</td>"
-                   + (f"<td class=mut>{rem}</td>" if rem_col or len(ix) < 2 else "") + f"<td>{prs}</td></tr>")
+                   + (f"<td class=mut>{rem}</td>" if rem_col or len(ix) < 2 else "")
+                   # the priority now: the cell's text goes on ("25 → 10"), and the page script would read it as no number
+                   + f"<td data-sort='{_e(pr) if isinstance(pr, (int, float)) else '-'}'>{prs}</td></tr>")
     if not none_shown:
         out.append("</table></div>")
     # the page shows a priority button when a row of this table has one, or the health rows below do

@@ -1,6 +1,6 @@
 """Space saved and codec mix, sweep history, burn-down and sweep yield. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, http.client, json, os, shutil, sys, tempfile, unittest
+import datetime, http.client, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -361,6 +361,18 @@ class Scorecard(unittest.TestCase):
         self.assertEqual((k["grabs"], k["imported"], k["removed"], k["pending"], k["success"], k["removed_by"],
                           k["x265"]), (3, 1, 1, 1, 50, {"fake": 1}, 100))
         self.assertEqual(t["EZTV"]["success"], 0)
+
+    def test_the_page_sorts_priorities_as_the_server_does(self):
+        """1.3.0 (X3-2): the page script reads a cell's data-sort, else its text, and "25 → 10" is no number: every
+        indexer with a suggestion went last"""
+        ix = [{"indexer": n, "grabs": 60, "success": 80, "priority": p, "suggest": s}
+              for n, p, s in (("A", 25, 10), ("B", 5, 5), ("C", None, 40), ("D", 40, 20), ("E", 30, 30))]
+        for d in ("asc", "desc"):
+            h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": ix}, "priority", d)
+            rows = re.findall(r"<div class=v>([A-E])</div></td>.*?<td [^>]*data-sort='([^']*)'>", h)
+            want = sorted((r for r in rows if r[1] != "-"), key=lambda r: float(r[1]), reverse=d == "desc") + [("C", "-")]
+            self.assertEqual(rows, want)
+            self.assertEqual(len(rows), 5)
 
     def test_a_removal_counts_in_its_own_library(self):
         """1.3.0 (S-4): the same torrent in two libraries, taken off in one, counted as removed in both, which lowered its
