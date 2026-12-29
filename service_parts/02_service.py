@@ -16237,7 +16237,9 @@ class Service(PushRetry):
             had = bool(self.digest or self.problems)
             digest, problems = self._digest_parts(self.digest, self.problems)
         out = {"digest": None, "weekly": None}
-        if digest_due(digest, problems, self.clock()):      # the senders' own rule, so a preview is what goes
+        if (self.cfg.get("notify") or {}).get("digest_at") == DIGEST_OFF:                  # 1.3.0 (F17-8)
+            out["digest"] = {"title": "", "body": "", "items": 0, "none": "Nothing would be sent: the daily digest is off."}
+        elif digest_due(digest, problems, self.clock()):      # the senders' own rule, so a preview is what goes
             t, b = digest_message(digest, problems)
             out["digest"] = {"title": t, "body": SECRET_RX.sub("[redacted]", b), "items": len(digest),
                              # S2: the open alerts' titles, one bullet each (a title can hold ", " itself)

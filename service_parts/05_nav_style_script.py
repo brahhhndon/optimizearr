@@ -2281,7 +2281,7 @@ JUMP_SETTINGS = (
     ("Config backups", "/settings?tab=general#config-backups", "backup restore"),
     ("Connection", "/settings?tab=general#connection", "unraid static local"),
     ("Folders", "/settings?tab=general#folders", "path map"),
-    ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
+    ("Quarantine", "/settings?tab=rules&open=quarantine#int-quarantine", "expire days"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
     ("Notification targets", "/settings?tab=notifications#notify-targets",

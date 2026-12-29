@@ -20,7 +20,7 @@ SETTINGS_TAB_LEAD = {
     "rules": "Rules for queue cleaning, Leaving Soon, the file checks, Keep it fixed, the torrent jobs and ignored "
              "downloads.\nSaving here changes nothing in Radarr, Sonarr or any other "
              "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
-    "general": "Choose the theme and how Optimizearr finds your apps.\nQuarantine and config backups are set here too.",
+    "general": "Choose the theme and how Optimizearr finds your apps.\nFolders and config backups are set here too.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
 }
 

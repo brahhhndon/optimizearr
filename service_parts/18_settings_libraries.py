@@ -745,6 +745,18 @@ def config_mutation(f, cfg):
         if quiet_never(qh) and qh != str((cfg.get("notify") or {}).get("quiet_hours") or ""):
             raise ValueError(f"quiet hours: {QUIET_NEVER_WORDS}")
 
+        dig_off = f.get("digest_shown") == "1" and f.get("digest_on") != "on"
+        if f.get("digest_shown") == "1" and not dig_off and not dig:
+            raise ValueError("digest: type a time like 08:00, or untick Send a daily digest")
+        # 1.3.0 (F17-8): the weekly report's day and time, checked by the sender's own rule (weekly_when_words)
+        week = ""
+        if "weekly_day" in f or "weekly_time" in f:
+            day, at = str(f.get("weekly_day") or "").lower(), typed_hhmm(f.get("weekly_time", ""))
+            if day or at:
+                if day not in WEEKDAY_WORDS or not _HHMM.match(at):
+                    raise ValueError("weekly report: pick a day and type a time like 0900 or 09:00 (24-hour clock)")
+                week = f"{day.title()} {at}"
+
         def mutate(c):
             # only what the owner changed: a field equal to what the file already says (or to its default, when
             # the file has none) is left out, so an untouched save writes nothing and says "Nothing to save"
@@ -754,8 +766,13 @@ def config_mutation(f, cfg):
                 want["base_url"] = base
             if qh != str(cur.get("quiet_hours") or ""):
                 want["quiet_hours"] = qh
-            if dig and dig != str(cur.get("digest_at") or "08:00"):
+            if dig_off:
+                if cur.get("digest_at") != DIGEST_OFF:
+                    want["digest_at"] = DIGEST_OFF
+            elif dig and dig != str(cur.get("digest_at") or "08:00"):
                 want["digest_at"] = dig
+            if week and weekly_when_words(week) != weekly_when_words(cur.get("weekly_at")):
+                want["weekly_at"] = week
             if want:
                 if not isinstance(c.get("notify"), dict):       # a hand-edited "notify": null starts fresh
                     c["notify"] = {}

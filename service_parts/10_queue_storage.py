@@ -1559,7 +1559,7 @@ def _storage_quarantine(d, q):
                 "<details class=hfold><summary>What it catches, and what it doesn't</summary>"
                 f"<p class=mut>{_e(QUARANTINE_CATCHES)}</p><p class=mut>Setting it up: fill in your media folders under "
                 "Settings → General → Folders (or <code>quarantine.roots</code> in the config file), then turn it on "
-                "under <a href='/settings?tab=general#quarantine'>Settings → General → Quarantine</a>.</p></details>"
+                "under <a href='/settings?tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p></details>"
                 "</section>")
     where = Html(f"<code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code>")
     expire = (f"After {exp} days a dated folder is <b>expired</b>. "
@@ -1578,8 +1578,8 @@ def _storage_quarantine(d, q):
                f"wait here, in {where} at the top of each media folder, until you move them back or empty them.</p>",
                f"<details class=hfold><summary>About the quarantine</summary>{about}{cfg_fold}</details>"]
     else:
-        out = ["<p class=pans><b>Quarantine is off:</b> turn it on on <a href='/settings?tab=general#quarantine'>"
-               "Settings → General → Quarantine</a>. It is " + _e(QUARANTINE_WHAT) + "."
+        out = ["<p class=pans><b>Quarantine is off:</b> turn it on on <a href='/settings?tab=rules&amp;open=quarantine#int-quarantine'>"
+               "Settings → Rules → Quarantine rules</a>. It is " + _e(QUARANTINE_WHAT) + "."
                + (" Move back… is off too until then: the files below wait where they are." if folders else "")
                + "</p>",
                f"<details class=hfold><summary>About the quarantine</summary>{about}{cfg_fold}</details>"]

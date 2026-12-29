@@ -27,7 +27,7 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
    there while another library could be using the same folder.
 2. **Read the Storage page** after the Sunday `storage-audit`, or press **Check again** on Storage (or **Run now** on Tasks).
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
-   Read/Write; Compose: drop `:ro`), then **Settings → General → Quarantine**. To fix says so while the share is
+   Read/Write; Compose: drop `:ro`), then **Settings → Rules → Quarantine rules**. To fix says so while the share is
    read-only.
 4. **Empty expired…** (optional): **Turn Empty expired… on…** on **Settings → Rules → Quarantine rules** (a red
    confirm; `quarantine.cleanup_enabled`). The same card sets how many files a press may move and how long files wait.
@@ -203,7 +203,7 @@ the payload whenever another torrent or a hardlink shares it, and sends the file
 
 ## Quarantine
 
-Off until you turn it on (Settings → General → Quarantine, `quarantine.enabled`). Untracked library files and
+Off until you turn it on (Settings → Rules → Quarantine rules, `quarantine.enabled`). Untracked library files and
 orphaned torrent-folder files then get a **Quarantine…** button.
 
 What it catches: only files this tool's own buttons take out of library or torrent folders (**Quarantine…**, and a

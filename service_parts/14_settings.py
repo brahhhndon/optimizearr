@@ -710,7 +710,7 @@ def render_torrent_jobs(v):
             + help_line(Html("Five cron fields, e.g. <code class=nw>40 3 * * *</code>. Blank reads Unraid's own mover "
                              "schedule (share.cfg)."))
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
-    switches = torrent_switch_list(sw)
+    switches = torrent_switch_list(sw, jobs=v.get("jobs"))
     mp_on = bool(sw.get("qbit_writes.mover_pause.enabled"))
     mp_pill = ("<span class='pill p-ok'>On</span>" if mp_on else "<span class='pill p-mut'>Off</span>") + (
         "" if cmap else " <span class='pill p-find'>no cache map yet</span>")
@@ -736,7 +736,20 @@ def render_torrent_jobs(v):
             + lead + form + "</details></div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
-def torrent_switch_list(sw, auth=True):
+def split_state_line(on, job, jobs, what="Switch"):
+    """1.3.0 (F17-8): one line with both halves of a job that needs its switch on Rules and its job on Schedule ("Switch on ·
+    job off"); "" when the jobs aren't known. what: the half that is on the card"""
+    spec = (jobs if isinstance(jobs, dict) else {}).get(job)
+    if not isinstance(spec, dict):
+        return ""
+    jon = _sched_on(job, spec)
+    half = "its apply tick off" if jon and job in APPLY_TICK and spec.get("apply") is not True else ""
+    return (f"<span class='mut splitst'>{_e(what)} {'on' if on else 'off'} · <a href='{schedule_href(job)}'>job "
+            f"{'on' if jon else 'off'}</a>" + (f", {half}" if half else "")
+            + (". It changes things only with both on." if on != (jon and not half) else "") + "</span>")
+
+
+def torrent_switch_list(sw, auth=True, jobs=None):
     """C25 (1.0.8): Torrent jobs' three switches as one list in the Rules cards' pattern: name, an On / Off pill, what
     that means, and the one button (on is the red confirm, as before; the form is render_writer_switch's)"""
     rows = []
@@ -748,8 +761,10 @@ def torrent_switch_list(sw, auth=True):
                                                            "enabled": "off" if on else "on"},
                                              "Turn off…" if on else word, "small" if on else WRITER_ON_BTN))
         pill = "<span class='pill p-ok'>On</span>" if on else "<span class='pill p-mut'>Off</span>"
+        both = split_state_line(on, TORRENT_JOB_SWITCH_WORDS[s_][0], jobs)
         rows.append(f"<tr class=wswitch id='sw-{_e(s_.replace('.', '-'))}'><td class=nw><b>{_e(lbl)}</b></td>"
-                    f"<td>{pill}</td><td>{_e(what[:1].upper() + what[1:])}</td><td class=act>{btn}</td></tr>")
+                    f"<td>{pill}</td><td>{_e(what[:1].upper() + what[1:])}"
+                    + (f"<div>{both}</div>" if both else "") + f"</td><td class=act>{btn}</td></tr>")
     return ("<table class=swlist><tr><th>Job</th><th>State</th><th>What it does now</th><th class=act><span class=sr>"
             "Turn on or off</span></th></tr>" + "".join(rows) + "</table>")
 
@@ -2543,7 +2558,7 @@ JOB_NOTES["mover-pause"] = ("changes the torrent clients whose buttons are on: s
                             "cache before the Unraid mover and "
                             "starts them again after (also needs Mover pausing set up in the config file)")
 SETTINGS_SECTION_TAB["ls_delete"] = "general"          # Leaving Soon's "Turn delete on/off…"
-SETTINGS_SECTION_TAB["quarantine_on"] = "general"      # General's "Turn quarantine on…" / "Turn off…"
+SETTINGS_SECTION_TAB["quarantine_on"] = "rules"        # Quarantine rules' "Turn quarantine on…" / "Turn off…"
 SETTINGS_SECTION_TAB["report_only"] = "general"        # General's "Turn report only on…" / "Turn writers back on…"
 SETTINGS_SECTION_TAB["ignored_downloads"] = "rules"    # Rules' "Ignored downloads"
 SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection: the cache, mover and parity rows
@@ -2618,6 +2633,8 @@ def settings_form_back(f, tab):
     sec, blk = f.get("section"), f.get("block")
     if sec == "mover_pause":
         return f"{base}&open=mover_pause#mover-pause"
+    if sec == "quarantine_on":
+        return f"{base}&open=quarantine#int-quarantine"
     if sec == "ignored_downloads":
         return f"{base}&open=ignored_downloads#ignored-downloads"
     if sec == "cloudflare":
@@ -3639,16 +3656,36 @@ def weekly_when_words(spec):
     return f"{WEEKDAY_WORDS[m.group(1).lower()]} at {int(m.group(2)):02d}:{m.group(3)}"
 
 
+def weekly_when_parts(spec):
+    """notify.weekly_at -> ("sun", "09:00"), or ("", "") when it can't be read (it is then not sent)"""
+    words_ = weekly_when_words(spec).split(" at ")
+    return (words_[0][:3].lower(), words_[1]) if len(words_) == 2 else ("", "")
+
+
 def weekly_when_html(spec):
-    """the weekly report's day and time, read only, under When and how: where it is set and where its page is"""
-    when = weekly_when_words(spec)
-    now = (f"The weekly report goes out on <b>{_e(when)}</b>" if when else
-           "The weekly report's day and time in the config file can't be read, so it is <b>not sent</b>")
-    # §9.3 (1.0.6): the key on hover, not as words in the sentence
-    return ("<p id=weekly-when class=mut>" + now + " (container time). Change the day and time in the "
-            "<span title='Config file: notify.weekly_at'>config file</span> (for example <code>Mon 08:30</code>). "
-            "Its page is "
-            "<a href='/report/weekly'>the weekly report</a>.</p>")
+    """1.3.0 (F17-8): the weekly report's day and time as fields of When and how (they were in the config file only)"""
+    day, at = weekly_when_parts(spec)
+    return ("<label id=weekly-when title='Config file: notify.weekly_at'>Weekly report on <select name=weekly_day>"
+            + ("" if day else "<option value='' selected>not sent</option>")
+            + "".join(f"<option value={d}{' selected' if d == day else ''}>{w}</option>" for d, w in WEEKDAY_WORDS.items())
+            + f"</select> at <input name=weekly_time value='{_e(at)}' size=5 maxlength=5 class='w5 hhmm' inputmode=numeric "
+            f"pattern='{HHMM_TYPED}' title='24-hour clock, for example 0900 or 09:00'>"
+            + ("" if day else "<span class='fhelp warn'>The day and time in the config file can't be read, so it is not sent. "
+                              "Pick a day and a time here.</span>")
+            + help_line(Html("The container's time. Its page is <a href='/report/weekly'>the weekly report</a>.")) + "</label>")
+
+
+DIGEST_OFF = "off"            # notify.digest_at while the daily digest is turned off (Service._maybe_digest sends at a time only)
+
+
+def digest_when_html(nt):
+    """1.3.0 (F17-8): the daily digest's tick and its time; without the tick no digest goes out"""
+    off = nt.get("digest_at") == DIGEST_OFF
+    return ("<input type=hidden name=digest_shown value=1><label class=tick><input type=checkbox class=sw name=digest_on"
+            + ("" if off else " checked") + "> Send a daily digest</label>"
+            + help_line("Off: what waits for it (low alerts held by quiet hours, news, problems open for over 72 hours) isn't "
+                        "sent. High alerts still go out at once.").replace("<span class=fhelp>", "<p class='mut relhelp'>").replace("</span>", "</p>")
+            + f"<label>Daily digest at <input name=digest_at value='{_e('08:00' if off else nt.get('digest_at') or '08:00')}' ")
 
 
 def what_sent_html(nt):
@@ -3656,6 +3693,7 @@ def what_sent_html(nt):
     Read only; the digest time and quiet hours are the settings above and below it"""
     nt = nt if isinstance(nt, dict) else {}
     dig = nt.get("digest_at") or "08:00"
+    dig_off = dig == DIGEST_OFF
     qh = nt.get("quiet_hours")
     always = ", ".join(sorted(ALWAYS_PUSH))
     items = [
@@ -3671,7 +3709,7 @@ def what_sent_html(nt):
                      "targets that got the problem."),
         ("Sent again", "a message a target didn't take because it gave no answer or had an error of its own is sent to it "
                        "again for up to 24 hours, unless the problem is fixed by then."),
-        ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
+        ("Daily digest", "off: what would wait for it isn't sent. Turn it on under When and how.") if dig_off else ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
                          "the news that is never sent at once, and any open problem past its 72 hour reminder. A time "
                          "inside quiet hours is sent when they end."),
         ("Weekly report", f"one message a week ({weekly_when_words(nt.get('weekly_at')) or 'day not readable'}): "
@@ -4570,15 +4608,14 @@ def _render_config_tab(tab, v, auth):
                       "back to this page.</span>") + "</label>"
                    # K24: a 24-hour HH:MM text field, as the Schedule's and quiet hours' times (a time field shows
                    # "08:00 AM" in some browsers)
-                   f"<label>Daily digest at <input name=digest_at value='{_e(nt.get('digest_at') or '08:00')}' "
+                   + digest_when_html(nt) +
                    "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='" + HHMM_TYPED + "' "
                    "title='24-hour clock, for example 0800 or 08:00'>"
                    f"</label><label>Quiet hours for notifications <input name=quiet_hours size=14 value='{_e(nt.get('quiet_hours') or '')}' "
                    "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest, "
                    "and a digest due inside them goes out when they end "
-                   "(<a href='#what-sent'>what gets sent</a>)</span></label>" +
-                   _pw_field() + "<div class=saverow><button>Save…</button></div></form>"
-                   + weekly_when_html(nt.get("weekly_at")) + "</section>")
+                   "(<a href='#what-sent'>what gets sent</a>)</span></label>" + weekly_when_html(nt.get("weekly_at")) +
+                   _pw_field() + "<div class=saverow><button>Save…</button></div></form></section>")
         ts = [t for t in nt.get("targets") or [] if isinstance(t, dict)] if isinstance(nt.get("targets"), list) else []
         saved = v.get("target_saved") or []
         rows = []
@@ -4796,7 +4833,6 @@ def _render_config_tab(tab, v, auth):
                    + (confirm_dialog_note_html() if v.get("confirm_dialog") else "") + "</section>")
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
-        out.append(render_quarantine_switch(v, auth))
         out.append(render_config_backups(v.get("backup_rows") or [], v.get("diff"), staged=bool(v.get("staged")),
                                          moves=v.get("moves_backup_rows") or ()))
     return "".join(out)

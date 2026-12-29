@@ -296,14 +296,14 @@ def card_reach_pill(keys, now=None):
 
 def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None, rule_on=None, typed=None,
                       local=False, known=None, after="", check=None, public=None, arr_libs=None, checks=None,
-                      libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None):
+                      libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None, split="", switch=""):
     """typed: {field: text} a refused Save… sent back, shown in the fields again (never a key: only what
     typed_card_values kept). local: the connection reads apps from appdata (Prowlarr's address and key come from
     there). known: media_known_sections (the Libraries field's suggestions). after: more of the card under its form
     (Leaving Soon's libraries). public: the indexers Prowlarr marks public (left out of the private-trackers ticks).
     A media server card (1.0.5): libs is media_known_libraries (each library the server has and what feeds it; with
     none, the names the last check read come from known), datefix ms_datefix_state (its checklist), ls_used the
-    libraries Leaving Soon uses there"""
+    libraries Leaving Soon uses there. split: split_state_line's line; switch: a switch of the card's own (quarantine's)"""
     title, fields = INTEGRATION_EDITORS[name]
     typed = typed if isinstance(typed, dict) else {}
     what = INTEGRATION_WHAT.get(name, "")
@@ -609,10 +609,10 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             f"<span class='btn small iact'>{'Edit' if on or name in RULE_DEFAULT_CARDS else 'Details' if appdata else 'Set up'}"
             f"</span>{ICARD_CLOSE}"
             f"<span class=iwhat>{_e(what)}</span>"
-            f"{found}</summary>{ferr}" + body +
+            f"{found}</summary>{ferr}" + (f"<p>{split}</p>" if split else "") + body +
             _client_test_form(name, cur) +
             (_many_add_form(name, arrtool.block_confs({name: cur}, name), arr_libs)
-             if name in MANY_BLOCKS and cur.get("url") else "") +
+             if name in MANY_BLOCKS and cur.get("url") else "") + switch +
             "".join(render_writer_switch(sw, bool((switches or {}).get(sw)),
                                          removals_on=rule_on if name == "queue_clean" else None)
                     for sw, (card, *_r) in PAGE_SWITCHES.items() if card == name and switches is not None

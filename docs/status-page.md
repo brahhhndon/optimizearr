@@ -2010,9 +2010,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   mover and parity checks, either **Check it, reading:** a path or **This server has none (the search won't wait for
   it)** (a red confirm names what stops being checked; the queue, disk, indexer and arr-health checks can't be skipped
   here; its own section, each row's "Now:" reading first, each row's box `#guard-cache`, `#guard-mover`,
-  `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), **Quarantine** (what
-  it is, **Turn quarantine on…**, a red confirm, and "Fill in Folders first" while no media folder is known; see
-  [storage.md](storage.md#quarantine)) and **Config backups** (the newest five, the rest under **Older**): each
+  `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups** (the newest five, the rest under **Older**): each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
   a staged config live, kept in `state/config-backup-notes.json` and written once the new file is in place; older
@@ -2473,7 +2471,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   Dictionarry list changes, a job's first failure (a job that runs every hour and got no answer from an app, or couldn't
   read a library, says so only when it lasts: twice for the same reason, or three failed runs in a row), a safety
   check holding the upgrade search for over 12 hours (48 for a search limit, quiet hours or making room).
-- **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
+- **Digest**, one notification a day at `notify.digest_at` (08:00; `"off"`: none): edits in Radarr or Sonarr (drift), plus any low
   alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed

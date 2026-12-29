@@ -501,7 +501,7 @@ everywhere.
   (`draft.dropped`, until the wizard is past step 2), and step 2 says which library or app reads its variable. Only a newly named or changed field is refused: two libraries that
   already share a variable in an existing config stay as they are. The hint names the blank field's variable only
   when it is valid and free, else a free one.
-- **General → Quarantine: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
+- **Rules → Quarantine rules: Turn quarantine on…** (`quarantine_on`) sets only `quarantine.enabled`: on is a red danger
   confirm (what becomes possible, where files go, the undo) with a tick box (`understood`) the service checks;
   **Turn off…** is a plain confirm. `quarantine.cleanup_enabled` is never set here. Undo: Turn off.
 - **Schedule saves only what changed (1.1.2, the owner's decision of 2026-12-21).** The Schedule form still posts

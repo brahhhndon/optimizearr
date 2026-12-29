@@ -3,6 +3,7 @@ corrupt config, the Torrent jobs switch list with no state or no login, "Saved a
 change can fail it), list_text, the Status Disk tile (disk_left) and the severity pill. Offline."""
 import datetime
 import os
+import re
 import sys
 import unittest
 
@@ -91,6 +92,22 @@ class TorrentSwitchList(unittest.TestCase):
             self.assertEqual(h.count("<tr class=wswitch"), len(S.TORRENT_JOB_SWITCHES))
 
     def test_with_a_login_each_row_has_one_form_that_posts_to_the_config(self):
+        h = S.torrent_switch_list({}, auth=True)
+        self.assertNotIn("splitst", h)                                   # the jobs aren't known: nothing said
+
+    def test_both_halves_of_a_torrent_job_are_on_one_line(self):
+        """1.3.0 (F17-8)"""
+        jobs = {"mover-pause": {"enabled": True}, "space-pause": {"enabled": False},
+                "qbit-category": {"enabled": True, "apply": False}}
+        h = S.torrent_switch_list({S.TORRENT_JOB_SWITCHES[1]: True}, jobs=jobs)
+        said = [re.sub("<[^>]+>", "", x) for x in re.findall(r"<span class='mut splitst'>.*?</span>", h)]
+        self.assertEqual(said, ["Switch off · job on. It changes things only with both on.",
+                                "Switch on · job off. It changes things only with both on.",
+                                "Switch off · job on, its apply tick off"])
+        self.assertIn(">job on</a></span>", S.split_state_line(True, "mover-pause", jobs))
+        self.assertIn("Removals off", S.split_state_line(False, "queue-clean", {"queue-clean": {}}, "Removals"))
+
+    def test_the_forms_go_to_the_config(self):
         h = S.torrent_switch_list({}, auth=True)
         self.assertEqual(h.count("<form"), len(S.TORRENT_JOB_SWITCHES))
         self.assertIn(S.CONFIG_POST, h)

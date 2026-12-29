@@ -5475,7 +5475,7 @@ REMOVE_ASKS = "remove it (Remove… asks first, once its seed goal is met)."
 # (the note at the top says there is no Remove… button: not again in every band, round 26, D8)
 REMOVE_OFF = "remove it in the torrent client."
 # a file-not-in-any-arr row's note while quarantine is off: Storage ideas says it once at the top instead (A6)
-STORAGE_QOFF = " · No Quarantine… button: quarantine is off (Settings → General → Quarantine)"
+STORAGE_QOFF = " · No Quarantine… button: quarantine is off (Settings → Rules → Quarantine rules)"
 
 
 def storage_ideas_head(live, items):
@@ -5529,7 +5529,7 @@ def storage_ideas_head(live, items):
                   "</p></div>")
     if qoff:
         html_ += ("<p class=mut>Quarantine is off, so files not in any app have no Quarantine… button: turn it on at "
-                  "<a href='/settings?tab=general#quarantine'>Settings → General → Quarantine</a>.</p>")
+                  "<a href='/settings?tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p>")
     return html_, out_items
 
 
