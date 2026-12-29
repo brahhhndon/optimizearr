@@ -2005,7 +2005,7 @@ def wanted_split(items, today=None):
     return [x for x, f in zip(items, flags) if not f], [x for x, f in zip(items, flags) if f]
 
 
-WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many
+WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many (the newest)
 
 
 def season_search_act(lib, item, title, sn, hint="", plain=True):
@@ -2035,10 +2035,14 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     seasons = {r_.get("season") for r_ in rows}
     rid = row_id("w", lib, r.get("item"), "s" + "-".join(str(x) for x in sorted(seasons, key=str)))
     act = ""
-    nums = sorted({_int(x) for x in seasons if x is not None})
+    # 1.3.0 (F5-4): the newest seasons first, the specials (season 0) last
+    nums = sorted({_int(x) for x in seasons if x is not None}, key=lambda s: (s == 0, -s))
     if nums and lib in (libs or {}) and _int(r.get("item")) > 0 and not future:
         act = "".join(act_form(season_search_act(lib, r["item"], title, sn, SEASON_SEARCH_HINT), row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
+        if len(nums) > WANTED_SEASON_BUTTONS:
+            act += (f"<a class='btn small' href='{_e(title_href(lib, r['item']))}'>"
+                    f"{plural(len(nums) - WANTED_SEASON_BUTTONS, 'more season')} →</a>")
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     span = _wanted_ep_span(rows)
     span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
