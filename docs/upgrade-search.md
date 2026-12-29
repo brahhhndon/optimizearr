@@ -121,7 +121,8 @@ A season with a held file is searched two episodes at a time, so a season pack c
 
 **Whose turn.** Within a lane, titles the search never searched go first, then the one it searched longest ago, so
 every title gets a turn before any gets a second one. Among those the lane's own order counts (biggest gain, lowest
-bitrate).
+bitrate). Of the missing titles never searched, the newest release goes first (1.3.0). Once a day the oldest of them goes
+before all the others, so new releases never shut the old ones out; with a share of 1 a day that is every second day.
 
 A season with 3 or more missing episodes gets one season search. Sonarr may then also take a pack that scores above the
 episodes you have, so a season holding files the guards protect is searched by episode instead, two at a time. The

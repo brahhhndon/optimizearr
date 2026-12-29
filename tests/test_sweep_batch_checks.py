@@ -187,6 +187,25 @@ class KindsTakeTurns(_Sweep):
             self.assertEqual([r["id"] for r in json.load(fh)["first"]][:2], [2000, 1000])
 
 
+class OldestMissing(_Sweep):
+    def test_its_search_takes_the_place_for_today(self):
+        """1.3.0 (F6-7): only when it was really sent"""
+        def one(oldest):
+            def hook(p):
+                rows = [r for rs in p.values() for r in rs]
+                for lane in p:
+                    p[lane] = []
+                p["missing"] = [dict(rows[0], id=2000 + oldest, lane="missing", skip="", guard=None, oldest=oldest)]
+            return hook
+        for oldest in (False, True):
+            with self.subTest(oldest), mock.patch.object(T, "files_changed", lambda *a: ""), \
+                    mock.patch.object(T, "lossless_now", lambda *a: ""):
+                out = self.sweep(plan_hook=one(oldest))
+                with open(self.st_path) as fh:
+                    self.assertEqual(T.OLDEST_KEY in json.load(fh), oldest, out)
+        self.assertEqual(self.calls, ["radarr:2000:", "radarr:2001:"])
+
+
 class ClockRanAhead(_Sweep):
     """1.3.0 (S9-6): searches stamped days ahead by a clock that is right again"""
     def day(self, start, hours, stamps, meta=None):

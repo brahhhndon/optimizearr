@@ -2326,7 +2326,7 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
 
 def rank_lane(rows, lane):
     """x264: lowest bitrate first (as before). cf_score: biggest tier gain, then most GB/h. missing/cutoff: the one
-    searched longest ago first."""
+    searched longest ago first; of the missing ones never searched, the newest release first (1.3.0, oldest_place)."""
     if lane == "x264":
         return sorted(rows, key=lambda r: r["gbh"])
     if lane == "cf_score":
@@ -2335,7 +2335,27 @@ def rank_lane(rows, lane):
         return sorted(rows, key=lambda r: (r["score"], r.get("last_search") or "", r["title"]))
     if lane in FIX_LANES:              # the biggest score gain first, then the one searched longest ago
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), r.get("last_search") or "", r["title"]))
-    return sorted(rows, key=lambda r: (r.get("last_search") or "", r["title"]))
+    return sorted(rows, key=lambda r: (r.get("last_search") or "", -(r.get("released") or 0) if lane == "missing" else 0,
+                                       r["title"]))
+
+
+OLDEST_KEY = "_missing_oldest"      # in sweep-state.json: when the oldest missing title last had its place
+
+
+def oldest_place(rows, state, share, now_ts):
+    """1.3.0 (F6-7): new releases go first in the missing lane, so once a day (every second day with a share of 1 a day)
+    the oldest title that was never searched goes before them all: a steady stream of new ones never shuts it out. One
+    with no release date counts as the oldest. In place: the order only; count_search stamps the turn (r["oldest"])"""
+    since = now_ts - (state.get(OLDEST_KEY) or 0)
+    if 0 <= since < (44 if share == 1 else 20) * 3600:
+        return rows
+    new = [r for r in rows if not r["skip"] and not last_searched(r, state)]
+    if new:
+        r = min(new, key=lambda x: x.get("released") or 0)
+        r["oldest"] = True
+        rows.remove(r)
+        rows.insert(0, r)
+    return rows
 
 
 def fair_order(rows, state):
@@ -3690,6 +3710,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
             out.append(r)
         if lane == "missing":       # a retry in the window after release goes first: its window is short
             out.sort(key=lambda r: not (r.get("hot") and not r["skip"]))
+            oldest_place(out, state, lanes.get(lane), now_ts)
         plan[lane] = out
     return plan
 
@@ -4730,6 +4751,8 @@ def _cmd_sweep(model, args):
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
         state.pop(SWEEP_WAIT_KEY + key, None)
+        if r.get("oldest"):
+            state[OLDEST_KEY] = t
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)

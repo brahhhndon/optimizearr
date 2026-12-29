@@ -103,6 +103,34 @@ class Lanes(RV.Base):
         self.assertNotIn("Fast Five", [r["title"] for r in plan["cutoff"]])        # deduped into x264
         self.assertEqual([r["title"] for r in plan["missing"]], ["Older", "Old"])  # not released: skipped; oldest first
 
+    def missing(self, *days, **kw):
+        """the missing lane's order for movies released so many days ago ("D7": none searched before)"""
+        t = time.time()
+        self.radarr.wanted_missing_records = [
+            dict({"id": 100 + i, "title": f"{chr(65 + i)} D{d}", "isAvailable": True}, **(
+                {"digitalRelease": T.utc_from_ts(t - d * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")} if d is not None else {}))
+            for i, d in enumerate(days)]
+        plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW, lanes=kw.get("lanes") or {}), {},
+                            kw.get("state") or {})
+        return [r["title"].split()[1] for r in plan["missing"]]
+
+    def test_new_missing_titles_newest_release_first(self):
+        """1.3.0 (F6-7): never by letter; once a day the oldest one goes before them"""
+        t = time.time()
+        just = {T.OLDEST_KEY: t - 3600}
+        self.assertEqual(self.missing(400, 9, 30, 2, state=just), ["D2", "D9", "D30", "D400"])
+        self.assertEqual(self.missing(400, 9, None, 2, state=just), ["D2", "D9", "D400", "DNone"])
+        self.assertEqual(self.missing(9, 30, 400, 2), ["D400", "D2", "D9", "D30"])                 # its place for today
+        self.assertEqual(self.missing(9, None, 400, 2), ["DNone", "D2", "D9", "D400"])
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t - 21 * 3600})[0], "D400")
+        # a share of 1 a day: every second day, or no new release would ever go
+        one = {"lanes": {"missing": 1}}
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t - 21 * 3600}, **one)[0], "D2")
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t - 45 * 3600}, **one)[0], "D400")
+        # searched before: those keep their turn, the one searched longest ago first
+        self.assertEqual(self.missing(9, 400, 2, state={"radarr:101:": t - 40 * 86400}), ["D9", "D2", "D400"])
+        self.assertEqual(self.missing(9, 400, 2, state={T.OLDEST_KEY: t + 9e6})[0], "D400")          # a stamp ahead of now
+
     def test_lane_at_zero_is_off(self):
         self.radarr.wanted_missing_records = [{"id": 9, "title": "Older", "isAvailable": True}]
         plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW, lanes={"missing": 0}), {}, {})
