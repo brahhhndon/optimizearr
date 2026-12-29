@@ -906,7 +906,8 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
         if fb and (fb[0] is not None or fb[1] is not None):
             r, m, src = fb[0], fb[1], f" (the seed settings of indexer {fb[2]})"
     if r is None and m is None:
-        return "no seed goal is set for it (torrent or global share limit), so it is never done"
+        return ("no seed goal is set for it (torrent or global share limit" +
+                (f"; its limit of {idle:g} idle minutes isn't read as one" if idle is not None else "") + "), so it is never done")
     ok_r = r is not None and (t.get("ratio") or 0) >= r
     ok_m = m is not None and (t.get("seeding_time") or 0) >= m * 60
     if seed_goal_and(t, conf):
@@ -927,12 +928,11 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
             return f"qBittorrent wants every share limit met, and it was active in the last {idle:g} minutes"
     elif ok_r or ok_m:
         return ""
-    if src:
-        return (f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") +
-                f", seeded {int(t.get('seeding_time') or 0) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
-                + src)
-    return (f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") +
-            f", seeded {int(t.get('seeding_time') or 0) // 3600} h" + (f" of {m / 60:g} h" if m is not None else ""))
+    if _qb_num(t.get("seeding_time")):
+        time_ = f"seeded {int(t['seeding_time']) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
+    else:                                            # rTorrent keeps no seeding clock
+        time_ = "how long it has seeded isn't known" + (f" (the goal is {m / 60:g} h)" if m is not None else "")
+    return f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") + f", {time_}{src}"
 
 
 def qbit_unregistered(cl, h):

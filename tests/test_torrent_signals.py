@@ -375,6 +375,18 @@ class EveryClient(unittest.TestCase):
         notes = T.qbit_signals_scan(s, None, T.signals_conf({}), {}, self.NOW, kinds=("qbit",))[1]
         self.assertFalse([x for x in notes if "not counted as dead" in x])
 
+    def test_a_seed_time_that_isnt_given_is_said(self):
+        """1.3.0 (F19-4): "seeded 0 h of 72 h" for a torrent that seeded for a month, in the client that keeps no clock"""
+        rt = self.snap("rtorrent")["torrents"][self.DONE]
+        self.assertEqual(T.qbit_seed_done(rt, None, None, {self.DONE: (3, 72 * 60, "Ix")}),
+                         "ratio 2.50 of 3, how long it has seeded isn't known (the goal is 72 h) (the seed settings of indexer Ix)")
+        de = self.snap("deluge")["torrents"][self.DONE]
+        self.assertEqual(T.qbit_seed_done(dict(de, ratio_limit=3, seeding_time=7200), None), "ratio 2.50 of 3, seeded 2 h")
+        # an idle limit alone is no goal here, and the words say so
+        tr = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=30)
+        self.assertEqual(T.qbit_seed_done(tr, None), "no seed goal is set for it (torrent or global share limit; its limit of 30 "
+                                                     "idle minutes isn't read as one), so it is never done")
+
     def test_the_buttons_go_by_the_table(self):
         """a client is refused with TORRENT_CANT's words for what TORRENT_CAN doesn't give it, and for nothing else"""
         for kind, can in T.TORRENT_CAN.items():
