@@ -16980,7 +16980,7 @@ class Service(PushRetry):
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
             extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n", "lkind", "marked",
-                                                "mark_seasons", "parts")
+                                                "mark_seasons", "parts", "hide_for", "hide_keep")
                       if k_ in kw}
             add(**kw)
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
@@ -17471,6 +17471,7 @@ class Service(PushRetry):
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
         waits = self._waiting_rows(items, tables)
         items = fix_group_rows(items, self.cfg, lambda it: self._fix_row_state(it, now, seen_))
+        self._hide_groups = {it["id"] for it in items if it.get("hide_sets")}
         # 1.1.3 (FIX-5): every file marked, and the search that replaces them on: a note, not something to do. A
         # group row is one only when each of its titles waits. One a guard still holds counts (PROB-9)
         for it in items:
@@ -17516,16 +17517,18 @@ class Service(PushRetry):
         while that file is the one it is about: a new import shows it again (its Hide is taken off). A Hide from
         before 1.1.2 is tied to the file it is about now. 1.1.9 (P2-1): a row that sums up several things (hide_set)
         stays hidden while each of them was there when it was hidden; a Hide from before 1.1.9 on such a row doesn't
-        say what it was for, so it ends, once. State only; saved when something changed"""
+        say what it was for, so it ends, once. 1.3.0 (F2-4): a kind of row tied since then (hide_keep) keeps such a
+        Hide, for what it lists now. State only; saved when something changed"""
         changed = False
         ifor = self.__dict__.setdefault("ignored_for", {})
         with self.lock:
             self._hide_tokens = {it["id"]: it["hide_for"] for it in items if isinstance(it.get("hide_for"), str)}
+            keep = {it["id"] for it in items if it.get("hide_keep")}
             for i, tok in self._hide_tokens.items():
                 if i not in self.ignored:
                     continue
                 was = ifor.get(i)
-                if was is None and not tok.startswith(HIDE_SET):
+                if was is None and (i in keep or not tok.startswith(HIDE_SET)):
                     ifor[i] = tok
                     changed = True
                 elif was is None or not hide_covers(was, tok):
@@ -18126,6 +18129,8 @@ class Service(PushRetry):
         orig = orig_audio_fine(grp) if kind in ("missing", "first") else ""
         filed = FILED_ORIG_AUDIO.format(orig=orig) if orig else None
         was = [f"language:{n}:{w}" for w in language_row_was(key, kind, grp, has_missing)]
+        # 1.3.0 (F2-4): a Hide is for the files the row is about now: another copy of the title shows it again
+        tied = {"hide_for": hide_set([str(fid or x.get("file") or "") for x, _, fid, _ in grp]), "hide_keep": True}
         if al and al["ok"]:
             files_n = len(al["files"])
         else:
@@ -18135,7 +18140,7 @@ class Service(PushRetry):
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
                         filed=filed, was=was, replabel_n=files_n, realow_n=realow_n, lkind=kind,
-                        marked=[marked, 1] if marked else None, mark_seasons=seas, parts=parts)
+                        marked=[marked, 1] if marked else None, mark_seasons=seas, parts=parts, **tied)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
         # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
@@ -18153,7 +18158,7 @@ class Service(PushRetry):
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
-                    fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref)
+                    fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref, **tied)
 
     def _import_fix_rows(self, broken, near=()):
         """the import check's broken-file rows (add()'s arguments), worst kind first (unreadable, no sound, smaller
@@ -18874,6 +18879,8 @@ class Service(PushRetry):
                     self._folder_was(it_, k, ident, folder, rs, before_, k == "untracked" and not why_ and
                                      sum(f_ == folder for f_, _w in by) == 1)
                 if k == "untracked" and isinstance(it_, dict):
+                    # 1.3.0 (F2-4): a Hide is for the files that are here now, not for the folder
+                    it_["hide_for"], it_["hide_keep"] = hide_set([str(r["path"]) for r in rs]), True
                     it_["free_gb"] = free_
                     if own_:
                         it_["ref"] = own_
@@ -19547,6 +19554,7 @@ class Service(PushRetry):
                 self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
+                    self._tie_hide(m)
         self.save()
         return len(ids)
 
@@ -19672,7 +19680,7 @@ class Service(PushRetry):
     def hide_tied(self, ids):
         """what the rows just hidden are tied to, for the answer's words: "set", "file", "" (several rows: any)"""
         toks = [t for t in ((getattr(self, "_hide_tokens", None) or {}).get(i) for i in ids) if t]
-        return "set" if any(t.startswith(HIDE_SET) for t in toks) else "file" if toks else ""
+        return "set" if any(i in getattr(self, "_hide_groups", ()) for i in ids) or any(t.startswith(HIDE_SET) for t in toks) else "file" if toks else ""
 
     def upload_cap_open(self):
         """1.1.3 (APPS-1): the upload cap (KiB/s) Queue mentions beside stalled torrents: the one the last Apps check
@@ -19701,6 +19709,7 @@ class Service(PushRetry):
                 self._tie_hide(item_id)
                 for m in members:
                     self.ignored[m] = until
+                    self._tie_hide(m)
         self.save()
 
     def _job_view(self, n):

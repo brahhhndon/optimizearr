@@ -1190,7 +1190,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
 # R05-17: a section whose rows a new import brings back (Replaced with worse, back and forth: _tie_hide) says so on its
 # bar's "for good" button too, as its rows' own Hide does
 BULK_FOREVER_TIED = ("loops",)
-BULK_FOREVER_SETS = ("drift", "misscored", "group", "tags", "seasons")     # 1.1.9: every row sums up several things
+# 1.1.9: every row sums up several things; 1.3.0: an Audio language row is for the files it lists
+BULK_FOREVER_SETS = ("drift", "misscored", "group", "tags", "seasons", "language")
 
 
 def bulk_forever_label(area):
@@ -1205,7 +1206,8 @@ def bulk_forever_tip(area):
         return "Hides these downgrades, not the titles: a new import of one brings its row back"
     if area in BULK_FOREVER_SETS:
         return "Hides what the ticked rows list now: something new in one brings it back"
-    return "Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)"
+    return ("Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)"
+            + ("; a folder no app has comes back when another file joins it" if area == "storage" else ""))
 
 
 def stage_button(v, formaction=None):
@@ -5222,7 +5224,7 @@ def loop_row_kind(i):
 def fix_tied(i):
     """what a To fix row's Hide is tied to: "set" (each thing it sums up), "file" (one copy) or "" (the row)"""
     tok = str(i.get("hide_for") or "")
-    return "set" if tok.startswith(HIDE_SET) else "file" if tok else ""
+    return "set" if i.get("hide_sets") or tok.startswith(HIDE_SET) else "file" if tok else ""
 
 
 def fix_hide_row(item_id, back="", title="", tied=False, loop=False):
@@ -6783,7 +6785,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 until = i.get("ignored_until")
                 new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
                                                              f" {HIDE_UNTIL[fix_tied(i)]}" if i.get("ignored_forever")
-                                                             and i.get("hide_for") else
+                                                             and fix_tied(i) else
                                                              " for good" if i.get("ignored_forever") else "")
                         + "</span>")
             if a != "problem":

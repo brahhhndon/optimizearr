@@ -348,14 +348,15 @@ class BulkBar(Base):
         self.assertIn("<button name=days value=30 class=bfirst title='At most 200 rows a press'>Hide<span class=bxl> "
                       "selected for</span> 30 days</button>", h)
         self.assertIn("<button name=days value=forever ", h)
-        self.assertIn("Hide selected for good</button>", h)
+        self.assertIn("Hide selected until something new</button>", h)       # 1.3.0 (F2-4): it was "for good"
+        self.assertIn("Hide selected for good</button>", S.hide_form("/fix", "/fix?area=hdr#hdr", False, area="hdr"))
         svc = self.service(jobs={})
         wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": [lrow(501, 50, "Made Up One", HIN)]}}})
         svc.ignore_fix_bulk(["language:radarr:t:50:first"], "forever")
         items = svc.fix_items()
         self.assertIn("Hidden (1)", S.render_fix(items, area="language"))
         h = S.render_fix(items, area="language", show_ignored=True)
-        self.assertIn("hidden for good", h)
+        self.assertIn("hidden until something new", h)
         self.assertIn(">Show again</button>", h)
 
     def test_select_all_in_one_advice_band(self):
@@ -695,6 +696,35 @@ class HideTiedToWhatItLists(Base):
         for area in ("misscored", "group", "tags", "seasons"):
             for i in [i for i in rows if i["area"] == area]:
                 self.assertTrue(str(i.get("hide_for")).startswith(S.HIDE_SET), i["id"])
+
+    def test_a_language_hide_is_for_the_files_it_was_pressed_for(self):
+        """1.3.0 (F2-4): "for good" also covered another copy, with another language, that came later"""
+        def rows(svc, *files):
+            wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": [
+                lrow(f, 50, "Made Up One", HIN) for f in files]}}})
+            return [i["ignored"] for i in svc.fix_items() if i["area"] == "language" and not i.get("members")]
+        rid = "language:radarr:t:50:first"
+        svc = self.service(jobs={})
+        svc.ignored[rid] = "forever"                          # hidden before the update: it stays hidden after it
+        self.assertEqual(rows(svc, 501), [True])
+        self.assertEqual(rows(svc, 501), [True])
+        self.assertEqual(rows(svc, 502), [False])             # another file
+        self.assertNotIn(rid, svc.ignored)
+        svc.ignore_fix(rid, "forever")
+        self.assertEqual(svc.hide_tied([rid]), "set")
+        self.assertEqual(rows(svc, 502), [True])
+
+    def test_a_hidden_folder_shows_again_with_another_file(self):
+        def rows(svc, *names):
+            wj(self.state, "storage-audit.json", {"at": "x", "untracked": [
+                {"path": f"/m/Made Up One (2001)/{x}.mkv", "gb": 2, "instance": "radarr", "why": "no-title"} for x in names]})
+            return [i for i in svc.fix_items() if "untracked" in i["id"]]
+        svc = self.service(jobs={})
+        r = rows(svc, "a")
+        self.assertEqual(len(r), 1, r)
+        svc.ignored[r[0]["id"]] = "forever"
+        self.assertEqual([i["ignored"] for i in rows(svc, "a")], [True])
+        self.assertEqual([i["ignored"] for i in rows(svc, "a", "b")], [False])
 
     def test_the_words_say_when_it_comes_back(self):
         h = S.fix_hide_row("drift:-:live", "/fix", "Edits", tied="set")

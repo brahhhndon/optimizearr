@@ -3735,6 +3735,8 @@ def fix_group_row(gid, ms, cfg=None):
     was = list(dict.fromkeys(w for m in ms for w in (m.get("was") or ()) if isinstance(w, str) and w))
     if was:
         g["was"] = was
+    if any(str(m.get("hide_for") or "").startswith(HIDE_SET) for m in ms):
+        g["hide_sets"] = True               # its titles' Hides are for the files they have now (fix_tied)
     details = list(dict.fromkeys(str(m.get("detail") or "") for m in ms if m.get("detail")))
     if kind == "first-tip":
         who = str(gs.get("who") or "")
