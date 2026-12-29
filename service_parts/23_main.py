@@ -54,6 +54,10 @@ def main(argv=None):
     ap.add_argument("--port", type=int)
     a = ap.parse_args(argv)
     if not os.path.exists(a.config):
+        no = config_dir_refused(os.path.dirname(os.path.abspath(a.config)))
+        if no:
+            print(f"STOP: {no}", file=sys.stderr, flush=True)
+            return 2
         seed_config(a.config)          # then carry on: the page shows what fails until the config is edited
     # the lock first: building a Service changes state (it removes a sweep.stop left over), and a second
     # container must not do that to the first one's running sweep before it finds out it can't run

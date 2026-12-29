@@ -458,6 +458,33 @@ def seed_load_error(cfg, d):
             pass
 
 
+def config_dir_refused(d):
+    """1.3.0 (S16-3): why this program can't write its config folder, with who it runs as and what to set; "" when it can
+    (a file made there and taken away again). A traceback in a restart loop said none of it"""
+    try:
+        os.makedirs(d, exist_ok=True)
+        fd, p = tempfile.mkstemp(prefix=".write-test-", dir=d)
+        os.close(fd)
+        os.unlink(p)
+        return ""
+    except OSError as e:
+        why = e
+    if why.errno == errno.EROFS:
+        return f"{d} is mounted read-only. Mount it writable (no :ro), then start the container again."
+    if why.errno in (errno.ENOSPC, errno.EDQUOT):
+        return f"{d} is on a full disk. Free some space, then start the container again."
+    me = f"{os.geteuid()}:{os.getegid()}"
+    try:
+        st = os.stat(d)
+        own = f"{st.st_uid}:{st.st_gid}"
+        fix = (f"Set PUID={st.st_uid} and PGID={st.st_gid} on the container, or give the folder to {me} on the host: "
+               f"chown -R {me} <the folder mounted there>." if st.st_uid else
+               f"Give the folder to {me} on the host: chown -R {me} <the folder mounted there>.")
+        return f"{d} can't be written ({why.strerror}). This program runs as {me} and the folder belongs to {own}. {fix}"
+    except OSError:
+        return f"{d} can't be made or read ({why.strerror}). This program runs as {me}. Check the folder mounted there."
+
+
 def seed_config(config_path, appdata="/host/appdata", probe=None):
     """first start with an empty /config: write a config there, state_dir next to it, and carry on so the page
     shows what to do. With the host's appdata mounted it is a local connection listing every Radarr/Sonarr found as

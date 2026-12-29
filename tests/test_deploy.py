@@ -408,6 +408,7 @@ class Entrypoint(unittest.TestCase):
         r = subprocess.run(["sh", os.path.join(ROOT, "docker-entrypoint.sh")], env=env, capture_output=True,
                            text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.said = r.stderr
         calls = read(log).splitlines() if os.path.exists(log) else []
         return cfg, out, calls
 
@@ -420,6 +421,13 @@ class Entrypoint(unittest.TestCase):
         self.assertTrue(all(c.startswith("-h") for c in calls), calls)  # every chown changes a link itself
         self.assertIn(f"-hR 99:100 {os.path.join(cfg, 'pending')}", calls)
         self.assertIn(f"-h 99:100 {os.path.join(cfg, 'instances.json')}", calls)
+
+    def test_a_chown_that_did_nothing_is_said(self):
+        """S16-3: the failed chown was hidden, and nothing named PUID"""
+        self.run_entrypoint(owner="1000:1000")                    # the test's chown changes nothing
+        self.assertIn("belongs to 1000:1000 and could not be given to 99:100 (PUID:PGID)", self.said)
+        self.run_entrypoint(owner="99:100")
+        self.assertEqual(self.said, "")
 
     def test_puid_and_pgid_must_be_numbers(self):
         """a name made su-exec fail after the chowns, and the container restart-looped with no hint why"""

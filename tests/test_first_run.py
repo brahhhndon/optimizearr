@@ -1,7 +1,7 @@
 """A new owner's first run: the shipped examples load as the docs say to edit them, a missing overlay is an empty
 one (titles held in Keep or Efficient stay put without it), a fresh arr's "name the profiles to
 score" hint, and the error messages a first run meets."""
-import contextlib, copy, io, json, os, re, shutil, socket, sys, tempfile, time, unittest
+import contextlib, copy, errno, io, json, os, re, shutil, socket, sys, tempfile, time, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -467,6 +467,33 @@ class Intro(unittest.TestCase):
     def test_lead_sentence_once(self):
         h = S.intro_html("Setup")
         self.assertEqual(h.count("The first-run steps, in order."), 1)
+
+
+class ConfigFolder(unittest.TestCase):
+    """S16-3, S16-6: a /config nobody can write, and one that goes with the container"""
+    def folder(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def test_a_folder_it_cant_write_stops_with_who_and_what(self):
+        d = self.folder()
+        self.assertEqual(S.config_dir_refused(d), "")
+        self.assertEqual(os.listdir(d), [])                       # its test file is gone again
+        err = PermissionError(errno.EACCES, "Permission denied")
+        with mock.patch.object(S.tempfile, "mkstemp", side_effect=err), mock.patch.object(S.os, "geteuid", lambda: 99), \
+                mock.patch.object(S.os, "getegid", lambda: 100), \
+                mock.patch.object(S.os, "stat", lambda p, **k: mock.Mock(st_uid=1000, st_gid=1001)):
+            said = S.config_dir_refused(d)
+        self.assertIn("runs as 99:100 and the folder belongs to 1000:1001. Set PUID=1000 and PGID=1001", said)
+        with mock.patch.object(S.tempfile, "mkstemp", side_effect=OSError(errno.EROFS, "Read-only file system")):
+            self.assertIn("mounted read-only", S.config_dir_refused(d))
+        out = io.StringIO()
+        with mock.patch.object(S.tempfile, "mkstemp", side_effect=err), mock.patch.object(S, "seed_config") as seed, \
+                mock.patch.object(S.signal, "signal"), mock.patch.object(S, "hold_stop_signals"), contextlib.redirect_stderr(out):
+            self.assertEqual(S.main(["--config", os.path.join(d, "instances.json")]), 2)
+        seed.assert_not_called()
+        self.assertTrue(out.getvalue().startswith("STOP: "), out.getvalue())
 
 
 if __name__ == "__main__":
