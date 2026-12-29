@@ -1543,9 +1543,9 @@ def tasks_tally_lines(on, counts):
                     line += _e(f" ({job_label('verify')[0]}: {waits} for Apply)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
-        # a config check that passed with an amber pill (an empty library, a move that waits or is held) is among the OK:
-        # then the number isn't green
-        amber = k == "ok" and any(x[4] == k and "p-warn" in x[5] for x in on)
+        # a config check that passed with an amber pill (an empty library, a move that waits or is held, or something
+        # changed since: verify_changed_pill, as right after an update) is among the OK: then the number isn't green
+        amber = k == "ok" and any(x[4] == k and "p-ok" not in x[5] for x in on)
         out.append(tally_line_html(k, n, _e(word), line, plain=amber))
     return out
 

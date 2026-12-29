@@ -65,6 +65,12 @@ class RunPlanIsWaiting(unittest.TestCase):
             self.assertNotIn(chr(0), h)
 
 
+class Waiting(list):
+    """a queue nothing is taken from: the demo's own worker would start the plan before the page is read"""
+    def pop(self, *_a):
+        return None
+
+
 class NoPageShowsALabelsCode(unittest.TestCase):
     """every page while one job runs and Run plan and more jobs wait: no markup as text, none inside an attribute"""
     def test_pages(self):
@@ -72,7 +78,7 @@ class NoPageShowsALabelsCode(unittest.TestCase):
             svc = demo.svc
             with svc.lock:
                 svc.running, svc.running_at = "audit", datetime.datetime.now()
-                svc.queue[:] = ["fleet", "plan", "drift"]
+                svc.queue = Waiting(["fleet", "plan", "drift"])
             st, changes = get(demo.port, "/changes")
             self.assertEqual(st, 200)
             self.assertRegex(text(changes), r"Run plan is waiting: 1 check is ahead of it and Library audit is running now "
@@ -138,6 +144,11 @@ class TheCountsUnderTasks(unittest.TestCase):
             kind, pill = S.job_pill("verify", j)
             self.assertEqual((kind, "p-warn" in pill), ("ok", not tone), summary)
             self.assertIn(f"<b class='tcn{tone}'>1</b> <span><b>OK</b>", S.render_jobs({"verify": j}, NOW, log_links=True))
+        # right after an update: it passed, and its row says in amber that Optimizearr changed since
+        j = {"enabled": True, "last": SINCE, "rc": 0, "summary": "VERIFY PASSED", "config_changed": ["tool"]}
+        h = S.render_jobs({"verify": j}, NOW, log_links=True)
+        self.assertIn("p-find", h)
+        self.assertIn("<b class='tcn'>1</b> <span><b>OK</b>", h)
 
     def test_out_of_date_is_a_count_of_its_own(self):
         """such a job can be in a line above too, so the line says what it counts from"""
