@@ -1,7 +1,7 @@
 """1.3.0, logins and quicker buttons: the tests and the single media server refresh are one press; Stop skipping
 for several.
 Offline: a real page server on 127.0.0.1 and a fake arrtool. Run: python3 -m unittest discover -s tests -v"""
-import os, re, subprocess, sys, unittest
+import json, os, re, subprocess, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -136,6 +136,49 @@ class StopSkippingSeveral(BB.Http):
             self.assertIn("at most 40", T.bulk_act_refusal(do, 41))
             self.assertNotIn(do, T.BULK_ACT_NO_TICK + T.BULK_REPORT_ONLY_OK)
         self.assertEqual(S.FIX_BULK_ACTS["unsnooze"]["max"], S.ACT_BURST[0])
+
+
+class ViewerTokenLastUsed(VR.Base):
+    """M4-4: Settings says when the viewer token was last used"""
+
+    def shown(self, ck):
+        page = self.req("GET", "/settings?tab=login", self.html(ck))[1].decode()
+        return re.search(r"<th>Viewer token</th><td>.*?\((made [^)]*)\)", page).group(1)
+
+    def state(self):
+        with open(self.svc.state_path) as fh:
+            return json.load(fh)["viewer_used"]
+
+    def test_the_day_is_noted_once_a_day_and_a_new_token_starts_without_one(self):
+        self.go(token_for="all")
+        ck = self.set_password()
+        tok = self.make_token(ck)
+        bearer = {"Authorization": f"Bearer {tok}"}
+        day0 = S.iso(self.clock())[:10]
+        self.assertEqual(self.shown(ck), f"made {day0}, no use seen yet")
+        self.assertEqual(self.req("GET", "/api/status", {"Authorization": "Bearer wrong"})[0], 401)
+        self.assertEqual(self.shown(ck), f"made {day0}, no use seen yet")       # a wrong token is no use
+        self.clock.advance(days=3)
+        day3 = S.iso(self.clock())[:10]
+        saves = []
+        real = self.svc.save
+        self.svc.save = lambda: (saves.append(1), real())[1]
+        for _ in range(3):
+            self.assertEqual(self.req("GET", "/api/status", bearer)[0], 200)
+        self.assertEqual(len(saves), 1)                                         # one write a day, not one a request
+        self.assertEqual(self.shown(ck), f"made {day0}, last used {day3}")
+        self.assertEqual(self.state()["day"], day3)                             # kept over a restart
+        self.assertEqual(set(self.state()), {"day", "made"})                    # the day alone: no address, no page
+        self.clock.advance(days=1)
+        self.make_token(ck, "token-rotate")
+        self.assertIn("no use seen yet", self.shown(ck))
+
+    def test_an_odd_state_shows_no_day(self):
+        self.go()
+        ck = self.set_password()
+        self.make_token(ck)
+        self.svc.viewer_used = {"day": "2026-12-01", "made": "another token"}
+        self.assertIn("no use seen yet", self.shown(ck))
 
 
 if __name__ == "__main__":

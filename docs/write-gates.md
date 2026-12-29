@@ -3340,7 +3340,8 @@ rule at the top of this file.
   (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time, and from
   1.1.0 only with that page's own single-use token).
   `secrets.json` keeps the token's SHA-256 and the password's PBKDF2 hash (as the page password); the token is shown
-  once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. A
+  once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. Its
+  last-used day (1.3.0) is in `service.json`, written once a day: never an address or a page. A
   viewer reads every page and API except Settings; every POST it sends gets 403 (its own Log out only clears its
   cookie), except `/ui/width` and `/ui/theme`, which change only that browser's own cookie, and its pages leave out every POST form and form-bound tick box (`viewer_html`). Never let a viewer
   write, never give it Settings, and never make the viewer password the owner's. The owner's login is unchanged.

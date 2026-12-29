@@ -2464,6 +2464,7 @@ def render_viewer(v, auth):
               "<code>/metrics</code> and <code>/healthz</code>. Anything that would change something is refused "
               "(HTTP 403)."),
          Html("Both are kept in <code>secrets.json</code> as hashes. The token is shown once, when it is made."),
+         "The day the token was last used is noted from 1.3.0 on. A new token starts without one.",
          Html(f"Examples for Homepage and Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank "
               "rel=noopener>Viewer login in the docs ↗</a>")],
         lead="A second login that can look but not change anything.")]
@@ -2475,7 +2476,9 @@ def render_viewer(v, auth):
         out.append("<p class=bad>secrets.json can't be read: no viewer login works until it can.</p></section>")
         return "".join(out)
     if v.get("token"):
-        tok = (f"<span class=ok>set</span> <span class=mut>({_e(str(v.get('token_created') or '')[:10])})</span> " +
+        used = str(v.get("token_used") or "")[:10]
+        tok = (f"<span class=ok>set</span> <span class=mut>(made {_e(str(v.get('token_created') or '')[:10])}, "
+               f"{'last used ' + _e(used) if used else 'no use seen yet'})</span> " +
                post_form(VIEWER_POST, {"action": "token-rotate"}, "Rotate…", aria="Rotate the viewer token…") +
                post_form(VIEWER_POST, {"action": "token-remove"}, "Remove…", aria="Remove the viewer token…"))
     else:

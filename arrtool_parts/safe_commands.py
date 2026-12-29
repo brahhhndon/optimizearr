@@ -73,7 +73,8 @@ PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5
 # is offered; the lists below are worked out from it. The Apps fix buttons are here so far: a command not in it keeps its
 # lists by hand. The live checks, their order and an Undo's rights stay code (act_fix).
 #   app: whose record; kind: what it does; confirm: "confirm", "danger" or "none" (one press); cap: records a press;
-#   target: takes a record's id; undo: how it is put back ("" = none); script, schedule: whether page script may send it, whether a job may run it
+#   target: takes a record's id; undo: how it is put back ("" = none); script, schedule: whether page script may send it,
+#   whether a job may run it
 FIX_TARGETS_MAX = 20
 _SAME = "the same button with the old value"
 

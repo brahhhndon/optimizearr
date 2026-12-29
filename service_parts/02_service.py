@@ -546,6 +546,7 @@ class Service(PushRetry):
         self.running_at = None           # when the running job started
         self.run_batch = None            # the last Run all: {"at", "kinds", "jobs"} (Tasks' queue panel)
         # when a saved key last tested OK (older missing-key failures are stale), kept across a restart
+        self.viewer_used = st.get("viewer_used") if isinstance(st.get("viewer_used"), dict) else None
         self.key_ok_at = parse_iso(st.get("key_ok_at")) if isinstance(st.get("key_ok_at"), str) else None
         self.running = None
         self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
@@ -2464,6 +2465,7 @@ class Service(PushRetry):
                     "page_cut": getattr(self, "page_cut", None) or [],
                     "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
+                    "viewer_used": getattr(self, "viewer_used", None),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
                     "sweep_hold": {"user_stopped": bool(self.sweep.get("user_stopped")),
                                    "user_stopped_at": iso(self.sweep.get("user_stopped_at")),
@@ -6486,8 +6488,9 @@ class Service(PushRetry):
         except ValueError:
             return {"token": False, "password": False, "unreadable": True}
         vt, vp = d.get("viewer"), d.get("viewer_password")
+        made, used = vt.get("created") if isinstance(vt, dict) else None, getattr(self, "viewer_used", None) or {}
         return {"token": isinstance(vt, dict) and bool(vt.get("sha256")),
-                "token_created": vt.get("created") if isinstance(vt, dict) else None,
+                "token_created": made, "token_used": used.get("day") if made and used.get("made") == made else None,
                 "password": isinstance(vp, dict) and bool(vp.get("hash")),
                 "password_created": vp.get("created") if isinstance(vp, dict) else None}
 
@@ -6524,7 +6527,19 @@ class Service(PushRetry):
         except ValueError:
             v = None
         want = str(v.get("sha256") or "") if isinstance(v, dict) else ""
-        return hmac.compare_digest(self._viewer_hash(given), want) if want else False
+        ok = hmac.compare_digest(self._viewer_hash(given), want) if want else False
+        if ok:
+            self._viewer_token_used(v.get("created"))
+        return ok
+
+    def _viewer_token_used(self, made):
+        """1.3.0 (M4-4): the day the viewer token was last used, for Settings, so an owner sees whether anything still
+        reads with it. The day only, saved once a day in this tool's own state, with the time the token was made: a new
+        token starts without one. Never who used it or for what"""
+        now = {"day": iso(self.clock())[:10], "made": made}
+        if made and getattr(self, "viewer_used", None) != now:
+            self.viewer_used = now
+            self.save()
 
     def set_viewer_password(self, new, again):
         """a password for people who may look but not change anything. Hashed like the page password; a new one ends
