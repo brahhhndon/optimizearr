@@ -1,7 +1,7 @@
 """Setup shows the library first (1.2.0, service_parts/08_wizard_library.py): where the wizard opens, and the facts
 about the owner's own library it shows before Save. Offline: a real page server on 127.0.0.1, the arrtool runs faked.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, io, json, os, sys, threading, time, unittest
+import contextlib, io, json, os, re, sys, threading, time, unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -291,7 +291,7 @@ class LibrarySection(Base):
         st = {"jobs": {}, "audit": {"libraries": {"radarr": {"misscored": 270, "protected": False}}}}
         h = S.render_wizard_done(st, {}, None, [], ["radarr"], {"rc": 0}, {"radarr": ["HD-1080p"]})
         self.assertIn("Nothing is scored yet: radarr: HD-1080p", h)
-        self.assertNotIn("270", h)
+        self.assertNotIn("270", re.sub(r"<[^>]*>", " ", h))         # the words: a script's or a style's hash may hold it
         h = S.render_wizard_done(st, {}, None, [], ["radarr"], {"rc": 0}, {})      # its profiles do carry scores
         self.assertIn("270 files would score wrong today", h)
 

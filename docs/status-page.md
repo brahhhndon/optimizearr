@@ -97,7 +97,8 @@ Welcome's sentence and links back to the steps before it.
    re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never
    suggested away (a first-start config still gets its suggestions), and step 3 says so when nothing is marked
    Suggested. The step says when to take which: Suggested is the usual choice, Read only is for looking around (it
-   changes nothing; Settings → Libraries changes it later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
+   changes nothing; Settings → Libraries changes it later). Under each library's name stand its titles, files
+   and size, and for Radarr how many of its files are x265,
    once the libraries were read.
    Language guards only keeps the library's own formats and scores and adds just the language guards. Managed (4K)
    and Managed (anime) keep the library's own profiles and qualities and add TRaSH's 2160p HDR/DV/Atmos or anime
