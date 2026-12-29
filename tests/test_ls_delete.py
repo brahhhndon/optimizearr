@@ -342,6 +342,19 @@ class Delete(F.LsBase):
         self.assertIn("root folder", T.ls_delete_path_refusal(self.model(), cli, {"path": "/data/films"}))
 
 
+class WindowsPaths(F.LsBase):
+    def test_the_reason_is_the_true_one(self):
+        """1.3.0 (U2-5): "gives no folder for it" was said of a Radarr on Windows"""
+        cli = self.clients()["radarr"][0]
+        for path in ("D:\\Movies\\Alpha (2001)", "\\\\nas\\movies\\Alpha (2001)", "D:/Movies/Alpha (2001)"):
+            self.assertIn("runs on Windows", T.ls_delete_path_refusal(self.model(), cli, {"path": path}), path)
+        self.assertIn("gives no folder", T.ls_delete_path_refusal(self.model(), cli, {"path": ""}))
+        self.radarr.items[0]["path"] = "D:\\Movies\\Alpha (2001)"
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("Windows", res)
+
+
 class FailedSend(F.LsBase):
     """a send that fails never leaves its path allowed on the client (the finally that clears ls_delete_paths)"""
 
@@ -608,9 +621,9 @@ class PerSeason(F.LsBase):
         self.plex.seasons["51"][1]["lastViewedAt"] = NOW - DAY
         html, form = self.confirm_page()
         self.assertIn("season 1", html.lower())
-        self.assertEqual(form, {"sel": ["sonarr:tvdb:501"], "seasons": ["sonarr:tvdb:501=1"]})
+        self.assertEqual(form, {"sel": ["sonarr:tvdb:501"], "seasons": ["sonarr:tvdb:501=1:2000000000"]})
         self.two_seasons()
-        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1,2"])                 # now it would list both
+        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1:2000000000,2:1000000000"])                 # now it would list both
         rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
         self.assertEqual(rc, 0, res)
         self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [2])
@@ -620,13 +633,13 @@ class PerSeason(F.LsBase):
     def test_a_season_listed_on_the_page_that_no_longer_matches_stays(self):
         self.two_seasons()
         form = self.confirm_page()[1]
-        self.assertEqual(form["seasons"], ["sonarr:tvdb:501=1,2"])
+        self.assertEqual(form["seasons"], ["sonarr:tvdb:501=1:2000000000,2:1000000000"])
         self.plex.seasons["51"][1]["lastViewedAt"] = NOW - 100 * DAY
         rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
         self.assertEqual((rc, [f["seasonNumber"] for f in self.sonarr.files]), (0, [2]), res)
 
     def test_a_press_without_the_seasons_is_refused(self):
-        for shown, why in (([], "didn't list what would be deleted"), (["sonarr:tvdb:501=2"], "none of the seasons on the confirm page"),
+        for shown, why in (([], "didn't list what would be deleted"), (["sonarr:tvdb:501=2:1000000000"], "none of the seasons on the confirm page"),
                            (["sonarr:tvdb:501="], "--shown"), (["sonarr:tvdb:501=1;2"], "--shown"), (["sonarr:tvdb:501=1\n"], "--shown")):
             rc, res, _ = self.ls_delete("sonarr:tvdb:501", shown=shown, understood=True)
             self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), shown)
@@ -636,11 +649,39 @@ class PerSeason(F.LsBase):
         self.entry("sonarr", "tvdb:501", 1, "51")
         self.save_state()
         self.plex.show(51, "Show One", 501, NOW - 800 * DAY)
-        rc, res, _ = self.ls_delete("sonarr:tvdb:501", shown=["sonarr:tvdb:501=1,2"], understood=True)     # every season it has
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", shown=["sonarr:tvdb:501=1:2000000000,2:1000000000"], understood=True)     # every season it has
         self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), res)
         self.assertIn("didn't list what would be deleted now", res)
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
         self.assertEqual((rc, len(self.deletes(self.sonarr))), (0, 1), res)                          # a page that said the whole show
+
+    def test_a_season_whose_size_changed_since_the_page_stays(self):
+        """1.3.0 (deletes-4): a better copy came in while the confirm page was open. One season's change keeps the whole press out"""
+        self.two_seasons()
+        form = self.confirm_page()[1]
+        season = self.sonarr.items[0]["seasons"][0]["statistics"]
+        season["sizeOnDisk"] = 9e9
+        rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), res)
+        self.assertIn("another size", res)
+        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1:9000000000,2:1000000000"])
+        # and once more right before the delete
+        form, real = self.confirm_page()[1], T.ls_only_shown
+
+        def then(*a):
+            got = real(*a)
+            season["sizeOnDisk"] = 8e9
+            return got
+        with mock.patch.object(T, "ls_only_shown", then):
+            rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), res)
+        self.assertIn("another size", res)
+
+    def test_a_confirm_page_from_before_the_update_is_refused(self):
+        self.two_seasons()
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", shown=["sonarr:tvdb:501=1,2"], understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), res)
+        self.assertIn("didn't list what would be deleted now: open it again", res)
 
     def test_a_new_season_does_not_widen_the_delete(self):
         """keep_latest_episodes keeps season 2 on the page. Season 3 arrives before the press, so season 2 matches then"""
@@ -648,12 +689,12 @@ class PerSeason(F.LsBase):
         self.write_cfg()
         self.two_seasons()
         form = self.confirm_page()[1]
-        self.assertEqual(form["seasons"], ["sonarr:tvdb:501=1"])
+        self.assertEqual(form["seasons"], ["sonarr:tvdb:501=1:2000000000"])
         new = F.series(1, "Show One", 501, {3: (1, True)})["seasons"][0]
         self.sonarr.items[0]["seasons"].append(new)
         self.sonarr.files.append({"id": 73, "seriesId": 1, "seasonNumber": 3, "dateAdded": F.iso(NOW - 0.1 * DAY)})
         self.plex.seasons["51"].append({"index": 3})
-        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1,2"])                 # a new page would list both
+        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1:2000000000,2:1000000000"])                 # a new page would list both
         rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
         self.assertEqual((rc, [f["seasonNumber"] for f in self.sonarr.files]), (0, [2, 3]), res)
 

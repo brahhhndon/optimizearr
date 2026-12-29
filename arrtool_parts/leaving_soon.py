@@ -2705,7 +2705,8 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
 LS_DELETE_DEFAULTS = {"enabled": False, "max_per_batch": 10, "allow_protected": False, "add_import_exclusion": False}
 LS_DELETE_HARD_MAX = 50
 LS_KEEP_TAGS = ("keep",)
-LS_SHOWN_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}:(?:tmdb|tvdb):\d{1,10})=(\d{1,5}(?:,\d{1,5}){0,199}|size:(?:\d{1,18}|unknown))\Z")
+LS_SHOWN_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}:(?:tmdb|tvdb):\d{1,10})=("
+                         r"\d{1,5}(?::(?:\d{1,18}|unknown))?(?:,\d{1,5}(?::(?:\d{1,18}|unknown))?){0,199}|size:(?:\d{1,18}|unknown))\Z")
 LS_SEL_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}):((?:tmdb|tvdb):\d{1,10})\Z")
 SEERR_CLEAR_SHAPES = (re.compile(r"^/api/v1/request/\d{1,9}\Z"), re.compile(r"^/api/v1/media/\d{1,9}\Z"))
 LS_UNDERSTOOD = "I understand the files are deleted"
@@ -3768,15 +3769,15 @@ def _gb_words(b):
 
 
 def ls_shown_seasons(raw):
-    """--shown LIBRARY:KEY=1,2 -> {(library, key): the seasons the confirm page listed for deletion}, and of a whole title
-    LIBRARY:KEY=size:123 -> the words ls_size_shown gives its size"""
+    """--shown LIBRARY:KEY=1:123,2:456 -> {(library, key): {each season the confirm page listed for deletion: its size, in
+    ls_size_shown's words, None on a page from before 1.3.0}}, and of a whole title LIBRARY:KEY=size:123 -> those words"""
     out = {}
     for s in raw or []:
         m = LS_SHOWN_RX.match(s or "")
         if not m:
-            die("--shown: a ticked title and its seasons, e.g. sonarr:tvdb:121361=1,2; nothing was deleted")
+            die("--shown: a ticked title and its seasons with their sizes, e.g. sonarr:tvdb:121361=1:4000000000; nothing was deleted")
         out[LS_SEL_RX.match(m.group(1)).groups()] = m.group(2) if m.group(2).startswith("size:") else \
-            {int(x) for x in m.group(2).split(",")}
+            {int(sn): f"size:{size}" if size else None for sn, _, size in (x.partition(":") for x in m.group(2).split(","))}
     return out
 
 
@@ -3785,21 +3786,31 @@ def ls_size_shown(size):
     return f"size:{int(size)}" if isinstance(size, (int, float)) and not isinstance(size, bool) and size >= 0 else "size:unknown"
 
 
+def ls_season_sizes(it, seasons):
+    """{season: its size, in ls_size_shown's words}: what the confirm page lists of a title kept by season"""
+    have = {s.get("seasonNumber"): s.get("statistics") for s in it.get("seasons") or [] if isinstance(s, dict)}
+    return {s: ls_size_shown((have.get(s) or {}).get("sizeOnDisk")) for s in seasons}
+
+
 LS_SIZE_CHANGED = "its files changed while the confirm page was open (another size): open it again"
 
 
 def ls_only_shown(rows, refused, shown, comps):
     """the rows as the owner confirmed them: of a title kept by season only the seasons the page listed. One the page listed
     another way (the whole title, or no seasons at all) is refused: nobody confirmed what would go now. So is a whole title
-    of another size (1.2.11): a new file came while the page was open"""
+    of another size (1.2.11), or a season of one (1.3.0): a new file came while the page was open"""
     keep = []
     for r in rows:
         was, words = shown.get((r["instance"], r["key"])), "the confirm page didn't list what would be deleted now: open it again"
         whole = isinstance(was, str)
         if r["seasons"] is not None and was and not whole:
+            it = comps[r["instance"]]["items"].get(r["key"]) or {}
             r["seasons"] = [s for s in r["seasons"] if s in was]
-            r["size"] = ls_seasons_size(comps[r["instance"]]["items"].get(r["key"]) or {}, r["seasons"])
-            words = "none of the seasons on the confirm page matches the rules now"
+            r["size"], r["season_sizes"] = ls_seasons_size(it, r["seasons"]), ls_season_sizes(it, r["seasons"])
+            if not r["seasons"]:
+                words = "none of the seasons on the confirm page matches the rules now"
+            elif any(was[s] != size for s, size in r["season_sizes"].items()):
+                words, was = words if None in was.values() else LS_SIZE_CHANGED, None
         elif whole and r["seasons"] is None and was != ls_size_shown(r["size"]):
             words = LS_SIZE_CHANGED
             whole = False
@@ -3938,6 +3949,8 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         rows.append({"instance": n, "key": k, "id": d["id"], "title": title, "year": d.get("year"),
                      "elsewhere": ls_held_elsewhere(comps[n]["app"], k, *others[n]), "size": d.get("size"), "path": d.get("path"), "seasons": ls_entry_seasons(e, d),
                      "app": comps[n]["app"]})
+        if rows[-1]["seasons"]:
+            rows[-1]["season_sizes"] = ls_season_sizes(comps[n]["items"].get(k) or {}, rows[-1]["seasons"])
     if not getattr(args, "preview", False):
         rows = ls_only_shown(rows, refused, ls_shown_seasons(getattr(args, "shown", None)), comps)
     recycle = {}
@@ -4030,6 +4043,8 @@ def ls_delete_path_refusal(model, cli, cur):
     root folders (GET /rootfolder)"""
     import posixpath
     path = str(cur.get("path") or "")
+    if re.match(r"[A-Za-z]:[\\/]|\\\\", path):
+        return "Radarr/Sonarr runs on Windows, and only a folder with a Unix path (/data/movies) can be checked before a delete"
     if not path.startswith("/"):
         return "Radarr/Sonarr gives no folder for it"
     path = posixpath.normpath(path)
@@ -4242,6 +4257,8 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     if cur.get("id") != r["id"] or ls_key(app, cur) != k:
         return False, f"{r['title']}: Radarr/Sonarr's record changed; not deleted"
     if r["seasons"] is None and ls_size_shown(ls_item_size(cur)) != ls_size_shown(r["size"]):
+        return False, f"{r['title']}: {LS_SIZE_CHANGED}; not deleted"
+    if r["seasons"] is not None and ls_season_sizes(cur, r["seasons"]) != r.get("season_sizes"):
         return False, f"{r['title']}: {LS_SIZE_CHANGED}; not deleted"
     extra = dict(c["extra"], ignore_monitored=True, file_came=ls_file_came(cli, app))
     if cur.get("tags"):                    # a keep tag added since the page was read counts too

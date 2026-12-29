@@ -2761,9 +2761,10 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         # gone by then (a collection that couldn't be read just now), and nobody confirmed that one
         sels = [f"{r['instance']}:{r['key']}" for r in p.get("rows") or [] if r.get("instance") and r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
-    if op != "seerr":           # and of a title kept by season only the seasons listed here, of a whole one its size
+    sizes = lambda r: {str(k): str(v)[5:] for k, v in (r.get("season_sizes") or {}).items()}         # noqa: E731  (JSON's keys are text)
+    if op != "seerr":           # and of a title kept by season only the seasons listed here, each with its size, of a whole one its size
         inputs += "".join(f"<input type=hidden name=seasons value='{_e(r['instance'])}:{_e(r['key'])}="
-                          + (",".join(str(_int(s)) for s in r["seasons"]) if r.get("seasons") else arrtool.ls_size_shown(r.get("size")))
+                          + (",".join(f"{_int(s)}:{sizes(r).get(str(s)) or 'unknown'}" for s in r["seasons"]) if r.get("seasons") else arrtool.ls_size_shown(r.get("size")))
                           + "'>" for r in p.get("rows") or [] if r.get("instance") and r.get("key"))
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"

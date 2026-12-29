@@ -246,7 +246,8 @@ class LsBase(unittest.TestCase):
                 continue
             n, k = s.split(":", 1)
             it = next((x for x in getattr(fakes.get(n), "items", ()) for a in ("radarr", "sonarr") if T.ls_key(a, x) == k), {})
-            shown.append(s + ("=0,1,2,3,4,5,6,7,8,9" if (libs.get(n) or {}).get("per_season") else "=" + T.ls_size_shown(T.ls_item_size(it))))
+            shown.append(s + "=" + (",".join(f"{i}:{v.removeprefix('size:')}" for i, v in T.ls_season_sizes(it, range(10)).items())
+                                    if (libs.get(n) or {}).get("per_season") else T.ls_size_shown(T.ls_item_size(it))))
         kw.setdefault("shown", shown)
         return self.run_cmd(T.cmd_ls_delete, sel=list(sels), **kw)
 

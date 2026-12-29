@@ -208,7 +208,7 @@ class RecheckBeforeSend(F.LsBase):
 
     def test_seasons_no_longer_match(self):
         def other_season(r, clients, comps):
-            r["seasons"] = [9]                                   # the season ticked is no longer a candidate's
+            r["seasons"], r["season_sizes"] = [9], {9: "size:unknown"}     # the season ticked is no longer a candidate's
         rc, msg, _ = self.run_with(other_season)
         self.refused(rc, msg, "Alpha: its seasons no longer match; not deleted")
 

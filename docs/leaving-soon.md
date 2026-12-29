@@ -4,7 +4,8 @@ Clear out what nobody watches without surprising anyone. Titles that match your 
 played since they were added, the disk filling up, …) go into a **Leaving Soon** collection in Plex, Jellyfin or
 Emby for a grace period, so the household can see them and watch or request them; a household notification channel
 can tell them ([notifications.md](notifications.md#leaving-soon-for-the-household)). A title someone watches in the
-meantime comes back out, and so does one requested in Seerr when a `seerr` block is set, whatever your rules look at. When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
+meantime comes back out, and so does one requested in Seerr when a `seerr` block is set, whatever your rules look at.
+When the grace period is over, the next `plan` lists the rest as **UNMONITOR** and
 `apply` (the CLI or the page's Apply) unmonitors them in Radarr/Sonarr, with every check `apply` already makes.
 
 > **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
@@ -219,7 +220,9 @@ Radarr or Sonarr is read; one that doesn't answer stops the title). When another
 the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →
 Path). If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
 (`storage.path_map`) a renamed title folder isn't noticed. A whole title whose size changed while the confirm page was open
-(a better copy came in) is skipped too: open the page again. A title that fails is skipped with the reason; the
+(a better copy came in) is skipped too, and so is a series kept by season when one of the seasons listed there changed size:
+open the page again. A Radarr or Sonarr that runs on Windows gives paths such as `D:\Movies`; the checks need Unix paths, so
+none of its whole titles is deleted from here. A title that fails is skipped with the reason; the
 others go on.
 
 | Library | Call |
@@ -286,8 +289,9 @@ Per library, each optional, and it only reads:
   date, until free space is 2 points over that step's line (12 % for the 10 % step), or while free space can't be read.
   Meanwhile nothing of it is unmonitored or deleted: that needs the rules of the day to match.
 - `keep_tags` (default `["keep"]`): an arr tag with one of these names (any case) keeps a title out. `[]` turns it off.
-- `skip_favorites`: a movie or series any Jellyfin/Emby user marked a favorite (a season or episode counts for its
-  series) stays out. Plex watchlists are not read; the page says so.
+- `skip_favorites`: a movie or series any user marked a favorite (a season or episode counts for its series) on the
+  library's own Jellyfin or Emby stays out. A favorite on another media server of yours doesn't count, though a
+  play there does. Plex watchlists are not read; the page says so.
 - `skip_requested_days` / `skip_requesters`: other names for `not_requested_within_days` / `keep_requested_by`.
 - `per_season` (Sonarr): each season with files is judged on its own (its newest episode file's date added, the
   season's own last play in Plex or Jellyfin/Emby; a Tautulli play counts for every season; specials never). The
