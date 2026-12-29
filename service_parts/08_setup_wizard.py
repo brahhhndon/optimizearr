@@ -4045,7 +4045,7 @@ ACTS_DIFFERENTLY = {
 def acts_differently_html(version):
     """the lines for this version as a list, or """""
     rows = ACTS_DIFFERENTLY.get(str(version), ())[:ACTS_MAX]
-    return ("<p>Acts differently now:</p><ul class=acts>" + "".join(
+    return ("<p>Acts differently now:</p><ul>" + "".join(
         f"<li>{_e(what)} <a class=nw href='{_e(href)}'>{_e(name)} →</a></li>" for what, href, name in rows) + "</ul>") if rows else ""
 
 
