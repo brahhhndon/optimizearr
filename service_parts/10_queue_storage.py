@@ -3174,6 +3174,11 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                    + (f"<span class=ust title='the score gained, averaged over the upgrades'><b>≈ "
                       f"{_e(signed(round(gain / ups)))}</b> points per upgrade</span>" if gain and ups else "") + "</div>")
         sec.append(upgrade_space_html(r, n))
+        by_ = r.get("up_by") if isinstance(r.get("up_by"), dict) else {}
+        said = [f"{_int(by_.get(k)):,} {w}" for k, w in (("rss", "by RSS"), ("search", "by searches"), ("hand", "by hand"),
+                                                         ("other", "not known")) if k != "other" or _int(by_.get(k))]
+        if any(_int(by_.get(k)) for k in ("rss", "search", "hand")):
+            sec.append(f"<p class=mut>Upgrades in {count_words(days, 'day')}: {', '.join(said)}.</p>")
         y = r.get("sweep") if isinstance(r.get("sweep"), dict) else {}
         if _int(y.get("searches")):
             s_, u_ = _int(y.get("searches")), _int(y.get("upgrades"))

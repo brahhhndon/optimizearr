@@ -1240,7 +1240,8 @@ def sweep_yield(rows, hist, window_days=3):
     """which imports the sweep earned: an import of an item the sweep searched (or grabbed) in the window_days
     before it. -> {searches, grabbed, upgrades, new, earned: [row keys], saved, lanes}. A lane's "earned" counts imports
     (a season search's are one an episode), its "worked" the searches that led to at least one: the rate and the
-    suggestion go by those"""
+    suggestion go by those. A row that says what asked for the release (its "source", 1.3.0) counts only when that was
+    such a search: a release the RSS feed brought in those days is none of the search's work"""
     by = collections.defaultdict(list)
     searches = grabbed = 0
     lanes = collections.defaultdict(lambda: {"searches": 0, "grabbed": 0, "earned": 0, "worked": 0})
@@ -1254,7 +1255,8 @@ def sweep_yield(rows, hist, window_days=3):
         ln["searches"] += 1
         ln["grabbed"] += h.get("result") == "grabbed"
         by[(h["instance"], str(h.get("id")), str(h.get("season") if h.get("season") is not None else ""))].append(
-            (str(h.get("at") or "")[:19], str(h.get("lane") or "?"), searches))
+            (str(h.get("at") or "")[:19], str(h.get("lane") or "?"), searches,
+             RESULT_SOURCES["grabbed"] if h.get("result") == "grabbed" else RESULT_SOURCES["searched"]))
     out = {"searches": searches, "grabbed": grabbed, "upgrades": 0, "new": 0, "saved": 0, "earned": []}
     for r in rows:
         if r.get("change") not in ("up", "new"):
@@ -1265,7 +1267,7 @@ def sweep_yield(rows, hist, window_days=3):
         except ValueError:
             continue
         k = (r.get("instance"), str(r.get("item")), str(r.get("season") if r.get("season") is not None else ""))
-        hits = [(ln, i) for t, ln, i in by.get(k, []) if lo <= t <= d]
+        hits = [(ln, i) for t, ln, i, src in by.get(k, []) if lo <= t <= d and r.get("source") in (None, *src)]
         if hits:
             lanes[hits[-1][0]]["earned"] += 1
             if hits[-1][1] not in worked:
@@ -1278,6 +1280,20 @@ def sweep_yield(rows, hist, window_days=3):
     out["saved"] = sum(o - n for o, n in _swaps(sized))
     out["lanes"] = {k: dict(v, rate=round(v["worked"] / v["searches"], 4) if v["searches"] else None,
                             suggest=lane_suggestion(v)) for k, v in sorted(lanes.items())}
+    return out
+
+
+def upgrades_by(rows, earned):
+    """1.3.0 (M3-1): what brought the upgrades in: {"rss", "search", "hand", "other": how many}. earned: sweep_yield's, as
+    a release the upgrade search picks and grabs itself has a hand pick's source in the app's history"""
+    out, mine = {"rss": 0, "search": 0, "hand": 0, "other": 0}, set(earned)
+    for r in rows:
+        if r.get("change") != "up":
+            continue
+        s = r.get("source")
+        out["rss" if s == "Rss" else
+            "search" if s in RESULT_SOURCES["searched"] or f"{r.get('instance')}:{r.get('key')}:{str(r.get('date') or '')[:19]}" in mine
+            else "hand" if s in RESULT_SOURCES["grabbed"] else "other"] += 1
     return out
 
 
@@ -1424,15 +1440,20 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
     """imports in the window, each paired with the file it replaced (the arr's "deleted: upgrade" record), scored
     with this tool's current formats so old and new are compared the same way: both as the files they are (file name
     and size, as audit scores them), never the new one as a bare release name (1.1.2, 70). The grab's own score from
-    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score"""
+    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score, and what asked for the
+    release (Rss, Search, InteractiveSearch …) as source"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true"
     recs = history_since(cli, since, ["grabbed", "downloadFolderImported",
                                       "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"], inc)
-    grabs = {}
+    grabs, sources = {}, {}
     for r in recs:
-        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId") and r.get("customFormatScore") is not None:
-            grabs[str(r["downloadId"])] = r["customFormatScore"]
+        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId"):
+            if r.get("customFormatScore") is not None:
+                grabs[str(r["downloadId"])] = r["customFormatScore"]
+            src = (r.get("data") or {}).get("releaseSource") if isinstance(r.get("data"), dict) else None
+            if isinstance(src, str) and src and src != "Unknown":
+                sources[str(r["downloadId"])] = src[:40]
     recs = [r for r in recs if r.get("eventType") not in ("grabbed", 1)]
     scorer = None
     R = None
@@ -1529,6 +1550,8 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             g_sc = grabs.get(str(e.get("downloadId") or "")) if e.get("downloadId") else None
             if isinstance(g_sc, int) and not isinstance(g_sc, bool):
                 row["grab_score"] = g_sc        # what the arr scored the release when it grabbed it (1.1.2, 70)
+            if e.get("downloadId") and str(e["downloadId"]) in sources:
+                row["source"] = sources[str(e["downloadId"])]
             if ot and old and "old_score" in row and row["score"] < row["old_score"]:
                 _old_from_release(row, evs, e, old, app, k, lambda: own_history(k), ranks, scorer)
             if "old_score" in row:
@@ -1979,6 +2002,7 @@ def cmd_upgrade_report(model, args):
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
+                               "up_by": upgrades_by(rows, yld["earned"]),
                                "results": found.get(n) or {"days": RESULTS_SHOW_DAYS, "since": None, "kinds": {}},
                                "x265_swaps": x265_swaps(rows, args.days),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
