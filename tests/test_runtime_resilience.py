@@ -80,6 +80,19 @@ class ClockJumps(C.ServiceBase):
         with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
             self.assertIn("the clock went back", fh.read())
 
+    def test_a_button_waits_no_longer_than_its_own_limit(self):
+        """1.3.0 (S9-2): pressed by the wrong clock, it was refused until that time came round"""
+        svc = self.service({})
+        svc.tick()
+        f = {"do": "search", "instance": "radarr", "item": "7"}
+        svc.act_runner = lambda args, limit, **kw: types.SimpleNamespace(returncode=0, stdout='{"ok": true, "message": "ok"}', stderr="")
+        svc.act(dict(f))
+        svc.act_times.extend([self.clock.t] * S.ACT_BURST[0])
+        self.clock.advance(hours=-3)
+        svc.tick()
+        self.clock.advance(seconds=S.ACT_BURST[1] + S.ACT_EVERY + 1)
+        svc.act(dict(f))                                                         # not refused
+
     def test_the_hour_that_comes_twice_runs_a_job_once(self):
         """1.3.0 (C12-4): clocks go back at 02:00 on 2026-11-01 in New York"""
         was = os.environ.get("TZ")

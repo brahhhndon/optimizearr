@@ -3034,6 +3034,9 @@ class Service(PushRetry):
             for k, t in list(getattr(self, "webhook_due", {}).items()):
                 if t > now:
                     self.webhook_due[k] = max(now, t - back)
+            # 1.3.0 (S9-2): the page's buttons too, or each press is "too soon" until the old time comes round
+            self.act_at.update({k: now for k, t in self.act_at.items() if t > now})
+            self.act_times = collections.deque(min(t, now) for t in self.act_times)
             for k, dq in list(getattr(self, "webhook_calls", {}).items()):
                 self.webhook_calls[k] = collections.deque((min(t, now) for t in dq), maxlen=dq.maxlen)
             for attr in ("last_digest", "last_weekly"):
