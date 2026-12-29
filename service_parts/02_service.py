@@ -17176,13 +17176,14 @@ class Service(PushRetry):
                     acts.append(dict(t, do="unsnooze" + "-series" * whole, label=f"Stop skipping number {num}") if done or not x.get("id")
                                 else dict(t, do="snooze" + "-series" * whole, days=days, label=f"Skip {str(x['title'])[:60]} again"))
             day = parse_iso(str(reb["at"]))
-            add("setup", n, f"rebuilt:{reb['at']}", f"{n} looks rebuilt: {_int(reb.get('moved')):,} of {_int(reb.get('of')):,} numbers "
-                "belong to another title now", f"Noticed {f'{day:%b} {day.day}' if day else ''}. Held for {n} since then: Undo of older "
-                "label runs, and the rows you hid before (they show again)." + (
+            it = add("setup", n, f"rebuilt:{reb['at']}", f"{n} looks rebuilt: {_int(reb.get('moved')):,} of {_int(reb.get('of')):,} numbers "
+                "belong to another title now", f"Noticed {f'{day:%b} {day.day}' if day else ''}. Since then the Undo of older label "
+                "runs is held, and the rows you hid by their number show again." + (
                     f" {plural(len(files), 'skip')} in the upgrade search: the title you meant rests, and so does the one that has its "
                     "number now." if files else ""),
                 ("Skip each title below again, then stop skipping its old number. " if files else "") + "Then hide this row. Nothing is "
                 "cleared by itself.", files=files or None, acts=acts or None)
+            it["files_noun"] = "title"
 
     def _rebuilt_hides_note(self, n, at):
         """the rows of library n hidden by a number when the rebuild was first seen, once for each rebuild"""
