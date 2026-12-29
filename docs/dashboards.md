@@ -60,6 +60,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `failing_jobs_text` | list of text | the same jobs by the names the page uses (`Apps check`, `Plex check`) |
 | `libraries` | list | per library: `name`, `x265_pct`, `misscored`, `cutoff_unmet`, `files`, `free_gb`, `free_bytes`, `days_left` (days until the disk is full at the last 30 days' rate; null while it isn't filling, or before a week of nightly audits), `days_left_pace` (`recent`, or after a jump in free space or a change of the disk's size `before` / `after`: the pace from before or since it), `days_left_early` (the early estimate from fewer nights, only while it is under `notify.disk_days` and shorter than `days_left`) |
 | `queue_at`, `upgrades_at`, `audit_at` | text or null | when the queue, the upgrades and the libraries were last read (the server's local time, `2026-12-20T05:10:00`): an old time means old numbers |
+| `say` | text | the above in a sentence or a few, for a voice or a tile: `All fine. 12 upgrades in 7 days.` or `1 problem: Config check failed. 2 downloads need you.` Counts and names of checks only |
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
@@ -245,6 +246,21 @@ list is code in Homarr itself. Two things work without it:
 **Iframes won't show the page.** Optimizearr tells browsers never to show it inside another site's frame
 (`frame-ancestors 'none'` and `X-Frame-Options: DENY`), so a page that frames it can't trick you into pressing one of
 its buttons. That also stops Homarr's, Organizr's or Heimdall's iframe widgets. Link to the page instead.
+
+## iPhone: ask Siri, or a Home Screen button
+
+Not tried on a phone yet: it is written from Apple's description of these actions, so the names may differ a little.
+In the Shortcuts app make a new shortcut with three actions:
+
+1. **Get Contents of URL:** `http://192.168.1.10:8484/api/summary`. Under Show More, leave the method on GET and add the
+   header `Authorization` with the text `Bearer <viewer token>`.
+2. **Get Dictionary Value:** the value for the key `say`.
+3. **Speak Text,** or **Show Notification,** with that value.
+
+Name it, for example, "Optimizearr" and say "Hey Siri, Optimizearr", put it on the Home Screen, or let an automation run it at
+a set time. It works only at home, or away over your own VPN: never publish the page for it. The token is stored in the
+shortcut, so don't share the shortcut. The same field fits a Homepage tile (`field: say`, `format: text`) and a voice
+message in Home Assistant.
 
 ## Something else
 

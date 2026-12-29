@@ -16062,7 +16062,7 @@ class Service(PushRetry):
             vals = [v[k] for v in scored.values() if v[k] is not None]
             return sum(vals) if vals else None
         looked = bool(tf) or any(isinstance(j, dict) and j.get("last") for n, j in self.jobs.items() if n in FIX_SOURCES)
-        return {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
+        out = {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
                 "misscored": total("misscored_now"),
                 "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you") if q else None,
@@ -16093,6 +16093,39 @@ class Service(PushRetry):
                                "days_left_early": (v.get("early") or {}).get("days")} for n, v in libs.items()],
                 "not_checked": not_checked, "queue_at": q.get("at"), "upgrades_at": up.get("at"),
                 "audit_at": max((str(v["at"]) for v in scored.values() if v.get("at")), default=None)}
+        return dict(out, say=self._say(out, now))
+
+    def _say(self, s, now):
+        """1.3.0 (M4-2): the summary in one or a few plain sentences, for a voice, a widget or a tile: problems first, then
+        what needs the owner, then the week. From its own numbers, no titles. Never "all fine" over something it
+        doesn't know: a check that never ran, or a queue last read over 2 days ago"""
+        bad = list(dict.fromkeys(s["open_problems_text"] + [f"{x} failed" for x in s["failing_jobs_text"]]))
+        n_q, q_at = s["queue_needs_you"], parse_iso(s["queue_at"])
+        q_old = q_at is not None and (now - q_at).total_seconds() > 2 * 86400
+        tf, old_ = s["to_fix_by_area"], old_fix_areas(s["to_fix_by_area"], JOB_INFO_FN)
+        rows = tab_counts({a: n for a, n in tf.items() if a not in old_ and a not in ("problem", "queue")})["problems"]
+        out = []
+        if bad:
+            out.append(f"{plural(len(bad), 'problem')}: {', '.join(bad[:3])}{f' and {len(bad) - 3} more' if len(bad) > 3 else ''}.")
+        elif s["verify_age_h"] is None:
+            out.append("No config check has passed yet.")
+        elif not s["ok"]:
+            out.append("No config check has passed in the last 2 days.")
+        elif None in (n_q, s["upgrades_7d"], s["audit_at"], s["to_fix"]):
+            out.append("No problems found, but not every check has run yet.")
+        elif not rows and not n_q and not q_old:
+            out.append("All fine.")
+        else:
+            out.append("No open problems.")
+        if q_old:
+            out.append(f"The queue was last read on {day_label(q_at.isoformat(), now)}.")
+        elif n_q:
+            out.append(f"{plural(n_q, 'download')} {'needs' if n_q == 1 else 'need'} you.")
+        if rows:
+            out.append(f"{plural(rows, 'more row')} under Problems on To fix.")
+        if s["upgrades_7d"] is not None:
+            out.append(f"{plural(s['upgrades_7d'], 'upgrade')} in 7 days.")
+        return " ".join(out)
 
     def metrics(self):
         """Prometheus text format, optimizearr_ prefix, library and job labels only (no titles or groups)"""

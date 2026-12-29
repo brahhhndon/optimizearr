@@ -1,6 +1,7 @@
 """1.2.7 (F18-2): the ready recipes for "is everything fine" read the open problems too, not `ok` alone (its meaning stays).
 Run: python3 -m unittest discover -s tests -v"""
 import json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -55,6 +56,24 @@ class Known(C.ServiceBase):
         s = svc.summary()
         self.assertEqual({k: s[k] for k in self.KEYS}, dict(zip(self.KEYS, [0] * 5 + [now] * 3)))
         self.assertIn("\noptimizearr_queue_needs_you 0\n", svc.metrics())
+
+    def test_say(self):
+        """M4-2: problems first, then what needs the owner, then the week; "all fine" only when it knows"""
+        svc = self.service(jobs={})
+        said = lambda: svc.summary()["say"]                                                         # noqa: E731
+        self.assertEqual(said(), "No config check has passed yet.")
+        with mock.patch.object(svc, "read_verified", lambda: {"at": S.iso(svc.clock())}):
+            self.assertEqual(said(), "No problems found, but not every check has run yet.")
+            self.fill(svc, up=12)
+            self.assertEqual(said(), "All fine. 12 upgrades in 7 days.")
+            row = {"instance": "radarr", "downloadId": "abc", "title": "Made Up Movie", "category": "needs_you", "detail": "no match"}
+            self.fill(svc, [row, dict(row, downloadId="abd")], up=1)
+            self.assertEqual(said(), "No open problems. 2 downloads need you. 1 upgrade in 7 days.")
+            self.fill(svc, [row], at="2026-12-01T05:00:00")
+            self.assertRegex(said(), r"^No open problems\. The queue was last read on Dec 1\. 0 upgrades in 7 days\.\Z")
+            svc.alert("fleet problems", "Sonarr is not answering")
+            self.assertRegex(said(), r"^1 problem: App problems\. ")
+            self.assertNotIn("Made Up", said())
 
     def test_the_docs_say_which_can_be_null(self):
         d = doc("dashboards.md")
