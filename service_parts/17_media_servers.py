@@ -1720,7 +1720,7 @@ SCHEDULE_WRITER_DOES = {
     "qbit_tag_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_signals_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_category_apply": "changes finished torrents' categories in the torrent clients whose buttons are on (with "
-                           "category moves on in the config file), every run",
+                           "category moves on (Settings → Rules → Torrent jobs)), every run",
 }
 SCHEDULE_UNDERSTOOD = "I understand these run on their own and change things without asking each time"
 # Schedule's write tick for qbit-tag, qbit-signals and qbit-category (service.jobs.<job>.apply): (label, what else it
@@ -1747,7 +1747,7 @@ APPLY_TICK = {
 }
 # what qbit-category's tick also needs, said under it only once its checklist (writer_parts_html) isn't showing
 APPLY_TICK_NEEDS = {"qbit-category": "It moves torrents only in a torrent client whose buttons are on ([[integ|Settings "
-                                     "→ Integrations]], on its card), by the rules set in the config file ([[g:category|"
+                                     "→ Integrations]], on its card), by the rules on Settings → Rules → Torrent jobs ([[g:category|"
                                      "Category moves ↗]])."}
 # mover-pause and space-pause have no page switch of their own: what else they need, said on their Schedule row
 PAUSE_JOB_NEEDS = {
@@ -1769,7 +1769,7 @@ WRITER_SETUP_GUIDE = {
     "mover-pause": (PAUSE_JOB_NEEDS["mover-pause"], "mover-pause-unraid"),
     "space-pause": (PAUSE_JOB_NEEDS["space-pause"], "pause-torrents-when-space-is-low-space-pause"),
     "qbit-category": ("It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
-                      "(2) category moves set up in the config file.", "category-moves-qbit-category"),
+                      "(2) a rule for category moves, and category moves turned on (Settings → Rules → Torrent jobs).", "category-moves-qbit-category"),
 }
 DL_CLIENTS_GUIDE_URL = REPO_URL + "/blob/main/docs/download-clients.md"
 
@@ -1798,7 +1798,7 @@ WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it ne
     "mover-pause": ("Mover pause (Settings → Rules → Torrent jobs)", "cache_map",
                     "no cache map (the folders on the cache) yet"),
     "space-pause": ("Space pause (Settings → Rules → Torrent jobs)", None, ""),
-    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs, its rules in the config file)", "rules",
+    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs)", "rules",
                       "no rules"),
 }
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
@@ -2011,6 +2011,12 @@ def _config_labels():
         labels[f"{k}.writes"] = f"{arrtool.DL_CLIENT_LABELS[k]}'s buttons"
     labels["queue_clean.remove_from_client"] = "Queue cleaning: remove torrents from the client too, with their files"
     labels["queue_clean.slow_blocklist"] = "Queue cleaning: blocklist slow torrents and search again"
+    # 1.3.0 (F19-7): the torrent jobs' cards
+    labels.update({f"qbit_writes.{sub}.{k}": f"{name}: {w}" for sub, name, fields in (
+        ("mover_pause", "Mover pause", [x[1:] for x in MOVER_PAUSE_FIELDS] + [("cache_map", "Cache map"), ("schedule", "The mover's "
+                                                                                                        "schedule")]),
+        ("space_pause", "Space pause", [x[1:] for x in SPACE_PAUSE_FIELDS] + [("path", "Download folder")]),
+        ("category_moves", "Category moves", [("rules", "Rules")])) for k, w in fields})
     # L10a (1.0.6): queue cleaning's settings with no field on Rules, named as the fields beside them are (an
     # import's map showed "Slow min kbps: 100 KB/s" and "Categories metadata stuck")
     qc = INTEGRATION_EDITORS["queue_clean"][0]
@@ -2101,6 +2107,9 @@ def config_change_words(path, mutate, cap=8):
             return "not set" if no_default(key) else "not set (default)" if d is None else f"{val(d)} (default)"
         if isinstance(x, bool):
             return "on" if x else "off"
+        if key == "qbit_writes.category_moves.rules" and isinstance(x, list):
+            return "; ".join(f"{r.get('from')} to {r.get('to')}" + (f" after {r['min_hours']} h" if "min_hours" in r else "")
+                             for r in x if isinstance(r, dict))[:300] or "none"
         if isinstance(x, list):
             return ", ".join(str(i) for i in x)[:80] or "none"
         return arrtool.redact(str(x) if not isinstance(x, dict) else json.dumps(x, ensure_ascii=False))[:80]

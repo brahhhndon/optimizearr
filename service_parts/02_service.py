@@ -1079,8 +1079,8 @@ class Service(PushRetry):
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
             return f"report only: {torrent_off_words(self.cfg)[0]} ({torrent_off_words(self.cfg)[1]})"
         if name == "qbit-category" and not arrtool.category_moves_conf(self.cfg or {})["enabled"]:
-            return ("report only: category moves are off (set in the config file: qbit_writes.category_moves, "
-                    "docs/download-clients.md)")
+            return ("report only: category moves are off (turn them on at Settings → Rules → Torrent "
+                    "jobs)")
         return None
 
     def indexer_retest_apply_hold(self):
@@ -13881,22 +13881,26 @@ class Service(PushRetry):
             f" {', '.join(kept)} didn't answer: the downloads shown for {'it' if len(kept) == 1 else 'them'} are from "
             "an earlier check." if kept else "")}
 
-    def mover_pause_preview(self):
+    def mover_pause_preview(self, job="mover-pause"):
         """1.0.7: mover pause's dry run for its turn-on confirm: `mover-pause` without --apply (reads only: the
-        schedule, the mover and the torrents) -> {"lines"} or {"error"}"""
+        schedule, the mover and the torrents) -> {"lines"} or {"error"}. 1.3.0 (F19-7): space-pause's and qbit-category's too"""
+        if job not in ("mover-pause", "space-pause", "qbit-category"):
+            raise ValueError("no such dry run")
         if not self.act_slots.acquire(blocking=False):
             return {"error": busy_words(None, ACT_AT_ONCE)}
         try:
-            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["mover-pause"], MOVER_PREVIEW_TIMEOUT)
+            r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + [job], MOVER_PREVIEW_TIMEOUT)
         except Exception as e:                       # noqa: BLE001  the confirm still shows, saying why
             return {"error": arrtool.redact(str(e))[:300]}
         finally:
             self.act_slots.release()
         out = arrtool.redact(str(getattr(r, "stdout", "") or ""))
-        lines = [ln.rstrip() for ln in out.splitlines() if ln.strip() and not ln.startswith("=")][:40]
+        lines = [ln.rstrip() for ln in out.splitlines() if ln.strip() and not ln.startswith("=")]
+        lines.sort(key=lambda ln: ln.lstrip().startswith("LEAVE "))     # what would change first, then what is left alone
+        if len(lines) > 40:
+            lines = lines[:40] + [f"  and {len(lines) - 40} more"]
         if getattr(r, "returncode", 1) not in (0, 1) or not lines:
-            return {"error": stop_words(out + str(getattr(r, "stderr", "") or ""), rc=getattr(r, "returncode", 1),
-                                        cmd="mover-pause")}
+            return {"error": stop_words(out + str(getattr(r, "stderr", "") or ""), rc=getattr(r, "returncode", 1), cmd=job)}
         return {"lines": lines}
 
     def queue_bulk_preview(self):

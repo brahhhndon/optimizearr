@@ -636,13 +636,16 @@ everywhere.
   any other field (`MOVER_PAUSE_FORM_KEYS`), so `enabled` is never one of them, and every other key of the block and
   of `qbit_writes` stays. Blank takes a key out (its default). A blank cache map is shown pre-filled from the torrent
   check's folders and the pools the container sees (`cache_map_suggestion`), saved only by this Save…; each saved line
-  says whether this container sees its right-hand folder. **Turn mover pause on…**, **Turn space pause on…** and
+  says whether this container sees its right-hand folder. **Space pause** (`space_pause`, `space_pause_mutation`: only
+  `pause_below_gb`, `resume_above_gb` and `path`) and **Category moves** (`category_moves`, `category_moves_mutation`: only
+  `rules`, a circle or two rules from one category refused) are the same kind of save (1.3.0), and `enabled` is never one of
+  their fields either. **Turn mover pause on…**, **Turn space pause on…** and
   **Turn category moves on…** (`qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
   `qbit_writes.category_moves.enabled`) are three more `writer_switch` saves (`PAGE_SWITCHES`,
   `writer_switch_mutation`: that one key of its own sub-block, every other key kept). On is the red danger confirm with
   its tick box (`understood`), checked by the service (`torrent_job_switch_confirm_text`: what it stops or changes,
   its caps, what it never touches, the seed-goal risk, a mover user script running the mover on its own schedule, and
-  whether a torrent client's buttons and its job are on); mover pause's also shows its dry run (`mover-pause` without
+  whether a torrent client's buttons and its job are on); each also shows its dry run (the job without
   `--apply`, only reads, `Service.mover_pause_preview`). **Turn off…** is one plain save. Roll back… counts them
   (`writers_turned_on`). Each job still needs its own Schedule switch (`service.jobs.<job>.enabled`; category moves
   also its write tick). Undo: Turn off; the torrents they hold are started by their jobs' next run or To fix's Start

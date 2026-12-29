@@ -633,29 +633,126 @@ def mover_pause_mutation(f, cfg):
     if not changed:
         raise NothingToSave()
 
-    def mutate(c):
-        q = c.get("qbit_writes") if isinstance(c.get("qbit_writes"), dict) else collections.OrderedDict()
-        mp = q.get("mover_pause") if isinstance(q.get("mover_pause"), dict) else collections.OrderedDict()
-        for k, v in want.items():
-            if v is None:
-                mp.pop(k, None)
-            else:
-                mp[k] = v
-        if mp:
-            q["mover_pause"] = mp
-        else:
-            q.pop("mover_pause", None)
-        if q:
-            c["qbit_writes"] = q
-        else:
-            c.pop("qbit_writes", None)
     words = {"cache_map": "cache map", "lead_minutes": "lead time", "max_per_run": "most a run",
              "max_pause_hours": "longest hold", "schedule": "the mover's schedule"}
     short = want.get("lead_minutes") and mover_lead_short_words(
         {"lead_minutes": want["lead_minutes"]}, ((cfg or {}).get("service") or {}).get("jobs"))
-    return mutate, "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
+    return torrent_job_set("mover_pause", want), "mover pause's " + ", ".join(words[k] for k in changed) + " (it stays " + (
         "on" if isinstance(cur, dict) and cur.get("enabled") is True else "off") + ": its switch is its own button)" + (
         f". {short}" if short else "")
+
+
+SPACE_PAUSE_FIELDS = (("sps_below", "pause_below_gb", "Stop downloads below this much free space (GB)"),
+                      ("sps_above", "resume_above_gb", "Start them again above (GB)"))
+CATEGORY_RULES_MAX = 50
+_CATEGORY_FIELD_RX = re.compile(r"^cm_(from|to|hours)_(\d{1,2})\Z")
+
+
+def torrent_job_block(cfg, sub):
+    """qbit_writes.<sub> as saved ({} when not set); refused when it isn't the usual shape"""
+    qw = (cfg or {}).get("qbit_writes")
+    b = qw.get(sub) if isinstance(qw, dict) else None
+    if qw is not None and not isinstance(qw, dict) or b is not None and not isinstance(b, dict):
+        raise ValueError(f"qbit_writes.{sub} isn't the usual shape: edit it in the config file")
+    return b or {}
+
+
+def torrent_job_set(sub, want):
+    """-> mutate(cfg) that sets these keys of qbit_writes.<sub> (None: takes one out) and keeps every other"""
+    def mutate(c):
+        q = c.get("qbit_writes") if isinstance(c.get("qbit_writes"), dict) else collections.OrderedDict()
+        b = q.get(sub) if isinstance(q.get(sub), dict) else collections.OrderedDict()
+        for k, v in want.items():
+            if v is None:
+                b.pop(k, None)
+            else:
+                b[k] = v
+        q.pop(sub, None) if not b else q.update({sub: b})
+        c.pop("qbit_writes", None) if not q else c.update(qbit_writes=q)
+    return mutate
+
+
+def _stays_words(cur):
+    return f" (it stays {'on' if cur.get('enabled') is True else 'off'}: its switch is its own button)"
+
+
+def space_pause_mutation(f, cfg):
+    """1.3.0 (F19-7): Settings → Rules → Torrent jobs → Space pause -> (mutate, what): only pause_below_gb, resume_above_gb and
+    path of qbit_writes.space_pause; never enabled (its own switch). Blank takes a key out (its default)"""
+    extra = sorted(str(k) for k in f if k not in {"section", "confirmed", "cfg_stamp", "sps_path"} | {x[0] for x in SPACE_PAUSE_FIELDS})
+    if extra:
+        raise ValueError(f"the space pause form sets only its own fields: {', '.join(extra[:5])} refused; nothing was changed")
+    cur, want = torrent_job_block(cfg, "space_pause"), {}
+    for fk, key, label in SPACE_PAUSE_FIELDS:
+        raw = str(f.get(fk) or "").strip().replace(",", "")
+        if fk in f and raw and (not re.match(r"^\d{1,6}(\.\d{1,2})?\Z", raw) or not 1 <= float(raw) <= 100000):
+            raise ValueError(f"{label}: a number from 1 to 100,000")
+        if fk in f:
+            want[key] = None if not raw else int(float(raw)) if float(raw).is_integer() else float(raw)
+    if "sps_path" in f:
+        p = str(f.get("sps_path") or "").strip()
+        if p and (not p.startswith("/") or ".." in p.split("/") or len(p) > 300):
+            raise ValueError("Download folder: a full path as this container sees it, e.g. /host/media/downloads")
+        want["path"] = p or None
+    now = {**arrtool.SPACE_PAUSE_DEFAULTS, **{k: v for k, v in {**cur, **want}.items() if v is not None}}
+    if not now["resume_above_gb"] > now["pause_below_gb"]:
+        raise ValueError(f"Start them again above ({now['resume_above_gb']:g} GB) must be more than the free space it stops "
+                         f"downloads below ({now['pause_below_gb']:g} GB): with no gap it would stop and start them all the time")
+    names = {"pause_below_gb": "the free space it stops below", "resume_above_gb": "the free space it starts above",
+             "path": "download folder"}
+    changed = [k for k, v in want.items() if cur.get(k) != v]
+    if not changed:
+        raise NothingToSave()
+    return torrent_job_set("space_pause", want), "space pause's " + ", ".join(names[k] for k in changed) + _stays_words(cur)
+
+
+def category_moves_mutation(f, cfg):
+    """1.3.0 (F19-7): Settings → Rules → Torrent jobs → Category moves -> (mutate, what): only qbit_writes.category_moves.rules,
+    one row each (from, to, hours). A row with both names blank is taken out; a rule's trackers, which have no field, stay.
+    Never enabled (its own switch)"""
+    extra = sorted(str(k) for k in f if k not in ("section", "confirmed", "cfg_stamp", "cm_n") and not _CATEGORY_FIELD_RX.match(str(k)))
+    if extra:
+        raise ValueError(f"the category moves form sets only its own fields: {', '.join(extra[:5])} refused; nothing was changed")
+    cur = torrent_job_block(cfg, "category_moves")
+    old = cur.get("rules") or []
+    if not isinstance(old, list) or not all(isinstance(r, dict) for r in old):
+        raise ValueError("The category rules aren't the usual shape: edit them in the config file")
+    if str(f.get("cm_n")) != str(len(old)):
+        raise ValueError("The category rules changed since this page was drawn: reload it; nothing was changed")
+    rows = sorted({int(m.group(2)) for m in map(_CATEGORY_FIELD_RX.match, map(str, f)) if m} | set(range(len(old))))
+    rules = []
+    for i in rows:
+        r = dict(old[i]) if i < len(old) else {}
+        if f"cm_from_{i}" not in f and i < len(old):
+            rules.append(r)                              # not on the form: kept as it is
+            continue
+        a, b, h = (str(f.get(f"cm_{k}_{i}") or "").strip() for k in ("from", "to", "hours"))
+        if not a and not b:
+            continue
+        for v in (a, b):
+            if not arrtool._QB_CATEGORY.match(v) or ".." in v:
+                raise ValueError(f"Rule {i + 1}: fill in both categories, each as the torrent client names it (letters, digits, "
+                                 "space . _ / -)")
+        if a == b:
+            raise ValueError(f"Rule {i + 1}: from and to are the same category")
+        if h and (not h.isdigit() or int(h) > 8760):
+            raise ValueError(f"Rule {i + 1}: hours is a whole number from 0 to 8760")
+        r.update({"from": a, "to": b})
+        r.pop("min_hours", None)
+        rules.append(dict(r, min_hours=int(h)) if h else r)
+    if len(rules) > CATEGORY_RULES_MAX:
+        raise ValueError(f"At most {CATEGORY_RULES_MAX} category rules")
+    plain = [r["from"] for r in rules if not r.get("trackers")]
+    twice = sorted({x for x in plain if plain.count(x) > 1})
+    if twice:
+        raise ValueError(f"Two rules start from {twice[0]}: a category can move to one place only")
+    circle = arrtool.category_moves_circle(rules)
+    if circle:
+        raise ValueError(f"The rules go in a circle ({circle}): each run would move the same torrents again. Take one of them out")
+    if rules == old:
+        raise NothingToSave()
+    return torrent_job_set("category_moves", {"rules": rules or None}), (
+        f"category moves' rules ({len(rules) or 'none'})" + _stays_words(cur))
 
 
 def cache_map_suggestion(state_dir, cfg, pools):
@@ -694,9 +791,81 @@ def cache_map_suggestion(state_dir, cfg, pools):
     return out
 
 
+def torrent_job_card(cid, name, pill, what, body, opened, both=""):
+    """one card of Settings → Rules → Torrent jobs: a summary with its pill and Edit, the body folded. both: its switch and
+    its job in one line (split_state_line)"""
+    body = (f"<p>{both}</p>" if both else "") + body
+    return (f"<details class=icard id={cid}{' open' if opened else ''}><summary><span class=iname>{_e(name)}</span>{pill}"
+            f"<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>{_e(what)}</span></summary>{body}</details>")
+
+
+def space_pause_card(v, qw, on):
+    """1.3.0 (F19-7): space pause's three fields; its switch stays under On or off"""
+    sp = qw.get("space_pause") if isinstance(qw.get("space_pause"), dict) else {}
+    path, d = sp.get("path"), arrtool.SPACE_PAUSE_DEFAULTS
+    seen = "" if not path else (f"<p class=ok>{_e(path)} exists ✓</p>" if container_readable(str(path)) else
+                                f"<p class=warn>This container can't see {_e(path)}, so it can't tell how much space is free and "
+                                "stops nothing.</p>")
+    nums = "".join(f"<label>{_e(label)} <input name={fk} inputmode=decimal pattern='[0-9.,]+' class=w5 "
+                   f"value='{_e('' if sp.get(key) is None else sp.get(key))}'{default_placeholder(d[key])}></label>"
+                   for fk, key, label in SPACE_PAUSE_FIELDS)
+    form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=space_pause>" + nums
+            + f"<label>Download folder, as this container sees it <input name=sps_path size=32 maxlength=300 value='{_e(path or '')}' "
+              "placeholder='qBittorrent&#39;s own answer (default)'>"
+            + help_line("Blank asks qBittorrent how much space is free. With several qBittorrents, or with another torrent client "
+                        "only, it needs this folder.")
+            + "</label>" + seen + _pw_field() + "<div class=saverow><button>Save space pause…</button></div></form>")
+    return torrent_job_card(
+        "space-pause", "Space pause", on_off_pill(on), "Stops the torrents that are downloading while the disk is nearly full, and "
+        "starts them again once there is room.",
+        help_list(["Seeding, finished and forced torrents are left alone, and so are Usenet downloads.",
+                   "It starts only the torrents it stopped."]) + form, v_open_card() == "space_pause",
+        split_state_line(on, "space-pause", v.get("jobs")))
+
+
+def category_moves_card(v, qw, on):
+    """1.3.0 (F19-7): category moves' rules, a row each and two blank ones; its switch stays under On or off"""
+    cm = qw.get("category_moves") if isinstance(qw.get("category_moves"), dict) else {}
+    rules = cm.get("rules") or []
+    what = ("Moves a finished torrent to another category, for example the one your seeding limits use, once Radarr or Sonarr has "
+            "imported it.")
+    pill = on_off_pill(on) + ("" if rules else " <span class='pill p-find'>no rules yet</span>")
+    opened = v_open_card() == "category_moves" or (on and not rules)
+    if not isinstance(rules, list) or not all(isinstance(r, dict) for r in rules):
+        return torrent_job_card("category-moves", "Category moves", pill, what, "<p class=warn>The saved rules aren't the usual shape: "
+                                "edit them in the config file (<code>qbit_writes.category_moves.rules</code>).</p>", opened)
+    known = [str(x) for x in v.get("torrent_categories") or [] if arrtool._QB_CATEGORY.match(str(x))][:200]
+    dl = "<datalist id=torrent-cats>" + "".join(f"<option value='{_e(x)}'>" for x in known) + "</datalist>" if known else ""
+    lst = " list=torrent-cats" if known else ""
+    wait = cm.get("min_hours") if isinstance(cm.get("min_hours"), int) else arrtool.CATEGORY_MOVES_DEFAULTS["min_hours"]
+    rows = ""
+    for i, r in enumerate((rules + [{}, {}])[:max(CATEGORY_RULES_MAX, len(rules))]):
+        trk = r.get("trackers") if isinstance(r.get("trackers"), list) else []
+        cell = "".join(
+            f"<td><input name=cm_{k}_{i}{lst} maxlength=64 size=16 aria-label='Rule {i + 1}: {w}' value='{_e(r.get(k) or '')}'>"
+            + (f"<div class=mut>only from {_e(', '.join(map(str, trk[:5])))}</div>" if trk and k == "from" else "") + "</td>"
+            for k, w in (("from", "from category"), ("to", "to category")))
+        rows += (f"<tr>{cell}<td><input name=cm_hours_{i} type=number min=0 max=8760 class=w5 aria-label='Rule {i + 1}: hours after it "
+                 f"finished' value='{_e('' if r.get('min_hours') is None else r.get('min_hours'))}'{default_placeholder(wait)}></td></tr>")
+    form = ("<form method=post action='/settings/config' class=stackform><input type=hidden name=section value=category_moves>"
+            f"<input type=hidden name=cm_n value={len(rules)}>{dl}<table class=catrules><tr><th>From category</th><th>To category</th>"
+            f"<th>Hours after it finished</th></tr>{rows}</table>"
+            + help_line("Empty both names to take a rule out. Both categories must exist in the torrent client: it never makes one.")
+            + _pw_field() + "<div class=saverow><button>Save category rules…</button></div></form>")
+    return torrent_job_card("category-moves", "Category moves", pill, what, help_list(
+        ["A torrent an app still has in its queue is left alone.", "So is one whose files would move with it, or are shared with "
+         "another torrent.", "Transmission has no categories."]) + form, opened,
+        split_state_line(on, "qbit-category", v.get("jobs")))
+
+
+def on_off_pill(on):
+    return "<span class='pill p-ok'>On</span>" if on else "<span class='pill p-mut'>Off</span>"
+
+
 def render_torrent_jobs(v):
     """1.0.7: Settings → Rules → Torrent jobs: mover pause's settings (its cache map pre-filled from what was found,
-    each folder checked here), then the three torrent jobs' switches, each on behind its own red confirm"""
+    each folder checked here), 1.3.0: space pause's and category moves' too, then the three torrent jobs' switches, each
+    on behind its own red confirm"""
     qw = v.get("qbit_writes") if isinstance(v.get("qbit_writes"), dict) else {}
     mp = qw.get("mover_pause") if isinstance(qw.get("mover_pause"), dict) else {}
     sw = v.get("switches") or {}
@@ -735,9 +904,9 @@ def render_torrent_jobs(v):
             + "</label>" + _pw_field() + "<div class=saverow><button>Save mover pause…</button></div></form>")
     switches = torrent_switch_list(sw, jobs=v.get("jobs"))
     mp_on = bool(sw.get("qbit_writes.mover_pause.enabled"))
-    mp_pill = ("<span class='pill p-ok'>On</span>" if mp_on else "<span class='pill p-mut'>Off</span>") + (
+    mp_pill = on_off_pill(mp_on) + (
         "" if cmap else " <span class='pill p-find'>no cache map yet</span>")
-    mp_open = " open" if v_open_card() == "mover_pause" or (mp_on and not cmap) else ""
+    mp_open = v_open_card() == "mover_pause" or (mp_on and not cmap)
     # V11: one card like Ignored downloads below it (header bar, full-width intro); mover pause's settings form
     # first, then the three switches under their own heading, apart from its Save
     # review 2 (19): short lines, not paragraphs: what each job needs, what mover pause does, and the mover script
@@ -748,15 +917,14 @@ def render_torrent_jobs(v):
                          "Each has its own switch at the bottom of this card. Turning one on asks first."],
                         lead="Jobs that stop, start or recategorize torrents on their own.")
             # live review (system-21): Mover pause's settings are a summary card with Edit, as the Rules cards
-            + "<div class='igrid rgrid'>" + f"<details class=icard id=mover-pause{mp_open}><summary><span class=iname>"
-            "Mover pause</span>" + mp_pill + f"<span class='btn small iact'>Edit</span>{ICARD_CLOSE}<span class=iwhat>"
-            "Stops the torrents Unraid's mover can't move while they seed, just before it runs, and starts them "
-            "after.</span></summary>"
-            + help_list(["Unraid's mover can't move a file a torrent is seeding.",
+            + "<div class='igrid rgrid'>" + torrent_job_card(
+                "mover-pause", "Mover pause", mp_pill, "Stops the torrents Unraid's mover can't move while they seed, just before "
+                "it runs, and starts them after.", help_list(["Unraid's mover can't move a file a torrent is seeding.",
                          "Mover pause stops those torrents just before the mover runs, and starts them after.",
                          "It follows Unraid's mover schedule, or the Mover's schedule field below."],
-                        more=MOVER_SCRIPT_LINES)
-            + lead + form + "</details></div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
+                        more=MOVER_SCRIPT_LINES) + lead + form, mp_open, split_state_line(mp_on, "mover-pause", v.get("jobs")))
+            + space_pause_card(v, qw, bool(sw.get("qbit_writes.space_pause.enabled")))
+            + category_moves_card(v, qw, bool(sw.get("qbit_writes.category_moves.enabled"))) + "</div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
 
 def split_state_line(on, job, jobs, what="Switch"):
@@ -792,18 +960,21 @@ def torrent_switch_list(sw, auth=True, jobs=None):
             "Turn on or off</span></th></tr>" + "".join(rows) + "</table>")
 
 
-def mover_preview_html(preview):
-    """mover pause's dry run on its confirm page: the lines `mover-pause` prints without --apply (reads only), or why
-    it couldn't run"""
+TORRENT_PREVIEW_DID = {"mover-pause": "nothing was stopped", "space-pause": "nothing was stopped", "qbit-category": "nothing was moved"}
+
+
+def mover_preview_html(preview, job="mover-pause"):
+    """a torrent job's dry run on its confirm page: the lines the job prints without --apply (reads only), or why it
+    couldn't run"""
     if not isinstance(preview, dict):
         return ""
     if preview.get("error"):
         return (f"<p class=warn>The dry run couldn't run: {_e(friendly_error(preview['error']))}. Turning it on still "
-                "works.<br>Settings → Schedule → Pause torrents for the mover's Run now shows it later.</p>")
+                f"works.<br>Its log on Settings → Schedule ({_e(job_label(job)[0])}) says later what it does.</p>")
     # mover-pause's own lines: its state line, "would stop N …", and each torrent indented under it. Anything else a
     # run prints (a JSON line, a log marker) is left out: the page says it in words
     lines = [str(x)[:300] for x in preview.get("lines") or [] if str(x).strip()
-             and not str(x).lstrip().startswith(("{", "[", "demo:"))][:40]
+             and not str(x).lstrip().startswith(("{", "[", "demo:"))][:41]
     if not lines:
         return ""
     out, items = [], []
@@ -812,15 +983,21 @@ def mover_preview_html(preview):
         if items:
             out.append("<ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in items) + "</ul>")
             items.clear()
+    left = False
     for ln in lines:
         if ln[:1].isspace():
-            items.append(ln.strip())
+            t = ln.strip()
+            if t.startswith("LEAVE ") and not left:       # 1.3.0 (F19-7): category moves' own words for each torrent
+                flush()
+                left = True
+                out.append("<p class=mut>Left alone, and why:</p>")
+            items.append(re.sub(r"^(?:LEAVE|MOVE) +", "", t).replace(" -> ", " → "))
             continue
         flush()
-        t = re.sub(r"^(?:mover-pause|MOVER PAUSE):\s*", "", ln.strip())
+        t = re.sub(r"^(?:mover-pause|MOVER PAUSE|space-pause|SPACE PAUSE|qbit-category):\s*", "", ln.strip())
         out.append(f"<p class=mut>{_e(t[:1].upper() + t[1:])}</p>")
     flush()
-    return ("<p><b>What it would do now</b> (a dry run, just read: nothing was stopped):</p>"
+    return (f"<p><b>What it would do now</b> (a dry run, just read: {TORRENT_PREVIEW_DID[job]}):</p>"
             "<div class=mpprev>" + "".join(out) + "</div>")
 
 
@@ -874,21 +1051,20 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
         sp, blind = arrtool.space_pause_conf(cfg), space_pause_blind_words(cfg)
         body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
                 "downloading now, and starts them again once there is room.</p>"
-                + (f"<p class=bad>{blind}</p>" if blind else "") + confirm_lines(
+                + (f"<p class=bad>{blind}</p>" if blind else "") + mover_preview_html(preview, job) + confirm_lines(
                     does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
                          f"torrents a run. Above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
                          "journaled.",
                     keeps="Seeding and finished torrents, forced ones, Usenet downloads, and SABnzbd and NZBGet.",
                     undo="turn it off here (it then starts the ones it holds at its next run). To fix → Storage ideas "
                          "→ Start the torrents paused for low space… starts them now.",
-                    detail="<code>qbit_writes.space_pause</code> (its floor and path are in the config file). "
-                           + CONFIG_SAVED_DETAIL))
+                    detail="<code>qbit_writes.space_pause</code>. " + CONFIG_SAVED_DETAIL))
     else:
         rules = arrtool.category_moves_conf(cfg).get("rules") or []
         body = ("<h2>Turn category moves on?</h2><p>A finished torrent in a rule's category moves to the rule's new "
                 "category (for example, to the one your seeding limits use).</p>"
-                + ("" if rules else "<p class=bad>No rules yet, so nothing moves until they are in the config file "
-                   "(<code>qbit_writes.category_moves.rules</code>).</p>") + confirm_lines(
+                + ("" if rules else "<p class=bad>No rules yet, so nothing moves until you add one (Settings → Rules → Torrent "
+                   "jobs → Category moves).</p>") + mover_preview_html(preview, job) + confirm_lines(
                     does="Its job moves finished torrents' categories, one torrent a change, each journaled. It changes things "
                          "only with its own tick on Settings → Schedule.",
                     keeps="A torrent an app still has in its queue, a cross-seed, and anything that would move its "
@@ -2592,6 +2768,7 @@ SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only l
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
 SETTINGS_SECTION_TAB["cloudflare"] = "integrations"     # 1.0.7: the Cloudflare cache card
 SETTINGS_SECTION_TAB["mover_pause"] = "rules"           # 1.0.7: Torrent jobs → Mover pause's settings
+SETTINGS_SECTION_TAB["space_pause"] = SETTINGS_SECTION_TAB["category_moves"] = "rules"      # 1.3.0: beside it
 SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="libraries", instance_remove="libraries",
                             integration="integrations", integration_remove="integrations", rules="rules",
                             integration_add="integrations", integration_server="integrations",
@@ -2644,7 +2821,7 @@ FLASH_FIXES.update({f"reload_{k}": (f"/settings?tab={k}", "Reload this tab")
 
 
 # live review (system-21): the Rules tab's own cards a link may open (?open=), beside the Integrations ones
-RULES_PAGE_CARDS = ("mover_pause", "ignored_downloads")
+RULES_PAGE_CARDS = ("mover_pause", "space_pause", "category_moves", "ignored_downloads")
 
 
 def settings_form_back(f, tab):
@@ -2655,8 +2832,8 @@ def settings_form_back(f, tab):
     tab = tab if tab in dict(SETTINGS_TABS) else SETTINGS_FIRST
     base = f"/settings?tab={tab}"          # always named: the card links below add &open=..., which needs a ?
     sec, blk = f.get("section"), f.get("block")
-    if sec == "mover_pause":
-        return f"{base}&open=mover_pause#mover-pause"
+    if sec in ("mover_pause", "space_pause", "category_moves"):
+        return f"{base}&open={sec}#{sec.replace('_', '-')}"
     if sec == "quarantine_on":
         return f"{base}&open=quarantine#int-quarantine"
     if sec == "ignored_downloads":
@@ -4156,8 +4333,8 @@ def form_config_paths(form):
         return ["connection"]
     if sec == "storage_folders":
         return ["storage"]
-    if sec == "mover_pause":
-        return ["qbit_writes.mover_pause"]
+    if sec in ("mover_pause", "space_pause", "category_moves"):
+        return [f"qbit_writes.{sec}"]
     if sec == "cloudflare":
         return ["cloudflare"]
     if sec == "host_guards":
@@ -4203,7 +4380,7 @@ SCHED_OFF_NAMES = 4                 # jobs a Schedule group's summary names as o
 WIDTH_SET_WORDS = "Page width set, for this browser only. Nothing else on the General card changed."
 # the saves whose answer names the one card that went in (the card forms of a tab with several Save buttons)
 CARD_ONLY_SECTIONS = ("general", "schedule", "notify", "connection", "storage_folders", "host_guards", "ro_exceptions", "library_language",
-                      "ignored_downloads", "mover_pause")
+                      "ignored_downloads", "mover_pause", "space_pause", "category_moves")
 
 
 def card_save_marks(html_, tab, saved=None, now=None):
@@ -4298,7 +4475,8 @@ def locked_form_name(got, tab=""):
     if sec == "writer_switch" and switch_spec(got) is not None:
         return switch_spec(got)[1]
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
-            "storage_folders": "Folders", "mover_pause": "Mover pause", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
+            "storage_folders": "Folders", "mover_pause": "Mover pause", "space_pause": "Space pause",
+            "category_moves": "Category moves", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
             "report_only": "Report only", "ignored_downloads": "Ignored downloads",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions", "library_language": "Your language",

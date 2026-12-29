@@ -42,6 +42,8 @@ SECTION_CASES = {
     "storage_folders": {"storage_path_map": "/data = /host/media"},
     "cloudflare": {"cf_action": "on", "cf_solver_url": "http://byparr:8191"},
     "mover_pause": {"mp_cache_map": "/data = /host/cache/data", "mp_lead_minutes": "30", "mp_schedule": "40 3 * * *"},
+    "space_pause": {"sps_below": "80", "sps_above": "200", "sps_path": "/host/media/downloads"},
+    "category_moves": {"cm_n": "0", "cm_from_0": "radarr", "cm_to_0": "radarr-seeding", "cm_hours_0": "6"},
     "host_guards": {"g_mover": "none", "g_parity": "read"},   # test_host_guards_field has the paths and the confirm
     # Leaving Soon's libraries: a server, library and rule each (test_jellyfin_emby_parity has the media servers)
     "ls_libraries": {"srv~radarr": "plex", "sec~radarr": "Movies", "wm~radarr": "365"},

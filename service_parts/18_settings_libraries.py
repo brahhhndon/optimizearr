@@ -395,6 +395,8 @@ SAVE_CONFIRM_WORDS = {
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
     "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
+    "space_pause": ("Save space pause's settings?", "Save space pause's settings"),
+    "category_moves": ("Save the category rules?", "Save the category rules"),
     "cloudflare": ("Change the Cloudflare cache?", "Save the Cloudflare cache"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
@@ -1095,6 +1097,10 @@ def config_mutation(f, cfg):
         return storage_folders_mutation(f, cfg)
     if sec == "mover_pause":
         return mover_pause_mutation(f, cfg)
+    if sec == "space_pause":
+        return space_pause_mutation(f, cfg)
+    if sec == "category_moves":
+        return category_moves_mutation(f, cfg)
     if sec == "cloudflare":
         return cloudflare_mutation(f, cfg)
     if sec == "connection":

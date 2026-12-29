@@ -3683,11 +3683,12 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
                                                if failed else "") +
                          (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                          (f"; {over} more past max_per_run" if over else ""))
-    if gb is None and conf["enabled"] and not held:
+    if gb is None and (conf["enabled"] or not apply) and not held:
         lines.append(f"SPACE PAUSE: can't tell how much space is free, so nothing is stopped however full the disk "
                      f"gets: {where}")
     if not lines:
-        lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held")
+        lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held" + (
+            f"; {gb:.0f} GB free" if gb is not None else ""))
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300],
                   "free_gb": round(gb, 1) if gb is not None else None}
     if apply:

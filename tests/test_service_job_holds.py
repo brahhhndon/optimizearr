@@ -74,7 +74,7 @@ class ApplyHold(Jobs):
         self.set_("qbit-category", moves=False)
         self.set_("qbit-signals", moves=False)
         self.assertEqual(self.svc.qbit_job_apply_hold("qbit-category"),
-                         "report only: category moves are off (set in the config file: qbit_writes.category_moves, "
+                         "report only: category moves are off (turn them on at Settings → Rules → Torrent "
                          "docs/download-clients.md)")
         self.assertFalse(self.run_("qbit-category"))
         self.assertTrue(self.run_("qbit-signals"))

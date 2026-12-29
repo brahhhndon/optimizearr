@@ -2316,6 +2316,8 @@ JUMP_SETTINGS = (
     ("Leaving Soon libraries", "/settings?tab=rules&open=leaving_soon#ls-libraries", "collection server"),
     ("Torrent jobs", "/settings?tab=rules#int-torrent_jobs", "tag space pause category moves on or off"),
     ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
+    ("Space pause", "/settings?tab=rules&open=space_pause#space-pause", "disk full low free space stop downloads torrents"),
+    ("Category moves", "/settings?tab=rules&open=category_moves#category-moves", "torrent label seeding finished rules"),
     ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
     ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
 )

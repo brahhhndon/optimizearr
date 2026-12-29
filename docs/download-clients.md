@@ -196,7 +196,7 @@ On the page (1.0.7): **Settings → Rules → Torrent jobs → Mover pause** edi
 the schedule (a blank cache map is filled in from the torrent client's folders and the pools the container sees, and
 each saved line says whether the container sees its folder), and **Turn mover pause on…** is a red confirm that shows
 the job's dry run: which torrents it would stop at the mover's next start, and when that is. Space pause and category
-moves have their own Turn … on… there too. If a mover user script (qbit_manage's `mover.py` in User Scripts, for
+moves have their own card, Turn … on… and dry run there too. If a mover user script (qbit_manage's `mover.py` in User Scripts, for
 example) runs the mover itself, Unraid's own mover schedule may be weekly or off: set the schedule here to when the
 mover really runs, and stop the script's own torrent pausing so the two don't fight.
 The job looks every 15 minutes, so keep the lead time at 15 or more: with less, the mover can start between two looks. The
@@ -313,6 +313,10 @@ can bring that category's share limits (qBittorrent 5.2+). Report only until `ca
 a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`
 (Settings → Schedule: its write tick, behind the danger confirm); each run is one Undo on To fix.
 
+On the page (1.3.0): **Settings → Rules → Torrent jobs → Category moves** has a row for each rule: from, to, and the hours to
+wait. The names offered are the categories the last torrent check saw. A rule's `trackers` has no field: it stays as it is in
+the config file. The red confirm to turn it on shows the dry run: what would move now, and why each other torrent stays.
+
 ### Pause torrents when space is low (space-pause)
 
 `qbit_writes.space_pause` (`enabled`, `pause_below_gb` 50, `resume_above_gb` 100, optional `path`, `max_per_run`)
@@ -320,6 +324,7 @@ with `service.jobs.space-pause.enabled` (every 15 minutes): below the floor it s
 (never finished, forced or Usenet ones); above the resume level it starts exactly those again, and so does its next
 run after you set `space_pause.enabled` back to false. One you started yourself meanwhile is yours: if you stop it again, it
 stays stopped (once a run, every 15 minutes, has seen it running). It has to know how much room is left: one qBittorrent tells it.
+The two limits and the folder are on **Settings → Rules → Torrent jobs → Space pause** (1.3.0).
 With several, or with Transmission, Deluge or rTorrent alone, set `path` to the download folder as Optimizearr sees it;
 until then it stops nothing, says so, and counts as not set up. Turning the job itself off leaves them stopped: To fix lists
 what it holds, with **Start the torrents paused for low space…** to start them at once. SABnzbd and NZBGet are never touched. A

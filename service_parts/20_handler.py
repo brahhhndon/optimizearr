@@ -1529,6 +1529,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 1.0.7: a blank cache map pre-filled from the torrent client's folders and the pools seen here
                 view["cache_map_sug"] = cache_map_suggestion(getattr(svc, "state_dir", None), svc.cfg,
                                                              arrtool.pool_candidates())
+            if qtab == "rules":
+                view["torrent_categories"] = (svc.report("torrents") or {}).get("categories")
             if qtab == "libraries" and q.get("remove") in (view.get("modes") or {}):
                 view["remove"] = q["remove"]          # a library named by the config: its Remove… row opened
             if qtab == "libraries" and not view.get("static"):
@@ -4846,7 +4848,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if sw == "leaving_soon.enabled" and f.get("from") == "leaving-soon":
                             sback = settings_form_back(f, tab)      # B31 (1.0.8): Cancel goes back to the steps
                         # 1.0.7: mover pause's own dry run (reads only) on its turn-on confirm
-                        prev = (svc.mover_pause_preview() if sw == "qbit_writes.mover_pause.enabled" and sw_on
+                        # 1.3.0 (F19-7): space pause's and category moves' too
+                        prev = (svc.mover_pause_preview(TORRENT_JOB_SWITCH_WORDS[sw][0]) if sw in TORRENT_JOB_SWITCHES and sw_on
                                 and hasattr(svc, "mover_pause_preview") else None)
                         return self._send(200, render_confirm(
                             "Confirm", writer_switch_confirm_text(sw, "on" if sw_on else "off", svc.cfg or {},

@@ -141,7 +141,7 @@ JOB_BLURB = {
                                                        "until its tick on Settings → Schedule is ticked. Undo "
                                                        "on To fix."),
     "qbit-category": ("Move finished torrents' category", "Moves finished, imported torrents to the category your "
-                                                          "rules name (category moves, set in the config file), "
+                                                          "rules name (Settings → Rules → Torrent jobs), "
                                                           "never a shared one. Report only until its tick on "
                                                           "Settings → Schedule is ticked. Undo on To fix."),
     "indexer-retest": ("Test failing indexers again", "When failing indexers hold up a library's upgrade search, asks "
@@ -3818,6 +3818,7 @@ _BLOCK = "block"                  # the card's own row in RECHECK_BLOCKS
 # a Settings save (its form's section): the checks it runs again, besides the config check every save runs
 RECHECK_SECTIONS = {
     "cloudflare": (("fleet",), ""), "mover_pause": (("torrent-audit",), ""),
+    "space_pause": ((), _SAVE_ONLY), "category_moves": ((), _SAVE_ONLY),
     "ignored_downloads": ((), "it only makes the jobs do less, from their next run"),
     "report_only": ((), _SAVE_ONLY),
     "schedule": ((), "it changes when jobs run. A job turned on runs at its time (or Turn on and run now)"),
