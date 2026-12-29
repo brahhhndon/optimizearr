@@ -94,10 +94,12 @@ class Reorder(CH.Base):
         self.assertFalse({"below:sartre", "above:taoe"} & set(toks))       # it stands there already
         L = Ladder(S.render_ladder(S.ladder_view(self.svc, "sonarr")))
         place = L.row("qxr").move("place")
-        self.assertLessEqual({"above:prof", "below:taoe", "with:sartre"}, set(place.offers()))
-        # the three relations are three groups of the list, and no choice reads like another
+        # 1.3.0 (F10-6): one list of places, a place with two names (below one rank, above the next) offered once; every
+        # score the options have is still there, and the ties are the only group. No choice reads like another
+        self.assertLessEqual({"above:prof", "with:sartre"}, set(place.offers()))
+        self.assertEqual({s for t, _, s in opts if t in place.offers()}, {s for _, _, s in opts})
         groups = [{o.get("value").split(":")[0] for o in g.all("option")} for g in place.node.all("optgroup")]
-        self.assertEqual(groups, [{"above"}, {"below"}, {"with"}])
+        self.assertEqual(groups, [{"with"}])
         words = [w for _, w, _ in place.places["place"]]
         self.assertEqual(len(set(words)), len(words))
 
