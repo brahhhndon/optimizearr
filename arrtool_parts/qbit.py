@@ -858,15 +858,17 @@ SEED_FALLBACK_DAYS = 120
 def seed_fallback(clients, days=SEED_FALLBACK_DAYS):
     """{torrent hash: (seed ratio, seed minutes, indexer)} from the arrs: each grab's indexer (history) and that
     indexer's seed settings in the arr (Prowlarr syncs them there). Used only for a torrent qBittorrent gives no seed
-    goal. A library that can't be read adds nothing (those torrents keep "no seed goal": never done)."""
+    goal. A library that can't be read adds nothing (those torrents keep "no seed goal": never done), nor does an
+    indexer it has no more. (None, None, indexer): read, and that indexer has no goal"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = {}
     for n, (cli, app, ver) in sorted((clients or {}).items()):
         if app not in ("radarr", "sonarr"):
             continue
         try:                                         # read-only and optional: anything odd adds nothing
-            targets = _seed_targets(cli)
-            recs = history_since(cli, since, ["grabbed"]) if targets else []
+            names = set()
+            targets = _seed_targets(cli, names)
+            recs = history_since(cli, since, ["grabbed"]) if targets is not None and names else []
         except Exception:                            # noqa: BLE001
             continue
         for r in recs if isinstance(recs, list) else []:
@@ -874,8 +876,8 @@ def seed_fallback(clients, days=SEED_FALLBACK_DAYS):
                 continue
             d = r.get("data") if isinstance(r.get("data"), dict) else {}
             h, ix = str(r.get("downloadId") or "").lower(), d.get("indexer") or r.get("indexer")
-            if h and ix in targets and h not in out:
-                ratio, mins = seed_target_for(targets[ix], r.get("sourceTitle"))
+            if h and ix in names and out.get(h, (None, None))[:2] == (None, None):    # one with a goal wins
+                ratio, mins = seed_target_for(targets.get(ix), r.get("sourceTitle"))
                 out[h] = (ratio if _qb_num(ratio) and ratio >= 0 else None,
                           mins if _qb_num(mins) and mins >= 0 else None, ix)
     return out
@@ -909,14 +911,15 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
     qbit_writes.seed_goal_and); else why not. fallback: {hash: (ratio,
     minutes, indexer)} from the indexer's seed settings, used only when qBittorrent sets no goal at all.
     1.3.0 (the owner's yes of 2026-12-29), by the arrs' own rules: Transmission's own idle limit is its seeding time goal,
-    never below the indexer's, and rTorrent's time counts from when it finished (_seeded_seconds)"""
+    never below the indexer's and only when that was read and isn't a ratio alone, and rTorrent's time counts from when it finished (_seeded_seconds)"""
     if (t.get("progress") or 0) < 1:
         return "not finished"
     r, m, idle = qb_share_goals(t, glob)
     own = t.get("inactive_seeding_time_limit")
     if t.get("client_kind") == "transmission" and _qb_num(own) and own > 0:
         fb = (fallback or {}).get(str(t.get("hash") or "").lower())
-        m, idle = max(own, fb[1] if fb and fb[1] is not None else 0), None
+        if fb and (fb[1] is not None or fb[0] is None):
+            m, idle = max(own, fb[1] or 0), None
     seeded = _seeded_seconds(t)
     src = ""
     if r is None and m is None:
