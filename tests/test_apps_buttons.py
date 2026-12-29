@@ -596,7 +596,7 @@ class Render(unittest.TestCase):
             self.assertIn(f"name='do' value='{do}'", rad)
         self.assertIn("name='target' value='3,4'", rad)
         self.assertRegex(rad, r"name=back value='/apps#r-f-apps-i-rad-[A-Za-z0-9_-]+'")   # back to the finding's row
-        self.assertIn("Retest indexers…", rad)
+        self.assertIn(">Retest indexers<", rad)                          # 1.3.0: one press, so no dots
         for url in ("http://rad:7878/settings/general", "http://rad:7878/add/import",
                     "http://rad:7878/activity/history", "http://rad:7878/settings/profiles"):
             self.assertIn(f"href='{url}' target=_blank rel='noopener noreferrer'", rad)
@@ -995,7 +995,7 @@ class TheTableOfWrites(unittest.TestCase):
             self.assertEqual({d: r.app for d, r in T.WRITE_TABLE.items() if r.kind == kind},
                              {d: s[0] for d, s in specs.items()})
         for do, r in T.WRITE_TABLE.items():
-            self.assertIn(do, T.CONFIRM_ACTIONS)
+            self.assertEqual(do in T.CONFIRM_ACTIONS, r.confirm != "none", do)    # 1.3.0: a test is one press
             self.assertIn(do, T.PREVIEW_ACTIONS)
             self.assertEqual(r.confirm == "danger", do in T.DANGER_ACTIONS, do)
             self.assertEqual(bool(r.undo), r.kind in ("field", "computed", "batch"), do)

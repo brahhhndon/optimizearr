@@ -2120,7 +2120,7 @@ With a confirm page that says what will happen:
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
 | **Turn Leaving Soon on…** | Settings → Rules → Leaving Soon, and Leaving Soon's step 2 | Sets `leaving_soon.enabled` on; red confirm with a tick box. **Turn off…** is one plain save | Turn off… (or Roll back…) |
 | **Rename…** | Mis-scored files | One title, or one season of a series, after listing the arr's own old → new names | Rename back in the arr |
-| **Refresh in Jellyfin/Emby…** | Media servers, To fix | One item | None: it only rescans |
+| **Refresh in Jellyfin/Emby** (one press) | Media servers, To fix | One item | None: it only rescans |
 | **Put the date back…** | Media servers, To fix | One item's date added (plex-addedat's or media-addedat's own rules, journaled) | Undo this run… |
 | **Keep this copy** / **Hold out (this run only)** | Leaving Soon | Holds the title out in Leaving Soon's own state; **Keep this copy** also stages it as a Keep this copy entry (no Plex or arr call) | Unstage the staged entry |
 | **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** / **Stage: Standard** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50). A style and Standard: title pages; a style also To fix's bars and a held row's suggestion | Stages the title into `overlay.json`'s Keep or Efficient list, one of the library's own styles, or its Standard list (out of them), for libraries that aren't Read only and take that variant or define that style. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
@@ -2159,8 +2159,8 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 
 | Button | What it changes |
 |---|---|
-| **Retest…** / **Retest all…** | A failing Prowlarr indexer: Prowlarr's own test (no setting changes) |
-| **Retest indexers…** | The arr's Test All |
+| **Retest** / **Retest all** | A failing Prowlarr indexer: Prowlarr's own test, one press (no setting changes) |
+| **Retest indexers** | The arr's Test All, one press |
 | **Disable…** | A failing, slow or never-grabbing Prowlarr indexer |
 | **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50: it loses ties, and no search gets faster |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |

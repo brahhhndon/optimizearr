@@ -500,7 +500,7 @@ class Http(D.HttpBase):
         extra = {"subs": {"do": "subs", "instance": "radarr", "label": "Search subtitles"},
                  "refresh": {"do": "refresh", "instance": "radarr", "label": "Rescan files"},
                  "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"},
-                 "ms-refresh": {"do": "ms-refresh", "server": "jellyfin", "label": "Refresh in Jellyfin…"},
+                 "ms-refresh": {"do": "ms-refresh", "server": "jellyfin", "label": "Refresh in Jellyfin"},
                  "monitor": {"do": "monitor", "instance": "radarr", "label": "Monitor…"},
                  "sweep-allow": {"do": "sweep-allow", "instance": "radarr", "label": "Let the upgrade search replace "
                                  "this…", "bulk_key": "0123456789abcdef-handpicked", "bulk_files": "M.mkv"}}

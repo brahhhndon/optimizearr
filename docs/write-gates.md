@@ -1348,7 +1348,7 @@ These may act on any library in the config, protect mode included, unless noted.
   `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
   ticked title's preview on one confirm page, then sends each title's single Rename through the same `act` checks,
   rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
-- **Refresh in Jellyfin/Emby…** for one item (`ms-refresh`): see Jellyfin and Emby below.
+- **Refresh in Jellyfin/Emby** for one item (`ms-refresh`) is one press since 1.3.0: see Jellyfin and Emby below.
 - **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
   page sends the folder's id, never a path). The confirm page is `--preview` (only reads): the arr's root folder that
   holds the folder, the arr's own `GET /movie/lookup?term=` / `/series/lookup?term=` of the folder's name (an id in
@@ -1409,7 +1409,7 @@ above, and nothing else:
 | **Search subtitles for the ticked…** | Bazarr's Search subtitles (`subs`) | 10 | none here: delete a subtitle in Bazarr |
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
-| **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby… (`ms-refresh`) | 20 | none needed |
+| **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby (`ms-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
@@ -1483,7 +1483,7 @@ above, and nothing else:
 ## Apps fix buttons
 
 On the Apps page, for Prowlarr and any Radarr/Sonarr in the config, protected libraries included, never Lidarr,
-Readarr or Whisparr. All are `CONFIRM_ACTS` with a `--preview` read that the confirm page shows as the exact before →
+Readarr or Whisparr. All but the two tests (below) are `CONFIRM_ACTS` with a `--preview` read that the confirm page shows as the exact before →
 after. A field change sends the record the app has now (read just before) with only the named field changed;
 `Client._fix_write` reads it again and refuses any body where another field, or another entry of `fields`, differs,
 or the value isn't the button's (`FIX_FIELD_ACTIONS`). Journaled in `journals/actions-*.jsonl` with the record's id
@@ -1495,6 +1495,9 @@ Since 1.2.10 the record must also still have the name it had then; of several re
   `POST /api/v1/indexer/testall` (no body).
 - `arr-retest`: `POST /api/v3/indexer/testall` (no body) in one arr.
 - `prowlarr-sync`: `POST /api/v1/command` with exactly `{"name": "ApplicationIndexerSync"}`.
+  Both tests are one press since 1.3.0 (the owner's approval of 2026-12-29): they change no setting. Every other check stays: the
+  owner's login, same origin, the page password, Report only, the rate limits and the journal. Never in `JS_POSTS`. Apps' button
+  for the same test in several libraries keeps its confirm page.
 - `indexer-disable`: `PUT /api/v1/indexer/{id}`, `enable` false (Undo: true).
 - `indexer-priority`: `PUT /api/v1/indexer/{id}`, `priority` 50 (Undo: the old 1..50). Also on the Indexers page
   (`/indexers`), as **Set priority to 50 (lowest)…** on a row whose suggested priority is lower than its current one (a higher
@@ -1514,8 +1517,8 @@ Since 1.2.10 the record must also still have the name it had then; of several re
   what it wrote as data (`done`: id, name, number); the page lays it over the scorecard by Prowlarr id, as it does
   each `indexer-priority` press (an Undo included), until the next scorecard.
 - Also on the Indexers page: each flagged row of **Prowlarr indexer health** (`/indexers#health`; flagged failing, slow,
-  nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
-  indexer), **Set priority to 50 (lowest)…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
+  nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest** (`prowlarr-retest`, that one
+  indexer, one press), **Set priority to 50 (lowest)…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
   from a request. A row whose indexer **Set the suggested priorities…** also sets has no **Set priority to 50
   (lowest)…** there: it names its suggested number and links to that button, so the page recommends one number per
@@ -1992,7 +1995,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - The Leaving Soon collection (above).
 - **Jellyfin and Emby** are only read (`MediaServerClient`: GETs, a redirect refused) with exactly three
   writes that `MediaServerClient.write_refusal` lets through, in the libraries `<server>.sections` lists:
-  - **Refresh one item** (`ms-refresh`, To fix, a title's page and the media page, after a confirm page; To fix's bar takes 20): `POST /Items/<id>/Refresh`
+  - **Refresh one item** (`ms-refresh`, To fix, a title's page and the media page, one press since
+    1.3.0, the owner's approval of 2026-12-29; To fix's bar takes 20, after its confirm page and tick box): `POST /Items/<id>/Refresh`
     with no body and exactly `MS_REFRESH_PARAMS` (Jellyfin: `metadataRefreshMode=Default&imageRefreshMode=Default&
     replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
     for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a

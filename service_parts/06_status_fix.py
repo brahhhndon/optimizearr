@@ -2206,7 +2206,7 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "plex-refresh": "Plex re-reads this item's metadata now",
             "plex-fix-date": "Shows the date Plex would get back, then asks",
             "ms-fix-date": "Shows the date the media server would get back, then asks",
-            "ms-refresh": "Asks first, then the media server re-reads this item's metadata",
+            "ms-refresh": "The media server re-reads this item's metadata now",
             "nzbget-resume": "Starts NZBGet's downloads again",
             "ls-keep": "Holds it out of Leaving Soon now and stages Keep this copy on Changes (no Plex, Radarr or Sonarr change)",
             "snooze": "The upgrade search skips it for a while (this tool's own state only)",
@@ -2218,7 +2218,8 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "sweep-allow": "Shows the file(s) and the guard it lifts, then asks: the upgrade search may then replace "
                            "it (this tool's own state only)",
             "sweep-hold": "The upgrade search's guards hold it again (this tool's own state only, nothing is searched)",
-            "prowlarr-retest": "Shows what is tested, then asks", "arr-retest": "Shows what is tested, then asks",
+            "prowlarr-retest": "Prowlarr runs its own test now. No setting changes",
+            "arr-retest": "Radarr/Sonarr tests every enabled indexer now. No setting changes",
             "prowlarr-sync": "Asks first", "indexer-disable": "Shows the setting before and after, then asks", "indexer-suggested": "Shows each indexer's priority now and after, then asks",
             "indexer-priority": "Shows the setting before and after, then asks",
             "indexer-reject-blocklisted": "Shows the setting before and after, then asks",
@@ -4068,7 +4069,7 @@ def ms_refresh_acts(kind, rk, title):
     if kind not in arrtool.MS_KINDS or not arrtool.MS_ID_RX.match(str(rk or "")):
         return []
     return [{"do": "ms-refresh", "server": kind, "rk": str(rk), "title": str(title or "")[:200],
-             "label": f"Refresh in {arrtool.MS_LABEL[kind]}…"}]
+             "label": f"Refresh in {arrtool.MS_LABEL[kind]}"}]
 
 
 def upgrade_acts(n, app, r, libs):
@@ -4635,7 +4636,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
                       "keeps": "Your files, Radarr and Sonarr.",
                       "undo": "none needed: Plex only reads the item again."}),
     # 1.3.0 (M7-1, the owner's yes of 2026-12-29): the same for Jellyfin and Emby, 20 a press, with the tick box
-    ("ms-refresh", {"dos": ("ms-refresh",), "button": "Refresh the ticked in Jellyfin or Emby…", "row": "Refresh in Jellyfin/Emby…",
+    ("ms-refresh", {"dos": ("ms-refresh",), "button": "Refresh the ticked in Jellyfin or Emby…", "row": "Refresh in Jellyfin/Emby",
                     "verb": "Refresh in Jellyfin or Emby", "cap": "refresh in Jellyfin or Emby",
                     "head": "Refresh {n} in Jellyfin or Emby?", "go": "Refresh {n}", "check": "refresh {these}",
                     "does": "The media server each row names reads that item's metadata and files again, as its Refresh button does.",

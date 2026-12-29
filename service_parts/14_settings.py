@@ -1528,8 +1528,8 @@ def plex_row_acts(r):
 
 
 def ms_row_acts(kind, r):
-    """a media-addedat row's buttons: Refresh in Jellyfin/Emby… and put one item's date back (both ask first, through
-    the confirm page)"""
+    """a media-addedat row's buttons: Refresh in Jellyfin/Emby (one press) and Put the date back… (asks first,
+    through the confirm page)"""
     back = f"/media?server={kind}"                 # this tab, not /media (Plex first when it is set up)
     refresh = "".join(act_form(a, back, "small") for a in ms_refresh_acts(kind, r.get("rk"), r.get("title")))
     if r.get("result") == "put back" or not arrtool.MS_ID_RX.match(str(r.get("rk") or "")) or \
