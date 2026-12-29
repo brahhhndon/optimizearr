@@ -2956,7 +2956,10 @@ def explain_size_span(cli, app, prof, live, info, title):
         cfs = None
     if not isinstance(cfs, list):
         return None
-    title = str((info.get("simpleReleaseTitle") if app == "radarr" else info.get("releaseTitle")) or live.get("title") or title)
+    if app == "radarr":
+        title = str(info.get("simpleReleaseTitle") or radarr_release_title(str(live.get("title") or title)))
+    else:
+        title = str(info.get("releaseTitle") or live.get("title") or title)
     had = {c.get("name") for c in live.get("customFormats") or [] if isinstance(c, dict)}
     # the top-level list is the one it scored with; the one in the parsed info is from before the app's own corrections
     who = live.get("movie" if app == "radarr" else "series")

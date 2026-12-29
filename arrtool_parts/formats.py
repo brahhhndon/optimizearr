@@ -2067,9 +2067,46 @@ def release_title(title):
     return ARR_MEDIA_EXT_RX.sub("", t) if ARR_MEDIA_EXT_RX.search(t) else t
 
 
+# 1.3.0 (S13-3): where Radarr's Parser.cs (ReportMovieTitleRegex) says a movie's name ends. In its order: a [group] in
+# front, German or TrueFrench without a year before it, an edition before the year, the year, brackets in the name
+_EDITION = (r"\(?\b(?:(?:(?:Recut.|Extended.|Ultimate.)?(?:Director.?s|Collector.?s|Theatrical|Ultimate|Extended|Despecialized|"
+            r"(?:Special|Rouge|Final|Assembly|Imperial|Diamond|Signature|Hunter|Rekall)(?=.(?:Cut|Edition|Version))|"
+            r"\d{2,3}(?:th)?.Anniversary)(?:.(?:Cut|Edition|Version))?"
+            r"(?:.(?:Extended|Uncensored|Remastered|Unrated|Uncut|Open.?Matte|IMAX|Fan.?Edit))?)|"
+            r"Uncensored|Remastered|Unrated|Uncut|Open?.Matte|IMAX|Fan.?Edit|Restored|Encore|Redux|[234]in1)\b\)?")
+_MOVIE_NAME_RXS = tuple(re.compile(x, re.I) for x in (
+    r"^\[.+?\][-_. ]?(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)\[!]))*(?:1[89]|20)\d{2}(?!p|i|x|\d|\]|\W\d)",
+    r"^(?P<name>(?![(\[])(?:(?!(?:19|20)\d{2}).)+?)[\W_](?:" + _EDITION + r".{1,3})?(?<!Good[_ .-])(?<!The[_ .-])"
+    r"(?:German|TrueFrench).",
+    r"^(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)\[!]))*" + _EDITION + r".{1,3}(?:1[89]|20)\d{2}(?!p|i|\d|\]|\W\d)(?:\W|_|$)",
+    r"^(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)\[!]))*(?:1[89]|20)\d{2}(?!p|i|(?:1[89]|20)\d{2}|\]|\W+(?:1[89]|20)\d{2})(?:\W|_|$)",
+    r"^(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)!]))*(?:1[89]|20)\d{2}(?!p|i|\d|\W\d)(?:\W|_|$)",
+    r"^(?P<name>.+?)(?:[-_\W](?<![)\[!]))*(?:1[89]|20)\d{2}(?!p|i|\d|\]|\W\d)(?:\W|_|$)"))
+# a site's name in front, which Radarr leaves out first (ParserCommon.cs, WebsitePrefixRegex)
+# (_NOT_NAME_RX: words Radarr takes out before it looks for the year, SimpleTitleRegex; dots here, so the places stay the same)
+_NOT_NAME_RX = re.compile(r"(?:(?:480|540|576|720|1080|2160)[ip]|[xh][\W_]?26[456]|DD\W?5\W1|848x480|1280x720|1920x1080|3840x2160|"
+                          r"4096x2160|(?:8|10)b(?:it)?|10-bit)\s*?(?![a-b0-9])", re.I)
+_SITE_RX = re.compile(r"^(?:[\[(]\s*)?(?:www\.)?[-a-z0-9]{1,256}\.[a-z]{2,6}(?:\.[a-z]{2,6})?\b(?:\s*[\])]|[ -]{2,})[ -]*", re.I)
+
+
+@functools.lru_cache(maxsize=4096)
+def radarr_release_title(title):
+    """a release title as Radarr's formats see it: "A.Movie" stands for the movie's name (Parser.cs, SimpleReleaseTitle),
+    so a name such as Kievan Rus or The MP3 Story matches no format. The file keeps its whole name. Sonarr swaps nothing"""
+    site = _SITE_RX.match(title)
+    front, rest = (site.group(), title[site.end():]) if site else ("", title)
+    plain = _NOT_NAME_RX.sub(lambda m: "." * len(m.group()), rest)
+    for rx in _MOVIE_NAME_RXS:
+        m = rx.search(plain)
+        if m:
+            a, b = m.span("name")
+            return front + rest[:a] + ("A.Movie" if "." in rest[a:b] else "A Movie") + rest[b:]
+    return title
+
+
 def evaluate(cfs, title, app, filename=None, **over):
     """the formats `cfs` that match. A release (filename None): its title with a trailing media extension stripped,
-    as the arr parses it. A file on disk: its title (scene name, else file name) and its file name WITH the
+    as the arr parses it (Radarr without the movie's name: radarr_release_title). A file on disk: its title (scene name, else file name) and its file name WITH the
     extension (`filename`), which title conditions see too (ReleaseTitleSpecification matches either), as the
     arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath)).
     over["size_gib"] is the size the arr hands a Size condition: a release's whole size (a season pack's total:
@@ -2079,6 +2116,9 @@ def evaluate(cfs, title, app, filename=None, **over):
         ctx["filename"] = str(filename)
     else:
         ctx = _parse_ctx(release_title(title))
+        if filename is None and app == "radarr":         # "": a file whose name isn't known, scored on its whole title
+            ctx["title"] = t = radarr_release_title(ctx["title"])
+            ctx["languages"] = _parse_languages(t)
     ctx.update(over)
     ctx.setdefault("title_seen", {})                 # one name, many formats: a shared pattern is searched once
     if isinstance(cfs, PreparedCFs):

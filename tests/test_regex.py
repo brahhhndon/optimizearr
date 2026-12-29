@@ -42,7 +42,9 @@ class FixtureTests(unittest.TestCase):
         cfs = list(R["cfs"].values())
         names = set(R["cfs"])
         fails = []
-        for case in self.fx[app]:
+        # a Radarr release is scored without the movie's name: the whole name is read too, so title words stay tested
+        whole = [dict(c, ctx=dict(c.get("ctx") or {}, filename="")) for c in self.fx[app] if app == "radarr" and not c.get("file")]
+        for case in self.fx[app] + whole:
             got = fixture_formats(cfs, case, app)
             if "score" in case:
                 total = sum(R["scores"].get(n, 0) for n in got)
@@ -405,6 +407,40 @@ class EfficientRefusesPenalties(unittest.TestCase):
 
 
 
+class RadarrReleaseTitle(unittest.TestCase):
+    """1.3.0 (S13-3): Radarr puts "A.Movie" in place of a movie's name before it scores a release, not for a file"""
+    def test_the_name_ends_where_radarr_ends_it(self):
+        for t, want in (
+                ("Kievan.Rus.2012.1080p.BluRay.x264-DON", "A.Movie.2012.1080p.BluRay.x264-DON"),
+                ("Kievan Rus (2012) (1080p BluRay x265 Tigole) [QxR]", "A Movie (2012) (1080p BluRay x265 Tigole) [QxR]"),
+                ("Orchard.2049.2017.1080p.WEB-GRP", "A.Movie.2017.1080p.WEB-GRP"),
+                ("Orchard.Final.Cut.1982.1080p.BluRay-GRP", "A Movie.Final.Cut.1982.1080p.BluRay-GRP"),
+                ("Orchard.German.2018.1080p.BluRay-GRP", "A Movie.German.2018.1080p.BluRay-GRP"),
+                ("The.German.Orchard.2013.1080p.BluRay-GRP", "A.Movie.2013.1080p.BluRay-GRP"),
+                ("Orchard [2004] 1080p BDRip-GRP", "A Movie [2004] 1080p BDRip-GRP"),
+                ("[Group] Quiet Orchard (1993) [1080p]", "[Group] A Movie (1993) [1080p]"),
+                ("[site.org] Quiet.Orchard.1987.1080p.H.265-EDGE2020", "[site.org] A.Movie.1987.1080p.H.265-EDGE2020"),
+                ("Quiet.Orchard.1080p.WEB-GRP", "Quiet.Orchard.1080p.WEB-GRP")):
+            self.assertEqual(T.radarr_release_title(t), want)
+
+    def test_only_a_radarr_release_is_read_without_its_name(self):
+        m = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+        t, ctx = "The.MP3.Orchard.2019.1080p.BluRay.x264-DON", {"languages": ["English"], "original": "English"}
+        cfs = list(T.Builder(m, INST["radarr"]).build()["cfs"].values())
+        self.assertNotIn("LQ titles (block)", T.evaluate(cfs, t, "radarr", **ctx))
+        for fn in ("", t + ".mkv"):
+            self.assertIn("LQ titles (block)", T.evaluate(cfs, t, "radarr", filename=fn, **ctx))
+        cfs = list(T.Builder(m, INST["sonarr"]).build()["cfs"].values())
+        self.assertIn("LQ titles (block)", T.evaluate(cfs, "The.MP3.Orchard.S01E02.1080p.WEB.x264-DON", "sonarr", **ctx))
+
+    def test_a_long_name_is_read_quickly(self):
+        import time
+        for t in ("a." * 400, "[a" * 400, "German." * 100, "2011" * 200, "-" * 800, "Extended." * 80 + "x", "a" * 800):
+            t0 = time.process_time()
+            T.radarr_release_title(t)
+            self.assertLess(time.process_time() - t0, 0.25, t[:12])
+
+
 class ScoreNames(unittest.TestCase):
     """tests/score_names.json: good and bad release names with their scores, so a changed pattern shows every score it moves"""
     def test_each_name_has_its_score(self):
@@ -416,11 +452,15 @@ class ScoreNames(unittest.TestCase):
         fails, scores, seen = [], {"radarr": set(), "sonarr": set()}, set()
         for row in d["names"]:
             app, ctx = row["app"], row.get("ctx") or {"languages": ["English"], "original": "English"}
-            got = T.evaluate(ready[app], row["t"], app, **ctx)
-            s = sum(built[app]["scores"].get(n, 0) for n in got)
-            scores[app].add(s < 0)
-            if s != row["score"]:
-                fails.append(f"{s} (want {row['score']}) for {row['t']!r} {ctx} (got {sorted(got)})")
+            if "release" in row:
+                self.assertNotEqual(row["release"], row["score"], row["t"])
+            # filename="": the whole name, title words too. A Radarr release is scored without the movie's name
+            for want, over in ((row["score"], {"filename": ""}), (row.get("release", row["score"]), {})):
+                got = T.evaluate(ready[app], row["t"], app, **over, **ctx)
+                s = sum(built[app]["scores"].get(n, 0) for n in got)
+                scores[app].add(s < 0)
+                if s != want:
+                    fails.append(f"{s} (want {want}) for {row['t']!r} {ctx} {over} (got {sorted(got)})")
             if "was" in row:                              # a move says why
                 self.assertNotEqual(row["was"], row["score"], row["t"])
                 self.assertIn(row["why"], d["reasons"])

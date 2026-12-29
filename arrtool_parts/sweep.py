@@ -1198,7 +1198,7 @@ def label_cost_reader(model, n, app, R=None):
             over["resolution"] = q
 
         def score(g):
-            return _whatif_score(kept["b"], kept["R"], evaluate(kept["cfs"], title, app, filename=name or None, group=g,
+            return _whatif_score(kept["b"], kept["R"], evaluate(kept["cfs"], title, app, filename=name or "", group=g,
                                                                 **over), pname)
         return max(0, score(group) - score(label))
     return cost
