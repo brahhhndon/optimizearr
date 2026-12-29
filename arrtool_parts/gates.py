@@ -478,9 +478,17 @@ _TEST_OPENER = named_opener(_BaseRedirect)
 HOST_REFUSED_RX = re.compile(r"allowed[ _-]?hosts?|host.*not allowed|invalid host|host ?name verification failed", re.I)
 
 
+XFF_REFUSED_RX = re.compile(r"xff_trusted_hosts", re.I)
+XFF_PEER_RX = re.compile(r"received from ([0-9A-Fa-f.:]{2,45}), which")
+
+
 def host_refused_hint(code, body, base):
     """what to do when an app refused the name it was called by (its Allowed Hosts; SABnzbd's host_whitelist), or "".
     base: the address used, whose host is the one to add. An IP address needs adding too, except in SABnzbd"""
+    if code == 403 and XFF_REFUSED_RX.search(body or ""):     # SABnzbd 5.2 and later: a call through a proxy it doesn't trust
+        peer = XFF_PEER_RX.search(body)
+        return (f" (SABnzbd refuses calls through a proxy it doesn't trust: add {peer[1] if peer else 'the address of your proxy'} to "
+                "xff_trusted_hosts in SABnzbd, Config → Specials, with verify_xff_header on)")
     if code not in (400, 403) or not HOST_REFUSED_RX.search(body or ""):
         return ""
     host = address_host(base)

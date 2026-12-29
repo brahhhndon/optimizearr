@@ -4419,6 +4419,8 @@ ERROR_WORDS = {
     "host": ("refused this address as a host name",
              ": add the host in its address to the app's allowed hosts (its Settings → General). An IP address needs "
              "adding too."),
+    "proxy": ("refuses calls through a proxy it doesn't trust",
+              ": add the proxy's address to xff_trusted_hosts in SABnzbd (Config → Specials), with verify_xff_header on."),
 }
 # the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
 ERROR_APP_KINDS = frozenset(ERROR_WORDS)
@@ -4493,12 +4495,15 @@ def _error_kind(text, app=None, clean=None):
     if _ERR_WEBPAGE_RX.search(t):
         return "redirect" if re.search(r"\bredirected (?:to|from)\b", t, re.I) and \
             not re.search(r"got a web page", t, re.I) else "webpage"
+    # a refused host name or proxy comes as a 403 too: before the key, which isn't at fault
+    if "xff_trusted_hosts" in t:
+        return "proxy"
+    if "allowed host" in t.lower():
+        return "host"
     if _ERR_LOGIN_RX.search(t) or (app in ERROR_LOGIN_APPS and _ERR_KEY_RX.search(t)):
         return "login"
     if _ERR_KEY_RX.search(t):
         return "key"
-    if "allowed host" in t.lower():
-        return "host"
     if _ERR_JOB_LIMIT_RX.search(t):
         return "said"
     gw = _ERR_HTTP_RX.search(t)
@@ -4629,7 +4634,7 @@ def error_words(text, app=None, lib=None):
                         "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause
                "timeout": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
-               "starting": "", "apperror": "", "refusedreq": "", "host": ""}.get(kind, f"{addr}.")
+               "starting": "", "apperror": "", "refusedreq": "", "host": "", "proxy": ""}.get(kind, f"{addr}.")
         if kind == "notjson" and not (lib_ or app_):
             fix = ""
     elif kind == "gone":
