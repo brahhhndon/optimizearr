@@ -404,7 +404,8 @@ after a title's last search: the page and `why-not` give the later date (1.3.0).
 - Tick the rows, then press it. A confirm page lists each title, season or series first.
 - At most 40 a press (the page sends at most 40 commands in 10 minutes). Press again for the rest.
 - Each is the row's own Skip 30 days, checked again right before it is sent.
-- Undo: **Stop skipping** on each title, one at a time, or wait 30 days.
+- Undo: tick them again and press **Stop skipping the ticked…** (1.3.0: the same page, tick box and 40 a press), press
+  **Stop skipping** on one title, or wait 30 days.
 
 ## Coming from another upgrade searcher
 

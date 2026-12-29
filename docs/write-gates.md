@@ -1412,7 +1412,8 @@ above, and nothing else:
 | **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby (`ms-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
-| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
+| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping the ticked…, Stop skipping on each title, or wait 30 days |
+| **Stop skipping the ticked…** (1.3.0, the owner's approval of 2026-12-29) | Stop skipping (`unsnooze`, `unsnooze-series`) | 40 | Skip the ticked for 30 days… |
 | **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
@@ -1438,7 +1439,7 @@ above, and nothing else:
   (`fix_bulk_ticks`), `confirmed=1` with the confirm's list sends, and `arrtool act` takes `--bulk` without
   `--understood` for exactly these commands (`BULK_ACT_NO_TICK`: `search`, `episode-search`, `subs`, `refresh`,
   `plex-refresh`). The confirm page, the list check, the cap, the rate limits and the journal stay as above. Every
-  other kind (Unmonitor, Monitor, Skip, Allow upgrades) keeps its tick box in the service and in arrtool.
+  other kind (Unmonitor, Monitor, Skip, Stop skipping, Allow upgrades) keeps its tick box in the service and in arrtool.
 - **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
   didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
@@ -1462,7 +1463,7 @@ above, and nothing else:
   `fix_bulk_send`, `FIX_BULK_REPORT_ONLY_KINDS`). Only **Skip the ticked for 30 days…** (`snooze`) still works (owner
   decision, 1.0.9, like the row's own Skip): it only hides rows here, writing this tool's own state and never an app,
   with the same cap, tick box, journal and rate limits. `arrtool act` checks it too: an `--bulk` command other than
-  `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
+  `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`; **Stop skipping the ticked…** isn't one) goes through `report_only_gate` before it reads anything.
 - Never a schedule, Run now or webhook, and never sent by page script (`/fix/bulk-act` is not in `JS_POSTS`). Never a
   delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages).
 - **Allow upgrades for the ticked…** (1.1.1): only on To fix → **Held by the upgrade search's guards**,
@@ -1494,10 +1495,10 @@ Since 1.2.10 the record must also still have the name it had then; of several re
 - `prowlarr-retest`: `POST /api/v1/indexer/test` with exactly the indexer's record as Prowlarr has it now, or
   `POST /api/v1/indexer/testall` (no body).
 - `arr-retest`: `POST /api/v3/indexer/testall` (no body) in one arr.
-- `prowlarr-sync`: `POST /api/v1/command` with exactly `{"name": "ApplicationIndexerSync"}`.
   Both tests are one press since 1.3.0 (the owner's approval of 2026-12-29): they change no setting. Every other check stays: the
   owner's login, same origin, the page password, Report only, the rate limits and the journal. Never in `JS_POSTS`. Apps' button
   for the same test in several libraries keeps its confirm page.
+- `prowlarr-sync`: `POST /api/v1/command` with exactly `{"name": "ApplicationIndexerSync"}`.
 - `indexer-disable`: `PUT /api/v1/indexer/{id}`, `enable` false (Undo: true).
 - `indexer-priority`: `PUT /api/v1/indexer/{id}`, `priority` 50 (Undo: the old 1..50). Also on the Indexers page
   (`/indexers`), as **Set priority to 50 (lowest)…** on a row whose suggested priority is lower than its current one (a higher

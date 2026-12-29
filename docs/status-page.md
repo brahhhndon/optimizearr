@@ -516,12 +516,13 @@ Dictionarry differences, and titles that never find anything.
     over theirs and change nothing).
   - **Bulk commands on the bar.** The bar also has a button for each one-title command a row of that section offers:
     **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in
-    Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every
+    Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…**, **Skip the ticked for 30 days…** and
+    **Stop skipping the ticked…** (1.3.0, on rows the upgrade search skips now). Each lists every
     command on a confirm page first, then sends each one as its row's own button would, with a cap a press (10
-    searches or unmonitors, 25 monitors, 20 rescans or media server refreshes, 40 skips). Jellyfin and Emby have their
+    searches or unmonitors, 25 monitors, 20 rescans or media server refreshes, 40 skips or stops). Jellyfin and Emby have their
     own button, **Refresh the ticked in Jellyfin or Emby…**. Monitor the ticked…'s confirm is
     red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
-    may download. Unmonitor, Monitor and Skip need the tick box *I checked the list: unmonitor these 3
+    may download. Unmonitor, Monitor, Skip and Stop skipping need the tick box *I checked the list: unmonitor these 3
     titles*; without it nothing is sent. Search, subtitles, Rescan and Refresh in Plex delete nothing and have
     no tick box. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have

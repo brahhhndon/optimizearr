@@ -1,6 +1,7 @@
-"""1.3.0, logins and quicker buttons: the tests and the single media server refresh are one press.
+"""1.3.0, logins and quicker buttons: the tests and the single media server refresh are one press; Stop skipping
+for several.
 Offline: a real page server on 127.0.0.1 and a fake arrtool. Run: python3 -m unittest discover -s tests -v"""
-import os, subprocess, sys, unittest
+import os, re, subprocess, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -9,6 +10,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_bulk_bar as BB  # noqa: E402
 import test_viewer_rollback as VR  # noqa: E402
 
 ONE_PRESS = ("prowlarr-retest", "arr-retest", "ms-refresh")
@@ -84,6 +86,56 @@ class OnePress(VR.Base):
                 if a["do"] in ONE_PRESS:
                     self.assertNotIn("asks", S.ACT_HINT[a["do"]].lower())
         self.assertLessEqual(set(ONE_PRESS), seen)
+
+
+def skipped(n, on=True, **kw):
+    return dict(BB.row(n), snooze=dict({"instance": "radarr", "item": n, "season": "", "title": f"Made Up {n}",
+                                        "snoozed": on}, **kw))
+
+
+class StopSkippingSeveral(BB.Http):
+    """X11-3: Stop skipping for several rows, as Skip: a page, a tick box and at most 40 a press"""
+
+    def setUp(self):
+        super().setUp()
+        self.svc.cfg["instances"]["tv"] = {"app": "sonarr", "url": "http://s"}
+
+    def test_the_bar_offers_it_on_skipped_rows_only(self):
+        S.PAGE_AUTH_FN = lambda: True
+        self.assertIn("Stop skipping the ticked…", S.fix_bulk_act_buttons([skipped(1), skipped(2, False)]))
+        self.assertNotIn("Stop skipping the ticked…", S.fix_bulk_act_buttons([skipped(2, False)]))
+        self.assertEqual(S.fix_row_refuses(skipped(2, False), "unsnooze"), "the upgrade search isn't skipping it")
+        self.assertEqual(S.fix_row_bulk_fs(dict(skipped(1), ignored=True), "unsnooze"), [])
+
+    def test_a_page_and_a_tick_then_each_row_its_own_command(self):
+        self.rows = [skipped(1), skipped(2, False), skipped(3, instance="tv", season=2),
+                     skipped(4, instance="tv", season="*", series=True)]
+        ids = [("id", r["id"]) for r in self.rows]
+        ck = self.login()
+        code, body, _ = self.post(ck, [("kind", "unsnooze")] + ids)
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("I checked the list: stop skipping these 3 titles or seasons in the upgrade search", page)
+        self.assertIn("the upgrade search isn&#x27;t skipping it", page)
+        self.assertIn("Stop skipping the whole series", page)
+        keys = [("cmd", k) for k in re.findall(r"name=cmd value='([^']+)'", page)]
+        self.assertEqual([k for _c, k in keys], ["unsnooze|radarr|1||||", "unsnooze|tv|3|2|||", "unsnooze-series|tv|4||||"])
+        sure = [("kind", "unsnooze"), ("confirmed", "1")] + ids + keys
+        self.assertEqual(self.post(ck, sure)[0], 200)                       # unticked: the page again
+        self.assertEqual(self.ran, [])
+        self.assertEqual(self.post(ck, sure + [("understood", "1")])[0], 303)
+        self.assertEqual([[a for a in args if a.startswith(("--do=", "--item=", "--season=", "--bulk="))]
+                          for args in self.ran],
+                         [["--do=unsnooze", "--item=1", "--bulk=3"], ["--do=unsnooze", "--item=3", "--season=2", "--bulk=3"],
+                          ["--do=unsnooze-series", "--item=4", "--bulk=3"]])
+        self.assertTrue(all("--understood" in a for a in self.ran))
+
+    def test_the_cap_is_arrtools_and_report_only_still_refuses_it(self):
+        for do in ("unsnooze", "unsnooze-series"):
+            self.assertIsNone(T.bulk_act_refusal(do, 40))
+            self.assertIn("at most 40", T.bulk_act_refusal(do, 41))
+            self.assertNotIn(do, T.BULK_ACT_NO_TICK + T.BULK_REPORT_ONLY_OK)
+        self.assertEqual(S.FIX_BULK_ACTS["unsnooze"]["max"], S.ACT_BURST[0])
 
 
 if __name__ == "__main__":
