@@ -904,6 +904,8 @@ def fix_undo_refusal(jdir, do, inst, target, value, where, name, words):
         return (f"--value {_fix_value_words(value)}: not the old value of {name}'s {words} in this tool's journal (an Undo "
                 "puts back only what the latest change from the page replaced)"), True
     was = str(fx.get("name") or "")
+    if re.fullmatch(r"delay profile \d+", was) and str(name).startswith(was + " ("):
+        was = ""                                            # journaled before 1.3.0: only its number, which says nothing
     if was and was[:100] != str(name)[:100]:
         return (f"This was changed on {was}. {where} now calls it {name}, so it was renamed or it is another one. Nothing was "
                 f"sent. If it is the same one, set {words} back to {_fix_value_words(value)} in {where}."), False
@@ -1075,6 +1077,14 @@ class _FixJournal(_ActJournal):
         if self.fix:
             extra["fix"] = self.fix
         super().write(inst, method, path, None, None, **extra)
+
+
+def delay_name(rec):
+    """a delay profile has no name of its own (1.3.0, 171c): its number, then its tags and its delays, so an Undo can tell when
+    another one has that number now. Not its protocol, which the button changes"""
+    tags = sorted(x for x in rec.get("tags") or [] if _plain_int(x))
+    who = f"tags {' '.join(map(str, tags))}" if tags else "no tag"
+    return (f"delay profile {rec.get('id')} (Usenet {rec.get('usenetDelay')} min, torrent {rec.get('torrentDelay')} min, {who})")
 
 
 def _fix_name(rec, fallback):
@@ -1630,7 +1640,7 @@ def act_fix(model, args, jpath, out):
         if before is not None and not isinstance(before, (bool, int, str)):
             die(f"{where}: {words} is not a plain value here")
         nm = ("Media management" if do.startswith("mm-") else
-              f"delay profile {rec['id']}" if do == "delay-protocol" else _fix_name(rec, t))
+              delay_name(rec) if do == "delay-protocol" else _fix_name(rec, t))
         rows.append({"id": rec["id"], "name": nm, "setting": words, "before": before, "after": value, "rec": rec,
                      "read": read, "path": read if t is not None else f"{read}/{rec['id']}"})
     if do == "delay-protocol":
@@ -1970,7 +1980,7 @@ def kf_prefer_torrent(model, clients, sst, t, jdir):
             if p.get("preferredProtocol") != "usenet":
                 kf_changed(sst, n, ikey, p.get("preferredProtocol"), t)
                 continue
-            row = _kf_row("prefer_torrent", n, p["id"], f"delay profile {p['id']}", "usenet", "torrent")
+            row = _kf_row("prefer_torrent", n, p["id"], delay_name(p), "usenet", "torrent")
             if kf_changed(sst, n, ikey, "usenet", t):
                 row.update(state="left", why="changed by someone else since this switch set it: left alone")
             elif "usenet" in every:
@@ -1995,7 +2005,7 @@ def kf_prefer_apply(model, clients, rows, sst, t, jpath):
             r.update(state="left", why="changed since this run read it: left alone")
             continue
         why = kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
-                     f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+                     delay_name(rec), FIX_FIELD_ACTIONS["delay-protocol"][4])
         if why:
             r.update(state="error", why=why)
             continue
