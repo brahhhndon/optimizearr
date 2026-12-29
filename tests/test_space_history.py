@@ -242,7 +242,7 @@ class Pages(C.ServiceBase):
         self.assertIn(S._e(S.SPACE_WHY), h)
         self.assertIn("Free space: 1.20 TB less. Recycle Bins: 546.0 GB", S.status_tiles(svc.status()))
         good = S.needs_you_html({"jobs": {}, "strip": {"saved_gb_30d": 2924.0}, "space_beside": sb})
-        self.assertIn("2.92 TB saved in 30 days (free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
+        self.assertIn("2.92 TB saved in 30 days (change in free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
         hogs = S.storage_hogs_summary([{"size": 9e12, "codec": "x264", "lib": "radarr"}], {"radarr": {"mode": "tiered"}})
         self.assertNotIn("Free space over", hogs)                                       # 1.2.0: Storage links to Upgrades
         self.assertIn("href='/upgrades'", hogs)
@@ -884,6 +884,14 @@ class Early(unittest.TestCase):
                 return {"totalRecords": 1, "records": [self.mv(1, "Movie.2026.1080p.WEB-DL.x264-GRP", F.utc(days=0), F.utc(days=30))]}
         rows = T.queue_clean(self.m, "radarr", Cli(), "radarr", self.cfg, {}, 1_800_000_000)
         self.assertEqual([(r["category"], r["act"]) for r in rows], [("early", False)])
+
+
+class NotKnownYet(unittest.TestCase):
+    def test_status_says_it_is_the_change(self):
+        """1.3.0 (U8-8)"""
+        h = S.status_tiles({"jobs": {}, "strip": {"saved_gb_30d": 10.0}, "disk_left": {"free": 4.1e12, "lib": "films", "unknown": True}})
+        self.assertIn("Change in free space: not known yet. Recycle Bins: not known", h)
+        self.assertNotIn("Free space: not", h)
 
 
 if __name__ == "__main__":
