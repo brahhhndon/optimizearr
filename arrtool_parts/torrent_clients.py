@@ -2252,7 +2252,7 @@ def never_downloaded(t, snap):
     count over its whole life, so one whose files were moved away or imported never passes. A number that is missing or
     odd: not known. One added on top of files that are there already (a cross-seed that waits for its check) says 0 too, so
     its state may not be a check's, and path_map must be proven right (_map_proven). The disk: nothing by its name, nor
-    with .!qB, in every folder it could be in, each of them mapped and readable here; a broken symlink is something"""
+    with .!qB or .part, in every folder it could be in, each of them mapped and readable here; a broken symlink is something"""
     state, size = t.get("state"), t.get("size")
     skipped = state in SKIPPED_STATES and not isinstance(size, bool) and size == 0
     if id_kind(tid(t)) != "qbit" or not (state in EMPTY_STATES or skipped) or t.get("has_metadata") is False:
@@ -2278,8 +2278,8 @@ def never_downloaded(t, snap):
     if any("/" in x or x in (".", "..") for x in names) or not _map_proven(t, snap, (save, *temp)):
         return False
     try:
-        return not any({x, x + PARTIAL_EXT} & set(os.listdir(b)) or os.path.lexists(f"{b}/{x}") or
-                       os.path.lexists(f"{b}/{x}{PARTIAL_EXT}") for b in bases for x in names)
+        return not any({x + e for e in ("", *UNFINISHED_EXTS)} & set(os.listdir(b)) or
+                       any(os.path.lexists(f"{b}/{x}{e}") for e in ("", *UNFINISHED_EXTS)) for b in bases for x in names)
     except OSError:
         return False
 

@@ -401,7 +401,8 @@ class NeverGotAByte(Folders):
             self.stays()
 
     def test_anything_on_the_disk_keeps_it(self):
-        for rel in ("incomplete/Film.mkv", "incomplete/Film.mkv.!qB", "movies/Film.mkv", "movies/Film.mkv.!qB"):
+        for rel in ("incomplete/Film.mkv", "incomplete/Film.mkv.!qB", "movies/Film.mkv", "movies/Film.mkv.!qB",
+                    "incomplete/Film.mkv.part", "movies/Film.mkv.part"):        # .part: another client's unfinished file (1.3.0)
             self.add()
             p = self.file(rel)
             self.assertIsNone(self.ask()[1], rel)
