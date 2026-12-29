@@ -49,7 +49,7 @@ class Classify(unittest.TestCase):
 
     def test_categories(self):
         self.assertEqual(self.cat([blocked(1, "Caution: Found executable file with extension: '.exe'")]), "malware")
-        self.assertEqual(self.cat([qrec(2, "Movie.2020.1080p.WEB-DL.x264-GRP.lnk")]), "malware")
+        self.assertEqual(self.cat([qrec(2, "Movie.2020.1080p.WEB-DL.x264-GRP.lnk")]), "needs_you")      # its name alone (1.3.0)
         self.assertEqual(self.cat([blocked(3, "Not a Custom Format upgrade for existing movie file(s)")]),
                          "not_upgrade")
         self.assertEqual(self.cat([blocked(4, "No files found are eligible for import")]), "failed_import")
@@ -186,6 +186,24 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.cat([r]), "malware")
         self.assertEqual(self.cat([blocked(4, "Caution: Found potentially dangerous file with extension: .scr")]),
                          "malware")
+
+    def test_a_name_like_a_programs_needs_a_second_sign(self):
+        """1.3.0 (C9-3): a good release called The.Bell.Jar was taken out and blocklisted at first sight"""
+        for name in ("The.Bell.Jar", "The.Swear.Jar ", "The.Bat", "Movie.2020.1080p.WEB-DL.x264-GRP.exe"):
+            with self.subTest(name):
+                r = qrec(1, name)
+                cat, why = T.classify_download(self.m, "radarr", [r], self.cfg)
+                self.assertEqual(cat, "needs_you")
+                self.assertIn(f"its name ends in .{name.strip().rsplit('.', 1)[-1]}, like a program's", why)
+                r["statusMessages"] = [{"title": name.upper(), "messages": ["Unknown Movie"]}]          # the arr repeats it
+                self.assertEqual(self.cat([r]), "needs_you")
+                r["statusMessages"].append({"title": "setup.exe", "messages": ["x"]})                      # a file's name
+                self.assertEqual(self.cat([r]), "malware")
+                r["statusMessages"] = [{"title": name, "messages": ["Caution: Found executable file with extension: '.exe'"]}]
+                self.assertEqual(self.cat([r]), "malware")                                                # the arr's own words
+        r = qrec(1, "The.Bell.Jar", statusMessages=[{"title": "The.Bell.Jar", "messages": ["x"]}])
+        own = dict(self.cfg, malware_globs=T.extra_malware_rx([r".*bell.*"]))                  # your own pattern still counts
+        self.assertEqual(self.cat([r], cfg=own), "malware")
 
     def test_fake_needs_strikes_and_margin(self):
         self.assertTrue(T.QUEUE_CATEGORIES["fake"][2])               # never removed on one look

@@ -638,15 +638,21 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
     state = (r.get("trackedDownloadState") or "").lower()
     status = (r.get("status") or "").lower()
     proto = (r.get("protocol") or "").lower()
-    if _RX_MALWARE.search(msgs) or _dangerous_name(title) or \
-            any(_dangerous_name(sm.get("title")) for sm in r.get("statusMessages") or []):
+    # a release can be called The.Bell.Jar: its own name, also repeated above the arr's messages, is no file's name (C9-3)
+    own = title.strip().lower() if _dangerous_name(title) else None
+    names = [str(sm.get("title") or "") for sm in r.get("statusMessages") or []]
+    if _RX_MALWARE.search(msgs) or any(_dangerous_name(x) and x.strip().lower() != own for x in names):
         return "malware", kept_words(msgs or title)
     globs = cfg.get("malware_globs") if isinstance(cfg, dict) else None
-    hit = next((h for h in [malware_pattern_hit(sm.get("title"), globs) for sm in r.get("statusMessages") or []]
-                if h), "") if globs else ""
+    hit = next((h for h in (malware_pattern_hit(
+        x, globs if x.strip().lower() != own else [g for g in globs if not isinstance(g, str)]) for x in names) if h), "") \
+        if globs else ""
     if hit:
         src = "queue_clean.extra_malware_patterns" if hit.startswith("re:") else f"data/{MALWARE_PATTERNS_FILE}"
         return "malware", f"a file matches the malware pattern {hit} ({src}): {kept_words(msgs, 150)}"
+    if own:
+        return "needs_you", (f"its name ends in .{title.strip().rsplit('.', 1)[-1]}, like a program's, and nothing else says it "
+                             "is one: look at its files, then keep it or remove it")
     if app == "sonarr":
         # two days of margin: streaming drops and international premieres often land a day early
         # only when none of its episodes was out: a pack of a running season holds the ones that aired

@@ -10,7 +10,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 
 | Category | What it means | On by default | Removed |
 |---|---|:---:|---|
-| malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list), even one the torrent client is set to skip | yes | at once |
+| malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list), even one the torrent client is set to skip. | yes | at once |
 | fake | far too small (length unknown: only listed), or grabbed over two days before the episode airs with [a second sign](#early-episodes) that it isn't real | yes | after strikes |
 | not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
@@ -18,7 +18,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | missing files | the download client lost the files | yes | after strikes |
 | slow | still downloading far too slowly or for too long ([Slow downloads](#slow-downloads)) | no | after strikes; a torrent is blocklisted and searched again (`slow_blocklist`) |
 | stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6), never sooner than `min_hours` | no | after strikes |
-| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy; only qBittorrent says so, so never one in Transmission, Deluge or rTorrent) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
+| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
 | worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
@@ -26,6 +26,10 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | early | an episode grabbed over two days before it airs, with no second sign of a fake; or a movie that claims a WEB or Blu-ray source more than a week before it has one | always listed | never |
 | torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
+
+A release whose own name ends like a program's (*The.Bell.Jar*) isn't malware by that name: without a file inside or a warning
+that says the same, it is listed as needs you. Only qBittorrent says how much of a torrent its peers have, so low availability
+never fires for one in Transmission, Deluge or rTorrent.
 
 ### Early episodes
 

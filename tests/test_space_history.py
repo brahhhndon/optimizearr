@@ -654,7 +654,7 @@ class LidarrReadOnly(F.RV.Base):
     def test_lidarr_queue_rows(self):
         cfg = T.queue_clean_settings(self.model)
         recs = [self.rec(1, "Band - LP (2020) [FLAC]"),                                   # small: no size floor
-                self.rec(2, "Band - LP.exe"),                                              # malware by name
+                self.rec(2, "Band - LP", statusMessages=[{"title": "LP.exe", "messages": ["x"]}]),           # malware by a file
                 self.rec(3, "Other - X", artistId=None, artist=None),                      # unmatched, downloading
                 self.rec(6, "Other - W", artistId=None, artist=None, status="completed"),  # unmatched, finished
                 self.rec(4, "Band - Y", album={"title": "Y", "monitored": False}),         # unmonitored
@@ -668,6 +668,23 @@ class LidarrReadOnly(F.RV.Base):
         self.assertTrue(cli.paths[0].startswith("/queue?") and "includeArtist=true" in cli.paths[0])
         self.assertFalse(any("history" in p or "manualimport" in p for p in cli.paths))   # no video-only reads
         self.assertEqual(next(r for r in rows if r["queue_id"] == 2)["artistId"], 7)
+
+    def test_the_clients_file_list_is_the_second_sign(self):
+        """1.3.0 (C9-3): a name like a program's removes nothing until the files say the same"""
+        files = [{"name": "The.Bell.Jar/01 - Song.flac", "size": 5e7}]
+        reader = type("R", (), {"get": lambda self, path, **kw: files if path == "torrents/files" else {}})()
+        snap = {"ok": True, "configured": True, "connection_status": "connected", "clients": {"qbit": reader},
+                "torrents": {"d1": {"hash": "d1", "state": "downloading", "num_seeds": 3}}}
+        cfg = T.queue_clean_settings(self.model)
+
+        def run():
+            return T.queue_clean(self.model, "binhex-lidarr", self.Lid([self.rec(1, "The.Bell.Jar")]), "lidarr", cfg, {}, 1e6,
+                                 {"snap": snap})[0]
+        r = run()
+        self.assertEqual((r["category"], r["act"]), ("needs_you", False))
+        files.append({"name": "The.Bell.Jar/play.exe", "size": 1e6})
+        r = run()
+        self.assertEqual((r["category"], r["act"]), ("malware", True))
 
     CLS = "TorrentDownloadProtocol"
 
@@ -721,7 +738,8 @@ class LidarrReadOnly(F.RV.Base):
     def test_the_class_name_never_opens_a_torrents_removal(self):
         """the guard for later: read as "torrent" where a removal is decided, it would leave the client and be blocklisted"""
         cfg = dict(T.queue_clean_settings(self.model), remove_from_client=True, blocklist=True)
-        rows, _ = self.torrent_runs([self.rec(2, "Band - LP.exe", protocol=self.CLS), self.stalled(1)], {"D1": {"state": "stalledDL"}})
+        rows, _ = self.torrent_runs([self.rec(2, "Band - LP", protocol=self.CLS, statusMessages=[{"title": "LP.exe", "messages": ["x"]}]),
+                                     self.stalled(1)], {"D1": {"state": "stalledDL"}})
         self.assertTrue(rows[2]["act"])
         self.assertFalse(rows[1]["act"])
         for r in rows.values():
