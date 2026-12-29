@@ -1794,7 +1794,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
            f"{tally}</p>"
-           + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"{ood_line}</div>"
+           # 1.3.0 (F16-7): on a phone the lines fold, so the rows that need a look come sooner (99b-tasks-phone.css)
+           + (f"<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'>{tally_ul}</ul>{ood_line}"
+              "</details>" if tally_ul else ood_line) + "</div>"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
@@ -1877,6 +1879,8 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
     if show != "off":
         html_, n = body(on, True, 6)
         needs_n = n
+        if needs_view and n:                # a phone puts this card before the upgrade search's (F16-7)
+            out[0] = out[0].replace("<section id=jobs>", "<section id=jobs class=tfirst>", 1)
         if needs_view and not n:
             out.append("<p class='mut tneeds'>Nothing to look at yet: the jobs start once the setup wizard is saved.</p>"
                        if any(x[4] == "presetup" for x in on) else
