@@ -122,6 +122,11 @@ class UpgradeTitles(unittest.TestCase):
                 rows = S.upgrade_title_rows(rep, {"sort": key, "dir": way}, self.NOW)[0]
                 self.assertEqual([r["title"] for r in rows], want, (key, way))
 
+    def test_the_first_press_on_when_shows_the_newest(self):
+        h = S.render_upgrade_titles(upgrades_report(), {"sort": "size", "dir": "desc"}, LIBS, self.NOW)
+        self.assertIn("sort=date&amp;dir=desc#titles'", h)
+        self.assertIn("sort=score&amp;dir=asc#titles'", h)
+
     def test_a_table_with_rows_missing_is_marked_so_its_sort_is_the_servers(self):
         def rows(n):
             return upgrades_report(rows=[{"title": f"T {i}", "item": i, "date": "2026-12-04T08:00:00Z", "change": "up"}

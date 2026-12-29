@@ -795,10 +795,10 @@ def _storage_hogs(d, q):
     with_acts = any(acts_of.values()) or any(why_of.get(i) and r.get("lib") not in shared
                                               for i, r in enumerate(page_rows))
     head_tr = ("<tr>" + sort_th("title", "title", sort, dd, href) + "<th>library</th><th>codec</th>"
-               "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num") +
+               "<th>quality</th>" + sort_th("size", "size", sort, dd, href, "num", "desc") +
                # E36: the two numbers' units in their headings (run time in hours; GB for each hour of video)
                sort_th("hours", "hours", sort, dd, href, "num") +
-               sort_th("GB per hour", "gbh", sort, dd, href, "num") +
+               sort_th("GB per hour", "gbh", sort, dd, href, "num", "desc") +
                sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")
@@ -1408,8 +1408,8 @@ def _storage_copies(d, q):
     # copy" column would say the same words on every row (the headline says it once), so it is left out
     pairs_only = all(copies_is_4k_pair(g) for g in shown)
     out.append("<section class=cpsumc><table class=cpsum><tr>" + sort_th("title", "title", srt, dd, chref)
-               + sort_th("copies", "size", srt, dd, chref)
-               + ("" if pairs_only else sort_th("what can go", "back", srt, dd, chref))
+               + sort_th("copies", "size", srt, dd, chref, first="desc")
+               + ("" if pairs_only else sort_th("what can go", "back", srt, dd, chref, first="desc"))
                + "</tr>" + "".join(
         f"<tr><td><a href='{_e(copies_fold_href(keep, srt, dd, p, g))}'>{_e(_row_title(dict(g, season=None)))}</a></td>"
         f"<td>{' · '.join(f'{_e(n)} {_gb2(copies_bytes(g, n))}' for n in g['copies'])}</td>"

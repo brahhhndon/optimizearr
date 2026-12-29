@@ -4040,10 +4040,10 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                + ("<p class=mut>No grab was removed by queue cleaning or by hand, so there is no removed column."
                   "</p>" if not rem_col and not none_shown and len(ix) > 1 else "")
                + ("" if none_shown else "<div class=ixsort><table><tr>" + sort_th("indexer", "indexer", sort, d, href) +
-                  sort_th("grabs Radarr and Sonarr recorded", "grabs", sort, d, href, "num") +
+                  sort_th("grabs Radarr and Sonarr recorded", "grabs", sort, d, href, "num", "desc") +
                   sort_th("imported OK", "ok", sort, d, href, "num") +
                   "<th class=num>hours to import (typical / slowest 10%)</th>" +
-                  sort_th("x265", "x265", sort, d, href, "num") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
+                  sort_th("x265", "x265", sort, d, href, "num", "desc") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
                   + sort_th("priority (lower is tried first)", "priority", sort, d, href) + "</tr>"))
     # Prowlarr's own ids, by indexer name, from the same report (never from a request): "Set priority to 50 (lowest)…" is the
     # Apps page's indexer-priority gate (it sets the lowest priority, 50, behind its confirm page)
@@ -4232,9 +4232,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                    + ("" if grem or (q and not grp_shown) else "<p class=mut>No grab from these groups was removed, "
                       "so there is no removed column.</p>")
                    + ("" if q and not grp_shown else "<div class=ixsort><table><tr>" + sort_th("group", "group", gsort, d, ghref)
-                      + sort_th("grabs Radarr and Sonarr recorded", "ggrabs", gsort, d, ghref, "num")
+                      + sort_th("grabs Radarr and Sonarr recorded", "ggrabs", gsort, d, ghref, "num", "desc")
                       + sort_th("imported OK", "gok", gsort, d, ghref, "num")
-                      + "<th class=num>typical hours to import</th>" + sort_th("x265", "gx265", gsort, d, ghref, "num")
+                      + "<th class=num>typical hours to import</th>" + sort_th("x265", "gx265", gsort, d, ghref, "num", "desc")
                       + ("<th>removed</th>" if grem else "") + "</tr>"))
         for r in grp_shown[:200]:
             ok = r.get("success")

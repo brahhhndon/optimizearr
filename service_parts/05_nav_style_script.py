@@ -1354,13 +1354,14 @@ def page_url(path, **params):
     return path + ("?" + qs if qs else "")
 
 
-def sort_th(label, key, sort, d, href, cls=""):
+def sort_th(label, key, sort, d, href, cls="", first="asc"):
     """a clickable column heading (?sort=key&dir=asc|desc). The current one shows its arrow (CSS ::after, so a phone
-    card's label stays the word) and links to the other direction. href(key, dir) -> the URL"""
+    card's label stays the word) and links to the other direction. href(key, dir) -> the URL. first: the direction of its
+    first press, "desc" where the big or new end is the useful one (1.3.0, X3-3)"""
     # a codec name keeps its lower case ("x265", not "X265")
     label = str(label) if re.match(r"^(x26[45]|h26[45])\b", str(label)) else str(label)[:1].upper() + str(label)[1:]
     cur = key == sort
-    nd = "desc" if cur and d != "desc" else "asc"
+    nd = ("asc" if d == "desc" else "desc") if cur else first
     srt = f" {'desc' if d == 'desc' else 'asc'}" if cur else ""
     aria = f" aria-sort={'descending' if d == 'desc' else 'ascending'}" if cur else ""
     return (f"<th{' class=' + cls if cls else ''}{aria}><a class='srt{srt}' href='{_e(href(key, nd))}' "
@@ -1892,7 +1893,7 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
                                  else "-")
             + "</td></tr>")
-    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
+    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href, first="desc") +
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
     # Show all opens every row it holds (no second Show N more)

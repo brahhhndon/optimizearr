@@ -280,6 +280,17 @@ class Storage(unittest.TestCase):
         rows = S.storage_hog_rows(self.FILES + [dict(hog(4, "No Score"), score=None)], {"sort": "score", "dir": "asc"})[0]
         self.assertEqual(rows[0]["title"], "No Score")                             # no score sorts lowest
 
+    def test_the_first_press_shows_the_useful_end(self):
+        h = self.hogs({"sort": "score", "dir": "desc"})
+        for k, d in (("size", "desc"), ("gbh", "desc"), ("title", "asc")):
+            self.assertIn(f"sort={k}&amp;dir={d}#files'", h, k)
+        self.assertIn("sort=size&amp;dir=asc#files'", self.hogs({"sort": "size", "dir": "desc"}))
+        ix = {"at": "2026-12-01T00:00:00", "days": 30, "grabs": 9, "indexers": [{"indexer": n, "grabs": 9, "success": 80, "x265": 5} for n in "ab"],
+              "groups": [{"group": "GRP", "grabs": 9, "success": 80, "x265": 5}]}
+        h = S.render_scorecard(ix)
+        for k, d in (("grabs", "desc"), ("x265", "desc"), ("ggrabs", "desc"), ("gx265", "desc"), ("ok", "asc"), ("gok", "asc"), ("priority", "asc")):
+            self.assertIn(f"href='/indexers?sort={k}&amp;dir={d}", h, k)
+
     def test_sorting_and_paging_open_at_the_table(self):
         """1.2.10 (X3-1)"""
         files = [hog(i, f"Film {i:03}", size=9e9 - i) for i in range(1, 250)] + [hog(900, "Theirs", "docs")]

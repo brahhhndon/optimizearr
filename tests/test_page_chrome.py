@@ -316,6 +316,10 @@ class Tables(unittest.TestCase):
                              "dir=desc' title='Sort by Grabs'>Grabs</a></th>")
         th = S.sort_th("ok", "ok", "grabs", "asc", lambda k, d: S.page_url("/indexers", sort=k, dir=d))
         self.assertIn("href='/indexers?sort=ok&amp;dir=asc'", th)
+        # 1.3.0: a size, a count or a date starts with its big or new end; the second press turns it around
+        for cur, d, want in (("grabs", "asc", "desc"), ("size", "desc", "asc"), ("size", "asc", "desc"), ("size", "", "desc")):
+            t2 = S.sort_th("size", "size", cur, d, lambda k, x: S.page_url("/storage", sort=k, dir=x), "num", "desc")
+            self.assertIn(f"href='/storage?sort=size&amp;dir={want}'", t2, (cur, d))
         self.assertNotIn("aria-sort", th)
         self.assertEqual(S.page_url("/q", a="", b="x y&z", c=None), "/q?b=x%20y%26z")
 
