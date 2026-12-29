@@ -365,6 +365,16 @@ class EveryClient(unittest.TestCase):
             with self.subTest(kind):
                 self.assertEqual(self.answers(kind), dict(both, **own))
 
+    def test_a_stalled_one_without_availability_is_counted_in_words(self):
+        """1.3.0 (F19-3): Transmission never says how much its peers have, so the job says what it left out"""
+        s = self.snap("transmission")
+        notes = T.qbit_signals_scan(s, None, T.signals_conf({}), {}, self.NOW, kinds=("transmission",))[1]
+        self.assertIn("1 stalled torrent without seeders in Transmission not counted as dead: Transmission doesn't say whether the "
+                      "peers have a full copy between them", notes)
+        s = self.snap("qbit")
+        notes = T.qbit_signals_scan(s, None, T.signals_conf({}), {}, self.NOW, kinds=("qbit",))[1]
+        self.assertFalse([x for x in notes if "not counted as dead" in x])
+
     def test_the_buttons_go_by_the_table(self):
         """a client is refused with TORRENT_CANT's words for what TORRENT_CAN doesn't give it, and for nothing else"""
         for kind, can in T.TORRENT_CAN.items():

@@ -3218,6 +3218,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     excl = {x.lower() for x in sconf.get("nohl_exclude_tags") or []}
     cats = {x.lower() for x in sconf.get("nohl_categories") or []}
     nohl_unknown = nohl_undated = 0
+    unsaid = collections.Counter()                 # stalled without seeders, availability not given: never dead by that
     new_seen = {}
     for h, t in sorted(ts.items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         if not _signal_row_ok(t, kinds):
@@ -3245,6 +3246,9 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 if quiet not in told and "dead" in tags_on:
                     told.add(quiet)
                     notes.append(f"{quiet}: no stalled torrent there is counted or tagged as dead this run")
+        elif (t.get("progress") or 0) < 1 and str(t.get("state")) in ("stalledDL", "metaDL") and \
+                t.get("num_seeds") == 0 and not _qb_num(t.get("availability")):
+            unsaid[snap_label(snap, tid(t))] += 1
         c = {k: v for k, v in (seen.get(h) or {}).items() if k in ("dead", "err")} if h in skipped else {}
         if dead_why and "dead" in tags_on:
             n = int((seen.get(h) or {}).get("dead") or 0) + (not quiet)
@@ -3281,6 +3285,9 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 rows.append({"hash": h, "name": name, "signal": "nohl", "tag": tags_on["nohl"],
                              "why": "no file of it has a link outside the torrent folders (no library hardlink)",
                              "count": 1, "ready": True, "has": tags_on["nohl"] in have})
+    for label, n in sorted(unsaid.items() if "dead" in tags_on else ()):
+        notes.append(f"{plural_n(n, 'stalled torrent')} without seeders in {label} not counted as dead: {label} doesn't "
+                     "say whether the peers have a full copy between them")
     if nohl_unknown:
         notes.append(f"{nohl_unknown} finished torrent(s) not checked for a hardlink: their files can't be read here "
                      "(qbit.path_map) or the torrent folders couldn't be walked")

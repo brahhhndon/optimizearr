@@ -18,7 +18,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | missing files | the download client lost the files | yes | after strikes |
 | slow | still downloading far too slowly or for too long ([Slow downloads](#slow-downloads)) | no | after strikes; a torrent is blocklisted and searched again (`slow_blocklist`) |
 | stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6), never sooner than `min_hours` | no | after strikes |
-| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
+| low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy; only qBittorrent says so, so never one in Transmission, Deluge or rTorrent) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
 | worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
