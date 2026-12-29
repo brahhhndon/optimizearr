@@ -162,9 +162,11 @@ history yet", "not filling up" or "no free-space reading" (no root folder report
 The week runs Monday to Sunday in the container's time zone (with no `TZ` set that is UTC, and the page says so).
 
 The tabs at the top go to the week before and the week after, back to the first week with audit history and no
-further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
+further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), and what
+needed you and what the jobs did as that week's report said it (weeks reported since 1.3.0), Read
 only libraries left out as this week (a week where the audit saw only Read only libraries says so instead), or "No
-audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`.
+audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`,
+as a small JSON file since 1.3.0 (a web page before, which nothing opened).
 
 A library that wasn't read in the shown week says when it was last read. It has no "vs last week" and is left out of the
 totals, the x265 share and the push's headline, which says how many weren't read lately (1.2.7).

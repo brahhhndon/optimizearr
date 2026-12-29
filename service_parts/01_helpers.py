@@ -4688,6 +4688,7 @@ PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value rea
 # limits and names the service's own jobs and lookups use (kept in this part, so no part needs a later one for them)
 WEBHOOK_RATE = (200, 60)             # at most 200 calls per source per 60 s (a season's import is one an episode, often two);
                                      # more get 429 and queue nothing. However many come, WEBHOOK_JOB_EVERY holds the jobs
+WEEKLY_KEPT_MAX = 2_000_000           # bytes read of a kept week's file (state/reports/<week>.json)
 TITLE_BUSY_AGAIN = 5                 # seconds until a title page refused by another lookup tries again by itself
 LOGIN_WRONG_MAX = 50                 # addresses the service log names for wrong passwords; more are "other addresses"
 WEBHOOK_SETTLE = 30                  # seconds a queued job waits, so a burst of events queues it once

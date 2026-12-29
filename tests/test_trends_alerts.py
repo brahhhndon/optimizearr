@@ -395,9 +395,30 @@ class Weekly(C.ServiceBase):
         svc.notifier = lambda t, m, level=None, key=None: got.append((t, m, level))
         svc.cfg["notify"] = {"base_url": "http://tower:8484/"}
         svc.weekly_report(now)
-        self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.html")))
+        self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.json")))
         self.assertEqual(got[0][2], "low")
         self.assertIn(f"http://tower:8484/report/weekly?week={w['week']}", got[0][1])
+        self.kept(svc, w)
+
+    def kept(self, svc, w):
+        """F1-6: once the week is past, its page still says what needed the owner and what the jobs did, as it was then"""
+        os.remove(os.path.join(self.state, "queue-clean.json"))
+        self.clock.advance(days=7)
+        past = svc.weekly_past(1)
+        self.assertEqual((past["week"], past["needs_you"], past["robots"]), (w["week"], w["needs_you"], w["robots"]))
+        html = S.render_weekly(past, 1)
+        self.assertIn("<h2>Needed you</h2><ul>", html)
+        self.assertIn("<li>Downloads that need you: 2</li>", html)            # no link: it leads to today's list
+        self.assertIn("The rest is what this week&#x27;s report said".replace("&#x27;", "'"), html)
+        self.assertNotIn("Downloads that need you", S.render_weekly(svc.weekly_data()))
+        path = os.path.join(self.state, "reports", f"{w['week']}.json")
+        for bad in ("", "[" * 100000, "[]", '{"week": "2026-W01"}', json.dumps(dict(w, needs_you="x")), json.dumps(dict(w, at=5))):
+            with open(path, "w") as fh:
+                fh.write(bad)
+            self.assertIn("are kept for the current week", S.render_weekly(svc.weekly_past(1), 1), bad[:40])
+        with open(path, "w") as fh:
+            json.dump(dict(w, needs_you=["<b>x", 5], to_fix={"a": "b"}, needs_split=[], upgrades=3, saved_7d="x"), fh)
+        self.assertIn("&lt;b&gt;x", S.render_weekly(svc.weekly_past(1), 1))
 
     def write(self, now, rows):
         """rows: (library, days ago, x265 files, x264 files, free bytes)"""

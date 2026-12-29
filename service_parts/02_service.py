@@ -16146,8 +16146,8 @@ class Service(PushRetry):
         return "\n".join(L) + "\n"
 
     def weekly_past(self, weeks_ago, now=None):
-        """an earlier week of the weekly report: only its library numbers, from the audit history (the rest of the
-        report is today's reports and isn't kept per week), as they stood at the end of that week (Sunday 23:59:59):
+        """an earlier week of the weekly report: its library numbers, from the audit history, and what the report of that week
+        said besides, when it was kept (1.3.0, F1-6: _weekly_kept, "kept_at"). The numbers are as they stood at the end of that week (Sunday 23:59:59):
         the same Monday-to-Sunday weeks history_weeks_back counts, so "‹" never leads to a week with no history"""
         cur = now or self.clock()
         now = min(cur, week_end(cur - datetime.timedelta(weeks=weeks_ago)))
@@ -16155,11 +16155,34 @@ class Service(PushRetry):
         # the current week's rule: a Read only library isn't checked, so it is never in a share (the weeks compare)
         ro, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in every.items() if n not in set(ro)}
-        return {"week": week_name(now), "at": iso(now), "headline": "", "libraries": libs, "past": True,
-                "not_checked": [n for n in ro if n not in libs],
+        return {**self._weekly_kept(week_name(now)), "week": week_name(now), "at": iso(now), "headline": "", "libraries": libs,
+                "past": True, "not_checked": [n for n in ro if n not in libs],
                 # the audit ran that week, on Read only libraries alone: not an empty week
                 "only_read_only": bool(every) and not libs,
                 "weeks_back": history_weeks_back(self.state_dir, cur, skip=ro, only=self.history_libs())}
+
+    def _weekly_kept(self, week):
+        """what weekly_report kept of a week beside the library numbers (state/reports/<week>.json): what needed the owner and
+        what the jobs did, with "kept_at"; {} when it wasn't kept or can't be read. Only the fields the page shows, each
+        in its own shape: it is a file someone can edit"""
+        if not re.match(r"^\d{4}-W\d{2}\Z", str(week)):
+            return {}
+        try:
+            with open(os.path.join(self.state_dir, "reports", f"{week}.json"), encoding="utf-8") as fh:
+                raw = json.loads(fh.read(WEEKLY_KEPT_MAX))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        if not isinstance(raw, dict) or raw.get("week") != week or parse_iso(raw.get("at")) is None or \
+                not isinstance(raw.get("needs_you"), list) or not isinstance(raw.get("robots"), list):
+            return {}
+        out = {"kept_at": str(raw["at"])}
+        for k in ("needs_you", "robots", "old_decide_areas", "old_problem_areas"):
+            out[k] = [str(x)[:400] for x in _strs(raw.get(k))][:100]
+        for k in ("to_fix", "needs_split", "upgrades", "upgrades_7d"):
+            out[k] = {str(a)[:40]: _int(n) for a, n in list(raw[k].items())[:100]} if isinstance(raw.get(k), dict) else None
+        out["upgrades_days"] = _int(raw.get("upgrades_days")) or 30
+        out["saved_7d"] = _int(raw["saved_7d"]) if raw.get("saved_7d") is not None else None
+        return out
 
     def weekly_data(self, now=None, covers=None):
         """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline. covers: a moment of
@@ -16392,14 +16415,14 @@ class Service(PushRetry):
         return out
 
     def weekly_report(self, now, due=None):
-        """write state/reports/<year>-W<nn>.html and push the headline (one low push, with a link if base_url). It is about
+        """keep the week in state/reports/<year>-W<nn>.json, for its page once it is past, and push the headline (one low push, with a link if base_url). It is about
         the week that holds the moment WEEKLY_ABOUT before it was due (1.3.0, C12-2): sent on a Monday, or on a Sunday and
         late, that is the week that ended, not the one just begun"""
         d = self.weekly_data(now, (due or now) - WEEKLY_ABOUT)
         os.makedirs(os.path.join(self.state_dir, "reports"), exist_ok=True)
-        path = os.path.join(self.state_dir, "reports", f"{d['week']}.html")
+        path = os.path.join(self.state_dir, "reports", f"{d['week']}.json")
         with open(path + ".tmp", "w", encoding="utf-8") as fh:
-            fh.write(render_weekly(d))
+            json.dump(d, fh, indent=1)
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(path + ".tmp", path)

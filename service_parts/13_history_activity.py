@@ -718,7 +718,11 @@ def render_weekly(d, ago=0):
     back = ((d["weeks_back"] if d["weeks_back"] is not None else 0) if "weeks_back" in d else None)
     # one heading (the page's own: "Week of …"); the headline line only where the tiles don't already say it
     out = [weekly_pager(ago, d.get("week"), back), zone_note("The week and its days")]
-    if d.get("past"):
+    kept = d.get("past") and parse_iso(d.get("kept_at"))          # 1.3.0 (F1-6): what that week's own report said besides
+    if kept:
+        out.append(f"<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said "
+                   f"on {_e(when_plain(d['kept_at']))}.</p>")
+    elif d.get("past"):
         out.append("<p class=mut>An earlier week shows the library numbers from the audit history only: what needed "
                    "you and what the jobs did are kept for the current week.</p>")
     elif d.get("headline") and not d["libraries"]:
@@ -737,7 +741,7 @@ def render_weekly(d, ago=0):
                  "no 4-week point yet" if fresh else "no library read this week")
         tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
                   else "titles to upgrade") if fresh else ("Below your quality", "-", "no library read this week")]
-        if not d.get("past"):
+        if not d.get("past") or kept:
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
             oldp = set(d.get("old_problem_areas") or ())             # from before the update: not counted
             ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in oldp}
@@ -765,7 +769,7 @@ def render_weekly(d, ago=0):
             span = _int(d.get("upgrades_days")) or 30
             tiles += [(f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
                       ("Upgrades, 7 days", f"{_int(ups7.get('up')):,}", f"better copies imported; {ups:,} in {span} days"),
-                      ("Needs you", f"{need_n:,}", sub)]
+                      ("Needed you" if kept else "Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
                                                   cls="share", under=under)
                    + "<div class=wtiles>" + "".join(
@@ -809,6 +813,9 @@ def render_weekly(d, ago=0):
         out.append("<section><h2>Libraries</h2><p class=mut>Not checked: "
                    f"{_e(', '.join(str(n) for n in d['not_checked'][:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>"
                    "</section>")
+    if kept:                                   # no links: they lead to what stands there today
+        out += [f"<section><h2>{t}</h2><ul>" + ("".join(f"<li>{_e(sentence_case(x))}</li>" for x in d[k]) or "<li class=ok>nothing</li>")
+                + "</ul></section>" for t, k in (("Needed you", "needs_you"), ("What the jobs did", "robots"))]
     if not d.get("past"):
         areas = d.get("needs_areas") or []
 
