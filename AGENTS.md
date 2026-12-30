@@ -97,14 +97,16 @@ versions.
   files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days), **Remove this fake…** (one episode file with its proof, through Sonarr).
   **Quarantine** moves, never deletes.
   Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. The one
-  exception, which the owner approved with its card on 2026-12-29: `early-fakes` may remove a proven fake episode by itself, off until
+  exception for library files, which the owner approved with its card on 2026-12-29: `early-fakes` may remove a proven fake episode by itself, off until
   `queue_clean.remove_imported_fakes`, at most 2 a day, only into Sonarr's Recycle Bin ([docs/write-gates.md](docs/write-gates.md),
   Fake episodes). Never widen it. Another delete may be
   proposed for this project, with a card (Page writes, below); it is built only after the maintainer (the project's
   owner) said yes to that very card.
 - **A download's own files** (a torrent's, in the client; never a Usenet download's) go with these buttons too, each behind
   its confirm page: Queue's **Remove…** and **Remove the N flagged downloads…**, and **Undo this search run…**. Queue
-  cleaning removes them on its schedule only after the owner's standing yes (`service.jobs.queue-clean.apply`).
+  cleaning removes them on its schedule only after the owner's standing yes (`service.jobs.queue-clean.apply`). A stalled torrent it
+  once had to leave in qBittorrent it deletes itself only with `queue_clean.remove_left_behind` on too (the owner's yes of 2026-12-29,
+  off by default; [docs/write-gates.md](docs/write-gates.md)). Never widen it to another reason, client or caller.
 - **Usenet downloads.** Never delete, move or quarantine anything under `usenet/complete` or `usenet/incomplete`, and
   never make the tool delete a Usenet download's files from the download client: that includes blocklisting one,
   because a blocklisted download counts as failed and the arr's Remove Failed then deletes its data. The code
@@ -115,8 +117,8 @@ versions.
   can't be read, or the torrent isn't found, they fail safe the same way. Never weaken this guard.
   The owner approved two exceptions on 2026-12-27, for queue-clean and qBittorrent only (`queue_clean_shared_reason`;
   [docs/write-gates.md](docs/write-gates.md)): a torrent that never got a byte, when the client and the disk both say so and
-  `path_map` is proven right; and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
-  `never_above_percent`. Never widen them to another caller, client or case.
+  `path_map` is proven right (since 2026-12-29 by an unfinished torrent's data too); and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
+  `never_above_percent` (since 2026-12-29 also above it, after `give_up_days` without a new byte). Never widen them to another caller, client or case.
 - **Queue removal** (`queue-review --apply`, `queue-clean --apply`) only after the owner has seen the list from a run
   without `--apply`. `service.jobs.queue-clean.apply: true` is the owner's standing approval; never set it.
 - **Credentials and logins.** Never change download-client, indexer or Prowlarr credentials or any login or

@@ -45,8 +45,8 @@ class Look(unittest.TestCase):
         self.assertIn("Needs you <span class=mut>(1)</span>", h)
         self.assertIn("Waiting on a delay profile <span class=mut>(1)</span>", h)
         self.assertNotRegex(h, r"<h2>[^<]* · \d")
-        # the jump chip starts with the same words as its section
-        self.assertIn(">Waiting on a delay profile <b>1</b></a>", h)
+        # 1.3.0: the button that shows it counts it under the group's name
+        self.assertIn(">Just added <b>1</b></a>", h)
 
     def test_to_fix_actions_header_over_the_buttons(self):
         self.assertIn("table:has(td.act.fx) th.act{text-align:right}", CSS)

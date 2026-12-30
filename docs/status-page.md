@@ -757,6 +757,13 @@ starts its strikes again (a slow one only once it is fast enough); when that kee
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
+- **One list (1.3.0).** Every download of Radarr and Sonarr stands there once, in this order, and the row of buttons above it shows one
+  group alone, each with its count: **Needs you**, **Stuck**, **Left behind**, **Downloading** and **Just added**. **Now** is what
+  the torrent client says ("Stalled: nothing is coming in, 0%, no seeders"). **Next** is one sentence with a time: "Removed about 17:44
+  if nothing comes in. Blocklisted and searched again. Strike 2 of 3". The time is the first run of queue cleaning that finds all the
+  strikes and hours, so it is "about": progress starts the count again. With removals off or paused it says what would happen.
+  Titles in a grab loop, tracker errors and the reports stay folded below the list. If the report of the last check is damaged,
+  Queue and Strikes say so instead of showing an empty queue. Past 300 queued and 300 running downloads, a line says how many more there are.
 - **Checked 12 min ago · Check now**, on Queue and Strikes, reads the queues once and shows what it found. It only looks:
   it removes nothing, searches for nothing and gives no strike.
 - **A season's downloads are one row** when three or more of one season are in the same state. The row says how many,
@@ -778,11 +785,11 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
   torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
   grab it again). Every queued release has an Explain link. A needs-you row without Import…
-  says so in one line in its Why cell ("Import it in Radarr: Activity → Queue → Manual Import."), each with its own app's
+  says so in one line in its Now cell ("Import it in Radarr: Activity → Queue → Manual Import."), each with its own app's
   name, Lidarr's too (1.3.0);
   for a Usenet one whose Import… was withheld the reason (Remove Completed not known off) and where to import it are
   in the Needs you group's lead line, the row has **Open in Radarr ↗** instead of that line (when the arr's address is
-  known), and it offers no import-as command either. A Needs you row's Why says the arr's reason in plain words
+  known), and it offers no import-as command either. A Needs you row's Now says the arr's reason in plain words
   first ("Radarr thinks this is a sample clip, but at 5.4 GB it is probably the whole movie"), the arr's own words
   under it, and its Remove… confirms say the download is probably fine and what keeps it. A download still unpacking
   or held by a delay profile gets a plain (not red) **Remove…**; an unpacking one's confirm says the arr
@@ -795,7 +802,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
-- **In the download client only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
+- **Left behind in the download client:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
   and were never imported, with their folder (To fix has one row for them), then the fakes, then the unfinished ones it
   took off, each with when and why it stayed. The rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
@@ -821,7 +828,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
-- *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
+- *Downloading normally*, *Not downloading now* and *Just added* say what the client does, how far it is and the time left.
+  Each has the same **Remove…** as the other rows, for a release
   picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
   is and the time left. A Usenet download goes on in its client, and the confirm says so. A row from a check
   made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
@@ -2051,7 +2059,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   confirm, since removed torrents' files are deleted from then on. **Blocklisting slow torrents and searching again** (on
   by default, `queue_clean.slow_blocklist`) matters only with **Remove: slow** on; it has the same two buttons.
   **Removing imported fake episodes** (off, `queue_clean.remove_imported_fakes`, 1.3.0) is a red confirm to turn on
-  ([Fake episodes](queue-cleaning.md#fake-episodes)). To fix lists each imported fake with **Remove this fake…**.
+  ([Fake episodes](queue-cleaning.md#fake-episodes)), and so is **Removing torrents it had to leave behind** (off,
+  `queue_clean.remove_left_behind`, 1.3.0; [Left behind in qBittorrent](queue-cleaning.md#left-behind-in-qbittorrent)). To fix
+  lists each imported fake with **Remove this fake…**.
   Under **Files and checks** (1.0.5), cards with the
   limits that were config file keys before, each blank field showing its default, a **Defaults** pill until one is
   saved: **Quarantine rules** (most files a press, `quarantine.max_per_confirm`; how long files wait,

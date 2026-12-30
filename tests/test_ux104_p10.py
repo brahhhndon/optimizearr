@@ -399,11 +399,12 @@ class Queue(Auth):
         self.assertEqual(S.qb_state_words("metaDL"), "fetching its metadata")
         self.assertEqual(S.qb_state_words("somethingNew"), "somethingNew")
         h = self.render([qrow(5, "stalled", qb={"state": "stalledDL", "num_seeds": 0, "availability": 0.5})])
-        self.assertIn("qBittorrent: stalled: nothing is coming in, no seeders, availability", h)
+        self.assertIn("Stalled: nothing is coming in, no seeders</b>", h)
+        self.assertIn("availability", h)
         self.assertNotIn("0 seeds", h)
         self.assertNotIn("stalledDL", h)
         h = self.render([qrow(5, "stalled", qb={"state": "stalledDL", "num_seeds": 3, "availability": 0.5})])
-        self.assertIn("qBittorrent: stalled: nothing is coming in, 3 seeds", h)
+        self.assertIn("Stalled: nothing is coming in, 3 seeds", h)
         self.assertNotIn("no seeders", h)
 
     def test_delay_profile_is_a_category_choice(self):

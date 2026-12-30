@@ -1565,6 +1565,7 @@ def removal_reasons_html(rep, inst):
             if x.get("final"):
                 c["later"] += 1
                 c["worse"] += x.get("regret") is True
+                c["same"] += x.get("same") is True
                 c["blind"] += _num_or_none(x.get("score")) is None or _num_or_none(x.get("final_score")) is None
             elif not at or not read or not (x.get("movieId") or x.get("seriesId")) or x.get("seriesId") and not (
                     arrtool._episodes_named(name) or arrtool._SEASON_IN_NAME_RX.search(name)):
@@ -1575,6 +1576,7 @@ def removal_reasons_html(rep, inst):
     for reason, c in sorted(by.items(), key=lambda x: (-x[1]["all"], x[0])):
         share = f" ({c['later'] * 100 / c['all']:.0f}%)" if c["all"] >= REGRET_SHARE_MIN and c["later"] else ""
         bits = [f"{c['later']:,} got a copy later{share}" + (f", {c['worse']:,} of them a worse one" if c["worse"] else "")
+                + (f", {c['same']:,} of them the same release again (or one with only a lower sound or season pack score)" if c["same"] else "")
                 + (f", {c['blind']:,} with no known score" if c["blind"] else "")] if c["later"] else []
         bits += [f"{c[k]:,} {w}" for k, w in (("none", f"where nothing new came in {REGRET_WAIT_DAYS} days or more"), ("new", "too new to say"),
                                               ("unknown", "can't be told (no time, no title, or no episode in the name)")) if c[k]]
@@ -1629,11 +1631,11 @@ def render_removal_regret(rep, job=None, removing=False):
                    f"<span class=ln>If one reason keeps coming up, loosen that rule on <a href='{_e(rules)}'>Settings → "
                    "Rules → Queue cleaning rules</a>. To get a better copy now, search the title again in Radarr/Sonarr."
                    "</span></p>")
-        trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(str(x.get('release') or '')[:160])}"
+        trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(shown_release(x.get('release'))[:160])}"
                f"</div></td><td>{_e(x['instance'])}</td><td>{_e(str(x.get('category') or '?').replace('_', ' '))}</td>"
                f"<td class=num>{_e(x.get('score')) if _num_or_none(x.get('score')) is not None else '?'}</td>"
                f"<td class=num>{_e(x.get('final_score')) if _num_or_none(x.get('final_score')) is not None else '?'}"
-               f"<div class='mut small'>{_e(str(x.get('final') or '')[:160])}</div></td>"
+               f"<div class='mut small'>{_e(shown_release(x.get('final'))[:160])}</div></td>"
                f"<td>{_e(str(x.get('at') or '')[:10])}</td></tr>" for x in rows[:100]]
         out.append(fold_rows(("regret",), "<tr><th>title and the release removed</th><th>library</th><th>removed as"
                                          "</th><th class=num>its score</th><th class=num>score of what came in</th>"

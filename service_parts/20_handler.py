@@ -1869,7 +1869,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
             return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold(),
-                                                        self.service.libs()),
+                                                        self.service.libs(), bad=self.service.queue_report_bad()),
                               "text/html; charset=utf-8")
         if path in ("/queue", "/upgrades", "/api/queue", "/api/upgrades", "/api/trash",
                     "/api/import-check"):
@@ -1902,7 +1902,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         bl_, self.service.job_brief("blocklist-report"))
                                        + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
                                                                removing=hold_ is None))),
-                                    recheck=self.service.recheck_clients())
+                                    recheck=self.service.recheck_clients(), sched=self.service.queue_check_times(),
+                                    bad=self.service.queue_report_bad())
             elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
                 body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
             else:

@@ -9784,7 +9784,7 @@ class Service(PushRetry):
             pass
         q = self.report("queue") or {}
         out["report_at"]["queue"] = q.get("at")
-        for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []):
+        for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []) + (q.get("idle") or []):
             if r.get("instance") == lib and queue_item(r) == item:
                 out["queue"].append(r)
         # 1.1.3 (LIB-2): when each area's own check made its rows: a size row is as old as its check, not as the upgrades
@@ -14564,6 +14564,18 @@ class Service(PushRetry):
             raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote="--apply" in extra))
         return res
 
+    def queue_report_bad(self):
+        """1.3.0: is the last queue check's report there, but damaged or unreadable?"""
+        return self.report("queue") is None and os.path.exists(os.path.join(self.state_dir, REPORTS["queue"]))
+
+    def queue_check_times(self):
+        """1.3.0: (when queue cleaning runs next, or None while it is off, the hours between two runs or None)"""
+        spec = self.job_spec("queue-clean")
+        nxt = self.next.get("queue-clean") if spec.get("enabled") is not False else None
+        every = spec.get("every_hours") if not spec.get("cron") and not spec.get("at") else None
+        # one that is late runs in a moment
+        return (max(nxt, self.clock()) if nxt else None), every if isinstance(every, (int, float)) and every > 0 else None
+
     def queue_look(self):
         """Queue and Strikes → Check now: queue-clean --look, which reads the queues and renews the report, and nothing
         else (no removal, no search, no strike), also where the job may remove. Never beside the job or another look,
@@ -15541,7 +15553,7 @@ class Service(PushRetry):
         try:
             qid = int(str(queue_id))
             q = self.report("queue") or {}
-            for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []):
+            for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []) + (q.get("idle") or []):
                 if isinstance(r, dict) and r.get("instance") == instance and r.get("queue_id") == qid:
                     p = str(r.get("protocol") or "").lower()
                     return p if p in ("torrent", "usenet") else None
@@ -15555,7 +15567,7 @@ class Service(PushRetry):
         try:
             qid = int(str(queue_id))
             q = self.report("queue") or {}
-            for r in (q.get("rows") or []) + (q.get("normal") or []):
+            for r in (q.get("rows") or []) + (q.get("normal") or []) + (q.get("idle") or []):
                 if isinstance(r, dict) and r.get("instance") == instance and r.get("queue_id") == qid:
                     qb = r.get("qb") if isinstance(r.get("qb"), dict) else {}
                     # a Needs you download: the plain why, and that it is probably fine (Import… keeps it)
@@ -17344,7 +17356,7 @@ class Service(PushRetry):
             add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in {dl_} but "
                 f"{'was' if len(done_) == 1 else 'were'} never imported",
                 ", ".join(names_[:3]) + (f" and {len(names_) - 3} more" if len(names_) > 3 else ""),
-                "Queue lists them with their folders, under In the download client only. Import the ones you want in Radarr/Sonarr "
+                "Queue lists them with their folders, under Left behind. Import the ones you want in Radarr/Sonarr "
                 f"(Wanted → Manual Import), and remove the others in {dl_}.",
                 link="/queue#q-qb_only")["hide_for"] = hide_set(names_)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:

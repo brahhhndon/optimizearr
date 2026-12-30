@@ -4186,7 +4186,7 @@ def queue_acts(r, libs, marks=None):
         q = dict(base, do="queue-remove", item=str(item), queue=str(r["queue_id"]))
         # a healthy download, one still unpacking or one held by a delay profile: a plain Remove…, not a red one (its confirm
         # says what removal costs)
-        calm = r.get("category") == "unpacking" or queue_healthy(r) or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
+        calm = r.get("category") == "unpacking" or not r.get("category") or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
         out.append(dict(q, label="Remove…", aria=f"Remove {said} from the queue…",
                         **({"neutral": True} if calm else {})))
         if r.get("protocol") == "torrent":

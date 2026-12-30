@@ -556,6 +556,17 @@ class Page(unittest.TestCase):
             with self.subTest(do), self.assertRaisesRegex(ValueError, "not one in the config"):
                 args(do=do)
 
+    def test_nothing_starts_before_the_confirm_was_seen(self):
+        """the service's own check: the tick box and the fingerprint its confirm page carries, both"""
+        f = {"do": "lidarr-edition", "instance": "lidarr", "item": "7", "queue": "55", "title": "Quiet Engines"}
+        svc = types.SimpleNamespace(cfg={"instances": {}}, report=lambda n: {"rows": [ROW]})     # no clock and no runner: a start fails
+        svc.act_args = lambda x: S.Service.act_args(svc, x)
+        for k, words in (({}, "tick "), ({"key": "0123456789abcdef"}, "tick "), ({"understood": "1"}, "look at the files on the confirm page first")):
+            with self.subTest(k), self.assertRaisesRegex(ValueError, words):
+                S.Service._act(svc, dict(f, **k))
+        with self.assertRaises(AttributeError):                  # with both it goes on to its start
+            S.Service._act(svc, dict(f, key="0123456789abcdef", understood="1"))
+
     def test_the_confirm_says_there_is_no_undo_and_what_an_edition_is(self):
         t = S.act_confirm_text(dict(do="lidarr-edition", instance="lidarr", title="Quiet <Engines>"),
                                {"new": "the 5-track edition (<b>)", "old": "the 7-track edition", "files": [

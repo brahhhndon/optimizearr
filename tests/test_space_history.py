@@ -795,9 +795,10 @@ class LidarrReadOnly(F.RV.Base):
         self.assertNotIn("keep_in_client", shown)
         h = S.render_queue({"rows": [dict(r, report_only=True)], "at": "2026-12-28T10:00:00"}, None, "cmd")
         self.assertIn(S._e(T.READ_ONLY_TORRENT), h)
-        self.assertIn("no seeders</div>", h)                     # its availability isn't known: left out, not "None"
+        self.assertIn("no seeders</b>", h)
+        self.assertNotIn("availability", h)                      # it isn't known: left out, not "None"
         r = dict(r, qb=dict(r["qb"], availability=0.5))
-        self.assertIn("no seeders, availability 0.50</div>", S.render_queue({"rows": [r], "at": "2026-12-28T10:00:00"}, None, "cmd"))
+        self.assertIn("availability 0.50</div>", S.render_queue({"rows": [r], "at": "2026-12-28T10:00:00"}, None, "cmd"))
         self.assertNotIn(S._e(S.REPORT_ONLY_WORDS), h)           # one reason, not two
         for word in ("DeezerDownloadProtocol", "", None, "torrentdownloadprotocolx", "UsenetDownloadProtocol"):
             self.assertEqual(self.torrent_runs([self.stalled(1, protocol=word)], tor, runs=1)[0], {}, word)

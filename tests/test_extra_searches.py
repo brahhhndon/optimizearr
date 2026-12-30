@@ -51,6 +51,35 @@ class Which(unittest.TestCase):
         self.assertEqual(list(ahead.values()), [t])
 
 
+class ReadOnly(SB._Sweep):
+    """the real lists of the missing and cutoff kinds, with a Read only library that has plenty of both"""
+
+    def searched(self, **sw):
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, **dict({"max_searches_per_hour": 0, "max_searches_per_day": 0}, **sw))
+        self.ready()
+        self.model.c["instances"]["ro"] = dict(self.model.c["instances"]["radarr"], mode="protect")
+        self.clients["ro"] = self.clients["radarr"]
+        self.assertTrue(self.model.protected("ro"))
+        movies = [dict(id=500 + i, title=f"Made Up {i}", tmdbId=500 + i, year=2001, monitored=True, isAvailable=True, qualityProfileId=1,
+                       hasFile=False, tags=[]) for i in range(30)]
+        asked, rows = [], []
+
+        def wanted(cli, lane, inc, *a):
+            asked.append(lane)
+            return [dict(m) for m in movies], len(movies), False
+        prov = T.read_provenance(self.model, self.clients, self.model.c["sweep"])
+        with mock.patch.object(T, "read_wanted_all", wanted):
+            for lane in T.extra_lanes(self.model.c["sweep"]):
+                rows += T.wanted_targets(self.model, self.clients, self.model.c["sweep"], lane, prov)
+        self.assertEqual(T.extra_per_day(self.model.c["sweep"]), 20)
+        self.assertTrue(asked)
+        return {r["instance"] for r in rows}
+
+    def test_only_one_that_is_ticked_for_the_search(self):
+        self.assertNotIn("ro", self.searched())
+        self.assertIn("ro", self.searched(protected_libraries=["ro"]))
+
+
 class Run(SB._Sweep):
     def go(self, hours, rows, cost=lambda i: 1, **sw):
         """rows: {kind: [ids]} -> [(seconds in, id, kind)] sent in so many hours"""
