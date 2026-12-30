@@ -48,7 +48,7 @@ test("1.2.10 (X4-1): the shared words open the same place as in Find", () => {
   assert.equal(matchEntries(e, "quarantine", 6)[0].label, "Settings › Quarantine"); // by its own name: as it was
   const stop = matchEntries(e, "stop", 6);
   assert.equal(new Set(stop.map((x) => x.href)).size, stop.length);
-  assert.equal(stop[0].label, "Settings › Report only");
+  assert.equal(stop[0].label, "Settings › Pause all changes");
 });
 
 test("U3-1: everyday phrases find their page, and a title finds none", () => {
