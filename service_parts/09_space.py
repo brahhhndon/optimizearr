@@ -343,7 +343,7 @@ def _storage_backup(d, q):
     pages = max(1, -(-len(rows) // BACKUP_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     trs = "".join(f"<tr><td>{title_link(title_words(r['title'], None, r['season']), r['lib'], r['item'], libs)}<div class=mut>{_e(r['path'])}</div></td>"
-                  f"<td>{_e(r['lib'])}</td><td class=num>{_e(size_text(r['size']))}</td><td>{_e(', '.join(BACKUP_WHY[k] for k in r['why']))}</td></tr>"
+                  f"<td>{_e(r['lib'])}</td><td class=num>{_e(size_text(r['size']))}</td><td>{', '.join(f'<span class=nw>{_e(BACKUP_WHY[k])}</span>' for k in r['why'])}</td></tr>"
                   for r in rows[(p - 1) * BACKUP_PAGE:p * BACKUP_PAGE])
     pg = pager(lambda n: page_url("/storage", view="backup", page=n), p, pages)
     return (f"<section><h2>Hard to get again</h2><p><b>{plural(len(rows), 'file')}, {_e(size_text(sum(r['size'] for r in rows)))}.</b> "

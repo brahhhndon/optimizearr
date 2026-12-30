@@ -58,6 +58,12 @@ class LargeText(unittest.TestCase):
         self.assertEqual(value("nav .pbar", "height", "(max-width:47.9375em)"), "calc(4rem + env(safe-area-inset-bottom,0px))")
         self.assertNotIn("calc(64px + env(", CSS)
 
+    def test_large_words_fit_in_their_button(self):
+        """1.4em + 6px is under every button's and field's own height at the normal size, so nothing changes there"""
+        self.assertIn(":where(main select,main input:not([type=checkbox],[type=radio]),main button,main a.btn){min-height:calc(1.4em + 6px)}", CSS)
+        for prop, want in (("max-width", "100%"), ("height", "auto"), ("white-space", "normal")):
+            self.assertEqual(value("main :is(button,a.btn):not(.ib)", prop, "(max-width:19em)"), want)
+
 
 class Phones(unittest.TestCase):
     def test_a_menu_with_its_button_takes_the_width(self):

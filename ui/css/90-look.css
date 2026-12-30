@@ -43,3 +43,10 @@ tr.grp:has(+tr.wgx)>td{background:none}
 table.uneeds tr.urow div.uacts{flex-flow:row nowrap;justify-content:flex-end;align-items:center}table.uneeds tr.urow div.uacts>*{align-self:center}}
 /** a tile's name fits on one line on a phone at 12 px (X6-1) */
 a.tile>span:first-child{letter-spacing:.02em}
+/** large browser text (X12-2): a field and a button are at least as high as their words. At the normal size every one of them
+    is higher already */
+:where(main select,main input:not([type=checkbox],[type=radio]),main button,main a.btn){min-height:calc(1.4em + 6px)}
+/** and on a phone with it (19em is under the narrowest phone at the normal size) a button's words go on in the next line */
+@media (max-width:19em){main :is(button,a.btn):not(.ib){max-width:100%;height:auto;white-space:normal}main form.inline{max-width:100%}}
+/** the Queue's second line of chips: its words are level with them */
+div.qjump{align-items:center}
