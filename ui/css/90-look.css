@@ -13,13 +13,13 @@ table.cards tr:has(input.bsel){padding-left:8px}
 /** Storage's longest table keeps its headings in view from 1100 px (X3-4). 14-design-1.0.8.css leaves out every table with
     an actions column, as it can be wider than its card; this one never is (checked from 1100 to 1440 px) */
 @media (min-width:1100px) and (min-height:601px){
-section:has(>table.hogs>tbody>tr:nth-child(16)){overflow:visible}
+section:has(table.hogs>tbody>tr:nth-child(16)),div.bx:has(>table.hogs>tbody>tr:nth-child(16)){overflow:visible}
 main table.hogs:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th{position:sticky;top:calc(var(--headh) + 61px);z-index:2;
 background:var(--surf);box-shadow:0 1px 0 var(--line2)}
 }
 /** Trends (X7-3): twelve libraries, twelve pairs of color and dash. These colors never showed: the first six's rules
     (19-js-power.css) weigh more. The dashes are 46-r112-d.css's */
-html.js .tchart .tcl.d1.c0{stroke:var(--mut)}html.js .tchart .tcl.d1.c1{stroke:var(--tlq)}html.js .tchart .tcl.d1.c2{stroke:var(--link)}
+html.js .tchart .tcl.d1.c0{stroke:var(--violet)}html.js .tchart .tcl.d1.c1{stroke:var(--tlq)}html.js .tchart .tcl.d1.c2{stroke:var(--link)}
 html.js .tchart .tcl.d1.c3{stroke:var(--x1)}html.js .tchart .tcl.d1.c4{stroke:var(--t3)}html.js .tchart .tcl.d1.c5{stroke:var(--t6)}
 /** Compare (U5-5): "read only" on a changed cell's amber: the text's color, as the gray fell under 4.5 to 1 */
 table.cmp td.chg .pill.p-mut{--c:var(--text)}
