@@ -2872,7 +2872,7 @@ def sweep_cost_notes(svc, mutate=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_extra_searches_per_day|sw_max_gb_per_week|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_extra_searches_per_day|sw_max_gb_per_week|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_ww_shown|sw_wait_while_watching|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile|own_score)|os_shown|hold_shown|(?:os|hold_hdr|hold_lossless)_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
@@ -3046,7 +3046,7 @@ def sweep_pace_form(f, cfg):
     day (and 1.0.10's skip_file_only tick) -> {sweep key: new value, or None to drop it (its default)}; only the keys
     that change. Nothing for fields the form doesn't have (an older form)"""
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
-    out = _skip_file_only_form(f, sw)
+    out = dict(_skip_file_only_form(f, sw), **_wait_watching_form(f, sw))
     out.update(_sweep_first_form(f, sw, cfg))
     out.update(_own_score_form(f, sw, cfg))
     out.update(_sweep_holds_form(f, sw, cfg))
@@ -3356,6 +3356,12 @@ def _skip_file_only_form(f, sw):
     if not want and cur is True:
         return {"skip_file_only": None}
     return {}
+
+
+def _wait_watching_form(f, sw):
+    """1.3.0 (I5-7): the sweep.wait_while_watching tick, read as _skip_file_only_form reads its own"""
+    want, cur = f.get("sw_wait_while_watching") == "on", sw.get("wait_while_watching") is True
+    return {} if f.get("sw_ww_shown") != "1" or want == cur else {"wait_while_watching": True if want else None}
 
 
 # Schedule's queue-cleaning tick, for someone who hasn't read the docs: what the box changes, what it removes and
@@ -3714,7 +3720,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=(), going=None
                                          "Radarr's or Sonarr's own minimum." if sw.get("root_free_guard", True) else
                                          "Not used now: the config file turns this check off "
                                          "(<code>sweep.root_free_guard</code>).") + "</div>"
-            + sweep_skip_file_only_field(sw, typed)
+            + sweep_skip_file_only_field(sw, typed) + sweep_wait_watching_field(sw, typed)
             + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed, strays) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
@@ -3736,6 +3742,16 @@ def sweep_skip_file_only_field(sw, typed=None):
     return ("<input type=hidden name=sw_fo_shown value=1><label><input type=checkbox class=sw name=sw_skip_file_only"
             f"{' checked' if on else ''}> <span>skip titles a search can't fix (scored down by a file-only format)</span></label>"
             + field_help(SKIP_FILE_ONLY_WORDS, block=True))
+
+
+def sweep_wait_watching_field(sw, typed=None):
+    """the tick for sweep.wait_while_watching (off unless set), with what it does"""
+    on = ("sw_wait_while_watching" in typed) if typed else (sw if isinstance(sw, dict) else {}).get("wait_while_watching") is True
+    return ("<input type=hidden name=sw_ww_shown value=1><label><input type=checkbox class=sw name=sw_wait_while_watching"
+            f"{' checked' if on else ''}> <span>wait while people are watching</span></label>"
+            + field_help("Ticked, the upgrade search and the integrity scan wait while Plex, Jellyfin or Emby plays a movie or an "
+                         "episode. Paused and music don't count. After 4 hours the search goes on anyway, and the scan waits for "
+                         "at most half of its time. A media server that doesn't answer holds nothing.", block=True))
 
 
 def sweep_day_ceiling(sw):

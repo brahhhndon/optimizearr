@@ -294,6 +294,54 @@ def week_gb_guard(clients, sw):
     return f"cannot read {unread} history for the weekly limit (sweep.max_gb_per_week)" if unread else None
 
 
+WATCHING_WAIT = 4 * 3600         # sweep.wait_while_watching: a wait for people watching never lasts longer
+WATCHING_GAP = 3600              # not looked at for this long: what is playing now is a new wait
+WATCHING_TIMEOUT = 5             # seconds a media server gets to say what is playing
+WATCHING_FILE = "watching.json"
+
+
+def streams_playing(model):
+    """1.3.0 (I5-7): how many movies and episodes Plex, Jellyfin and Emby play right now. A paused one and music don't count, and a
+    server that doesn't answer, or answers oddly, counts as none: this check never holds anything for a server that is down"""
+    srcs = [("plex", model.c.get("plex"))] + [(k, model.c.get(k)) for k in ms_configured(model)]
+    n = 0
+    for kind, conf in srcs:
+        if not (isinstance(conf, dict) and conf.get("url")):
+            continue
+        try:
+            conf = dict(conf, timeout=WATCHING_TIMEOUT)
+            if kind == "plex":
+                rows = PlexClient(conf).get("/status/sessions").get("Metadata") or []
+                n += sum(1 for m in rows if m.get("type") != "track" and (m.get("Player") or {}).get("state") in ("playing", "buffering"))
+            else:
+                rows = MediaServerClient(kind, conf).get("/Sessions", activeWithinSeconds=960)
+                n += sum(1 for s in rows if (s.get("NowPlayingItem") or {}).get("Type") not in (None, "Audio")
+                         and not (s.get("PlayState") or {}).get("IsPaused"))
+        except (RuntimeError, Abort, OSError, AttributeError, TypeError, KeyError, ValueError):
+            continue
+    return n
+
+
+def watching_guard(model, sw, now_ts=None):
+    """None, or why the search and the file check wait (sweep.wait_while_watching, off unless true). Someone who watches for
+    WATCHING_WAIT ends the wait until a look finds nothing playing"""
+    if (sw or {}).get("wait_while_watching") is not True:
+        return None
+    now_ts, n = int(now_ts or time.time()), streams_playing(model)
+    p = state_path(model, WATCHING_FILE)
+    was = read_json_quiet(p)
+    was = was if isinstance(was, dict) and _plain_int(was.get("since")) and _plain_int(was.get("seen")) else {}
+    if not n:
+        if was:
+            write_json_atomic(p, {})
+        return None
+    since = was["since"] if was and 0 <= now_ts - was["seen"] < WATCHING_GAP and was["since"] <= now_ts else now_ts
+    write_json_atomic(p, {"since": since, "seen": now_ts})
+    if now_ts - since >= WATCHING_WAIT:
+        return None
+    return f"{plural_n(n, 'stream')} playing (sweep.wait_while_watching)"
+
+
 def sweep_guards(model, clients, sw, state=None):
     """-> reason to skip this batch, or None"""
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
@@ -304,7 +352,7 @@ def sweep_guards(model, clients, sw, state=None):
     hcap = sw.get("max_searches_per_hour") or 0
     if hcap and state is not None and searches_last_hour(state) >= hcap:
         return f"{searches_last_hour(state)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour)"
-    why = week_gb_guard(clients, sw)
+    why = watching_guard(model, sw) or week_gb_guard(clients, sw)
     if why:
         return why
     why = indexer_guard(clients, sw.get("indexer_backoff_share", 0.5)) if sw.get("indexer_guard", True) else None

@@ -356,6 +356,10 @@ the page picks up an edit within a minute, with no restart):
   history that can't be read holds the search. One batch can go over the limit, since a size is known only after the grab.
   **GB a week** on Settings → Schedule sets it (0 to 100,000; blank or 0: no limit).
 - `quiet_hours`: no searches inside this window.
+- `wait_while_watching` (1.3.0; off unless you tick it): the search waits while Plex, Jellyfin or Emby plays a movie or an
+  episode, and goes on when nothing plays, or after 4 hours. Paused and music don't count, and a media server that doesn't
+  answer holds nothing. The integrity scan waits too, for at most half of its time. It reads how many streams play, never who
+  watches. **wait while people are watching** on Settings → Schedule, the upgrade search's row.
 - `root_free_margin_gb`: the search waits while a library's root folder has less than this many GB free, on top of Radarr's
   or Sonarr's own minimum. A new install starts with 50 (from the example config, 1.2.9); a config without the key uses 10,
   as before. **GB to keep free** on Settings → Schedule sets it.

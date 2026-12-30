@@ -34,6 +34,9 @@ def sweep_extras_check(c):
     v = sw.get("max_gb_per_week")
     if v is not None and not (_plain_int(v) and v <= WEEK_GB_MAX):
         die(f"config: sweep.max_gb_per_week is a whole number of GB from 0 (no limit) to {WEEK_GB_MAX}")
+    if sw.get("wait_while_watching") not in (None, True, False) or isinstance(sw.get("wait_while_watching"), (int, float)) and \
+            not isinstance(sw.get("wait_while_watching"), bool):
+        die("config: sweep.wait_while_watching is true or false (off by default)")
     lp = sw.get("library_priority")
     if lp is not None and not (isinstance(lp, dict) and all(
             k.startswith("_") or (INSTANCE_NAME_RX.match(k) and _plain_int(v) and v <= SWEEP_PRIORITY_MAX)

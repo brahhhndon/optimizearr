@@ -706,6 +706,9 @@
     "snooze_max_days": {},
     "tv_requires_naming_fix": {},
     "wait_on_queue_errors": {},
+    "wait_while_watching": {
+     "type": "boolean"
+    },
     "yield_days": {}
    },
    "patternProperties": {

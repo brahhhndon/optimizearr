@@ -530,7 +530,9 @@ everywhere.
   turned on (below). They only search. And `sweep.own_score_under` (1.2.0, `_own_score_form`): a whole number for each
   library own_score may search, blank takes it out; a new or raised number is a writer turned on too. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
   tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
-  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. The same goes for
+  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. So is
+  `sweep.wait_while_watching` (1.3.0, `sw_ww_shown`/`sw_wait_while_watching`): it only makes the search and the integrity scan
+  wait. The same goes for
   `sweep.hold_hdr` and `sweep.hold_lossless` (1.2.9, `_sweep_holds_form`: a tick per library, `hold_shown`): ticked sets
   that library true, unticked takes a true out, and only an explicit true counts.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of

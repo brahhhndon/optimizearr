@@ -2996,6 +2996,9 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
+    if (sa.get("wait_while_watching") is True) != (sb.get("wait_while_watching") is True):
+        out.append("upgrade search and file check: wait while people are watching " +
+                   ("on" if sb.get("wait_while_watching") is True else "off"))
     for n, on in sweep_holds_changed(sa, sb):
         out.append(f"{n}: " + " and ".join(on))
     na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
@@ -3024,7 +3027,8 @@ def schedule_changed_job(before, after):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
             arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or sweep_holds_changed(sa, sb) or \
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            (sa.get("wait_while_watching") is True) != (sb.get("wait_while_watching") is True) or sweep_holds_changed(sa, sb) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
     # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
@@ -4398,7 +4402,7 @@ def form_config_paths(form):
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
                 "sweep.extra_searches_per_day", "sweep.max_gb_per_week",
-                "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
+                "sweep.skip_file_only", "sweep.wait_while_watching", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":

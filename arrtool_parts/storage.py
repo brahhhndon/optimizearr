@@ -3681,12 +3681,13 @@ def _integrity_try(old, key, res, path, now_ts):
 
 
 def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now_ts=None, save=None, deadline=None,
-                   clock=time.monotonic, followups=None, index=None, state=None):
+                   clock=time.monotonic, followups=None, index=None, state=None, hold=None):
     """per: {instance: {"app", "files": [(item, file)]}}. Probes at most files_per_run files not in the cache (keyed
     by local path; a changed size or mtime probes again). Only INTEGRITY_FAIL_KINDS are failures (cached); a timeout
     or probe_failed is "unchecked" (not cached, tried again after the files never tried). save(results): called every
     INTEGRITY_SAVE_SECS with this run's own new entries; deadline (clock() value): the run stops before it. state:
-    INTEGRITY_STATE's content, brought up to date in place. -> (report, new cache)"""
+    INTEGRITY_STATE's content, brought up to date in place. hold(): called before each file, it returns once the run may go on
+    (watching_hold). -> (report, new cache)"""
     now_ts = now_ts or time.time()
     new_cache, todo, failures, notes, unchecked = {}, [], [], [], []
     budget = conf["files_per_run"]
@@ -3785,6 +3786,8 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     if dsec and not fexe:
         notes.append("decode_seconds is set but ffmpeg is not installed: files are only probed")
     for lp, key, ref, _added, ak in todo[:budget]:
+        if hold is not None:
+            hold()
         if deadline is not None and clock() >= deadline:
             stopped = True
             notes.append("stopped early to finish before the job's time limit; the rest is probed next run")
@@ -3906,6 +3909,35 @@ def integrity_followups(old_cache, new_cache, keys, read, prev, now_ts, exists=o
     return out, results
 
 
+WATCHING_LOOK = 300              # the file check asks what is playing this often
+
+
+def watching_hold(model, most, clock=time.monotonic, sleep=time.sleep):
+    """1.3.0 (I5-7): integrity_scan's hold: a function that waits while people are watching (sweep.wait_while_watching), at most
+    `most` seconds in the whole run, so that the rest of its time is left for files. None: not turned on"""
+    sw = model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {}
+    if sw.get("wait_while_watching") is not True:
+        return None
+    st = {"looked": None, "waited": 0}
+
+    def hold():
+        if st["looked"] is not None and clock() - st["looked"] < WATCHING_LOOK:
+            return
+        said = False
+        while st["waited"] < most:
+            why = watching_guard(model, sw)
+            if not why:
+                break
+            if not said:
+                print(f"  waiting: {why}", flush=True)
+                said = True
+            t0 = clock()
+            sleep(min(60, most - st["waited"]))
+            st["waited"] += max(1, clock() - t0)
+        st["looked"] = clock()
+    return hold
+
+
 def cmd_integrity_scan(model, args, run=subprocess.run):
     """read-only: ffprobe each library file once (files_per_run a run) and list the ones that fail to decode"""
     import shutil
@@ -4011,7 +4043,8 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     waiting = fol.get("waiting") if isinstance(fol.get("waiting"), dict) else {}
     index = {}
     rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save_step, state=state,
-                                    deadline=time.monotonic() + minutes * 60, followups=waiting, index=index)
+                                    deadline=time.monotonic() + minutes * 60, followups=waiting, index=index,
+                                    hold=watching_hold(model, min(WATCHING_WAIT, minutes * 30)))
     save(new_cache)
     # the bad files known of a library that wasn't read this time stay in the report, with the date they were found
     known = set(model.c.get("instances") or {})

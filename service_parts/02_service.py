@@ -2521,7 +2521,7 @@ class Service(PushRetry):
         taking over. A search ends it, a round with nothing left, a limit of its own, and the owner: off, a Stop, Report only"""
         sw = self.sweep
         word = sweep_reason_words(sw["state"], sw["reason"])[0] if sw["state"] == "waiting" else ""
-        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "weekly limit", "making room"):
+        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "weekly limit", "making room", "people watching"):
             sw["held_since"] = None
         elif not sw["held_since"] and (sw["blocked"] or word and word not in SWEEP_NORMAL_WAITS):
             sw["held_since"] = now
@@ -21195,6 +21195,8 @@ def guard_of(reason):
         return "parity"
     if "gb grabbed by searches in the last 7 days" in r:
         return "weekly limit"
+    if "(sweep.wait_while_watching)" in r:
+        return "people watching"
     if r.startswith("room for "):              # room kept for one costly title: named in it, so no word of it counts
         return arrtool.SWEEP_HOLD_GUARD
     if r.startswith(("disk ", "cannot read disk ")):

@@ -3341,6 +3341,7 @@ def sweep_next_words(st, sn, back, run=True):
         nxt = (f"at {_e(m.group(1))}" if m and word in ("between runs", "quiet hours") else
                "as older searches age out" if word in ("limit reached", "making room") else
                "as older downloads age out" if word == "weekly limit" else
+               "when nobody is watching, or after 4 hours" if word == "people watching" else
                "once that check is set up" if sweep_wait_unset(sw.get("reason")) else
                "when the check clears" if word == "waiting on a safety check" else "by itself")
     elif st.get("sweep_quiet"):
@@ -3569,6 +3570,10 @@ def sweep_reason_words(state, reason):
         if m:
             return ("weekly limit", f"Weekly download limit reached: searches grabbed {m.group(1)} GB in the last 7 days, of {m.group(2)} "
                     "GB. It goes on by itself as older downloads age out.", "")
+        m = re.fullmatch(r"(\d+) streams? playing \(sweep\.wait_while_watching\)", raw)
+        if m:
+            return ("people watching", f"Waiting while people are watching ({plural(_int(m.group(1)), 'stream', 'streams')} playing). It goes "
+                    "on by itself when nothing plays, or after 4 hours.", "")
         m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)"
                          r"(?:, for (.+))?", raw)
         if m:
@@ -3877,7 +3882,8 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "weekly limit", "making room", "plan first",
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching",
+                     "plan first",
                      "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",

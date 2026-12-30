@@ -935,7 +935,7 @@ CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. R
 UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
 SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
 # the upgrade search's waits that need nothing from the owner (its state words, SWEEP_STATE_WORDS): gray on the pages
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "weekly limit", "making room", "plan first")
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching", "plan first")
 UPDATE_PLAN_NEAR = 300         # that plan waits for the re-checks due this soon, not for one an import set for later
 UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
