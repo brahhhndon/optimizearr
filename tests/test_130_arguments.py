@@ -1,4 +1,5 @@
-"""1.3.0 (U9-7): commas in --only and --exclude, a journal by its name alone, and where the plan file goes"""
+"""1.3.0 (U9-7): commas in --only and --exclude, a journal by its name alone, and where the plan file goes. A name that is
+no library stops the command"""
 import contextlib
 import io
 import os
@@ -87,6 +88,56 @@ class JournalByName(unittest.TestCase):
             self.assertEqual(self.seen("undo-labels", v), v)
         open(n, "w").close()
         self.assertEqual(self.seen("undo-labels", n), n)
+
+
+class NoSuchLibrary(unittest.TestCase):
+    def model(self, method="static"):
+        return types.SimpleNamespace(c={"connection": {"method": method}, "instances": {
+            "_comment": "x", "radarr": {"app": "radarr", "mode": "tiered"}, "sonarr": {"app": "sonarr", "mode": "tiered"}}},
+            config_path=None, state_dir="/nowhere", inst=lambda n: None, discover_only=None)
+
+    def run_plan(self, *argv, method="static", found=None):
+        """(exit code, stderr, [cmd_plan's exclude], discover's calls)"""
+        ran, err = [], io.StringIO()
+        with mock.patch.object(T, "Model", return_value=self.model(method)), mock.patch.object(T, "apply_saved_keys"), \
+                mock.patch.object(T, "discover", return_value=dict.fromkeys(found or ())) as disc, \
+                mock.patch.object(T, "cmd_plan", side_effect=lambda m, a: ran.append((a.only, sorted(m.cli_exclude)))), \
+                contextlib.redirect_stderr(err):
+            rc = T.main(["plan", *argv])
+        return rc, err.getvalue(), ran, disc.call_count
+
+    def test_a_misspelled_name_stops_before_anything_is_read(self):
+        for flag in ("--exclude", "--only"):
+            rc, err, ran, looked = self.run_plan(flag, "radarr,sonar")
+            self.assertEqual((rc, ran, looked), (2, [], 0), flag)
+            self.assertIn(f"STOP: {flag}: there is no library called sonar. The libraries are: radarr, sonarr. Nothing was "
+                          "changed", err)
+        self.assertEqual(self.run_plan("--exclude", "_comment")[0], 2)
+
+    def test_the_names_there_are_still_work(self):
+        self.assertEqual(self.run_plan("--exclude", "radarr")[2:], ([(None, ["radarr"])], 0))
+        self.assertEqual(self.run_plan("--only", "sonarr")[2:], ([(["sonarr"], [])], 0))
+        self.assertEqual(self.run_plan()[2:], ([(None, [])], 0))
+
+    def test_a_library_that_only_discovery_knows_may_be_named(self):
+        for method in ("local", "ssh-discovery"):
+            got = self.run_plan("--exclude", "lidarr", method=method, found=["radarr", "lidarr"])
+            self.assertEqual((got[0], got[2]), (0, [(None, ["lidarr"])]))
+            rc, err, ran, _ = self.run_plan("--exclude", "lidar", method=method, found=["radarr", "lidarr"])
+            self.assertEqual((rc, ran), (2, []))
+            self.assertIn("The libraries are: lidarr, radarr, sonarr", err)
+
+    def test_exclude_leaves_a_lidarr_out_too(self):
+        m = self.model("local")
+        T.lib_filter(m, types.SimpleNamespace(only=None, exclude=None, app=None))
+        with mock.patch.object(T, "discover", return_value={"lidarr": ("http://127.0.0.1:1/api/v3", "k")}), \
+                mock.patch.object(T, "Client") as client, mock.patch.object(T, "version_gate", return_value=("", ())):
+            client.return_value.get.return_value = {"version": "3.1.0"}
+            self.assertEqual(list(T.connect_lidarr(m)), ["lidarr"])
+            client.reset_mock()
+            T.lib_filter(m, types.SimpleNamespace(only=None, exclude=["lidarr"], app=None))
+            self.assertEqual(T.connect_lidarr(m), {})
+            client.assert_not_called()
 
 
 if __name__ == "__main__":

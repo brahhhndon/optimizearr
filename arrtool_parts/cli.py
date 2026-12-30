@@ -443,7 +443,6 @@ def run_parsed(a):
     try:
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
         model.secrets_file = secrets_file_arg(getattr(a, "secrets", None))
-        lib_filter(model, a)
         for k in ("journal", "undo") if a.cmd != "undo-search-run" else ():      # that one takes the name itself, never a path
             v = getattr(a, k, None)
             # U9-7: a run's journal by its name alone, or journals/NAME, is looked up in the journals folder. A file that
@@ -462,6 +461,7 @@ def run_parsed(a):
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
         # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
         apply_saved_keys(model.c, model.config_path, secrets=model.secrets_file)
+        lib_filter(model, a)                  # after the drafts and the keys: it may have to look for the libraries
         if a.cmd == "doctor" and a.fleet:
             a.cmd = "fleet"
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
