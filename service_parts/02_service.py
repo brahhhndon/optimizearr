@@ -7315,7 +7315,7 @@ class Service(PushRetry):
             raise ValueError(NOPASS_RUN[name])
         if getattr(self, "safe_mode", None):
             raise ValueError(SAFE_MODE_REFUSAL)
-        if self.job_spec(name).get("enabled") is False:
+        if self.job_spec(name).get("enabled") is False and name not in PRESS_ONLY_JOBS:
             raise ValueError(said_with(f"{label} is off. Turn it on under Settings → Schedule.",
                                        f"service.jobs.{name}.enabled"))
         if self.job_waits_setup(name):
@@ -20071,7 +20071,7 @@ class Service(PushRetry):
         j["next"] = iso(self.next.get(n))
         j["queued"] = n in self.queue
         j["running"] = self.running == n
-        j["run_now"] = n in RUN_NOW and j["enabled"]
+        j["run_now"] = n in RUN_NOW and (j["enabled"] or n in PRESS_ONLY_JOBS)
         last_rn = self.run_now_at.get(n)
         j["run_now_wait"] = (max(0, int(RUN_NOW_EVERY - (self.clock() - last_rn).total_seconds()))
                              if j["run_now"] and last_rn is not None else 0)

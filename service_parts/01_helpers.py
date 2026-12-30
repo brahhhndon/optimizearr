@@ -927,6 +927,7 @@ DEFAULTS["jobs"]["legacy-groups"] = {"enabled": False, "at": "08:30", "weekday":
 JOB_ARGS["legacy-groups"] = ["legacy-groups"]
 JOB_ORDER.append("legacy-groups")
 RUN_NOW += ("legacy-groups",)
+PRESS_ONLY_JOBS = frozenset({"legacy-groups"})     # only reads, and Run now takes it while its schedule is off
 JOB_TIMEOUT_MIN["legacy-groups"] = 60
 REPORTS["legacy-groups"] = arrtool.LEGACY_GROUPS_REPORT
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS

@@ -1035,6 +1035,7 @@ everywhere.
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off. Run now of `backup` and `detect-deletions` needs a login (`RUN_NOW_LOGIN`,
   1.1.6), also with No login on this network: the first takes a place in the backups kept, the second reaches an arr.
+  A job that is off is refused, except one in `PRESS_ONLY_JOBS` (`legacy-groups`, 1.3.0): it only reads, and looks when pressed.
 - **Re-checks and Run all** (`RECHECK_*`, `run_all` in service) queue only jobs `recheck_ok_job` allows:
   `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already

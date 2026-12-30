@@ -1709,7 +1709,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                f"<span class=mut>{REPAIRS_BY_SWEEP[j['by_sweep']]}</span>" if j.get("by_sweep") in REPAIRS_BY_SWEEP else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
-        act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on else "")
+        act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on or n in PRESS_ONLY_JOBS else "")
         if is_on and not miss and not act and n not in RUN_NOW:
             # a job that can write has no Run now (never: RUN_NOW is for jobs that only read): said, not a blank cell
             # I5: two words in the narrow last column; why on hover

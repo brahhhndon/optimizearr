@@ -161,6 +161,18 @@ class Page(D.HttpBase):
         self.post(ck, ("id", it["id"]), ("confirmed", "1"), ("understood", "1"))
         self.assertEqual(self.argv(1), ["legacy-relabel", "--page", "--finish", "--apply", "--understood"])
 
+    def test_run_now_takes_the_look_while_its_schedule_is_off(self):
+        self.start()
+        ck = self.login()
+        body = self.req("GET", "/system/tasks", ck)[1].decode()
+        row = body[body.index("id='job-legacy-groups'"):].split("</tr>")[0]
+        self.assertIn("Run now: Real groups of legacy files", row)
+        self.assertNotIn("Run now: ", body[body.index("id='job-lidarr-report'"):].split("</tr>")[0])      # any other job that is off
+        self.assertIn("queued", self.svc.run_now("legacy-groups"))
+        with self.assertRaises(ValueError):
+            self.svc.run_now("lidarr-report")
+        self.assertEqual(S.PRESS_ONLY_JOBS, {"legacy-groups"})
+
     def test_undo_this_run(self):
         name = "legacy-group-20261214-101010.jsonl"
         self.assertEqual(S.undo_spec(name)["argv"], ["legacy-relabel", "--undo"])
