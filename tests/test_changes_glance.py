@@ -190,7 +190,7 @@ class HeldBack(unittest.TestCase):
         self.assertNotIn("⚠", held)
         fold = held[held.index("<details class=hfold>"):]
         self.assertIn("<code>overlay.json</code>", fold)
-        self.assertIn("python3 arrtool.py overlay-pin", fold)
+        self.assertRegex(fold, r"arrtool\.py[^<]* overlay-pin")
 
     def test_a_library_fold_names_what_is_held(self):
         h = nothing_page(HELD)

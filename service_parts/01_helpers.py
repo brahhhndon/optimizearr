@@ -778,7 +778,8 @@ REPORTS = {"queue": "queue-clean.json", "upgrades": "upgrades.json", "import-che
            "subs": "sub-audit.json", "requests": "requests-audit.json", "usenet": "usenet-audit.json",
            "storage": "storage-audit.json", "watch": "watch-audit.json", "blocklist": "blocklist-report.json",
            "torrents": "torrent-audit.json", "integrity": "integrity-scan.json",
-           "templates": "profile-templates.json", "language": "language-list.json"}
+           "templates": "profile-templates.json", "language": "language-list.json",
+           "library-ids": arrtool.LIBRARY_IDS}
 # a job that runs past this is killed and alerts (service.jobs.<name>.timeout_min overrides); a stuck arr used to
 # hold the scheduler for hours
 JOB_TIMEOUT_MIN = {"fleet": 30, "queue-clean": 30, "trash-watch": 30, "dict-watch": 15, "drift": 60, "import-check": 60,
@@ -2707,9 +2708,37 @@ def _journal_time(stem):
         return None
 
 
+def journal_still_needed(path):
+    """1.3.0: does this journal hold the move of a file that is still in the quarantine? Empty expired… deletes a file only with
+    the record of its move. A journal or a folder that can't be read, or is empty (a disk that isn't there), is a yes"""
+    roots = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"quarantine"' not in line:
+                    continue
+                try:
+                    q = json.loads(line).get("quarantine")
+                except (ValueError, AttributeError):
+                    continue
+                if not isinstance(q, dict) or q.get("undo_of") or not q.get("dst"):
+                    continue
+                dst = str(q["dst"])
+                if os.path.lexists(dst):
+                    return True
+                root = next((dst.split(f"/{d}/")[0] for d in arrtool.QUARANTINE_DIRS if f"/{d}/" in dst), None)
+                if root and root not in roots:
+                    roots[root] = bool(os.listdir(root))
+                if root and not roots[root]:
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
+    journals_days (journal_still_needed: not one with a file still in the quarantine), and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
     those an Apply or a Restore took first, are counted apart, so a row of backups never pushes out an Apply's). Never
     a library's newest backup, nor its newest and its oldest one saved before an Apply (the way back from the last
     Apply, and to how the library was: docs/install.md, Uninstall).
@@ -2755,7 +2784,8 @@ def retention_plan(state_dir, ret, now):
         for f in os.listdir(jd):
             ts = _journal_time(f[:-6]) if f.endswith(".jsonl") else None
             # never under 30 days, whatever the setting: an Undo reads its journal that long
-            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]):
+            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]) and \
+                    not journal_still_needed(os.path.join(jd, f)):
                 out.append(os.path.join(jd, f))
     except OSError:
         pass
@@ -3711,13 +3741,13 @@ def verify_away(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "a move waits": "move", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|a move waits|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for setup": "setup", "waits for Apply": "update", "a move waits": "move", "a move to Keep is held": "keep", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for setup|waits for Apply|a move waits|a move to Keep is held|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|update|move|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|setup|update|move|keep|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every

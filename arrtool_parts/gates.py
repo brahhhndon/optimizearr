@@ -1644,9 +1644,26 @@ class Journal:
         statedb.record_line(self.path, off, line)
 
 
+def cut_row(text):
+    """1.3.0 (S9-5): is this journal line the start of a row Journal.write made, and nothing else? A crash or a full disk
+    cut it there, and append_line put the next row on a line of its own. Only then does the text end before the row does"""
+    t = text.rstrip("\r\n")
+    if not t.startswith('{"at": "') or t.endswith("}"):
+        return False
+    try:
+        json.loads(t)
+        return False
+    except json.JSONDecodeError as e:
+        err = e
+    left = t[err.pos:]
+    return not left or err.msg.startswith("Unterminated string") or \
+        any(w.startswith(left) for w in ("true", "false", "null", "-", ".")) or \
+        bool(err.msg.startswith("Invalid \\u") and re.fullmatch(r"\\?u?[0-9a-fA-F]{0,3}", left))
+
+
 def undo_journal(path):
-    """the rows of a journal an undo reads (every undo uses this one reader). A last line cut off by a crash or a full
-    disk is left out and said; a damaged line anywhere else stops the undo. A write that was started and has no outcome
+    """the rows of a journal an undo reads (every undo uses this one reader). A line cut off by a crash or a full
+    disk is left out and said, the last one or one with rows after it; a line damaged any other way stops the undo. A write that was started and has no outcome
     in the journal is named: it may have been applied"""
     try:
         with open(path, errors="replace") as fh:
@@ -1655,14 +1672,20 @@ def undo_journal(path):
         die(f"cannot read the journal {path}: {e}")
     rows, waiting = [], {}
     for i, x in lines:
+        cut = False
         try:
             r = json.loads(x)
         except ValueError:
-            r = None
+            r, cut = None, cut_row(x)
         if not isinstance(r, dict):
             if i == lines[-1][0] and not x.endswith("\n"):   # every whole row ends in a line break
                 print(f"  the journal's last line (line {i}) is cut off: left out")
                 break
+            if cut:
+                m = re.search(r'"instance": "([^"]*)", "method": "([A-Z]+)", "path": "([^"]*)"', x)
+                print(f"  the journal's line {i} is cut off" + (f" ({' '.join(m.groups())})" if m else "") +
+                      ": left out. If that write was made, this undo doesn't put it back")
+                continue
             die(f"cannot read the journal {path}: line {i} is damaged, so nothing was undone")
         rows.append(r)
         k = (r.get("instance"), r.get("method"), r.get("path"))

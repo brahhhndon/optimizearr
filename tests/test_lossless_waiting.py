@@ -243,7 +243,8 @@ class QueueCleaning(C.ServiceBase):
         ed = [{"kind": "score", "instance": "radarr", "key": "av1", "value": -750}]
         for line, ver, drift, want in ((self.CLEAN, {}, {}, ["radarr"]), (self.WAITS, {}, {}, None),
                                        (self.CLEAN, {"to_lossless": {"kids": 1}}, {}, None),
-                                       (self.CLEAN, {}, {"rc": 0, "libraries": {"radarr": "move"}}, None)):
+                                       (self.CLEAN, {}, {"rc": 0, "libraries": {"radarr": "move"}}, None),
+                                       (self.CLEAN, {}, {"rc": 0, "libraries": {"radarr": "keep"}}, None)):
             with self.subTest(line=line[-30:], ver=ver, drift=drift):
                 svc = self.passed(line, **ver)
                 svc.jobs["drift"] = drift

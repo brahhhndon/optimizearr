@@ -821,6 +821,30 @@ class PlexCheck(unittest.TestCase):
         plex.agent = "com.plexapp.agents.none"                                   # a library that never matches
         self.assertEqual(self.check(arr, plex)[0]["counts"]["unmatched"], 0)
 
+    def test_optimized_copies_and_legacy_agents(self):
+        """1.3.0 (F12-6): Plex's own optimized copy is no second version, and an old agent's id is a match"""
+        film = pm("A", [self.A], rk=1)
+        film["Media"].append({"proxyType": 42, "Part": [{"file": "/media/movies/A/Plex Versions/Mobile/a.mp4"}]})
+        old = pm("B", ["/media/movies/B/b.mkv"], guid="com.plexapp.agents.imdb://tt123?lang=en", ext=False, rk=2)
+        rep, _ = self.check(FakeRadarr([self.movie(1, self.A)]), FakePlex([film, old]))
+        self.assertEqual((rep["counts"]["duplicates"], rep["counts"]["unmatched"]), (0, 0))
+        self.assertFalse([r for r in rep["stale"] + rep["unmanaged"] if "Mobile" in str(r)])
+
+    def test_paging_ends_when_the_page_numbers_are_dropped(self):
+        """1.3.0 (S10-8)"""
+        with mock.patch.dict(os.environ, {"PLEX_TOKEN": "plex-secret"}):
+            pc = T.PlexClient(self.CONF)
+        asked = []
+
+        def get(path, **kw):
+            asked.append(kw["X-Plex-Container-Start"])
+            if len(asked) > 5:
+                raise AssertionError("no end")
+            return {"Metadata": [{"ratingKey": str(i)} for i in range(T.PLEX_PAGE)]}
+        with mock.patch.object(pc, "get", get), self.assertRaisesRegex(RuntimeError, "same page twice"):
+            list(pc.paged("/library/sections/1/all"))
+        self.assertEqual(len(asked), 2)
+
     def test_an_answer_without_its_list_is_not_an_empty_server(self):
         """1.2.10 (S10-7): the check's client says whole, so a section that answers {} stops it"""
         with mock.patch.dict(os.environ, {"PLEX_TOKEN": "plex-secret"}):

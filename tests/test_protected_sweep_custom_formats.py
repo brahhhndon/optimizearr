@@ -242,6 +242,21 @@ class CustomFormatPlan(RV.Base):
         self.assertEqual(T.sval(cf["specifications"][0]), "\\bIMAX\\b")
         self.assertIn(20, self.scores().values())
 
+    def test_asking_for_the_file_name_switch_later_is_a_change(self):
+        """1.3.0 (opt-1000 d): the switch alone, asked for once the format is there, was never planned"""
+        self.apply_and_verify()
+        mine = self.model.c["instances"]["radarr"]["custom_formats"][0]
+        live = lambda: next(c for c in self.radarr.cfs if c["name"] == "My IMAX")          # noqa: E731
+        mine[T.RENAME_SWITCH] = True
+        path, plan, out = self.plan()
+        self.assertEqual([(u["old_name"], u["diff"]) for u in plan["instances"]["radarr"]["ops"]["cf_update"]],
+                         [("My IMAX", ["Include Custom Format when Renaming: off -> on"])], out)
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        self.assertIs(live()[T.RENAME_SWITCH], True)
+        self.assertEqual(self.plan()[1]["instances"]["radarr"]["ops"]["cf_update"], [])
+        mine[T.RENAME_SWITCH] = False                    # not asked for: the owner's own tick in the app stays (1.2.8)
+        self.assertEqual(self.plan()[1]["instances"]["radarr"]["ops"]["cf_update"], [])
+
     def test_verify_catches_a_changed_score(self):
         self.apply_and_verify()
         for p in self.radarr.profiles:

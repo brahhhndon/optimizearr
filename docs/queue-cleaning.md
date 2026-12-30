@@ -24,7 +24,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
 | needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…** or **Force import…** on the Queue page |
 | early | an episode grabbed over two days before it airs, with no second sign of a fake; or a movie that claims a WEB or Blu-ray source more than a week before it has one | always listed | never |
-| torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
+| torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that, then press **Recheck…** (1.3.0, where that client's buttons are on) or start it again there | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
 A release whose own name ends like a program's (*The.Bell.Jar*) isn't malware by that name: without a file inside or a warning

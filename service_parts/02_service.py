@@ -424,6 +424,8 @@ class Service(PushRetry):
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
         global WRITERS_ON_FN
         WRITERS_ON_FN = self.writers_on
+        global CLI_LINE_FN
+        CLI_LINE_FN = self.cli_line            # the commands a confirm shows, whole
         VERIFY_STALE_FN = self.verify_stale
         global PLAN_READY_FN
         PLAN_READY_FN = lambda: bool(self.plan_waiting() or self.plan_ready())   # noqa: E731
@@ -520,6 +522,9 @@ class Service(PushRetry):
         self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
                             if isinstance(k, str) and isinstance(v, str) and k in hides} \
             if isinstance(st.get("ignored_for"), dict) else {}
+        # 1.3.0 (C14-3): {library: {"at", "ids"}}: the rows hidden by a number before that library was rebuilt (_rebuilt_hides)
+        rh = st.get("rebuilt_hides")
+        self.rebuilt_hides = {n: v for n, v in rh.items() if isinstance(v, dict)} if isinstance(rh, dict) else {}
         self._hide_tokens = None         # no To fix list built yet (_hide_ready)
         # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
         fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
@@ -1008,7 +1013,7 @@ class Service(PushRetry):
                 "and 'not an upgrade' can't be trusted yet")
 
     def not_upgrade_libs(self):
-        """the last drift's result per library, {library: clean|edits|update|move|down|key}, for queue-clean's
+        """the last drift's result per library, {library: clean|edits|setup|update|move|keep|down|key}, for queue-clean's
         --not-upgrade-libs, or None (every library holds then; none after a 0): only from a run that ended with its result and
         a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
         d = self.jobs.get("drift")
@@ -1879,7 +1884,7 @@ class Service(PushRetry):
                 not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
             return set(owed) | set(read_only_libs(self.cfg)[1]) if read else set()
         if name == "drift" and (rc != 0 or job.get("libraries")):
-            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "update", "move")}
+            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "setup", "update", "move", "keep")}
         if name in READS_EVERY_LIBRARY:
             return set(owed) | {n for n in self._lib_names() if not arrtool._archived_folder(n)}
         return set(owed)
@@ -2451,6 +2456,7 @@ class Service(PushRetry):
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "hides_over": self.hides_over, "housekept": getattr(self, "housekept", None) or {},
                     "first_start": getattr(self, "first_start", None),
+                    "rebuilt_hides": getattr(self, "rebuilt_hides", None) or {},
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "results_rev": RESULTS_REV,
@@ -2856,8 +2862,8 @@ class Service(PushRetry):
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
                                               "(no alert: none has passed before)\n")
                 elif not self.config_unedited() and not self._app_down(name, end):
-                    self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}. The upgrade "
-                                                "search waits until it passes.")
+                    self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}.{self._maybe_the_update(lines)} "
+                                                "The upgrade search waits until it passes.")
             self.verify_quiet_once = False          # one check only: the next one alerts as always
         elif name == "drift" and rc == 1 and only_unreachable(summ) and \
                 not {"edits", "key"} & set((job.get("libraries") or {}).values()):
@@ -2985,6 +2991,23 @@ class Service(PushRetry):
         if f"Optimizearr {ver} " not in str(self.alert_said.get(UPDATE_ALERT) or ""):
             self.alert(UPDATE_ALERT, said)
             self.alert_said[UPDATE_ALERT] = said[:400]
+
+    def _maybe_the_update(self, lines):
+        """1.3.0 (S15-4): one sentence for a config check that fails after an update from a version that kept no record of what
+        matched (last-match.json, 1.1.6), so arrtool can't prove the update is all of it. It only says so: the check
+        failed, and what that locks stays locked"""
+        passed = parse_iso((self.jobs.get("verify") or {}).get("passed"))
+        since = parse_iso(getattr(self, "ver_changed_at", None))
+        libs = {m.group(1) for m in (_NOT_APPLIED_RX.match(re.sub(r"^\s*FAIL\s+", "", str(x))) for x in lines or [] if "FAIL" in str(x))
+                if m}
+        if not (passed and since and passed < since and libs):
+            return ""
+        rec = arrtool.read_json_quiet(os.path.join(self.state_dir, arrtool.LAST_MATCH_FILE))
+        rec = rec.get("libraries") if isinstance(rec, dict) else None
+        if isinstance(rec, dict) and libs & set(rec):
+            return ""
+        return (f" Optimizearr was updated to {arrtool.VERSION} since the last check that passed, so this may only be the update: "
+                "read the plan on Changes.")
 
     def _update_line(self):
         """this version's own changes still wait for Apply: {"since", "msg"} of the check that found that, else None. Only a
@@ -3518,6 +3541,38 @@ class Service(PushRetry):
                                                   if isinstance(v.get("files"), list) else [])
                                      for k, v in inst.items() if isinstance(v, dict)})
 
+    def unknown_group_note(self, group):
+        """1.3.0 (F10-4): said after a staged move of a release group that no rank list, no file of the last library audit
+        and no recent grab names, with the nearest name that is known; "" for a known one. The move is staged either way"""
+        import difflib                      # only this press needs it
+        g, d, known = str(group or "").lower(), tiers_data(), set()
+        lists = [t.get("names") for t in (d.get("x265_tiers") or {}).values() if isinstance(t, dict)]
+        lists += list((d.get("x264_groups") or {}).values()) + [d.get("lq_groups"), d.get("lq_soft")]
+        for c in ((self.cfg or {}).get("instances") or {}).values():
+            lists += [t.get("groups") for t in (c.get("custom_tiers") if isinstance(c, dict) else None) or ()
+                      if isinstance(t, dict)]
+        for x in (n for lst in lists if isinstance(lst, list) for n in lst if isinstance(n, str)):
+            known.add(x)
+            if not WHATIF_GROUP_RX.match(x):                    # an entry that is a pattern
+                try:
+                    if re.fullmatch(x, g, re.I):
+                        return ""
+                except re.error:
+                    pass
+        if g in {x.lower() for x in known}:
+            return ""
+        snap = self._files_snapshot().get("instances")
+        known |= {str(f["group"]) for v in (snap or {}).values() for f in v["files"] if f.get("group")}
+        known |= {str(r["group"]) for r in (self.groups() or {}).get("groups") or () if r.get("group")}
+        low = {x.lower(): x for x in known if WHATIF_GROUP_RX.match(x)}
+        if g in low:
+            return ""
+        near = difflib.get_close_matches(g, list(low), 1, 0.75)
+        return (f"no rank list{' and no file of yours has' if snap else ' has'} a group named {group}"
+                + ("" if snap else " (no library audit has read your files yet)") + ". "
+                + (f"Did you mean {low[near[0]]}? If so, unstage this and move that one." if near else
+                   "Check the spelling: a move of a name that no release has does nothing."))
+
     def materialize_overlay(self, edits):
         """the live overlay.json with the staged Keep/Efficient edits applied"""
         ov = self.live_overlay()
@@ -3580,6 +3635,41 @@ class Service(PushRetry):
         old = [x for e in staged[i:i + 1] for x in e["entries"] if x.get("id") not in back]
         return {"kind": "unlist", "instance": n, "key": "gone", "id_key": OVERLAY_ID[ops["app"]],
                 "entries": old + [{k: r.get(k) for k in ("title", "year", "id")} for r in rows]}
+
+    def _unlisted_args(self, edits):
+        """plan's --unlisted: the ids staged to come off a library's lists, so that the plan looks whether it has one again"""
+        return [a for e in edits if e["kind"] == "unlist" for a in (
+            "--unlisted", f"{e['instance']}={','.join(str(_int(x.get('id'))) for x in e['entries'])}")]
+
+    def _relist_back(self, pf):
+        """1.3.0 (opt-1000 g): a title staged to come off the lists as deleted that the library has again (the plan just made
+        looked: "back" in its file) stays on them: it leaves the staged change, and a new plan is due (True)"""
+        with self.pending_lock:
+            edits = self.pending_edits()
+            if not any(e["kind"] == "unlist" for e in edits):
+                return False
+            try:
+                insts = self._read_json(pf or "")["instances"]
+                back = {n: set(i.get("back") or ()) for n, i in insts.items()}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                return False
+            out, names = [], []
+            for e in edits:
+                here = [x for x in e["entries"] if x.get("id") in back.get(e["instance"], ())] if e["kind"] == "unlist" else []
+                names += [f"{e['instance']}: {gone_name(x)}" for x in here]
+                left = [x for x in e["entries"] if x not in here] if here else None
+                out += [e] if not here else [dict(e, entries=left)] if left else []
+            if not names:
+                return False
+            try:
+                self._write_pending(out)
+            except (OSError, ValueError) as e:
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} titles that are back couldn't be left on the lists: "
+                                          f"{arrtool.redact(str(e))[:300]}\n")
+                return False
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} left on the lists, since the library has them again: "
+                                  f"{', '.join(names[:20])}\n")
+        return True
 
     def overlay_diff(self):
         """the staged overlay against the live one: [{instance, title, year, from, to}]"""
@@ -3805,7 +3895,7 @@ class Service(PushRetry):
             v = edit.get("value")
             if v not in (None, ""):
                 try:
-                    v = int(v)
+                    v = int(typed_score(v))
                 except (TypeError, ValueError):
                     raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your override.")
                 if not -20000 <= v <= 20000:
@@ -3899,6 +3989,9 @@ class Service(PushRetry):
                 "tier gap" in str(e) else ""
             if w:
                 raise ValueError(w + " Nothing was staged.")
+            if getattr(e, "broken", None):         # F10-5 (1.3.0): the limit once, and what would do
+                raise ValueError("that change breaks a scoring rule: " + scoring_rule_words(
+                    e.broken, edit.get("key") if k == "score" else None) + ". Nothing was staged.") from None
             raise
         out = StagedEdits(edits)
         if k in ("score", "place", "ctier") and edit.get("instance"):
@@ -4858,7 +4951,9 @@ class Service(PushRetry):
         # are refused, so a config that already breaks one can still take an unrelated change
         new = broken - self._ladder_problems()
         if new:
-            raise ValueError("that change breaks a scoring rule: " + "; ".join(sorted(new)))
+            e = ValueError("that change breaks a scoring rule: " + scoring_rule_words(new))
+            e.broken = new
+            raise e
         # the tier data follows from the rank moves (or is the old copy, unchanged): the moves are compared, not it
         same_moves = _same_json(moves, live_moves)
         nothing = not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting)
@@ -8063,7 +8158,7 @@ class Service(PushRetry):
         self.plan_started = start
         try:
             rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"]
-                                          + (["--only"] + only if only else []))
+                                          + (["--only"] + only if only else []) + self._unlisted_args(edits))
             # the whole rest of the line: a state_dir with a space in it is still one path
             pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m), None)
             if only and rc == 0 and plan_file_deletes(pf) is not False:
@@ -8071,7 +8166,7 @@ class Service(PushRetry):
                 # still scored elsewhere needs --confirm-deletes: a plan that deletes (or can't be read) is made
                 # again in full
                 only = None
-                rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"])
+                rc, lines = self._run_limited("plan", self.flags(config, data, overlay, moves) + ["plan"] + self._unlisted_args(edits))
                 pf = next((m.group(1) for m in (re.search(r"^plan file: (.+?)\s*\Z", x) for x in lines) if m),
                           None)
         finally:
@@ -8100,10 +8195,11 @@ class Service(PushRetry):
             if full_at:
                 self.plan_result["full_plan_at"] = full_at
         self.save()
+        back = rc == 0 and self._relist_back(pf)
         if rc == 0:
             self.compute_simulate_later()  # in its own arrtool run: /changes only reads it
         with self.lock:
-            again = getattr(self, "_plan_superseded", False)
+            again = getattr(self, "_plan_superseded", False) or back
             self._plan_superseded = False
         if again:
             self.queue_plan()              # staged again while it ran: one more plan, for the list as it is now
@@ -8143,7 +8239,7 @@ class Service(PushRetry):
         if ver.get("rc") not in (0, None):
             return None
         # 1.2.7: nor while a movie waits for its Lossless copy: both checks pass then, and the plan has to show its move
-        if lossless_hold(ver.get("summary"), self.read_verified()) or "move" in (drift.get("libraries") or {}).values():
+        if lossless_hold(ver.get("summary"), self.read_verified()) or {"move", "keep"} & set((drift.get("libraries") or {}).values()):
             return None
         clean = pr.get("others_clean")
         insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
@@ -11561,7 +11657,7 @@ class Service(PushRetry):
         if (model.inst(instance) or {}).get("mode") != "tiered":
             raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
                              "libraries keep their own scores. Nothing was staged.")
-        v = str(value if value is not None else "").strip()
+        v = typed_score(value if value is not None else "")
         if v and not re.match(r"^-?\d{1,5}\Z", v):
             raise ValueError("Score: a whole number from -20000 to 20000, or leave it empty to remove your score. "
                              "Nothing was staged.")
@@ -14611,6 +14707,10 @@ class Service(PushRetry):
                 if len(ids) > arrtool.SAFE_RENAME_MAX or not all(re.match(r"^\d{1,9}\Z", x) for x in ids):
                     raise ValueError("files: the file ids the rename preview listed")
                 args.append(f"--files={f['files']}")
+            if f.get("key"):
+                if not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                    raise ValueError("key: the fingerprint of the new names the confirm page showed")
+                args.append(f"--key={f['key']}")
         if do in ("snooze-series", "unsnooze-series"):
             # the whole series: one "library:id:*" key in the sweep's own state, never an arr call
             if app != "sonarr" or f.get("season"):
@@ -14882,17 +14982,17 @@ class Service(PushRetry):
         return done, refused
 
     def bulk_rename(self, picks):
-        """[(library, item, season, file ids)] from the confirm page: each one is the single Rename (act re-checks
+        """[(library, item, season, file ids, names' fingerprint)] from the confirm page: each one is the single Rename (act re-checks
         it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. -> the message"""
         ok, bad = 0, []
-        for n, item, season, files in picks[:BULK_RENAME_MAX]:
+        for n, item, season, files, *key in picks[:BULK_RENAME_MAX]:
             title = self._rename_title(n, item, season)
             if not files:
                 bad.append(f"{title}: no files")
                 continue
             try:
                 res = self.act({"do": "rename", "instance": n, "item": item, "season": season, "title": title,
-                                "files": files})
+                                "files": files, "key": "".join(key)})
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 bad.append(f"{title}: {arrtool.redact(e)}"[:200])
                 continue
@@ -15033,6 +15133,8 @@ class Service(PushRetry):
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
             raise ValueError("files: confirm the rename on its preview page first")
+        if do == "rename" and not f.get("key"):
+            raise ValueError("look at the new names on the confirm page first: nothing was renamed")
         if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
@@ -16960,11 +17062,13 @@ class Service(PushRetry):
                 link=title_href(x.get("instance"), x["seriesId"]) if _int(x.get("seriesId")) > 0 else "/queue")
         if done_:
             names_ = [str(x.get("name") or "")[:200] for x in done_]
-            add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in qBittorrent but "
+            in_ = {str(x.get("client") or "") for x in done_}         # 1.3.0 (M7-4): the client's own name, when it is one
+            dl_ = in_.pop()[:60] if len(in_) == 1 and "" not in in_ else "the download client"
+            add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in {dl_} but "
                 f"{'was' if len(done_) == 1 else 'were'} never imported",
                 ", ".join(names_[:3]) + (f" and {len(names_) - 3} more" if len(names_) > 3 else ""),
-                "Queue lists them with their folders, under In qBittorrent only. Import the ones you want in Radarr/Sonarr "
-                "(Wanted → Manual Import), and remove the others in qBittorrent.",
+                "Queue lists them with their folders, under In the download client only. Import the ones you want in Radarr/Sonarr "
+                f"(Wanted → Manual Import), and remove the others in {dl_}.",
                 link="/queue#q-qb_only")["hide_for"] = hide_set(names_)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
             for r in q.get("rows") or []:
@@ -17653,11 +17757,74 @@ class Service(PushRetry):
             it["gkey"] = fix_group_key(it)
         return items
 
+    def _rebuilt_fix_items(self, add):
+        """1.3.0 (C14-3): one row for a library whose numbers belong to other titles now (the audit's library-ids.json), with a
+        Skip for each title skipped under its old number. Nothing is cleared by itself"""
+        libs, all_ = self.libs(), (self.report("library-ids") or {}).get("instances")
+        if not isinstance(all_, dict) or not all_:
+            return
+        meta = read_json_or_none(os.path.join(self.state_dir, "sweep-meta.json")) or {}
+        for n, v in sorted(all_.items()):
+            reb = v.get("rebuilt") if isinstance(v, dict) and n in libs else None
+            if not isinstance(reb, dict) or not reb.get("at"):
+                continue
+            self._rebuilt_hides_note(n, str(reb["at"]))
+            acts, files = [], []
+            for key, x in sorted((reb.get("skips") or {}).items()):
+                m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+                if not isinstance(x, dict) or not m.get("manual") or _int(m.get("next")) <= time.time() or \
+                        m.get("ext") == (v.get("ids") or {}).get(key.rsplit(":", 2)[1]):
+                    continue
+                _n, num, sn = key.rsplit(":", 2)
+                new, own = f"{n}:{_int(x.get('id'))}:{sn}", {}
+                own = meta.get(new) if isinstance(meta.get(new), dict) else {}
+                done = own.get("manual") and own.get("ext") == x.get("ext")
+                name = f"{x.get('title') or 'A title that is not in the library now'}{f' season {sn}' if sn not in ('', '*') else ''}"
+                files.append({"text": name, "note": f"skipped as number {num}, which is {x.get('now') or 'no title'} now",
+                              "href": title_href(n, x["id"]) if x.get("id") else None})
+                t = snooze_target(n, v.get("app"), *((num, sn, x.get("now")) if done or not x.get("id") else (x["id"], sn, x.get("title"))),
+                                  libs)
+                if t and len(acts) < 10:
+                    whole, days = bool(t.pop("series", None)), str(m["manual"])
+                    t.pop("snoozed", None)
+                    acts.append(dict(t, do="unsnooze" + "-series" * whole, label=f"Stop skipping number {num}") if done or not x.get("id")
+                                else dict(t, do="snooze" + "-series" * whole, days=days, label=f"Skip {str(x['title'])[:60]} again"))
+            day = parse_iso(str(reb["at"]))
+            it = add("setup", n, f"rebuilt:{reb['at']}", f"{n} looks rebuilt: {_int(reb.get('moved')):,} of {_int(reb.get('of')):,} numbers "
+                "belong to another title now", f"Noticed {f'{day:%b} {day.day}' if day else ''}. Since then the Undo of older label "
+                "runs is held, and the rows you hid by their number show again." + (
+                    f" {plural(len(files), 'skip')} in the upgrade search: the title you meant rests, and so does the one that has its "
+                    "number now." if files else ""),
+                ("Skip each title below again, then stop skipping its old number. " if files else "") + "Then hide this row. Nothing is "
+                "cleared by itself.", files=files or None, acts=acts or None)
+            it["files_noun"] = "title"
+
+    def _rebuilt_hides_note(self, n, at):
+        """the rows of library n hidden by a number when the rebuild was first seen, once for each rebuild"""
+        rh = self.__dict__.setdefault("rebuilt_hides", {})
+        if (rh.get(n) or {}).get("at") == at:
+            return
+        with self.lock:
+            rh[n] = {"at": at, "ids": [i for i in self.ignored if not i.startswith("setup:") and
+                                       re.search(rf":{re.escape(n)}:(?:.*:)?\d{{1,9}}(?::|\Z)", i)]}
+        try:
+            self.save()
+        except OSError:
+            pass                         # in memory; the next save writes it
+
+    def _hidden_again(self, ids):
+        """these rows were hidden just now, so for the titles their numbers have now; call with the lock held"""
+        for v in self.__dict__.setdefault("rebuilt_hides", {}).values():
+            v["ids"] = [i for i in _strs(v.get("ids")) if i not in ids]
+
     def _fix_row_state(self, it, now, seen):
         """a To fix row's hidden state ("forever" or until a date) and whether it is new since the last scan (seen:
         the ids of that scan; a row seen under an earlier id, or a group row whose titles were seen, is not new)"""
         until = self.ignored.get(it["id"])
         it["ignored"] = bool(until) and (until == "forever" or (parse_iso(until) or now) > now)
+        if it["ignored"] and it["id"] in _strs((self.__dict__.get("rebuilt_hides") or {}).get(it.get("library"), {}).get("ids")):
+            it["ignored"] = False        # hidden for the title that had this number before the rebuild
+            it["why"] = _strs(it.get("why")) + [f"You hid this row before {it['library']} was rebuilt. Hide it again if it is still right."]
         if it["ignored"] and until != "forever" and parse_iso(until):
             it["ignored_until"] = f"{parse_iso(until):%b} {parse_iso(until).day}"
         if it["ignored"] and until == "forever":
@@ -18666,6 +18833,7 @@ class Service(PushRetry):
         self._subscore_fix_items(add, sa, bz_url)
         self._hygiene_fix_items(add)
         self._settings_fix_items(add)
+        self._rebuilt_fix_items(add)
         for name, b in sorted((sa.get("bazarr") or {}).items() if isinstance(sa.get("bazarr"), dict) else []):
             if not isinstance(b, dict):
                 continue
@@ -19091,7 +19259,9 @@ class Service(PushRetry):
             else:
                 what, fix = (f"4K only, transcoded {plural(r.get('transcodes'), 'time')}" +
                              (f"; add it to {r['suggest_in']}" if r.get("suggest_in") else ""),
-                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file.")
+                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file." if r.get("picture") else
+                             "Look in Tautulli first: was the picture converted, or only the sound? A 1080p copy helps with the "
+                             "picture only.")
             ov = {"instance": r.get("instance"), "item": r.get("id"), "title": r.get("title"), "year": r.get("year")} \
                 if r["kind"] in ("efficient", "keep") and r.get("instance") and r.get("id") is not None else None
             want = "Keep" if r["kind"] == "keep" else "Efficient" if r["kind"] == "efficient" else None
@@ -19451,11 +19621,15 @@ class Service(PushRetry):
             acts = []
             if r.get("kind") not in arrtool.INTEGRITY_FAIL_KINDS:
                 # a timeout or an ffprobe that couldn't open it: nothing certain about the file, so no Delete button
+                shut = _int(r.get("nights")) >= 2      # 1.3.0: ffprobe called it no video twice, and the app could read it
                 add("decode", n or None, f"chk:{_int(r.get('file'))}:"
                     f"{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}", _title(r),
+                    f"won't open, two nights in a row: {r.get('error') or ''}" if shut else
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
+                    "Look at it yourself: play it. ffprobe can't read it as a video, though the file itself can be read. That is no "
+                    "proof that it is broken, so there is no Replace button here." if shut else
                     "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "
-                    "The next run tries again.", path=short_path(str(r.get("path") or "")),
+                    "A later run tries again.", path=short_path(str(r.get("path") or "")),
                     acts=[{"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200], "do": "refresh",
                            "label": "Rescan files"}] if self._act_ok(n) and _int(r.get("item")) > 0 and r.get("app") != "lidarr"
                     else None)["parts"] = [file_part(os.path.basename(str(r.get("path") or "")), r.get("season"))]
@@ -19718,6 +19892,7 @@ class Service(PushRetry):
                 self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
+                self._hidden_again({i, *(members.get(i) or ())})
         self.save()
         return len(ids)
 
@@ -19872,6 +20047,7 @@ class Service(PushRetry):
                 self._tie_hide(item_id)
                 for m in members:
                     self.ignored[m] = until
+                self._hidden_again({item_id, *members})
         self.save()
 
     def _job_view(self, n):
@@ -20511,6 +20687,12 @@ class Service(PushRetry):
                     r.get("protocol") == "torrent":
                 names.add(f"{r['name'].strip()} (Prowlarr)")
         return sorted(x[:100] for x in names if x)[:60]
+
+    def recheck_clients(self):
+        """1.3.0 (M1-3): {name on the page: id} of the torrent clients whose buttons are on (qbit_writes_conf), for Queue's
+        Recheck…; {} when they are off"""
+        qc = arrtool.qbit_writes_conf(self.cfg or {})
+        return {arrtool.client_label(k, qc.get("many_qbit")): k for k in qc["kinds"]} if qc["any"] else {}
 
     def client_setup(self):
         """Queue: the blocks to paste when no download client is in the config, else "": those of the clients the apps

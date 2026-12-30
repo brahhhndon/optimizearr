@@ -186,7 +186,8 @@ class KeepTheLibrary(unittest.TestCase):
         tabs = S.hub_tabs("What if", "/what-if")                    # 1.1.2: Organize is the Ladder
         self.assertIn("href='/ladder?lib=sonarr'", tabs)
         self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups'", tabs)
-        self.assertIn("href='/what-if?lib=sonarr'", tabs)
+        self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups' aria-current=page", tabs)   # 1.3.0: What if goes with Groups
+        self.assertNotIn("/what-if", tabs)
         self.assertIn("href='/explain'", tabs)                        # reads no library: plain
         nav = S.nav_html("/what-if")
         self.assertIn("href='/styles/about?lib=sonarr'", nav)

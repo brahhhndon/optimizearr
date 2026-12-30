@@ -1606,6 +1606,7 @@ def hold_for_rollout(ops, stage, checked=False, update=False):
     ops["cf_create"], ops["cf_update"], ops["cf_delete"] = keep_c, keep_u, []
     ops["profile_create"], ops["profile_update"], ops["profile_delete"] = [], [], []
     ops["qdef_update"], ops["mm_update"], ops["moves"] = None, None, []
+    ops.pop("mm_was", None)
     for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update", "qsize_profile_update"):
         if k in ops:
             ops[k] = []
@@ -2190,10 +2191,13 @@ def plan_instance(model, name, app, live, rollout_check=None):
             nb = dict(existing, **body)
             # 1.2.8: the owner's own tick in the app stays, unless the config asks for the switch
             nb[RENAME_SWITCH] = bool(existing.get(RENAME_SWITCH) or body.get(RENAME_SWITCH))
-            if norm(nb) != norm(existing):
+            # 1.3.0 (opt-1000 d): the switch alone is a change too, when the config asks for it and the app has it off
+            switch = nb[RENAME_SWITCH] and not existing.get(RENAME_SWITCH)
+            if norm(nb) != norm(existing) or switch:
                 # diff: what changes, by group, for the plan's text and Changes (part of what apply works out again)
                 ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb,
-                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases"))})
+                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases")) + (
+                                             ["Include Custom Format when Renaming: off -> on"] if switch else [])})
             if existing["name"] != target:
                 renames[existing["name"]] = target
     for n in sorted(own["claimed"] & set(beside)):
@@ -2419,6 +2423,15 @@ def plan_instance(model, name, app, live, rollout_check=None):
                     row["x265"] = off
                     ops["notes"].append("!! " + x265_blocked_words(row, app))
         ops["foreign_scored"].append(row)
+        # 1.3.0 (S5-5): the record's number of a format of ours whose name is gone, with our conditions still in it
+        was = next((o for o, r in ((own["block"] or {}).get("formats") or {}).items() if by_name.get(n) and o not in by_name and o in R["cfs"]
+                    and isinstance(r, dict) and r.get("id") == by_name[n]["id"]
+                    and norm(dict(by_name[n], specifications=R["cfs"][o]["specifications"])) == norm(by_name[n])), None)
+        if was:
+            row["renamed_from"] = was
+            ops["notes"].append(f"!! You renamed ours: '{n}' was Optimizearr's '{was}'. This plan makes a new '{was}', and a file both match "
+                                f"gets the points twice. Give '{n}' its old name back in {APP_LABEL.get(app, app)} and plan again, or stop "
+                                "scoring it on Changes")
     # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
     if R["mode"] == "tiered":
         ops["own_room"] = own_format_room(model, name, ops["foreign_scored"])
@@ -2483,8 +2496,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
             ops["qdef_update"] = ch
     if R["mediamanagement"] and live.get("mm") is not None:
         diff = {k: v for k, v in R["mediamanagement"].items() if live["mm"].get(k) != v}
-        if diff:
-            ops["mm_update"] = diff
+        if diff:                              # mm_was: the values now, for the plan's words (1.3.0, U1-6)
+            ops["mm_update"], ops["mm_was"] = diff, {k: live["mm"].get(k) for k in diff}
     # ---- delay and release profiles: only for a library whose config declares them (the keys stay out otherwise)
     for key, fn in (("delay_profiles", plan_delay_profiles), ("release_profiles", plan_release_profiles)):
         if R.get(key) is not None:

@@ -362,6 +362,11 @@ class Command(unittest.TestCase):
         self.assertEqual(len(self.radarr.writes), n)
         with self.assertRaises(T.Abort) as e:
             self.run_cmd(T.cmd_relabel_replace, **self.args(undo=j, apply=True))
+        mv = next(m for m in self.radarr.items if m["id"] == self.file(11)["movieId"])        # 1.3.0 (C14-2): another title's now
+        with mock.patch.dict(mv, title="Another Movie", tmdbId=999):
+            rc, out = self.run_cmd(T.cmd_relabel_replace, **self.args(undo=j, apply=True, understood=True))
+        self.assertEqual((self.last(out)["rows"], len(self.radarr.writes)), ([], n))
+        self.assertIn("left alone: that number is Another Movie", out)
         self.assertIn("--understood", str(e.exception))
         rc, out = self.run_cmd(T.cmd_relabel_replace, **self.args(undo=j, apply=True, understood=True))
         res = self.last(out)

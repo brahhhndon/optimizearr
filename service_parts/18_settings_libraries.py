@@ -1820,12 +1820,14 @@ def backup_now_html(job):
             "It only reads Radarr and Sonarr.</span></p>" if on else "")
 
 
-def restore_button(name, inst, protected=(), label=None):
+def restore_button(name, inst, protected=(), label=None, back=""):
     """Restore…: one backup, one library. Its confirm page shows the dry run first. label: the button's words where
-    it is an Apply's undo ("Undo this Apply…", decision 13 of 2026-12-21): the same form, the same confirm"""
+    it is an Apply's undo ("Undo this Apply…", decision 13 of 2026-12-21): the same form, the same confirm. back: the Undo list, where Cancel and
+    a refusal go when it was pressed there (UNDO_BACKS only)"""
     if inst in protected:
         return "<span class=mut>Read only</span>"              # a status word: capital R (E36)
     return (f"<form class=inline method=post action='{RESTORE_POST}'><input type=hidden name=backup value='{_e(name)}'>"
+            + (f"<input type=hidden name=back value='{_e(back)}'>" if back in UNDO_BACKS else "") +
             f"<input type=hidden name=instance value='{_e(inst)}'><button class=sm "
             f"aria-label='Restore {_e(inst)} from {_e(name)}'>{_e(label or 'Restore…')}</button></form>")
 

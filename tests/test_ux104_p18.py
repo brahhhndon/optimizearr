@@ -1,7 +1,7 @@
 """1.0.4 UX, package P18: Changes page and Profiles.
 
 - 1.17: "What Apply printed" shows only the last run; an earlier run is its own closed fold, after it.
-- 1.19: with 0 changes the Estimate is "what the upgrade search will do with today's scores"; plurals; upgrades off
+- 1.19: with 0 changes the Estimate is "what the upgrade search is looking for with today's scores"; plurals; upgrades off
   links Profiles; How much space? links its section; the small-sample paragraph is folded.
 - 1.20: a plan's note lines are sentences; a library with notes says "no changes · 1 thing held back"; held-back
   Keep / Efficient moves are a warning at the top with where the lists are fixed.
@@ -90,21 +90,30 @@ class Estimate(unittest.TestCase):
 
     def test_nothing_planned_says_todays_scores(self):
         h = S.render_simulate(self.SIM, nothing=True)
-        self.assertIn("<b>Estimate</b>: what the upgrade search will do with today's scores, per library", h)
+        self.assertIn("<b>Estimate</b>: what the upgrade search is looking for with today's scores, per library", h)
         self.assertIn("with the scores that are live now (this plan changes none of them)", h)
         self.assertNotIn("what this plan would do", h)
         self.assertIn("what this plan would do", S.render_simulate(self.SIM))
 
     def test_plural_links_and_fold(self):
         h = S.render_simulate(self.SIM)
-        self.assertIn("1 x264 file would upgrade", h)
+        self.assertIn("1 x264 file could upgrade", h)
         self.assertNotIn("1 x264 files", h)
         self.assertIn("<a href='/profiles?lib=radarr#lib-radarr'>profiles with upgrades off</a>", h)
         self.assertIn("#how-much-space' target=_blank rel=noopener>How much space? ↗</a>", h)
         self.assertIn("<details class=planlib><summary>Why unknown?</summary>", h)
 
+    def test_the_size_is_an_upper_limit(self):
+        """1.3.0 (X10-2): most searches find nothing, so never "would upgrade, about 3.2 TB smaller\""""
+        def head(files, saved, size):
+            sim = {"instances": {"a": {"mix": [], "lanes": {"x264": {"files": files, "size_gb": size, "est_saved_gb": saved}}}}}
+            return text(S.render_simulate(sim))
+        self.assertIn("524 x264 files could upgrade. Up to about 3.2 TB smaller if each found a copy", head(524, 3200.0, 9000.0))
+        self.assertIn("1 x264 file could upgrade. About 5.0 GB larger if it found a copy", head(1, -5.0, 9.0))
+        self.assertIn("2 x264 files could upgrade. About the same size if each found a copy", head(2, 0.1, 9.0))
+
     def test_big_demo_title(self):
-        self.assertIn("what the upgrade search will do with today's scores", text(changes()))
+        self.assertIn("what the upgrade search is looking for with today's scores", text(changes()))
 
 
 class PlanNotes(unittest.TestCase):

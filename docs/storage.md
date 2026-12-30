@@ -256,9 +256,13 @@ far as one press needs, so with more than that waiting the page says "at least".
 ## Integrity scan
 
 `integrity-scan` (off by default; Run now works) runs `ffprobe` on library files, newest imports first,
-`integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that won't open, have no
-duration or report decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through
-the arr, then search; the Recycle Bin is the undo). A library that is down, or whose folder isn't mounted, keeps what
-earlier runs found. Details: [commands.md](commands.md#files-and-storage).
+`integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that have no duration or report
+decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through the arr, then search;
+the Recycle Bin is the undo). A file that `ffprobe` can't open, or that takes too long, shows there as "couldn't
+check", without that button: it may be the disk or a permission. When Optimizearr can read the file, and `ffprobe` said
+on two nights in a row that it isn't a video, the row says "won't open, two nights in a row": look at it yourself. Such
+files are tried again after the ones never tried, with a tenth of each run. Once a week the scan looks at every file on
+the disk. In between it asks only for new files, files that Radarr or Sonarr lists differently, and files not checked
+yet. A library that is down, or whose folder isn't mounted, keeps what earlier runs found. Details: [commands.md](commands.md#files-and-storage).
 
 What each write here does, its gate and its undo: [safety.md](safety.md) and [write-gates.md](write-gates.md#files-on-disk).

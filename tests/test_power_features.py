@@ -213,22 +213,20 @@ class Marks(unittest.TestCase):
         assert_scripts_ok(self, u)
 
     def test_whatif_preview(self):
-        self.assertEqual(S.whatif_preview_html([]), "")
-        h = S.whatif_preview_html(["prof", "sev", "t1", "lq"], None, "radarr", ["radarr", "sonarr"])
-        self.assertTrue(h.startswith("<section class=wipv data-oa=whatif hidden>"))   # shown by script only
-        self.assertIn("<form method=get action='/what-if' class=whatif>", h)
-        self.assertNotIn("method=post", h.lower())
-        # PIC-20 (1.1.5): the library is a list to pick from, as the Move form's, open on the library asked for
-        self.assertIn("<select name=lib", h)
+        # 1.3.0 (F10-6): no form of its own beside Move a release group: a button of that form, a GET that only reads
+        def card(tiers, libs):
+            return S._ladder_move({"library": "radarr", "move": {"tier": "", "tiers": tiers, "now": None, "group": "",
+                                                                 "one": "radarr", "libs": libs, "groups": []}})
+        h = card(["prof", "sev", "t1", "lq"], ["radarr", "sonarr"])
+        self.assertEqual(h.count("<form"), 1)
+        self.assertIn("<button class=sec formaction='/what-if' formmethod=get>What would change</button>", h)
+        # PIC-20 (1.1.5): the library is a list to pick from, open on the library asked for
+        self.assertIn("<select name=library", h)
         self.assertRegex(h, r"<option[^>]*value='radarr'[^>]* selected|<option selected[^>]*value='radarr'")
-        self.assertNotIn("type=hidden", h)
-        # B12 (1.1.0 review): one name and button word with the What if tab, and an example answer before any ask
-        self.assertIn("<h2>What if</h2>", h)
-        self.assertIn("<button class=sec>Show</button>", h)        # never green: that is Stage move's
-        self.assertNotIn("Preview", h)
-        self.assertIn("<div class=wipo aria-live=polite>" + S.WHATIF_EXAMPLE + "</div>", h)
+        self.assertEqual(h.count("class=pri"), 1)                  # the one green button is Stage move's
+        self.assertIn("<div class=wipo aria-live=polite></div>", h)          # the page script answers here
         # one Managed library: no library field (What if's own rule)
-        self.assertNotIn("name=lib", S.whatif_preview_html(["prof"], None, "radarr", ["radarr"]))
+        self.assertNotIn("name=library", card(["prof"], ["radarr"]))
 
     def test_script_paths_with_a_dash(self):
         b = S.js_bundle()

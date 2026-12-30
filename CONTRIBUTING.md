@@ -56,6 +56,14 @@ with its `serve()`. Run one class or test while you work:
 python3 -m unittest tests.test_display -v
 ```
 
+`tests/test_random_apply_restore.py` makes random setups in memory, applies them, changes them by hand and restores them.
+The suite runs 48 of them, always the same. A change to plan, apply, restore or the owners file deserves more, with seeds
+the suite doesn't use (a second of work each):
+
+```bash
+python3 tests/test_random_apply_restore.py 9000 300
+```
+
 A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 

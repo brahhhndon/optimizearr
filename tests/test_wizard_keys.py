@@ -532,7 +532,7 @@ class StatusWords(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_plan_moves_name_the_titles(self):
         rows = S.plan_rows({"moves": [{"title": f"CleanTree {i}", "from": "HD-1080p", "to": "HD-1080p · Lossless"}
-                                      for i in range(7)]})
+                                      for i in range(12)]})             # 10 are named (1.3.0)
         line = [r for r in rows if "move from" in r[1]][0][1]
         self.assertIn("CleanTree 0", line)
         self.assertIn("and 2 more", line)

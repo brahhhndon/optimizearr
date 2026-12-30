@@ -1764,6 +1764,8 @@ def all_watch_stats(model, days, now_ts=None, errors=None):
             s["last"] = max(s["last"], int(v.get("last") or 0))
             s["plays"] += int(v.get("plays") or 0)
             s["transcodes"] += int(v.get("transcodes") or 0)
+            if v.get("tr"):
+                s["tr"] = v["tr"]                          # Tautulli's only: the others record no transcodes
     return out
 
 

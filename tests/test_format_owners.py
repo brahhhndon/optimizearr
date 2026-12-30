@@ -124,6 +124,46 @@ class Case(RV.Base):
             {k: inst[k] for k in ("app", "url", "api_key_env") if k in inst}, **how).items() if v is not None}
 
 
+class RenamedInTheApp(Case):
+    """1.3.0 (S5-5)"""
+    def rename(self, old, new):
+        for c in self.radarr.cfs:
+            if c["name"] == old:
+                c["name"] = new
+        for p in self.radarr.profiles:
+            for fi in p["formatItems"]:
+                if fi["name"] == old:
+                    fi["name"] = new
+
+    def said(self):
+        ops = self.ops()
+        return [n for n in ops["notes"] if "You renamed ours" in n], {r["name"]: r.get("renamed_from") for r in ops["foreign_scored"]}
+
+    def test_the_plan_says_which_format_of_ours_it_was(self):
+        self.arr({"Mine": 40})
+        self.settle()
+        self.assertEqual(self.said()[0], [])
+        self.rename("Legacy import x265", "My best")
+        notes, rows = self.said()
+        self.assertEqual(len(notes), 1)
+        self.assertIn("'My best' was Optimizearr's 'Legacy import x265'", notes[0])
+        self.assertEqual(rows["My best"], "Legacy import x265")
+        self.assertIn("You renamed ours", self.plan()[2])
+        # nothing is renamed or deleted for it
+        ops = self.ops()
+        self.assertNotIn("My best", [u["old_name"] for u in ops["cf_update"]] + [c["name"] for c in ops["cf_delete"]])
+        self.rename("My best", "Legacy import x265")
+        self.assertEqual(self.said()[0], [])
+
+    def test_the_same_number_with_other_conditions_is_not_ours(self):
+        self.arr({"Mine": 40})
+        self.settle()
+        self.rename("Legacy import x265", "My best")
+        next(c for c in self.radarr.cfs if c["name"] == "My best")["specifications"] = cf("x")["specifications"]
+        notes, rows = self.said()
+        self.assertEqual((notes, rows["My best"]), ([], None))
+
+
 class Record(Case):
     def test_an_empty_library_every_format_is_made(self):
         self.arr({})
@@ -1282,12 +1322,15 @@ class PlanOnThePage(unittest.TestCase):
         ops = {"profile_update": [{"name": "1080p", "changes": ch}]}
         h = S.render_plan_rows({"rows": S.plan_rows(ops), "text": ""})
         top, rest = h.split("<details><summary>and 28 more scores</summary>")
-        for words in ("Upgrades Allowed: off", "minFormatScore: 0", "cutoffFormatScore: 0", "language: English", "F01: 0"):
+        for words in ("Upgrades Allowed: off", "Min score (Minimum Custom Format Score): 0", "Upgrade until score (Upgrade Until Custom "
+                      "Format Score): 0", "Language: English", "F01: 0"):             # 1.3.0 (F4-6): in words
             self.assertIn(words, top)
         self.assertIn("F29: 0", rest)
         libs = [{"instance": n, "profile_lines": S.plan_profile_lines(ops)} for n in ("a", "b", "c", "d")]
         shown = S.apply_confirm_profile_lines(libs).split("<details")[0]
-        self.assertEqual((shown.count("Upgrades Allowed"), shown.count("F00: 0")), (4, 0), shown)
+        # 1.3.0 (F4-8): the same change in four libraries is one line, so the first scores have room beside the settings
+        self.assertEqual((shown.count("Upgrades Allowed"), shown.count("4 profiles in 4 libraries")), (1, 12), shown)
+        self.assertEqual(shown.count("Min score") + shown.count("Upgrade until score") + shown.count("Language"), 3, shown)
 
     def test_a_move_for_every_library_never_hides_the_other_changes(self):
         score = {"kind": "score", "instance": "tv", "key": "av1", "value": "-1"}

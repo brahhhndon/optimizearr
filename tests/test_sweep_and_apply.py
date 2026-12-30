@@ -720,6 +720,36 @@ class RestoreSaysWhatItDoes(RV.Base):
         self.assertIn("seasons of 1 series an Apply unmonitored", T.restore_unmonitored_words(d, "sonarr", "sonarr"))
         self.assertEqual(T.restore_unmonitored_words(d, "radarr", "radarr"), "")
 
+    def test_an_apply_whose_journal_cannot_be_read_is_not_taken_for_none(self):
+        """1.3.0 (C15-6)"""
+        off = {"movieIds": [1, 2], "monitored": False}
+        d = self.journal("pre-apply-20261201-010101", ("radarr", "/movie/editor", off, "ok"))
+        p, log = os.path.join(d, "journal.jsonl"), os.path.join(d, "apply.log")
+
+        def words(n="radarr"):
+            return T.restore_unmonitored_words(d, "radarr", n)
+        unsure = ("couldn't tell whether an Apply unmonitored titles (Leaving Soon): its journal can't be read. "
+                  "Look in Radarr")
+        with open(p, encoding="utf-8") as fh:
+            whole = fh.read()
+        with open(p, "a", encoding="utf-8") as fh:
+            fh.write('{"cut')                                    # a crash: nothing was sent before a row is whole
+        self.assertNotIn("couldn't tell", words())
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("damaged\n" + whole)
+        self.assertEqual(words(), "2 titles an Apply unmonitored (Leaving Soon): turn monitoring on again in Radarr where "
+                                  "you want it; " + unsure)
+        os.remove(p)
+        os.mkdir(p)                                              # there, and can't be read
+        self.assertEqual(words(), unsure)
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write("--- applying radarr (3 changes)\n--- applying tv (0 changes)\n")
+        self.assertEqual((words(), words("tv"), words("other")), (unsure, "", ""))
+        os.rmdir(p)                                              # gone, though the log says this Apply wrote
+        self.assertEqual((words(), words("tv"), words("other")), (unsure, "", ""))
+        os.remove(log)                                           # no Apply ran here at all: a plain backup
+        self.assertEqual(words(), "")
+
     def test_an_answer_of_the_wrong_shape_is_never_no_difference(self):
         get = self.radarr.get
         self.radarr.get = lambda p, *a, **k: {} if p == "/qualityprofile" else get(p, *a, **k)
@@ -1306,6 +1336,27 @@ class RenameAndLabels(RV.Base):
         self.assertEqual(rc, 0, out)
         self.assertEqual([w for w in self.radarr.writes if w[0] != "GET"], [])
         self.assertFalse([c for c in self.radarr.commands if c.get("name") == "RenameFiles"])
+
+    def test_a_deleted_title_does_not_stop_the_batch(self):
+        """1.3.0 (F7-6): skipped only when the app itself says that it has no such title"""
+        first = self.radarr.items[0]
+        I.wjson(os.path.join(self.model.state_dir, "rename-plan.json"), {"order": [
+            {"instance": "radarr", "id": i, "title": t, "monitored": True} for i, t in ((777, "Gone"), (first["id"], first["title"]))]})
+        real, why = self.radarr.get, {"/movie/777": "HTTP 404 NotFound"}
+
+        def get(path, *a, **k):
+            if path in ("/rename?movieId=777", "/movie/777"):
+                raise RuntimeError(f"GET {path}: " + why.get(path, "HTTP 404 NotFound"))
+            return real(path, *a, **k)
+        self.radarr.get = get
+        rc, out = self.rename(affected=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Gone (radarr): not in radarr any more; skipped", out)
+        self.assertIn(f"{first['title']} (radarr): ", out)
+        for said in ("HTTP 502 Bad Gateway", "HTTP 404 <html>proxy</html>", "timed out"):
+            why["/movie/777"] = said
+            with self.assertRaises(RuntimeError, msg=said):
+                self.rename(affected=True)
 
     def test_pilot_in_two_libraries_needs_only(self):
         self.model.c["instances"]["radarr-archive"]["rename"] = True

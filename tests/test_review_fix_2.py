@@ -150,12 +150,10 @@ class WhatIf(unittest.TestCase):
     def test_an_answer_page_has_no_example(self):
         self.assertNotIn(S.WHATIF_EXAMPLE, S.whatif_form(["t1"], "G", "t1", example=False))
 
-    def test_the_ranks_card_has_the_same_name(self):
-        h = S.whatif_preview_html(["t1"], None, "radarr", ["radarr"])
-        self.assertIn("<h2>What if</h2>", h)
-        self.assertIn("<button class=sec>Show</button>", h)
-        self.assertNotIn("Preview", h)
-        self.assertIn("the server's example answer", js("power-whatif.mjs"))
+    def test_the_ranks_card_only_answers_in_place(self):
+        # 1.3.0 (F10-6): What if is a button of Move a release group, so there is no second form to name alike
+        self.assertFalse(hasattr(S, "whatif_preview_html"))
+        self.assertIn('getJSON("/api/what-if", params)', js("power-whatif.mjs"))
 
 
 class RecommendedTick(unittest.TestCase):

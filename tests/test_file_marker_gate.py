@@ -451,10 +451,16 @@ class NewLibraryWaits(NewLibrary):
         self.assertEqual(rc, 1, out)
         self.assertIn("DRIFT WAITING", out)
         self.assertNotIn("DRIFT:", out)
-        self.assertIn("radarr found edits", out)           # queue cleaning's "not an upgrade" stays held
+        self.assertIn("radarr waits for setup", out)       # queue cleaning's "not an upgrade" stays held (1.3.0, U9-6: by its name)
+        self.assertNotIn("found edits", out)
+        import service as S
+        self.assertTrue(T.NOT_UPGRADE_LIB_WHY[S.drift_libraries(rc, out.splitlines())["radarr"]])
 
     def test_round_one_says_what_is_next(self):
         self.assertIn("APPLY OK (part 1 of 2: radarr)", self.round_one())
+        out = self.run_cmd(T.cmd_doctor)[1]                # 1.3.0 (U9-6): never "0 changes pending" before the bigger plan
+        self.assertIn("part 2 not planned yet: plan and Apply", out)
+        self.assertNotIn("0 change(s) pending", out)
 
     def test_a_hand_edit_between_the_rounds_is_a_failure(self):
         self.round_one()

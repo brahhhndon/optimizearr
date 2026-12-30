@@ -345,6 +345,48 @@ class Repair(unittest.TestCase):
         self.assertIn("0 file(s) put back and renamed; 1 report only", out)
         self.assertEqual(self.file(12)["quality"]["quality"], BLURAY)
 
+    def test_undo_leaves_another_titles_file_alone(self):
+        """1.3.0 (C14-2, 171a): Radarr was rebuilt, so number 12 is another movie's file, at the same quality"""
+        next(m for m in self.radarr.items if m["id"] == self.file(12)["movieId"])["tmdbId"] = 12345
+        rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=None)
+        journal = out.split("journal: ")[1].split()[0]
+        with open(journal) as fh:
+            rows = [json.loads(x) for x in fh]
+        mv = next(m for m in self.radarr.items if m["id"] == self.file(12)["movieId"])
+        put = next(r for r in rows if r["method"] == "PUT" and r["phase"] == "ok")
+        self.assertEqual((put["tmdb"], put["title"], put["file_name"]),
+                         (mv["tmdbId"], f"{mv['title']} ({mv['year']})", os.path.basename(ENCODE["relativePath"])))
+        n, was = len(self.radarr.writes), dict(mv)
+
+        def undo(old_journal, **now_is):
+            mv.clear()
+            mv.update(was, **now_is)
+            if old_journal:                                   # before 1.3.0 a row held the title only
+                with open(journal, "w") as fh:
+                    fh.writelines(json.dumps({k: v for k, v in r.items() if k not in ("tmdb", "file_name")}) + "\n" for r in rows)
+            _rc, said = self.run_cmd(T.cmd_repair_quality, apply=True, undo=journal)
+            return said
+        for old in (False, True):
+            said = undo(old, title="Another Movie", tmdbId=999)
+            self.assertIn("left alone: that number is Another Movie", said)
+            self.assertIn("0 file(s) put back and renamed; 1 left alone (their number is another title's", said)
+        self.assertEqual(undo(True, title="") .count("couldn't be read, so whether"), 1)
+        self.file(12)["dateAdded"] = "2099-01-01T00:00:00Z"
+        self.assertIn("a file added after this change", undo(True))
+        self.assertEqual(len(self.radarr.writes), n)                          # nothing was sent
+        self.file(12).pop("dateAdded")
+        self.assertIn("1 file(s) put back", undo(True))
+
+    def test_undo_reads_the_file_names_older_searches_wrote(self):
+        f, it = {"movieId": 1}, {"title": "It", "year": 2017, "tmdbId": 5}
+        cli = type("C", (), {"get": lambda _s, _p: it})()
+        for was, same in (("It (2017) [Remux-1080p].mkv", True), ("Italian (2017) [Remux-1080p].mkv", False), ("It (1990).mkv", False)):
+            self.assertEqual(T.undo_other_title(cli, "radarr", {"title": was, "at": "2026-12-01T10:00:00"}, f, {}) == "", same, was)
+        ep = type("C", (), {"get": lambda _s, _p: {"title": "It", "tvdbId": 5}})()
+        for sn, same in ((1, True), (2, False)):              # the same series, another season's file
+            self.assertEqual(T.undo_other_title(ep, "sonarr", {"title": "It S01", "tvdb": 5}, {"seriesId": 1, "seasonNumber": sn}, {}) == "",
+                             same)
+
     def test_undo_with_nothing_or_a_gone_file(self):
         rc, out = self.run_cmd(T.cmd_repair_quality, apply=True, undo=None)
         journal = out.split("journal: ")[1].split()[0]

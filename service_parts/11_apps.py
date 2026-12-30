@@ -788,13 +788,14 @@ def fix_recent_presses(rows):
     return [g for _, g in out]
 
 
-def _fix_recent_cell(r):
+def _fix_recent_cell(r, back="/apps#changed"):
     u = r.get("undo")
     if isinstance(u, dict) and u.get("form") == "config":
-        return post_form(CONFIG_POST, {k: v for k, v in u.items() if k not in ("form", "label")},
+        return post_form(CONFIG_POST, {**{k: v for k, v in u.items() if k not in ("form", "label")},
+                                       **({"back": back} if back in UNDO_BACKS else {})},
                          u.get("label") or "Undo…", "small")
     if isinstance(u, dict):
-        return act_form(u, "/apps#changed", "small")
+        return act_form(u, back, "small")
     return f"<span class=mut>{_e(r.get('why') or 'no undo')}</span>"
 
 
