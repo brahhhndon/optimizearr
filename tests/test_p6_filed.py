@@ -63,9 +63,9 @@ class Filed(C.ServiceBase):
                     self.assertFalse(v.get("filed"), k)
             return next(v for k, v in by.items() if "Ghost" in k).get("filed")
         self.assertEqual(filed(), "An SD file from before 2008. SD is common for a title that old.")    # a report from before
-        self.assertIn("The upgrade search hasn't looked for a better copy yet.", filed(n=0))
-        self.assertIn("Sonarr took no better copy in 3 searches for this season since October 12, 2026.",
-                      filed(n=3, since="2026-10-12T12:00:00Z"))
+        self.assertIn("No search for a better copy is noted.", filed(n=0))
+        self.assertIn("Sonarr took no better copy in 3 searches for this season since October 12, 2026, the last on November 2, 2026.",
+                      filed(n=3, since="2026-10-12T12:00:00Z", last="2026-11-02T12:00:00Z"))
         self.assertIn("leaves this file alone", filed(held="skipped by you until Dec 30"))
         self.assertFalse(filed(n=2, since="2026-10-12T12:00:00Z", lost="2026-10-12T12:00:00Z"))
         # a release that was turned down says nothing of the file: the row stays filed

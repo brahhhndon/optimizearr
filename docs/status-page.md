@@ -1370,8 +1370,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     (`watch-audit`); a title whose plays aren't known is never listed for that.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
   this move on the Ladder →** to fill the move in (What if itself stages nothing). It also says what the move costs (1.3.0): how
-  many files would become worth an upgrade, the GB to download, the GB that could come back, the searches, and the days at
-  your daily limits. These are estimates, and a number that can't be worked out says so. It starts from your staged changes and
+  many files would become worth an upgrade, their size now, the searches, and the days at your daily limits. The GB to download
+  and the GB that could come back are in the Estimate, and a number that can't be worked out says so. It starts from your staged changes and
   says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
   (marked **(now)**) says **Nothing would change**. The rank list starts with the ranks every Managed library shares,
   then **Only <libraries>**. Every rank a file would match is shown, joined by +, with a warning when two would add up;

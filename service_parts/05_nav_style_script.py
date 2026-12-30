@@ -2391,6 +2391,7 @@ JUMP_FIELDS = {
     "/settings?tab=notifications#notify-targets": ("Chat id", "Include titles and details", "Leaving Soon only, for the household",
                                                    "For one requester only", "Discord: as an embed colored by severity", "Send"),
     "/settings?tab=general#general-card": ("Look for a new release once a day", "Other host names"),
+    "/settings?tab=general#report-only": ("Remind me on",),
     "/settings?tab=general#connection": ("Method", "Your Unraid server's IP", "Appdata folder"),
     "/settings?tab=general#folders": ("Folder paths",),
     "/settings?tab=rules&open=mover_pause#mover-pause": (
@@ -5140,14 +5141,17 @@ def looked_words(x, app, season=False, held=""):
     if x.get("lost"):
         out.append(f"A search on {day(x['lost'])} grabbed a copy, but the download never came in.")
     if n:
-        out.append(f"{who} took no better copy in " + (f"{n:,} searches{of} since {day(x.get('since'))}." if n > 1 else
-                                                       f"the one search{of} on {day(x.get('since'))}."))
+        # the newest one's day: how old the answer is
+        out.append(f"{who} took no better copy in " + (f"{n:,} searches{of} since {day(x.get('since'))}, the last on {day(x.get('last'))}."
+                                                       if n > 1 else f"the one search{of} on {day(x.get('since'))}."))
+        if str(x.get("open") or "") > str(x.get("last") or ""):
+            out.append(f"How the search on {day(x['open'])} ended isn't known.")
     if not out and held:
         out.append(f"The upgrade search leaves this file alone: {held.rstrip('.')}.")
     if not out and x.get("open"):
         out.append(f"The upgrade search looked for a better copy on {day(x['open'])}. How that ended isn't known.")
-    return " ".join(out) or ("The upgrade search hasn't looked for a better copy" + (
-        " since this one came in." if x.get("new") else " yet."))
+    # not "never searched": the results are kept RESULTS_KEEP_DAYS, and one from before they were is in none of them
+    return " ".join(out) or ("No search for a better copy is noted" + (" since this one came in." if x.get("new") else "."))
 
 
 def old_sd_filed(app, r, problems):

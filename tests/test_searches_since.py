@@ -49,16 +49,19 @@ class Count(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_the_sentences(self):
         for want, x, kw in (
-                ("Radarr took no better copy in 3 searches since October 12, 2026.", since(row("10-12"), row("10-20"), row("11-02")), {}),
+                ("Radarr took no better copy in 3 searches since October 12, 2026, the last on November 2, 2026.", since(row("10-12"), row("10-20"), row("11-02")), {}),
                 ("Radarr took no better copy in the one search on October 12, 2026.", since(row("10-12")), {}),
-                ("Radarr took no better copy in 2 searches for this season since October 12, 2026.", since(row("10-12"), row("10-20")),
+                ("Radarr took no better copy in 2 searches for this season since October 12, 2026, the last on October 20, 2026.", since(row("10-12"), row("10-20")),
                  {"season": True}),
                 ("A search on November 3, 2026 grabbed a copy, but the download never came in.", since(row("11-03", "lost")), {}),
-                ("The upgrade search hasn't looked for a better copy yet.", since(), {}),
-                ("The upgrade search hasn't looked for a better copy since this one came in.",
+                ("No search for a better copy is noted.", since(), {}),
+                ("No search for a better copy is noted since this one came in.",
                  since(row("10-12"), after="2026-11-01T00:00:00Z"), {}),
                 ("The upgrade search looked for a better copy on October 12, 2026. How that ended isn't known.",
                  since(row("10-12", "unknown")), {}),
+                ("Radarr took no better copy in the one search on October 12, 2026. How the search on October 20, 2026 ended isn't known.",
+                 since(row("10-12"), row("10-20", "unknown")), {}),
+                ("Radarr took no better copy in the one search on October 20, 2026.", since(row("10-12", "unknown"), row("10-20")), {}),
                 ("The upgrade search leaves this file alone: you picked it by hand.", since(), {"held": "you picked it by hand"}),
                 ("", None, {}), ("", {"n": "3"}, {})):
             self.assertEqual(S.looked_words(x, "radarr", **kw), want)
@@ -71,7 +74,7 @@ class Words(unittest.TestCase):
     def test_filed_as_fine(self):
         r = {"year": 1994, "looked": dict(since(row("10-12"), row("10-20")), held="")}
         self.assertEqual(S.old_sd_filed("radarr", r, FEW), "An SD file from before 2008. SD is common for a title that old. "
-                         "Radarr took no better copy in 2 searches since October 12, 2026.")
+                         "Radarr took no better copy in 2 searches since October 12, 2026, the last on October 20, 2026.")
         self.assertEqual(S.old_sd_filed("radarr", {"year": 1994}, FEW),
                          "An SD file from before 2008. SD is common for a title that old.")            # an older report
         self.assertIsNone(S.old_sd_filed("radarr", dict(r, looked=since(row("10-12", "lost"), row("10-20"))), FEW))
@@ -81,7 +84,7 @@ class Words(unittest.TestCase):
 
     def test_why_not_and_the_title_page_say_the_same(self):
         x = since(row("10-12"), row("10-20"), row("11-02"))
-        said = "Radarr took no better copy in 3 searches since October 12, 2026."
+        said = "Radarr took no better copy in 3 searches since October 12, 2026, the last on November 2, 2026."
         t = {"instance": "radarr", "app": "radarr", "id": 7, "title": "A", "monitored": True, "targets": [
             {"lane": "x264", "season": "", "skip": "", "streak": 1, "last_search": "2026-11-02T12:00:00", "looked": x}]}
         h = S.why_not_sentence(t)
@@ -89,7 +92,7 @@ class Words(unittest.TestCase):
         self.assertNotIn("known result", h)                    # the other count, with other numbers, isn't said beside it
         self.assertIn(said, S.title_looked_html({"app": "radarr", "mode": "tiered", "looked": {"": x}}))
         many = S.title_looked_html({"app": "sonarr", "mode": "tiered", "looked": {"2": x, "10": since(), "0": since()}})
-        self.assertLess(many.index("Season 2:"), many.index("Season 10: The upgrade search hasn&#x27;t looked"))
+        self.assertLess(many.index("Season 2:"), many.index("Season 10: No search for a better copy is noted."))
         self.assertNotIn("Season 0", many)
         for quiet in ({}, {"looked": {"": since()}, "mode": "addon"}, {"looked": {"": since()}, "mode": "tiered", "protected": True}):
             self.assertEqual(S.title_looked_html(dict(quiet, app="radarr")), "")

@@ -10,7 +10,7 @@
 
 **Changes and ranks**
 
-- **What a change costs, before you make it.** What if, the Estimate and a library's own confirm say how many files would become worth an upgrade, the GB to download, the GB that could come back, the searches and the days they take.
+- **What a change costs, before you make it.** The Estimate and a library's own confirm say how many files could be replaced, the GB to download, the GB that could come back, the searches and the days they take. What if says how many files, their size now, the searches and the days.
 - **A style you choose keeps its day,** and your reason if you type one. Titles by style can list the old choices that are worth a second look.
 
 **Storage, Trends and Leaving Soon**
