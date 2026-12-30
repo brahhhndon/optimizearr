@@ -65,7 +65,10 @@ With the page script on, the chart adds more:
 - A larger chart sits above the table, with a toggle for each measure and each library. Tap it, slide a finger or point at it to
   read a day; with the keyboard, Tab to it and use the arrow keys, Home and End (1.2.10).
 - Each library's button shows its line's color and dash, so lines don't rely on color alone.
-- The chart shows its top and bottom values, its first and last day and a caption of what it plots.
+- The chart shows its top and bottom values and its first and last day. A sentence says which library moved most and least since
+  the first day (1.3.0), and for a count the total then and now. It gives no reason, as the numbers don't hold one.
+- A count starts at 0. The x265 share and free space don't, so the chart says where their scale starts. Free space spans at least a
+  tenth of the most free, so a small change looks small.
 - A library with no data for a chart is listed as "No data yet", never drawn as 0. One with no audit on a day is left
   out of that day's values.
 
