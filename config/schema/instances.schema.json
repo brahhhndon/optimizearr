@@ -651,6 +651,7 @@
      }
     },
     "max_cache_pct": {},
+    "max_gb_per_week": {},
     "max_queue": {},
     "max_queued_searches": {},
     "max_searches_per_day": {},

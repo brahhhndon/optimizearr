@@ -256,6 +256,44 @@ def queue_stuck_ids(model, now_ts=None):
             if isinstance(r, dict) and r.get("stays_over") is True and r.get("downloadId") and not r.get("report_only")}
 
 
+WEEK_GB_MAX = 100_000            # sweep.max_gb_per_week: the most it can be set to (100 TB)
+SEARCH_SOURCES = ("Search", "UserInvokedSearch", "InteractiveSearch")
+
+
+def searched_gb(clients, days=7, now_ts=None):
+    """1.3.0 (M6-5): (GB that searches grabbed in the last days, by the apps' own histories, a season pack once; the first
+    library whose history wasn't read, or ""). A search of the owner's own counts too: the history can't tell them apart. A grab
+    with no size counts as POOL_GRAB_GB, and one that doesn't say where it came from counts: never as nothing"""
+    since, total = utc_from_ts((now_ts or time.time()) - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ"), 0
+    for n, (cli, app, _ver) in clients.items():
+        try:
+            recs = cli.get(f"/history/since?date={urllib.parse.quote(since)}&eventType=grabbed")
+            recs = recs.get("records") if isinstance(recs, dict) else recs
+            if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
+                raise RuntimeError("its answer isn't a list of records")
+        except Exception:                               # noqa: BLE001
+            return total / 1e9, n
+        sizes = {}
+        for r in recs:
+            src = (r.get("data") or {}).get("releaseSource")
+            if not src or src in SEARCH_SOURCES:
+                k = str(r.get("downloadId") or r.get("id"))
+                sizes[k] = max(sizes.get(k, 0), _size(r) or 0)
+        total += sum(v or POOL_GRAB_GB * 1e9 for v in sizes.values())
+    return total / 1e9, ""
+
+
+def week_gb_guard(clients, sw):
+    """None, or why the batch waits for sweep.max_gb_per_week (not set or 0: no such limit, and nothing is read)"""
+    cap = sw.get("max_gb_per_week") or 0
+    if not cap:
+        return None
+    gb, unread = searched_gb(clients)
+    if gb >= cap:
+        return f"{gb:,.0f} GB grabbed by searches in the last 7 days (limit {cap:,} GB, sweep.max_gb_per_week)"
+    return f"cannot read {unread} history for the weekly limit (sweep.max_gb_per_week)" if unread else None
+
+
 def sweep_guards(model, clients, sw, state=None):
     """-> reason to skip this batch, or None"""
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
@@ -266,6 +304,9 @@ def sweep_guards(model, clients, sw, state=None):
     hcap = sw.get("max_searches_per_hour") or 0
     if hcap and state is not None and searches_last_hour(state) >= hcap:
         return f"{searches_last_hour(state)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour)"
+    why = week_gb_guard(clients, sw)
+    if why:
+        return why
     why = indexer_guard(clients, sw.get("indexer_backoff_share", 0.5)) if sw.get("indexer_guard", True) else None
     if why:
         return why

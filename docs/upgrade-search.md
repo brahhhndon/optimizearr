@@ -350,6 +350,11 @@ the page picks up an edit within a minute, with no restart):
   limit, and 0 stays off. `max_searches_per_day`, `max_searches_per_hour`, quiet hours, the indexers' limits, every pause and
   hold, Skip and Read only count for them as for any search. **Extra searches a day** on Settings → Schedule sets it and
   says how many were used; so does Upgrade search. They never use up the next day's own numbers.
+- `max_gb_per_week` (1.3.0; off unless you set it): the search waits while searches grabbed this many GB or more in the last 7
+  days. For a private tracker's ratio, or a line with a data cap. It counts by Radarr's and Sonarr's own histories, a season
+  pack once: every grab of a search, also one you started there yourself, not what RSS grabs. A grab with no size counts as 10 GB, and a
+  history that can't be read holds the search. One batch can go over the limit, since a size is known only after the grab.
+  **GB a week** on Settings → Schedule sets it (0 to 100,000; blank or 0: no limit).
 - `quiet_hours`: no searches inside this window.
 - `root_free_margin_gb`: the search waits while a library's root folder has less than this many GB free, on top of Radarr's
   or Sonarr's own minimum. A new install starts with 50 (from the example config, 1.2.9); a config without the key uses 10,

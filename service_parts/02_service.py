@@ -2521,7 +2521,7 @@ class Service(PushRetry):
         taking over. A search ends it, a round with nothing left, a limit of its own, and the owner: off, a Stop, Report only"""
         sw = self.sweep
         word = sweep_reason_words(sw["state"], sw["reason"])[0] if sw["state"] == "waiting" else ""
-        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "making room"):
+        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "weekly limit", "making room"):
             sw["held_since"] = None
         elif not sw["held_since"] and (sw["blocked"] or word and word not in SWEEP_NORMAL_WAITS):
             sw["held_since"] = now
@@ -2560,7 +2560,9 @@ class Service(PushRetry):
                 # not while Report only is on: the search is being stopped for that, not held by the check
                 if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on():
                     secs, word = (now - sw["wait_since"]).total_seconds(), sweep_reason_words("waiting", sw["reason"])[0]
-                    if word in SWEEP_NORMAL_WAITS and secs > ROOM_WAIT_ALERT:
+                    if word == "weekly limit" and secs <= 8 * 86400:
+                        pass                            # 1.3.0 (M6-5): the owner's own limit, and days are normal for it
+                    elif word in SWEEP_NORMAL_WAITS and secs > ROOM_WAIT_ALERT:
                         self.alert(f"sweep waiting: {word}",
                                    f"The upgrade search has sent nothing since {sw['wait_since']:%m-%d %H:%M}: "
                                    f"{str(sw['reason']).rstrip('.')}. That wait ends within a day or so, so it may hang: "
@@ -21191,6 +21193,8 @@ def guard_of(reason):
         return m.group(1)
     if _PARITY_READING_RX.match(r):
         return "parity"
+    if "gb grabbed by searches in the last 7 days" in r:
+        return "weekly limit"
     if r.startswith("room for "):              # room kept for one costly title: named in it, so no word of it counts
         return arrtool.SWEEP_HOLD_GUARD
     if r.startswith(("disk ", "cannot read disk ")):

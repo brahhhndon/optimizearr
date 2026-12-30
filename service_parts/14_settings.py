@@ -2945,7 +2945,7 @@ def _sched_when_words(spec):
 
 # the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
 SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"),
-                    ("extra_searches_per_day", "extra searches a day"), ("batch", "titles a batch"),
+                    ("extra_searches_per_day", "extra searches a day"), ("max_gb_per_week", "GB a week"), ("batch", "titles a batch"),
                     ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"),
                     ("root_free_margin_gb", "GB kept free"))
 
@@ -4397,7 +4397,7 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.extra_searches_per_day",
+                "sweep.extra_searches_per_day", "sweep.max_gb_per_week",
                 "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]

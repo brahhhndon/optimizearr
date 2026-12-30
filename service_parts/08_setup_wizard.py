@@ -2619,7 +2619,8 @@ def _wiz_apps(draft, ctx):
             "<p class=mut>The indexer's name as Radarr or Sonarr show it (Settings → Indexers), one per line, e.g. "
             "MyTracker (Prowlarr). "
             "Ticking or typing one picks Yes, these.</p>"
-            + "<p class=mut>Leave both unpicked to decide later (Setup keeps asking).</p></fieldset>")
+            + "<p class=mut>Leave both unpicked to decide later (Setup keeps asking).</p>"
+            f"<p class=mut>{WEEK_GB_ASK} It is on Settings → Schedule, the upgrade search's row: GB a week.</p></fieldset>")
     return "".join(out) + _wiz_form(5, "".join(body))
 
 

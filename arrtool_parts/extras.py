@@ -31,6 +31,9 @@ def sweep_extras_check(c):
     v = sw.get("extra_searches_per_day")
     if v is not None and not (_plain_int(v) and v <= EXTRA_SEARCHES):
         die(f"config: sweep.extra_searches_per_day is a whole number from 0 (none) to {EXTRA_SEARCHES}")
+    v = sw.get("max_gb_per_week")
+    if v is not None and not (_plain_int(v) and v <= WEEK_GB_MAX):
+        die(f"config: sweep.max_gb_per_week is a whole number of GB from 0 (no limit) to {WEEK_GB_MAX}")
     lp = sw.get("library_priority")
     if lp is not None and not (isinstance(lp, dict) and all(
             k.startswith("_") or (INSTANCE_NAME_RX.match(k) and _plain_int(v) and v <= SWEEP_PRIORITY_MAX)
