@@ -57,6 +57,9 @@ class StartsInSafeMode(SafeBase):
     def test_without_a_backup_it_doesnt_say_roll_back(self):
         """1.3.0 (S9-4): a first start cut off halfway has nothing to roll back to"""
         svc = self.safe("{")
+        # no state_dir can be read from that file, so it is the one in the test home: other tests expect none there
+        self.assertEqual(svc.state_dir, os.path.join(os.environ["_OPTIMIZEARR_TEST_HOME"], "arrtool-state"))
+        self.addCleanup(shutil.rmtree, svc.state_dir, True)
         h = S.safe_mode_html()
         self.assertNotIn("Roll back…", h)
         self.assertIn("delete the file and restart the container", h)
