@@ -71,7 +71,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [theme](#theme-switch-the-header)
 - [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
   [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122) ·
-  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130).
+  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130) ·
+  [torrents queue cleaning left behind](#stuck-torrents-queue-cleaning-left-behind-queue_cleanremove_left_behind-130).
 - [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
   [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
 - [Apps fix buttons](#apps-fix-buttons): one named field of an app;

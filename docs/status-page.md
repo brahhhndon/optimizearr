@@ -642,7 +642,8 @@ Dictionarry differences, and titles that never find anything.
   *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
   **Encodes Radarr/Sonarr holds as Remux** says in plain words that they are safe to leave, with the command in a **Command line**
   fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back and forth** gives short steps with links (*See the
-  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list, and on Review one by one and the title page. Each row has a one-line verdict,
+  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list, and on
+  Review one by one and the title page. Each row has a one-line verdict,
   a *Before* / *Now* pair in two aligned columns (rank, score and the change; *Now* is the file on disk when the last
   audit scored it after the import), the scores at the grab and import in a fold, and one **Explain**, with Interactive
   Search filled. A title grabbed again and again without an import says so, here and on its title page, and says another

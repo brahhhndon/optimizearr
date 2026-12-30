@@ -2858,6 +2858,36 @@ def cmd_queue_clean(model, args):
         return _cmd_queue_clean(model, args)
 
 
+def row_loop_key(app, rs):
+    r = rs[0]
+    if app == "radarr":
+        return f"{r.get('movieId')}" if r.get("movieId") is not None else None
+    eps = queue_episode_ids(rs)
+    return f"{r.get('seriesId')}:{','.join(str(x) for x in eps)}" if r.get("seriesId") is not None else None
+
+
+def queue_block_message(rs):
+    """the arr's first status message on a download's queue rows (why it waits or won't import), <= 200 chars, or
+    "" """
+    for r in rs or []:
+        for sm in (r.get("statusMessages") or []) if isinstance(r, dict) else []:
+            for m in (sm.get("messages") or []) if isinstance(sm, dict) else []:
+                if isinstance(m, str) and m.strip():
+                    return app_words(m.strip())[:200]
+    return ""
+
+
+def queue_messages_load(path, days, t_now=None):
+    """queue-messages.json: {instance: {downloadId: {msg, at}}}, the arr's last queue status message per download,
+    kept grab_loop_days and at most QUEUE_MESSAGES_MAX per library"""
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        d = {}
+    return queue_messages_prune(d if isinstance(d, dict) else {}, days, t_now)
+
+
 def _cmd_queue_clean(model, args):
     preview, look = bool(getattr(args, "preview", False)), bool(getattr(args, "look", False))
     # 1.3.0: early-fakes' look at new grabs: proven fakes alone, no strike, nothing saved but the journal of a removal
@@ -3278,6 +3308,13 @@ def client_only(snap, seen):
 
 
 LEFT_VIDEO_READS = 20
+
+
+def wanted_video(files, rules):
+    """does the torrent have a video its client is to download, that is no sample?"""
+    video = tuple("." + x.lower() for x in rules["video"])
+    return any(isinstance(f, dict) and str(f.get("name") or "").lower().endswith(video) and f.get("priority") != 0 and
+               not re.search(r"\bsample\b", str(f["name"]).rsplit("/", 1)[-1], re.I) for f in files or [])
 
 
 def left_videos(model, snap, rows, torrents):

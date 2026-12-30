@@ -789,6 +789,14 @@ class OneList(unittest.TestCase):
                 self.assertIn(f"open={sid}", part)
                 self.assertNotRegex(next(b for b in re.findall(r"<button[^>]*>[^<]*", part) if b.endswith(">Remove…")), r"class='[^']*\bdel\b")
 
+    def test_a_damaged_report_still_opens(self):
+        for i, change in enumerate(({"qb": -1}, {"qb": "x"}, {"ends": {"a": None}}, {"strikes_need": 10**15}, {"hours_need": 1e15})):
+            rep = self.report()
+            for r in rep["rows"] + rep["normal"]:
+                r.update({"waiting": "strike 1/3", "act": False}, **change)
+            with self.subTest(change):
+                self.assertIn("Film 5", S.render_queue(S.clean_report("queue", rep), None, "cmd", sched=(datetime.datetime.now(), 0.5)))
+
     def test_an_older_report_still_opens(self):
         rep = self.report()
         for k in ("idle",):

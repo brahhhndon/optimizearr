@@ -161,7 +161,7 @@ class Seasons(unittest.TestCase):
 
     def test_the_row_s_words(self):
         row, h = self.row(stalled())
-        self.assertIn("data-label=State", row)                    # a phone's card says what the cell is
+        self.assertIn("data-label=Next", row)                    # a phone's card says what the cell is
         self.assertRegex(h, r"<summary>The 3 episodes")
         self.assertIn("Remove… is on each one", words(h))
         self.assertNotIn("Remove…", words(row))

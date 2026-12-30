@@ -169,7 +169,7 @@ class Queue(Case):
         self.assertRegex(text(row), r"2 to 4 h")
         self.assertEqual(html.count("its tracker is private"), 1)
         self.assertNotIn("its tracker is private", fold)
-        self.assertRegex(text(fold), r"3 strikes")
+        self.assertIn("after 2 more h", text(fold))
         rows[0]["keep_in_client"] = "another torrent shares its files"         # two reasons: each row says its own
         (row, fold), = group_rows(queue_page(rows), "qgrp")
         self.assertIn("its tracker is private", fold)
