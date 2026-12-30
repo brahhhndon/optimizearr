@@ -191,7 +191,8 @@ class ReportOnly(unittest.TestCase):
             h = S.render_report_only_switch({"report_only": on}, True)
             self.assertIn("What report only means", h)
             self.assertNotIn("<details", h)
-            self.assertEqual(h.count("class='mut ronote'"), 2)
+            self.assertEqual(h.count("class='mut ronote'"), 3)          # 1.3.0 (I5-6): the third is the reminder's
+            self.assertIn("A reminder is one notice on the day you pick. It never turns a writer back on.", h)
 
 
 class Trends(unittest.TestCase):

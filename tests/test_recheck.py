@@ -27,7 +27,7 @@ def page_posts():
         if k.endswith("_POSTS") and isinstance(v, (tuple, list, set, frozenset)):
             posts |= {x for x in v if isinstance(x, str)}
     src = inspect.getsource(S.Handler._post)
-    head = src[src.index("if path not in ("):src.index("return self._send(404")]
+    head = src[src.index("unknown = path not in ("):src.index("return self._send(404")]
     posts |= set(re.findall(r'"(/[a-z][a-z/-]*)"', head))
     return posts
 

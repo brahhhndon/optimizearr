@@ -3293,8 +3293,8 @@ def sweep_try_confirm(p, libs=None):
         keeps="The upgrade search stays off. Your settings and profiles stay as they are.",
         undo="Undo this search run… on the Undo page takes its downloads out of the queue while they are still on their way. A file "
              "that was already replaced stays replaced.",
-        detail="<p class=mut>It runs <code>sweep --apply --try=…</code> with the titles above and nothing else. The searches are written "
-               "to the upgrade search's log and count toward its limits.</p>")
+        detail="<p class=mut>It runs <code>sweep --apply --try=…</code> with the titles above and nothing else. The searches go "
+               "into the upgrade search's log and count toward its limits.</p>")
 
 
 def sweep_try_start(svc, at, keys):

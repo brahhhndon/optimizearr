@@ -1434,7 +1434,7 @@ def guards():
     why = ("static connection: this safety check can't run here (a free-space floor works with any connection: "
            "sweep.disk_guards in the config)")
     return [{"guard": g, "state": "n/a", "detail": why} for g in T.HOST_GUARDS] + \
-        [{"guard": "queue", "state": "ok", "detail": "11 downloads in the queues (limit 25)"}]
+        [{"guard": "queue", "state": "ok", "detail": "14 downloads in the queues (limit 25)"}]
 
 
 SNOOZED_UNKNOWN = ("sonarr", 950)       # a series id the demo's arr doesn't have: its title page says not found
@@ -3037,7 +3037,7 @@ def unraid_guards():
     return [{"guard": "cache", "state": "ok", "detail": f"cache is 41% full, {S.int_text(1123)} GB free", "free_bytes": int(1123 * GB)},
             mover,
             {"guard": "parity", "state": "ok", "detail": "idle"},
-            {"guard": "queue", "state": "ok", "detail": "11 downloads in the queues (limit 25)"}]
+            {"guard": "queue", "state": "ok", "detail": "14 downloads in the queues (limit 25)"}]
 
 
 BIG_REENCODED = []           # (library, id) of the LEGACY264 files re-encoded to HEVC under their old name (big_files)

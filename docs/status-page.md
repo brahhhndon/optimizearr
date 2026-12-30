@@ -760,7 +760,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **One list (1.3.0).** Every download of Radarr and Sonarr stands there once, in this order, and the row of buttons above it shows one
   group alone, each with its count: **Needs you**, **Stuck**, **Left behind**, **Downloading** and **Just added**. **Now** is what
   the torrent client says ("Stalled: nothing is coming in, 0%, no seeders"). **Next** is one sentence with a time: "Removed about 17:44
-  if nothing comes in. Blocklisted and searched again. Strike 2 of 3". The time is the first run of queue cleaning that finds all the
+  if nothing comes in. Blocklisted and searched again.", with "strike 2 of 3" in amber above it. The time is the first run of queue cleaning that finds all the
   strikes and hours, so it is "about": progress starts the count again. With removals off or paused it says what would happen.
   Titles in a grab loop, tracker errors and the reports stay folded below the list. If the report of the last check is damaged,
   Queue and Strikes say so instead of showing an empty queue. Past 300 queued and 300 running downloads, a line says how many more there are.

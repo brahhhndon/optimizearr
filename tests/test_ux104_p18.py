@@ -334,7 +334,7 @@ class LidarrTab(unittest.TestCase):
         st, h = get(DEMO.port, "/profiles/lidarr")
         self.assertEqual(st, 200)
         self.assertIn("<details class=intro><summary><b>About this page</b></summary>", h)
-        self.assertIn("It only reads: Optimizearr never changes Lidarr.", h)
+        self.assertIn("This page only reads.", h)
         self.assertIn("<div class=tb>", h)
         self.assertIn("href='/system/logs?job=lidarr-report'", h)
         self.assertEqual(S.PAGE_ACTIONS["Lidarr"], (("job", "lidarr-report", "Check again", "refresh"),))

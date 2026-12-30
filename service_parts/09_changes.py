@@ -5167,7 +5167,8 @@ def render_queue_normal(rows, libs, q=None, open_=False, marks=None, flash="", s
     trs = []
     for r in rows[:200]:
         pct, size, eta = queue_normal_cells(r)
-        bar = f"<span class=pbar style='--p:{_e(pct.rstrip('%'))}' aria-hidden=true></span>" if pct else ""
+        done = _e(pct.rstrip("%"))
+        bar = f"<span class=pbar style='--p:{done}' aria-hidden=true></span>" if pct else ""
         mark, rid = queue_mark(r, marks), row_id("qn", r.get("instance"), r.get("downloadId") or r.get("release"))
         now = queue_now_words(dict(r, qb=dict(r["qb"] if isinstance(r.get("qb"), dict) else {}, progress=None)))
         how = " · ".join(x for x in (pct, size, f"about {eta} left" if eta else "") if x)
@@ -5493,12 +5494,19 @@ def queue_season_key(x):
     return (str(r.get("instance") or ""), _int(r["seriesId"]), sn, queue_state_kind(r, x["mark"])) if ok else None
 
 
+_STRIKE_OF_RX = re.compile(r"\. Strike \d+ of \d+")       # as queue_next_words says it
+
+
 def queue_row_html(x, sub=False):
     """one download of the Queue as its table row, or (sub) as a line of its season's fold: the same id and buttons"""
     r = x["r"]
     state = queue_state_html("; ".join(s for s in (x["state"], x["tail"]) if s), r, x["mark"]) if x["state"] else \
         _e(sentence(x["tail"]))
-    state += f"<div class=qnext>{_e(x['kept'])}</div>" if x["kept"] else ""
+    kept, strike = x["kept"], _STRIKE_OF_RX.search(x["kept"])
+    if strike:                              # counting strikes is a warning: its pill is amber, and not said twice
+        kept = kept.replace(strike.group(0), "", 1)
+        state = f"<span class='pill p-find'>{_e(strike.group(0)[2:].lower())}</span>" + (f"<div>{state}</div>" if state else "")
+    state += f"<div class=qnext>{_e(kept)}</div>" if kept else ""
     if sub:
         return (f"<li id='{x['rid']}' class='wsub qsub'><div>{x['title']}</div><div>{x['why']}</div>"
                 f"<div{' class=bad' if r.get('error') else ''}>{state}</div>"
@@ -5798,7 +5806,7 @@ QUEUE_GOING_ON = ("will_resolve", "unpacking", "early")      # nothing is stuck 
 
 
 QUEUE_REPORT_BAD = ("The last queue check can't be read", "Its report is damaged, so what is in the queue isn't known here. Queue "
-                    "cleaning doesn't go by this file: its next run reads every queue again and writes a new one.")
+                    "cleaning doesn't go by this file: its next run reads every queue again and makes a new one.")
 
 
 def queue_group(cat):

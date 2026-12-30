@@ -50,7 +50,7 @@ class General(unittest.TestCase):
         self.assertIn("<option value=protect selected>Read only</option>", out)      # short: the help says more
         self.assertIn(">Managed</option>", out)
         self.assertIn("What do these types do?", out)
-        self.assertIn("the page's Search buttons still work", out.replace("&#x27;", "'"))
+        self.assertIn("The page's Search buttons still work", out.replace("&#x27;", "'"))
         self.assertNotIn("movie ladder", out)                                     # plain Managed
         self.assertIn("name='mode_lib'", out)                         # same field names
         self.assertIn("value='tiered:standard'", out)
