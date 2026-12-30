@@ -876,7 +876,7 @@ everywhere.
   `_write_pending` with its model check, once for all). Only a name the list gives (`overlay-YYYYmmdd-HHMMSS.json`,
   `LISTS_BACKUP_RX`, a regular file; never a path from the request). A title on a list now and on none in the copy goes to
   Standard. A title's id must be one the last audit or the live lists confirm, and the library must take the list; the rest
-  are left out and named. Refused while a change to these lists is staged. A confirm page each time (every title, what is left out),
+  are left out and named. Refused while a change to these lists is staged. A confirm page each time (the first 40 titles and how many more, what is left out),
   the owner's login, same origin; never by page script. The live file and the apps change only at the next plan and Apply.
   Undo: Unstage or Discard; after an Apply, the copy it kept. **Diff** only reads.
 - **Safe mode** (the config was refused at start, `Service.safe_mode`) is not a write: it holds every other
