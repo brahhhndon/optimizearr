@@ -162,6 +162,7 @@ back and asks first), or "No undo" and why.
 | A restore | **Restore…** the pre-restore backup it took first |
 | A Settings save, an import | **Settings → General → Config backups → Roll back…** (each save keeps the old file; a redacted **Diff** first) |
 | A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ladder → Groups → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |
+| A title put on a list (Keep, Efficient, a style), applied | Stage its old list again, or **Settings → General → Config backups → Copies of the Keep, Efficient and style lists → Roll back…** (stages every title that differs), then plan and Apply |
 | A staged change not applied yet | **Unstage**, or **Discard staged changes…** |
 | A plex-addedat, media-addedat or Leaving Soon run | **Undo this run…** (Media servers, Leaving Soon, or the Activity log for each run): a dry run on a red confirm page, then each item read again before it is put back |
 | An Apps fix button (disable an indexer, set a priority, a setting) | **Apps → Changed from this page → Undo…** (7 days) writes the old value back |
@@ -206,7 +207,9 @@ again instead).
   before you need it.
 - **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`, with a
   one-line note of what the save changed (area names and a count, never a value; an Apply that puts a staged config
-  live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back.
+  live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back. The copies of the Keep, Efficient
+  and style lists that Apply keeps are listed there too (1.3.0), each with a **Diff** and a **Roll back…** that stages the
+  difference on Changes: nothing is put back before you run the plan and Apply.
 
 ## The state database
 

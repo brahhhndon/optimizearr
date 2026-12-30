@@ -380,7 +380,7 @@ class Refresh(MS.Base):
         for bad in ({"server": other}, {"rk": "1; rm"}, {"server": "plex"}):
             with self.assertRaises(ValueError):
                 svc.act_args(dict({"do": "ms-refresh", "server": self.KIND, "rk": self.a}, **bad))
-        self.assertIn("ms-refresh", S.CONFIRM_ACTS)
+        self.assertNotIn("ms-refresh", S.CONFIRM_ACTS)              # 1.3.0 (the owner's yes, 2026-12-29): one press
         self.assertIn("ms-refresh", T.SAFE_ACTIONS)
         self.assertNotIn("ms-refresh", S.RUN_NOW)
         txt = S.confirm_flat(S.act_confirm_text({"do": "ms-refresh", "server": self.KIND, "title": "<Alpha>"}, None))

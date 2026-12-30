@@ -500,7 +500,7 @@ class Http(D.HttpBase):
         extra = {"subs": {"do": "subs", "instance": "radarr", "label": "Search subtitles"},
                  "refresh": {"do": "refresh", "instance": "radarr", "label": "Rescan files"},
                  "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"},
-                 "ms-refresh": {"do": "ms-refresh", "server": "jellyfin", "label": "Refresh in Jellyfin…"},
+                 "ms-refresh": {"do": "ms-refresh", "server": "jellyfin", "label": "Refresh in Jellyfin"},
                  "monitor": {"do": "monitor", "instance": "radarr", "label": "Monitor…"},
                  "sweep-allow": {"do": "sweep-allow", "instance": "radarr", "label": "Let the upgrade search replace "
                                  "this…", "bulk_key": "0123456789abcdef-handpicked", "bulk_files": "M.mkv"}}
@@ -517,10 +517,12 @@ class Http(D.HttpBase):
         ck = self.login()
         ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
         self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "ms-refresh", "unmonitor", "monitor",
-                                                "snooze", "sweep-allow"})
+                                                "snooze", "unsnooze", "sweep-allow"})
         for kind, spec in S.FIX_BULK_ACTS.items():
             with self.subTest(kind=kind):
                 self.ran = []
+                # 1.3.0: Stop skipping the ticked… is offered on rows the upgrade search skips now
+                self.rows = [dict(r, snooze=dict(r["snooze"], snoozed=kind == "unsnooze")) for r in self.rows]
                 self.svc.act_times.clear()
                 self.svc.act_at.clear()
                 code, body, _ = self.post(ck, [("kind", kind), ("back", "/fix?area=search")] + ids)

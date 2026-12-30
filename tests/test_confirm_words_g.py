@@ -26,6 +26,8 @@ def texts():
     out["schedule"] = S.schedule_danger_text(JOBS)
     out["rollback"] = S.rollback_confirm("instances-x.json", 2, ["a: b"], True)
     out["moves"] = S.moves_rollback_confirm("rank-moves-x.json", ["g: 1 → 2"])
+    out["lists"] = S.lists_rollback_confirm("overlay-x.json", [{"title": "Heat", "year": 1995, "instance": "radarr", "now": "Keep",
+                                                                "then": None}], 1, ["radarr: Alien left"])
     out["rollback danger"] = S.rollback_danger_text("instances-x.json", 2, on, ["a: b"], False)
     for act in ("token-create", "token-rotate", "token-remove", "password-set", "password-remove"):
         out["viewer " + act] = S.viewer_confirm(act, {})[0]

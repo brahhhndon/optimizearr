@@ -302,7 +302,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     the reason; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
     raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
     tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
-    stages exactly as above (same cap, same checks).
+    stages exactly as above (same cap, same checks). From Storage's Space hogs (1.3.0, the owner's approval of 2026-12-29) the
+    ticks are the rows that have their own **Stage: Efficient**, with 25 rows a page only, and the bar offers Efficient alone:
+    same endpoint, cap and checks, and no button for the whole list.
   - **One title's list** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
@@ -696,7 +698,7 @@ everywhere.
 - **Turn on and run now…** saves `service.jobs.<job>` and then calls Run now, only where `turn_on_ok`
   allows it: jobs in `RUN_NOW`, with no `--apply`, not in `TURN_ON_NEVER` or `CONFIG_HELD_WRITERS` (never
   queue-clean, the sweep, apply, repair-imports, plex-addedat, media-addedat, leaving-soon or detect-deletions).
-- **Stop checking** (danger confirm, below) takes a library the last fleet run could not reach and that is
+- **Stop checking** (an amber confirm page, `confirmed=1`, no tick box since 1.3.0: the owner's approval of 2026-12-29) takes a library the last fleet run could not reach and that is
   marked `"archived": true` (or named `_archive…`) out of this tool's config through the same save (`save_config`); its **Put it back…** restores that one backup while nothing else in the config changed.
   Like Remove…, it is refused while another block still names the library (`config_refs`, the same words), checked
   again on the file under the write lock. Apps offers the button only when that check passes (`render_fleet` gets the
@@ -707,7 +709,8 @@ everywhere.
   `skip_instances`, `detect_deletions.instances`, `fleet.skip`, both sides of `fleet.pairs`, and the libraries a
   `plex` / `jellyfin` / `emby` `sections` object lists. A qBittorrent category, a section name or `fleet.baseline`'s
   app keys are never a reference.
-  Remove… (not Stop checking) doesn't count a `leaving_soon` block that is off: it takes the library's entry out of
+  Remove… has the same amber confirm page without a tick box (1.3.0); both name the saved key that goes and say that no
+  job reads the library again. Remove… (not Stop checking) doesn't count a `leaving_soon` block that is off: it takes the library's entry out of
   `leaving_soon.libraries` in the same save, and the confirm's Details list it.
   Its saved key that no other library or app names is removed from `secrets.json` right after the save
   (`keys_going_after`, then `wizard_drop_unused_keys`), as Integrations' Remove… does: the confirm page names it,
@@ -867,6 +870,15 @@ everywhere.
   `pending_lock` and `config_write_lock`, and the actions journal records it (attempt → ok / error / nothing
   changed, the copy's name and the copy it kept). Never an arr, `instances.json`, overlay.json or `secrets.json`.
   Undo: roll back to the copy it kept.
+- **Config backups → Copies of the Keep, Efficient and style lists → Roll back…** (1.3.0, the owner's approval of 2026-12-29;
+  `POST /settings/rollback-lists`, `stage_lists_rollback`) only stages: each title whose list differs between the live
+  `overlay.json` and one copy Apply kept becomes an ordinary staged list change in `config/pending` (`_overlay_edit`, then
+  `_write_pending` with its model check, once for all). Only a name the list gives (`overlay-YYYYmmdd-HHMMSS.json`,
+  `LISTS_BACKUP_RX`, a regular file; never a path from the request). A title on a list now and on none in the copy goes to
+  Standard. A title's id must be one the last audit or the live lists confirm, and the library must take the list; the rest
+  are left out and named. Refused while a change to these lists is staged. A confirm page each time (every title, what is left out),
+  the owner's login, same origin; never by page script. The live file and the apps change only at the next plan and Apply.
+  Undo: Unstage or Discard; after an Apply, the copy it kept. **Diff** only reads.
 - **Safe mode** (the config was refused at start, `Service.safe_mode`) is not a write: it holds every other
   one. The page takes only `SAFE_MODE_POSTS` (login, logout, the first password, Roll back… with its usual confirm
   pages, and Discard); every other POST gets 503, webhooks 503, Run now refuses, tick runs no job, the upgrade search
@@ -1349,7 +1361,7 @@ These may act on any library in the config, protect mode included, unless noted.
   `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
   ticked title's preview on one confirm page, then sends each title's single Rename through the same `act` checks,
   rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
-- **Refresh in Jellyfin/Emby…** for one item (`ms-refresh`): see Jellyfin and Emby below.
+- **Refresh in Jellyfin/Emby** for one item (`ms-refresh`) is one press since 1.3.0: see Jellyfin and Emby below.
 - **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
   page sends the folder's id, never a path). The confirm page is `--preview` (only reads): the arr's root folder that
   holds the folder, the arr's own `GET /movie/lookup?term=` / `/series/lookup?term=` of the folder's name (an id in
@@ -1410,10 +1422,11 @@ above, and nothing else:
 | **Search subtitles for the ticked…** | Bazarr's Search subtitles (`subs`) | 10 | none here: delete a subtitle in Bazarr |
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
-| **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby… (`ms-refresh`) | 20 | none needed |
+| **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby (`ms-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
-| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
+| **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping the ticked…, Stop skipping on each title, or wait 30 days |
+| **Stop skipping the ticked…** (1.3.0, the owner's approval of 2026-12-29) | Stop skipping (`unsnooze`, `unsnooze-series`) | 40 | Skip the ticked for 30 days… |
 | **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
@@ -1439,7 +1452,7 @@ above, and nothing else:
   (`fix_bulk_ticks`), `confirmed=1` with the confirm's list sends, and `arrtool act` takes `--bulk` without
   `--understood` for exactly these commands (`BULK_ACT_NO_TICK`: `search`, `episode-search`, `subs`, `refresh`,
   `plex-refresh`). The confirm page, the list check, the cap, the rate limits and the journal stay as above. Every
-  other kind (Unmonitor, Monitor, Skip, Allow upgrades) keeps its tick box in the service and in arrtool.
+  other kind (Unmonitor, Monitor, Skip, Stop skipping, Allow upgrades) keeps its tick box in the service and in arrtool.
 - **Re-check at send:** the confirmed press plans again from the To fix list as it is now; a command the confirm
   didn't list, or a row fixed or hidden since, is left out; a forged or oversized `cmd` list refuses the whole press.
   Then each command is sent as the single command through `Service.act` (its `act_args` checks, `ACT_EVERY` and
@@ -1463,7 +1476,7 @@ above, and nothing else:
   `fix_bulk_send`, `FIX_BULK_REPORT_ONLY_KINDS`). Only **Skip the ticked for 30 days…** (`snooze`) still works (owner
   decision, 1.0.9, like the row's own Skip): it only hides rows here, writing this tool's own state and never an app,
   with the same cap, tick box, journal and rate limits. `arrtool act` checks it too: an `--bulk` command other than
-  `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`) goes through `report_only_gate` before it reads anything.
+  `snooze` / `snooze-series` (`BULK_REPORT_ONLY_OK`; **Stop skipping the ticked…** isn't one) goes through `report_only_gate` before it reads anything.
 - Never a schedule, Run now or webhook, and never sent by page script (`/fix/bulk-act` is not in `JS_POSTS`). Never a
   delete, move, removal, grab or import: those stay one at a time (or on their own bulk pages).
 - **Allow upgrades for the ticked…** (1.1.1): only on To fix → **Held by the upgrade search's guards**,
@@ -1484,7 +1497,7 @@ above, and nothing else:
 ## Apps fix buttons
 
 On the Apps page, for Prowlarr and any Radarr/Sonarr in the config, protected libraries included, never Lidarr,
-Readarr or Whisparr. All are `CONFIRM_ACTS` with a `--preview` read that the confirm page shows as the exact before →
+Readarr or Whisparr. All but the two tests (below) are `CONFIRM_ACTS` with a `--preview` read that the confirm page shows as the exact before →
 after. A field change sends the record the app has now (read just before) with only the named field changed;
 `Client._fix_write` reads it again and refuses any body where another field, or another entry of `fields`, differs,
 or the value isn't the button's (`FIX_FIELD_ACTIONS`). Journaled in `journals/actions-*.jsonl` with the record's id
@@ -1495,6 +1508,9 @@ Since 1.2.10 the record must also still have the name it had then; of several re
 - `prowlarr-retest`: `POST /api/v1/indexer/test` with exactly the indexer's record as Prowlarr has it now, or
   `POST /api/v1/indexer/testall` (no body).
 - `arr-retest`: `POST /api/v3/indexer/testall` (no body) in one arr.
+  Both tests are one press since 1.3.0 (the owner's approval of 2026-12-29): they change no setting. Every other check stays: the
+  owner's login, same origin, the page password, Report only, the rate limits and the journal. Never in `JS_POSTS`. Apps' button
+  for the same test in several libraries keeps its confirm page.
 - `prowlarr-sync`: `POST /api/v1/command` with exactly `{"name": "ApplicationIndexerSync"}`.
 - `indexer-disable`: `PUT /api/v1/indexer/{id}`, `enable` false (Undo: true).
 - `indexer-priority`: `PUT /api/v1/indexer/{id}`, `priority` 50 (Undo: the old 1..50). Also on the Indexers page
@@ -1515,8 +1531,8 @@ Since 1.2.10 the record must also still have the name it had then; of several re
   what it wrote as data (`done`: id, name, number); the page lays it over the scorecard by Prowlarr id, as it does
   each `indexer-priority` press (an Undo included), until the next scorecard.
 - Also on the Indexers page: each flagged row of **Prowlarr indexer health** (`/indexers#health`; flagged failing, slow,
-  nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest…** (`prowlarr-retest`, that one
-  indexer), **Set priority to 50 (lowest)…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
+  nothing grabbed or backed off by Prowlarr) gets the buttons Apps gives the same finding: **Retest** (`prowlarr-retest`, that one
+  indexer, one press), **Set priority to 50 (lowest)…** (`indexer-priority`) and **Disable…** (`indexer-disable`), through the same
   `fleet_acts` rules, `/act` confirm page, journal and Undo. The Prowlarr id comes from the Apps check's report, never
   from a request. A row whose indexer **Set the suggested priorities…** also sets has no **Set priority to 50
   (lowest)…** there: it names its suggested number and links to that button, so the page recommends one number per
@@ -1753,7 +1769,6 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
   and whose definition is absent from `/indexer/schema` (both read again inside the gate), enabled or not: Prowlarr
   answers 404 to reading or saving such an indexer, so it can't be disabled first; journaled with name,
   implementation and id only; no undo.
-- **Stop checking** (above).
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
@@ -1993,7 +2008,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - The Leaving Soon collection (above).
 - **Jellyfin and Emby** are only read (`MediaServerClient`: GETs, a redirect refused) with exactly three
   writes that `MediaServerClient.write_refusal` lets through, in the libraries `<server>.sections` lists:
-  - **Refresh one item** (`ms-refresh`, To fix, a title's page and the media page, after a confirm page; To fix's bar takes 20): `POST /Items/<id>/Refresh`
+  - **Refresh one item** (`ms-refresh`, To fix, a title's page and the media page, one press since
+    1.3.0, the owner's approval of 2026-12-29; To fix's bar takes 20, after its confirm page and tick box): `POST /Items/<id>/Refresh`
     with no body and exactly `MS_REFRESH_PARAMS` (Jellyfin: `metadataRefreshMode=Default&imageRefreshMode=Default&
     replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
     for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a
@@ -3356,7 +3372,8 @@ rule at the top of this file.
   (`POST /settings/viewer`: the owner's login, same origin, never a bearer token, a confirm page each time, and from
   1.1.0 only with that page's own single-use token).
   `secrets.json` keeps the token's SHA-256 and the password's PBKDF2 hash (as the page password); the token is shown
-  once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. A
+  once, registered as a secret so no log shows it, compared in constant time, and never in the support bundle. Its
+  last-used day (1.3.0) is in `service.json`, written once a day: never an address or a page. A
   viewer reads every page and API except Settings; every POST it sends gets 403 (its own Log out only clears its
   cookie), except `/ui/width` and `/ui/theme`, which change only that browser's own cookie, and its pages leave out every POST form and form-bound tick box (`viewer_html`). Never let a viewer
   write, never give it Settings, and never make the viewer password the owner's. The owner's login is unchanged.

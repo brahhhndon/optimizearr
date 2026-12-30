@@ -525,6 +525,8 @@ STORAGE_Q_FIELDS = ("title", "path", "lib", "codec", "quality")
 COPIES_SORTS = {"title": lambda g: str(g.get("title") or "").lower(), "size": lambda g: g["bytes"],
                 "back": lambda g: (copies_back(g), g["bytes"])}
 STORAGE_PAGE = 25                  # file rows a page
+# 1.3.0 (X9-6): Space hogs' own address with its filters, order and page: where its bar's Stage selected comes back to
+HOGS_BACK_RX = re.compile(r"^/storage\?view=hogs(?:&[A-Za-z0-9_.~=&%+-]{1,1500})?\Z")
 COPIES_PAGE = 30                   # titles a page on Copies
 STORAGE_BACKS = frozenset(f"/storage?view={v}" for v in STORAGE_VIEWS)   # an empty view's Run now comes back to it
 
@@ -802,6 +804,23 @@ def _storage_hogs(d, q):
                sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")
+    # 1.3.0 (X9-6, the owner's yes of 2026-12-29): tick boxes and Titles by style's bar, for the rows that have the row's
+    # own Stage: Efficient button. Only with STORAGE_PAGE rows a page: a longer one may be windowed (power-virt.mjs), and
+    # a tick must never sit on a row that is off the page
+    ticks = {i for i, r in enumerate(page_rows) if acts_of[i] and not replaced.get(f"{r.get('lib')}|{_int(r.get('item'))}")} \
+        if per_key == str(STORAGE_PAGE) else set()
+    sel_all, picked, fid = q.get("select_all") == "1", set(), "bulk-hogs"
+    here = page_url("/storage", **dict(keep, sort=q.get("sort"), dir=q.get("dir"), page=p if p > 1 else None))
+
+    def tick(i, r):
+        """the row's tick box. Two files of one title are one title: Select all ticks its first row"""
+        if i not in ticks:
+            return ""
+        k = (r.get("lib"), _int(r.get("item")))
+        on = sel_all and k not in picked
+        picked.add(k)
+        cb = bulk_cb(fid, ov, r.get("lib"), r.get("item"), on, _row_title(r, by == "file"))
+        return cb + " " if cb else ""
     trs = []
     # value bars: size and GB/h against this page's biggest
     top_size = max([r["size"] for r in page_rows if isinstance(r.get("size"), (int, float))] or [0])
@@ -824,7 +843,7 @@ def _storage_hogs(d, q):
                  + (f"<div class='mut hpb'>{wrap_name(os.path.basename(str(r.get('path'))))}</div>" if r.get("path") else ""))
         w_ = why_of.get(i, "")
         acts = acts_of[i] or ("" if r.get("lib") in shared else f"<span class=mut>{_e(w_)}</span>")
-        trs.append(f"<tr{' class=gone' if rep_at else ''}><td>{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
+        trs.append(f"<tr{' class=gone' if rep_at else ''}><td>{tick(i, r)}{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
                    f"{hog_phone_lines(r, bits, hrs, by)}"
                    f"{rep}{under}</td><td class='lib sc' title='{_e(r.get('lib'))}'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
                    f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
@@ -837,9 +856,15 @@ def _storage_hogs(d, q):
     tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
                     what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
+    bar = bulk_bar(fid, BULK_POST, here, [stage_button("Efficient")],
+                   "<span class=mut><span class=tkoff>Tick rows first.</span> "
+                   + ("" if by == "title" else "A tick stands for the whole title, not one file. ")
+                   + "Nothing changes in Radarr and Sonarr until you plan and Apply on Changes.</span>"
+                   + bulk_caps_line([("to stage", BULK_MAX)])
+                   + f"<span class=bsall>{select_all_links(here, sel_all)}</span>") if ticks else ""
     out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
         "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
-        pager(lambda n: href(sort, dd, n), p, pages)) + tbl
+        pager(lambda n: href(sort, dd, n), p, pages)) + tbl + bar
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>" + bars)
     return "".join(out)
 
