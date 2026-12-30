@@ -113,6 +113,7 @@ class Run(SB._Sweep):
 
 
 class Page(D.HttpBase):
+    html = ST.Page.html
     AT = "2026-12-20T10:00:00Z"
 
     def setUp(self):
@@ -124,7 +125,7 @@ class Page(D.HttpBase):
         self.spawned = []
         real = self.runner.spawn
         self.runner.spawn = lambda args, log, line: self.spawned.append(args) or real(args, log, line)
-        self.svc.sweep["enabled"] = False
+        self.svc.sweep.update(enabled=False, proc=None)
         self.svc.queue[:] = []
         self.ran = []
         self.svc.act_runner = self.fake
@@ -150,7 +151,7 @@ class Page(D.HttpBase):
 
     def confirm(self):
         code, body, _ = self.post()
-        self.assertEqual(code, 200)
+        self.assertEqual(code, 200, self.svc.flash)
         return body.decode()
 
     def form(self, h):
@@ -168,6 +169,8 @@ class Page(D.HttpBase):
         self.assertEqual(self.spawned, [])
 
     def test_the_list_then_exactly_those(self):
+        with open(self.svc.config_path) as fh:
+            before = fh.read()
         h = self.confirm()
         self.assertEqual([a[-1] for a in self.ran], ["sweep"])                    # the dry run: no --apply
         self.assertEqual(self.spawned, [])
@@ -180,7 +183,7 @@ class Page(D.HttpBase):
         self.assertEqual(self.spawned[0][i:], ["sweep", "--apply"] + [f"--try=radarr:{i}:" for i in range(1, 11)])
         self.assertFalse(self.svc.sweep["enabled"])
         with open(self.svc.config_path) as fh:                                    # the switch isn't touched
-            self.assertIsNot(json.load(fh)["service"]["jobs"].get("sweep", {}).get("enabled"), True)
+            self.assertEqual(fh.read(), before)
         self.assertIn("Stop the try", S.sweep_try_html(self.svc))
         self.refused_second(self.form(h))
 
@@ -260,7 +263,7 @@ class Page(D.HttpBase):
         self.end(p, 0, f"  {T.SWEEP_TRY_ENDED}quiet hours: 08:00-23:00")
         h = S.sweep_try_html(self.svc)
         self.assertIn("1 of 10 titles searched", h)
-        self.assertIn("6.1 GB became 2.4 GB", h)
+        self.assertIn("6.1 GB became 2.4 GB", h.replace("\xa0", " "))
         self.assertIn("It ended early", h)
         self.assertIn("quiet hours", h.lower())
         self.assertEqual(h.count("not searched"), 9)

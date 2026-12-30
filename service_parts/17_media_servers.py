@@ -3232,7 +3232,8 @@ def sweep_try_refusal(svc):
     if svc.shutdown_at is not None or getattr(svc, "config_error", None):
         return "The settings can't be read now, or Optimizearr is stopping. Nothing was searched."
     if sw["proc"] is not None:
-        return "A try is running. Nothing more was started."
+        return "A try is running. Nothing more was started." if sw.get("trial") else \
+            "The upgrade search is still ending its last batch. Try again in a few minutes. Nothing was searched."
     if busy & {"verify", "apply", "page-write"}:
         return "The config check or an Apply is running or waiting. Try again when it has finished. Nothing was searched."
     return ""
