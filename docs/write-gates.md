@@ -3644,7 +3644,7 @@ recorded": script already sent this before the table was made, and no record nam
 | `/ui/width` | The page width | A cookie | 2026-12-17 |
 | `/ui/theme` | The header's theme | A cookie | 2026-12-18 |
 | `/fix/ignore` | Hide and Show again of one row on To fix; a review card's Hide; Setup's "No thanks" | This tool's own state | 2026-12-17, 2026-12-18 |
-| `/fix/ignore-bulk` | Hide selected; with `days=show` (1.3.0) Show the ticked again, or the Undo of a Hide selected (a well-formed `undo=`) | This tool's own state | 2026-12-18; Show the ticked again: 2026-12-30; the Undo of a Hide selected: date not recorded |
+| `/fix/ignore-bulk` | Hide selected; with `days=show` (1.3.0) Show the ticked again, or the Undo of a Hide selected (a well-formed `undo=`) | This tool's own state | 2026-12-18; Show the ticked again and the Undo of a Hide selected: 2026-12-30 |
 | `/status/hide-setup` | Hide on Setup's banner | This tool's own state | 2026-12-18 |
 | `/jobs/run` | Run now, Run all and Check again, only of checks that only read (`recheck_ok_job`): never `detect-deletions` or a writer | A read-only job | 2026-12-17, 2026-12-18 |
 | `/api/stop-sweep` | Stop upgrade search | This tool's own state | 2026-12-17 |
