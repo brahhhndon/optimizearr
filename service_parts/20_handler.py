@@ -1050,6 +1050,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         if u.path == "/healthz":
             return True
+        if u.path == "/version" and self.command in ("GET", "HEAD") and self._direct():
+            return True                      # from the owner's own network only: anyone else gets the 404 below
         if u.path == "/" and self.command in ("GET", "HEAD"):
             self._send(303, "moved", extra={"Location": "/"})            # -> <url_base>/
             return False
@@ -1112,6 +1114,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.service.store_problem():         # words only: a restart can't mend the file
                 why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
+        if path == "/version" and self._direct():
+            # no login, but only from the owner's own network: for anyone else this is an address like any unknown one
+            return self._send(200, json.dumps({"version": arrtool.VERSION}), "application/json", cache="private, no-store")
         if self._locked and path not in LOCKED_FILES and not CSS_PATH_RX.match(path) and not LOCKED_ICON_RX.match(path):
             return self._locked_get(path)           # no login choice, or not from here: nothing below is reached
         if path == LOGIN_CHOICE_PATH and not self.service.auth_on():

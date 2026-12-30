@@ -175,7 +175,7 @@ class Locked(Base):
         words = (S.LOCKED_WORDS + "\n").encode()
         for path in get_paths():
             bare = path.partition("?")[0]
-            if bare in S.LOCKED_FILES or bare == "/healthz":
+            if bare in S.LOCKED_FILES or bare in ("/healthz", "/version"):      # /version: tests/test_version_address.py
                 continue
             for method in ("GET", "HEAD"):
                 for accept in ("text/html,*/*", "application/json", "text/event-stream", ""):

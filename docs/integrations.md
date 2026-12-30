@@ -300,6 +300,7 @@ names get a 421.
 |---|---|
 | `/healthz` | 200 while the scheduler is alive and the config reads; 503 with the reason otherwise (safe mode included: [diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)) |
 | `/healthz?live=1` | liveness only: 200 while the scheduler ticks, even if a config edit can't be read (the reason is in the body); Kubernetes' liveness probe uses it, so a bad edit doesn't restart the pod |
+| `/version` | only the version, `{"version": "1.3.0"}`, with no login, also before one is chosen. It answers only a direct request from your own network (another container on the server counts). A public or Tailscale address, a proxy or a tunnel gets the same answer as for an unknown address |
 | `/api/summary` | flat JSON: `ok`, `say` (the numbers in a sentence), `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems` (ids) and `open_problems_text` (the same in words), `to_fix`, `to_fix_old`, `to_fix_by_area`, `failing_jobs` and `failing_jobs_text`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
 | `/metrics` | Prometheus text format, `optimizearr_` prefix |
 | `/api/metrics` | the audit history as JSON lines (one line per library per audit) |
@@ -526,8 +527,8 @@ The page normally lives at the root of its own host name or port. To serve it un
 - The proxy passes the path on unchanged (nginx `proxy_pass http://optimizearr:8484;` with no path after the port;
   Traefik without a strip-prefix middleware).
 - The page adds the base to every link, form, redirect and its login cookie. A request outside the base gets 404,
-  except `/`, which redirects to the base, and `/healthz`, which stays at the root for the image's health check and
-  Kubernetes probes.
+  except `/`, which redirects to the base, `/version`, which answers at both (Status URLs, above), and `/healthz`,
+  which stays at the root for the image's health check and Kubernetes probes.
 - The Homepage, Uptime Kuma and Prometheus addresses get the base too:
   `https://home.example/optimizearr/api/summary`.
 - Webhook URLs get the base in their path too, but the arrs and media servers must still call the page directly on
