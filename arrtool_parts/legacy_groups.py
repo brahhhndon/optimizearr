@@ -983,17 +983,29 @@ def legacy_undo_titles(model, clients, rows):
     return out, left
 
 
+LEGACY_UNDO_SAID = ("the journal's ", "may have been applied: ")
+
+
 def legacy_relabel_undo(model, args):
     """put back the old group and the old name of what one legacy-relabel run changed, title by title. A file replaced or
     changed since is left alone and named. A dry run without --apply; --apply needs --understood"""
     if args.apply and not args.understood:
         die("legacy-relabel --undo --apply needs --understood; nothing was changed")
-    page, said = bool(getattr(args, "page", False)), []
-    with contextlib.redirect_stdout(io.StringIO() if page else sys.stdout):
+    page, said, buf = bool(getattr(args, "page", False)), [], io.StringIO()
+
+    def is_run(rows):
+        return any(r.get("kind") == LEGACY_RELABEL_KIND and r.get("method") == "PLAN" for r in rows)
+    with contextlib.redirect_stdout(buf if page else sys.stdout):
         banner(model, "legacy-relabel --undo")
-        rows = before_rebuild(model, undo_journal(args.undo))
-        if not any(r.get("kind") == LEGACY_RELABEL_KIND and r.get("method") == "PLAN" for r in rows):
+        rows = undo_journal(args.undo)
+        if not is_run(rows):
             die("legacy-relabel --undo: this journal isn't a legacy-relabel run; nothing was changed")
+        rows = before_rebuild(model, rows)
+        if not is_run(rows):
+            die("legacy-relabel --undo: this run is from before the rebuild of its library, so the numbers in it can be other "
+                "titles' now; nothing was changed")
+        # what the readers left out is said on the page too (the command line has printed it)
+        said += [x.strip() for x in buf.getvalue().splitlines() if x.strip().startswith(LEGACY_UNDO_SAID) or "from before" in x]
         opens = legacy_open_titles(state_path(model)) if args.apply else []
         clients = connect(model, sorted({r["instance"] for r in rows if model.inst(r.get("instance"))} |
                                         {o["library"] for o in opens if model.inst(o["library"])}))

@@ -752,6 +752,28 @@ class Relabel(Live):
             rc, u, out = self.undo(d)
         self.assertEqual((rc, u["ok"], u["rows"]), (1, False, []), out)
 
+    def test_undo_names_the_lines_it_left_out(self):
+        d = self.go()[1]
+        p = self.journal(d)
+        with open(p) as fh:
+            lines = fh.read().splitlines(True)
+        i = next(i for i, x in enumerate(lines) if '"result": "done"' in x)
+        lines[i] = lines[i][:-20] + "\n"
+        lines.append(json.dumps({"at": "2099-01-01T00:00:00", "instance": "radarr", "method": "PUT", "path": "/moviefile/9", "phase": "attempt"}) + "\n")
+        with open(p, "w") as fh:
+            fh.writelines(lines)
+        said = " ".join(self.undo(d, apply=False, understood=False)[1]["summary"])
+        self.assertIn(f"the journal's line {i + 1} is cut off", said)
+        self.assertIn("may have been applied: radarr PUT /moviefile/9", said)
+
+    def test_undo_of_a_run_from_before_a_rebuild_says_that(self):
+        d = self.go()[1]
+        T.write_json_atomic(T.state_path(self.model, T.LIBRARY_IDS), {"instances": {"radarr": {
+            "app": "radarr", "at": "2099-01-01T00:00:00", "ids": {"1": 9},
+            "rebuilt": {"at": "2099-01-01T00:00:00", "moved": 3, "of": 3, "skips": {}}}}})
+        self.sent.clear()
+        self.stop("from before the rebuild of its library", library=None, undo=self.journal(d), apply=True, understood=True)
+
     def test_undo_labels_refuses_this_journal(self):
         d = self.go()[1]
         for page in (False, True):
