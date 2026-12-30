@@ -248,6 +248,14 @@ class ListsRollback(VR.Base):
                                 ("Left Long Ago (2001)", none, S.variant_words("Keep")),
                                 ("Smart House (1999)", none, S.variant_words("Lossless"))])
 
+    def test_a_long_diff_is_cut_and_the_backups_are_cards_on_a_phone(self):
+        rs = [{"instance": "radarr", "title": f"T{i}", "year": 2000, "id": i, "now": "Keep", "then": None} for i in range(305)]
+        h = S.render_lists_backups([{"name": LISTS}], diff={"name": LISTS, "lists": rs})
+        self.assertIn("and 5 more", h)
+        self.assertNotIn("T300 ", h)
+        page = S.page("x", S.render_config_backups([{"name": "instances-20261201-010203.json"}]))
+        self.assertRegex(page, r"<table class='cards cfgbk'")
+
     def test_confirm_then_staged_and_the_live_lists_stay(self):
         code, body, _ = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS})
         page = body.decode()

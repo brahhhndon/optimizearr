@@ -2667,6 +2667,9 @@ def moves_rollback_confirm(name, words):
                        "<code>state/config-backups</code> first."))
 
 
+LISTS_DIFF_ROWS = 300            # titles a lists copy's Diff shows; the rest is counted
+
+
 def lists_diff_table(rows):
     """a lists copy's Diff: a title a row, the list it is on now and the one it was on in the copy"""
     said = lambda v: _e(variant_words(v)) if v else "<span class=mut>on no list</span>"          # noqa: E731
@@ -4196,7 +4199,8 @@ def render_lists_backups(rows, staged=False, diff=None):
     if diff and "lists" in diff:
         rs = diff["lists"]
         out.append(f"<section id=diff><h2>{_e(name)} against the live lists</h2>"
-                   + (lists_diff_table(rs) if rs else "<p class=mut>No difference: the live lists match this copy.</p>")
+                   + (lists_diff_table(rs[:LISTS_DIFF_ROWS]) + (f"<p class=mut>and {len(rs) - LISTS_DIFF_ROWS:,} more</p>"
+                                                                if len(rs) > LISTS_DIFF_ROWS else "") if rs else "<p class=mut>No difference: the live lists match this copy.</p>")
                    + "<div class=dacts><a class=btn href='/settings?tab=general#lists-backups'>Close</a> "
                    + (roll(name) if rs else "") + "</div></section>")
     return "".join(out)
