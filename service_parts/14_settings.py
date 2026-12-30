@@ -2217,9 +2217,10 @@ KEY_LOGIN_WHERE = {"qbit": "Use the user name and password of qBittorrent's web 
 # where a container variable is changed on Unraid (4.10): the template's field carries the variable's name
 UNRAID_EDIT_WORDS = "Unraid: Docker → Optimizearr → Edit → "
 # what reads a key besides the jobs in JOB_NEEDS (Remove…'s confirm names them)
-KEY_USED_BY = {"tautulli": ("the upgrade search (it skips titles played lately)", "Leaving Soon", "the watch audit"),
+KEY_USED_BY = {"tautulli": ("the upgrade search (it searches titles played lately first)", "Leaving Soon", "the watch audit"),
                "seerr": ("Leaving Soon (its requested-titles rule)",),
-               "plex": ("the Plex page", "Leaving Soon"), "jellyfin": ("the Jellyfin page", "Leaving Soon"),
+               "plex": ("the Plex page", "Leaving Soon", "the upgrade search's order, without Tautulli"),
+               "jellyfin": ("the Jellyfin page", "Leaving Soon"),
                "emby": ("the Emby page", "Leaving Soon"),
                "cross_seed": ("the cross-seed search after an upgrade (when it is turned on)",
                               "the config check's cross-seed line"),

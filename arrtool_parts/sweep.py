@@ -2714,8 +2714,8 @@ def tautulli_history(conf, now_ts=None):
 
 
 def watch_data(model, now_ts=None):
-    """the sweep's watch map {watch key: last played}: Tautulli's (cached 6 h) merged with each Jellyfin/Emby's own
-    play data (ms_watch_stats_cached, same hashed keys), the latest play winning. None when no source is configured
+    """the sweep's watch map {watch key: last played}: Tautulli's, or with none set up Plex's own (cached 6 h), merged with each
+    Jellyfin/Emby's own play data (ms_watch_stats_cached, same hashed keys), the latest play winning. None when no source is configured
     or none could be read. Only the order of a lane changes, so a source that can't be read is left out with a note."""
     now_ts = now_ts or time.time()
     parts = []
@@ -2724,6 +2724,12 @@ def watch_data(model, now_ts=None):
         t = _tautulli_watch_last(model, conf, now_ts)
         if t is not None:
             parts.append(t)
+    else:
+        px = model.c.get("plex")
+        if isinstance(px, dict) and px.get("url") and px.get("watch_history") is not False:
+            t = _plex_watch_last(model, px, now_ts)
+            if t:
+                parts.append(t)
     for kind in ms_watch_sources(model):
         try:
             st = ms_watch_stats_cached(model, kind, WATCH_MS_DAYS, now_ts)
@@ -2746,7 +2752,39 @@ WATCH_MS_DAYS = 365          # how far back the sweep's watch order reads Jellyf
 
 
 def _tautulli_watch_last(model, conf, now_ts):
-    p = state_path(model, "tautulli-watch.json")
+    return _watch_last_cached(model, "tautulli-watch.json", "Tautulli", lambda: tautulli_history(conf, now_ts), now_ts)
+
+
+def _plex_watch_last(model, conf, now_ts):
+    """1.3.0 (M7-5): Plex's own last plays, for the search order only: never for Leaving Soon, storage ideas or a delete (Plex
+    says only what the token's account played)"""
+    return _watch_last_cached(model, "plex-watch.json", "Plex", lambda: plex_last_plays(conf, now_ts), now_ts)
+
+
+def plex_last_plays(conf, now_ts):
+    """{watch key: last played} of the movies and shows in plex.sections (none listed: every such library). Plex sends the last
+    played first, so the read of a library ends at its first title not played in WATCH_MS_DAYS days"""
+    pc, out = PlexClient(conf), {}
+    try:
+        secs = plex_resolve_sections(pc, conf)[0] if plex_sections_conf(conf) else [
+            d for d in pc.get("/library/sections").get("Directory") or [] if d.get("type") in ("movie", "show")]
+        for d in secs:
+            movie = d["type"] == "movie"
+            for m in pc.paged(f"/library/sections/{int(d['key'])}/all", type=1 if movie else 2, sort="lastViewedAt:desc"):
+                at = m.get("lastViewedAt")
+                at = int(at) if str(at or "").isdigit() else 0
+                if at < now_ts - WATCH_MS_DAYS * 86400:
+                    break
+                k = _watch_key("movie" if movie else "show", m.get("title"), m.get("year") if movie else None)
+                if k:
+                    out[k] = max(out.get(k, 0), at)
+    except (Abort, AttributeError, TypeError, KeyError, ValueError) as e:
+        raise RuntimeError(redact(str(e))[:100] or "an odd answer") from None
+    return out
+
+
+def _watch_last_cached(model, name, label, read, now_ts):
+    p = state_path(model, name)
     try:
         with open(p) as fh:
             cache = json.load(fh)
@@ -2757,9 +2795,9 @@ def _tautulli_watch_last(model, conf, now_ts):
     except (OSError, ValueError):
         pass
     try:
-        last = tautulli_history(conf, now_ts)
+        last = read()
     except RuntimeError as e:
-        print(f"  watch order: Tautulli not read ({e}); lanes keep their own order")
+        print(f"  watch order: {label} not read ({e}); lanes keep their own order")
         return None
     write_json_atomic(p, {"at": now_ts, "kv": WATCH_KEY_VERSION, "last": last})
     return last

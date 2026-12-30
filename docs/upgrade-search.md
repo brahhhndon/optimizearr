@@ -153,7 +153,7 @@ nothing is left to search, the next run starts after an hour.
 Right before each search the title's files are read again. When they changed since the run's list was made (you picked
 a release meanwhile, say), it isn't searched until the next list.
 
-With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
+With [Tautulli](integrations.md#tautulli), or without it Plex (1.3.0), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
 last, among titles searched equally long ago. A title grabbed or searched recently waits. After 3 empty searches
 (nothing was grabbed, or the download failed or never came) with no better copy in between, a title rests for a while and shows as
 skipped. A better copy that comes in ends the rest. A search whose result isn't known, or that brought a copy that is no
