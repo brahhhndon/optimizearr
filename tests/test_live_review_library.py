@@ -224,9 +224,10 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
 
     def test_funnel_line(self):
         h = words(S.upgrade_funnel_html(41, 17, 5, {"todo": 2, "filed": 15}))
-        self.assertEqual(h, "41 imports scored lower (each library's count) → 17 files in the report, a row each, "
-                            "going back and forth included (12 scored lower, 5 replaced a legacy label) → 2 to do, "
-                            "15 filed as fine.")
+        self.assertEqual(h, "17 files in the report (12 scored lower, 5 replaced a legacy label): 2 to do, 15 filed as fine. "
+                            "The libraries count 41 in all.")
+        self.assertEqual(words(S.upgrade_funnel_html(18, 18, 0, {"todo": 17, "resolved": 1}, split={"worse": 17, "rest": 1})),
+                         "18 imports scored lower: 17 to do, 1 resolved since the scan.")      # one sum, once (1.3.0, U6-6)
         self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")
         # one number all the way through explains nothing
         self.assertEqual(S.upgrade_funnel_html(1, 1, 0, {"todo": 1}, split={"worse": 1}), "")

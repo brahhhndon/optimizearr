@@ -117,22 +117,28 @@ CONNECTION_WORDS = {"static": "Static (a fixed address for each app. On Unraid, 
 
 
 def arr_word(lib):
-    """the app a library is, for "Radarr says: …" (radarr-4k → Radarr); "The arr" when the name says neither"""
+    """the app a library is, for "Radarr says: …" (radarr-4k → Radarr); "Radarr/Sonarr" when the name says none"""
     n = str(lib or "").lower()
-    return "Radarr" if n.startswith("radarr") else "Sonarr" if n.startswith("sonarr") else "Radarr/Sonarr"
+    return next((a for a in ("Radarr", "Sonarr", "Lidarr") if n.startswith(a.lower())), "Radarr/Sonarr")
 
 
 _QR_SIZE = re.compile(r"\(the file is ([\d.]+ ?[GMT]B)\)", re.I)
 
 
-def queue_reason_words(raw, lib=None, size=None, can_import=True):
+# Lidarr's reasons for not importing an album: each says that it isn't sure which album, or which tracks, these are
+_QR_ALBUM = re.compile(r"(unmatched|missing) tracks|(album|track) match is not close enough|(similar|matching) album", re.I)
+
+
+def queue_reason_words(raw, lib=None, size=None, can_import=True, app=None):
     """a download the arr won't import, its reason in plain words (the arr's own text is shown in small print under
     it), or '' when the reason is already plain or unknown. size: the download's bytes (the queue report's), so a
-    "sample" too big to be one says so; can_import: the row has Import… (else no button is named)"""
+    "sample" too big to be one says so; can_import: the row has Import… (else no button is named).
+    app: the app's name when the caller knows it (queue_app)"""
     t = str(raw or "")
-    app_ = arr_word(lib)
-    app_ = "Radarr/Sonarr" if app_ == "Radarr/Sonarr" else app_
-    what = "movie" if app_ == "Radarr" else "episode" if app_ == "Sonarr" else "title"
+    app_ = app or arr_word(lib)
+    what = {"Radarr": "movie", "Sonarr": "episode", "Lidarr": "album"}.get(app_, "title")
+    if app_ == "Lidarr" and _QR_ALBUM.search(t):
+        return "Lidarr isn't sure which album this is, or not every track fits it, so it wants you to choose."
     asks = ": Import… shows the file and asks first." if can_import else "."
     if re.match(r"\s*(import rejected: )?sample\b", t, re.I):
         m = _QR_SIZE.search(t)
@@ -151,7 +157,7 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
     if re.search(r"not an? (custom format |quality revision |quality )?upgrade", t, re.I):
         return f"{app_} already has a file at least this good, so it won't import this one."
     if re.search(r"no files found are eligible|no video files", t, re.I):
-        return f"No video file {app_} can import was found in this download."
+        return f"No {'music' if app_ == 'Lidarr' else 'video'} file {app_} can import was found in this download."
     if re.search(r"unknown (movie|series)|unable to identify", t, re.I):
         return f"{app_} can't tell which {'show' if app_ == 'Sonarr' else what} this is: pick it by hand."
     return ""

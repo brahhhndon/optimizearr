@@ -296,6 +296,8 @@ async function send(form, route, fields, button, sent, had = false) {
     button.disabled = true;
   }
   const undo = a.undo && typeof a.undo === "object" ? a.undo : null;
+  // 1.3.0: Hide selected's Undo brings every row it took off back
+  const rows = route === BULK_HIDE ? sent.map((b) => b.closest("tr")) : [row];
   const uPath = undo && typeof undo.path === "string" ? undo.path : "";
   const uFields = undo ? undoFields(undo.fields) : null;
   if (uPath && uFields && JS_POSTS.includes(uPath)) {
@@ -303,7 +305,7 @@ async function send(form, route, fields, button, sent, had = false) {
       action: {
         label: typeof undo?.label === "string" ? undo.label : "Undo",
         run: () => {
-          void undoNow(uPath, uFields, row);
+          void undoNow(uPath, uFields, rows);
         },
       },
       link: a.link ?? undefined,
@@ -673,9 +675,9 @@ function keysToNext(row, section = null) {
  * The toast's Undo: the server's own undo form (Show again), sent once.
  * @param {string} path
  * @param {Record<string, string>} fields
- * @param {HTMLElement | null} row
+ * @param {(HTMLElement | null)[]} rows
  */
-async function undoNow(path, fields, row) {
+async function undoNow(path, fields, rows) {
   const at = document.activeElement; // where the message gave the focus back to
   /** @type {Answer} */
   let a;
@@ -690,6 +692,12 @@ async function undoNow(path, fields, row) {
   }
   writeCounts(a.counts); // C11-1: the headings, tabs and chips count the row again
   pollNow(false); // and so does the sidebar
+  for (const r of rows.slice(1)) {
+    if (r) {
+      r.hidden = false;
+    }
+  }
+  const row = rows[0] ?? null;
   if (row) {
     row.hidden = false;
     if (

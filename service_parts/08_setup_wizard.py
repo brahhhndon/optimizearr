@@ -1417,7 +1417,8 @@ def wiz_unreached(draft, ctx):
 
 # step 2's pill by the kind of error: "not reachable" only when it didn't answer; an app that answered says so
 WIZ_REACH_PILL = {"down": "not reachable", "timeout": "not reachable", "dns": "not reachable",
-                  "key": "key refused", "login": "login refused", "apperror": "answered with an error"}
+                  "key": "key refused", "login": "login refused", "apperror": "answered with an error",
+                  "appdb": "answered with an error", "applocked": "answered with an error", "appdisk": "answered with an error"}
 
 
 # J4: on a static connection's step 2 the fix is in the library's own row (its address field and Save and test),
@@ -3627,8 +3628,12 @@ def render_tasks(st, anchors=None, q=None):
             f"the container: on Unraid <code>/config</code> is <code>{_e(UNRAID_CONFIG_DIR)}</code> by default.</p>"
             if st.get("connection") == "local" else "")
     rb = st.get("run_batch") if isinstance(st.get("run_batch"), dict) else None
+    mp = st["jobs"].get("mover-pause") or {}
+    # the block's own settings aren't in st: one that is set up shows as soon as it is on
+    jobs = {n: j for n, j in st["jobs"].items() if n != "mover-pause" or not mover_job_hidden(
+        st.get("connection") == "static", mp.get("enabled"), mp.get("last"), None)}
     return page("Tasks", render_sweep_task(st) + run_all_row(st.get("run_all")) + run_queue_html(st.get("run_queue"), rb) +
-                render_jobs(st["jobs"], st.get("now"), log_links=True,
+                render_jobs(jobs, st.get("now"), log_links=True,
                                                          configured=st.get("configured"),
                                                          fix_counts=st.get("to_fix"), anchors=anchors,
                                                          old_n=(st.get("run_all") or {}).get("old")

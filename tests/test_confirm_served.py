@@ -107,6 +107,16 @@ class Served(PR.Base):
                 html = self.served(S.ACT_POST, {"do": do, "target": target})
                 self.assert_three_lines(html, do)
 
+    def test_a_quarantine_is_amber_with_its_tick_and_a_delete_has_the_bin(self):
+        """1.3.0 (X11-2): red with the bin is a file that goes; what can be moved back is amber"""
+        self.preview = {"rows": [{"id": "0123456789abcdef", "ok": True, "src": "/m/one.mkv", "path": "/m/one.mkv"}], "cap": 25}
+        for do, cls in (("quarantine", "dlg dlg-warn"), ("quarantine-expire", "dlg dlg-bad dlg-del")):
+            html = self.served(S.ACT_POST, {"do": do, "target": "0123456789abcdef"})
+            self.assertIn(f"<section class='{cls}'", html)
+            self.assertIn("name=understood value=1 required", html)
+        with self.assertRaisesRegex(ValueError, "tick"):          # the service still asks for the tick
+            self.svc.act({"do": "quarantine", "target": "0123456789abcdef", "confirmed": "1"})
+
     def test_a_client_confirm_sends_only_what_it_says_it_does(self):
         """1.2.8 (151): a row shown as left alone isn't in the button's own list; with none left there is no button"""
         a, b = "a" * 40, "b" * 40

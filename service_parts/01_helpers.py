@@ -132,6 +132,13 @@ PRESS_FILE = "press-running.json"      # 1.2.9 (C10-1): the presses that send so
 PRESS_CUT_DAYS = 3           # days Status names a press that a stop cut off
 PRESS_SAME = ("instance", "item", "season", "target", "file", "queue", "client")     # what tells one press from another of its kind
 PRESS_STOPPING = "Optimizearr is stopping (a restart or an update). Nothing was sent: press it again once it is back."
+PRESS_CUT_ID = "press-cut:"      # 1.3.0: + the line's own hash: Hide on a cut-off press's line (Service.hide_press_cut)
+
+
+def press_cut_id(e):
+    return PRESS_CUT_ID + hashlib.sha256(json.dumps([e.get(k) for k in ("do", "at") + PRESS_SAME]).encode()).hexdigest()[:16]
+
+
 ACT_AT_ONCE = 3              # Interactive Searches take a minute or two: at most three commands run at the same time
 PAGE_ACTS = arrtool.SAFE_ACTIONS + ("import",)          # import: import-as --apply for one needs-you download
 CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm page first
@@ -2692,6 +2699,7 @@ QBIT_SWITCH_WHERE = "Settings → Integrations → qBittorrent (Turn qBittorrent
 TORRENT_SWITCH_WHERE = ("Settings → Integrations, on the torrent client's card (Turn qBittorrent buttons on…, Turn "
                         "Transmission buttons on…, …)")
 MOVES_BACKUP_RX = re.compile(r"rank-moves-\d{8}-\d{6}\.json\Z")  # the rank-moves copies Apply keeps
+LISTS_BACKUP_RX = re.compile(r"overlay-\d{8}-\d{6}\.json\Z")   # the copies of the Keep, Efficient and style lists Apply keeps
 CONFIG_DIFF_CAP = 500
 # in the state folder, not among the copies: {copy name: "Before a save: Schedule, 2 changes"} (names, never values)
 CONFIG_SUMMARIES = "config-backup-notes.json"
@@ -3484,6 +3492,39 @@ STORAGE_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)[a-z-]*:[0-9a
 FOLDER_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)-dir:[0-9a-f]{16})\Z", re.S)
 
 
+# a media server's address from Settings → Integrations, the whole value: scheme://host[:port] and an optional path
+MS_BASE_RX = re.compile(r"https?://[^/\s'\"<>]+(?:/[^\s'\"<>?#]*)?\Z")
+
+
+def ms_search_links(title, bases):
+    """[(media server, its own search page for a title)], for each one set up under Settings → Integrations (bases:
+    ms_search_bases). The address is the one Optimizearr uses, which may not open from the owner's browser"""
+    q, out = urllib.parse.quote(str(title or "")[:200]), []
+    for name, url in bases or []:
+        url = str(url or "")
+        if MS_BASE_RX.match(url):
+            out.append((name, f"{url}/web/index.html#!/search?query={q}" if name == "Plex" else
+                        f"{re.sub(r'/emby$', '', url, flags=re.I)}/web/index.html#!/search.html?query={q}"
+                        if name == "Emby" else f"{url}/web/#/search.html?query={q}"))
+    return out
+
+
+def queue_app(r, libs=None):
+    """1.3.0 (opt-1018): the app a queued download is in, by its own name (the queue report's, the config's, or the
+    library name's); "Radarr/Sonarr" when none says it"""
+    n = str(r.get("instance") or "").lower()
+    a = str(r.get("app") or ((libs or {}).get(r.get("instance")) or {}).get("app") or
+            next((x for x in ("radarr", "sonarr", "lidarr") if n.startswith(x)), ""))
+    return a.capitalize() if a in ("radarr", "sonarr", "lidarr") else "Radarr/Sonarr"
+
+
+def queue_fix_words(app, can):
+    """a download waiting for a person on To fix: what to do, in its own app's words. can: the row has Import…"""
+    end = f" It finished downloading, but {app} didn't import it."
+    return (("Press Import…: it shows what it would import and asks first." if can else
+             f"Do the import by hand in {app}: Activity → Queue → Manual Import.") + end)
+
+
 def path_id(path):
     """a folder or file as part of a row's id"""
     return hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest()[:16]
@@ -3519,8 +3560,8 @@ UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-tit
 def hdr_fix_groups(hd):
     """the 4K HDR check's report as To fix rows: [(library, row id part, season, problems text, [its files' rows])].
     A title's (or season's) files with the same problems are one row; one id per row: a season's files can share a
-    range with different problems (a 1920x1080 and a 1920x1040 file labeled 2160p); the first keeps the plain id, so
-    a row hidden before stays hidden"""
+    range with different problems (a 1920x1080 and a 1920x1040 file labeled 2160p). 1.3.0 (F2-3): a title is the app's
+    own id, so two movies of one name are two rows; a report without ids keeps the name (hdr_fix_was: the ids before)"""
     out = []
     insts = (hd or {}).get("instances") if isinstance(hd, dict) else None
     for n, v in sorted(insts.items() if isinstance(insts, dict) else []):
@@ -3528,8 +3569,8 @@ def hdr_fix_groups(hd):
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
-            k = (_key(r.get("title")), r.get("season") if isinstance(r.get("season"), int) else None,
-                 "; ".join(_strs(r.get("problems"))))
+            k = (f"i{_int(r['item_id'])}" if _int(r.get("item_id")) > 0 else _key(r.get("title")),
+                 r.get("season") if isinstance(r.get("season"), int) else None, "; ".join(_strs(r.get("problems"))))
             seen.setdefault(k, []).append(r)
         ids = set()
         for (t, sn, pr), rs in seen.items():
@@ -3538,6 +3579,24 @@ def hdr_fix_groups(hd):
                 hid += "|" + hashlib.sha1(pr.encode("utf-8", "replace")).hexdigest()[:8]
             ids.add(hid)
             out.append((n, hid, sn, pr, rs))
+    return out
+
+
+def hdr_fix_was(groups):
+    """{(library, row id part): the part that row had before 1.3.0}, for hdr_fix_groups' rows: the name in place of the
+    app's id, one row for every title of that name with the same problems. A Hide of that row carries over to each"""
+    out, one, ids = {}, {}, set()
+    for n, hid, sn, pr, rs in groups:
+        t = _key(rs[0].get("title"))
+        old = one.get((n, t, sn, pr))
+        if old is None:
+            old = f"{t}|{sn}|{rs[0].get('range')}"
+            if (n, old) in ids:
+                old += "|" + hashlib.sha1(pr.encode("utf-8", "replace")).hexdigest()[:8]
+            ids.add((n, old))
+            one[(n, t, sn, pr)] = old
+        if old != hid:
+            out[(n, hid)] = old
     return out
 
 

@@ -244,7 +244,7 @@ class QueueUsenetNeedsYou(unittest.TestCase):
         self.assertEqual(S.queue_noimport_note(r, libs), "")
         self.assertIn("title='Import it there: Activity → Queue → Manual Import (opens in a new tab)'", cell)
         note = S.queue_noimport_note(r, {"radarr": {"app": "radarr", "mode": "tiered"}})   # no address: the line
-        self.assertIn("No Import… here: import it in Radarr", note)
+        self.assertIn(">Import it in Radarr: Activity → Queue → Manual Import.<", note)      # 1.3.0: no button it lacks
         self.assertIn("its Remove Completed setting", note)                  # the hover says why
         self.assertNotIn("known off", note)
 

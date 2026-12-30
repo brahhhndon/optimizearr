@@ -52,12 +52,12 @@ class Page:
 
     def reset(self):
         self.body, self.head, self.pulse, self.answers, self.posts, self.gets = "", "", dict(PULSE), {}, [], []
-        self.api = {}
+        self.api, self.nav = {}, ""
 
     def html(self):
         return (f"<!doctype html><html><head><meta charset=utf-8><title>t</title><meta name=live-state content="
                 f"'{self.pulse['state']}'><meta name=live-reload content=1>{self.head}<style>{S.CSS}</style>"
-                "<script type=module src='/ui/js/x/app.mjs'></script></head><body><nav aria-label=Main></nav><main>"
+                f"<script type=module src='/ui/js/x/app.mjs'></script></head><body>{self.nav or '<nav aria-label=Main></nav>'}<main>"
                 f"<div class=toolbar><h1>Made up</h1></div>{self.body}</main></body></html>")
 
 
@@ -210,6 +210,22 @@ class Live(unittest.TestCase):
     def at(self):
         """the element with the focus: its id, else its tag"""
         return self.ev("document.activeElement.id || document.activeElement.tagName")
+
+
+class Menu(Live):
+    """1.3.0 (U3-5): beside the page the Library section stays open, when the whole menu fits the window"""
+
+    def test_library_is_open_only_where_the_menu_fits(self):
+        PAGE.nav = S.nav_html("/settings")
+        self.assertIn("<details class='grp g0'>", PAGE.nav)              # the server sends it closed
+        got = {}
+        for w, h in ((1280, 1000), (1280, 480), (390, 844)):
+            self.ch.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1,
+                                                                "mobile": False}, session=True)
+            self.open("/settings", "<p>x</p>")
+            got[w, h] = self.ev("document.querySelector('nav .links details.g0').open")
+        self.ch.viewport(1280)
+        self.assertEqual(got, {(1280, 1000): True, (1280, 480): False, (390, 844): False})
 
 
 class Rows(Live):

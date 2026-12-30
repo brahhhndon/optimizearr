@@ -450,7 +450,8 @@ class BigDemo(unittest.TestCase):
         st, page = get(DEMO.port, "/system/tasks")
         row = page[page.index("<section id=job-sweep>"):]
         row = row[:row.index("</section>")]
-        self.assertIn("once that check is set up", row)
+        self.assertIn("after two things: the config check passes", row)
+        self.assertIn(", and the mover check is set up", row)
         self.assertNotIn("continuously", row)
 
     def test_why_not_page(self):

@@ -72,8 +72,9 @@ PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5
 # ---- the table of writes (1.1.8; AGENTS.md, "One table of writes"). One row per page command, with what decides how it
 # is offered; the lists below are worked out from it. The Apps fix buttons are here so far: a command not in it keeps its
 # lists by hand. The live checks, their order and an Undo's rights stay code (act_fix).
-#   app: whose record; kind: what it does; confirm: "confirm" or "danger"; cap: records a press; target: takes a record's
-#   id; undo: how it is put back ("" = none); script, schedule: whether page script may send it, whether a job may run it
+#   app: whose record; kind: what it does; confirm: "confirm", "danger" or "none" (one press); cap: records a press;
+#   target: takes a record's id; undo: how it is put back ("" = none); script, schedule: whether page script may send it,
+#   whether a job may run it
 FIX_TARGETS_MAX = 20
 _SAME = "the same button with the old value"
 
@@ -95,8 +96,9 @@ WRITE_TABLE = {
     "mm-episode-title": WriteRow("sonarr", "field", "confirm", 1, False, _SAME, False, False),
     "cutoff-score": WriteRow("arr", "computed", "confirm", 1, True, _SAME, False, False),
     "proxy-host": WriteRow("prowlarr", "computed", "confirm", 1, True, _SAME, False, False),
-    "prowlarr-retest": WriteRow("prowlarr", "run", "confirm", 1, True, "", False, False),
-    "arr-retest": WriteRow("arr", "run", "confirm", 1, False, "", False, False),
+    # 1.3.0 (X11-5, the owner's yes of 2026-12-29): a test changes no setting, so it is one press
+    "prowlarr-retest": WriteRow("prowlarr", "run", "none", 1, True, "", False, False),
+    "arr-retest": WriteRow("arr", "run", "none", 1, False, "", False, False),
     "prowlarr-sync": WriteRow("prowlarr", "run", "confirm", 1, False, "", False, False),
     "indexer-delete": WriteRow("prowlarr", "delete", "danger", 1, True, "", False, False),
     "indexer-suggested": WriteRow("prowlarr", "batch", "confirm", FIX_TARGETS_MAX, True,
@@ -122,7 +124,8 @@ FIX_NO_TARGET_ACTIONS = write_rows(kind="field", target=False)      # one media-
 SAFE_ACTIONS += FIX_ACTIONS
 # the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
 CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete-file", "unblock", "rename",
-                   "plex-fix-date", "ms-fix-date", "ms-refresh", "add-title", "sweep-allow") + FIX_ACTIONS
+                   "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow") + tuple(
+                       do for do in FIX_ACTIONS if WRITE_TABLE[do].confirm != "none")
 # these print a read-only preview (act ... --preview) that the confirm page shows
 PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow",
                    "queue-keep") + FIX_ACTIONS
@@ -145,7 +148,8 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
                 "ms-refresh": 20,                    # 1.3.0: Jellyfin and Emby (the owner's yes, 2026-12-29)
                 "monitor": 25, "sweep-allow": 25,
-                "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
+                "snooze": 40, "snooze-series": 40,   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
+                "unsnooze": 40, "unsnooze-series": 40}   # 1.3.0: Stop skipping for several (the owner's yes, 2026-12-29)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
 # --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
 # Report only: a bulk press may send only these (Skip: this tool's own state, never an app); any other --bulk

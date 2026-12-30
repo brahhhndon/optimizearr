@@ -320,6 +320,8 @@ def naming_pick_key(t):
     return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
 
 
+UNLISTED_DIR, UNLISTED_KEEP = "pending.bad-", 5      # staged files no list named, set aside: a folder each, the newest kept
+UNLISTED_RX = re.compile(r"pending\.bad-\d{8}-\d{6}(?:-2)*\Z")
 WANTED_WHOLE_KEEP = 3  # whole lists the find box keeps
 
 
@@ -551,6 +553,7 @@ class Service(PushRetry):
         self.running_at = None           # when the running job started
         self.run_batch = None            # the last Run all: {"at", "kinds", "jobs"} (Tasks' queue panel)
         # when a saved key last tested OK (older missing-key failures are stale), kept across a restart
+        self.viewer_used = st.get("viewer_used") if isinstance(st.get("viewer_used"), dict) else None
         self.key_ok_at = parse_iso(st.get("key_ok_at")) if isinstance(st.get("key_ok_at"), str) else None
         self.running = None
         self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
@@ -2470,6 +2473,7 @@ class Service(PushRetry):
                     "page_cut": getattr(self, "page_cut", None) or [],
                     "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
+                    "viewer_used": getattr(self, "viewer_used", None),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
                     "sweep_hold": {"user_stopped": bool(self.sweep.get("user_stopped")),
                                    "user_stopped_at": iso(self.sweep.get("user_stopped_at")),
@@ -6599,8 +6603,9 @@ class Service(PushRetry):
         except ValueError:
             return {"token": False, "password": False, "unreadable": True}
         vt, vp = d.get("viewer"), d.get("viewer_password")
+        made, used = vt.get("created") if isinstance(vt, dict) else None, getattr(self, "viewer_used", None) or {}
         return {"token": isinstance(vt, dict) and bool(vt.get("sha256")),
-                "token_created": vt.get("created") if isinstance(vt, dict) else None,
+                "token_created": made, "token_used": used.get("day") if made and used.get("made") == made else None,
                 "password": isinstance(vp, dict) and bool(vp.get("hash")),
                 "password_created": vp.get("created") if isinstance(vp, dict) else None}
 
@@ -6637,7 +6642,19 @@ class Service(PushRetry):
         except ValueError:
             v = None
         want = str(v.get("sha256") or "") if isinstance(v, dict) else ""
-        return hmac.compare_digest(self._viewer_hash(given), want) if want else False
+        ok = hmac.compare_digest(self._viewer_hash(given), want) if want else False
+        if ok:
+            self._viewer_token_used(v.get("created"))
+        return ok
+
+    def _viewer_token_used(self, made):
+        """1.3.0 (M4-4): the day the viewer token was last used, for Settings, so an owner sees whether anything still
+        reads with it. The day only, saved once a day in this tool's own state, with the time the token was made: a new
+        token starts without one. Never who used it or for what"""
+        now = {"day": iso(self.clock())[:10], "made": made}
+        if made and getattr(self, "viewer_used", None) != now:
+            self.viewer_used = now
+            self.save()
 
     def set_viewer_password(self, new, again):
         """a password for people who may look but not change anything. Hashed like the page password; a new one ends
@@ -6981,6 +6998,126 @@ class Service(PushRetry):
             if stat.S_ISREG(st.st_mode):
                 out.append({"name": name, "at": _stamp_iso(name), "size": st.st_size})
         return out
+
+    # -- 1.3.0 (C14-4, the owner's yes of 2026-12-29): the overlay.json copies Apply keeps (the Keep, Efficient and
+    # style lists), listed with a Diff, and a Roll back… that stages the difference on Changes like any other change
+    def lists_backup_rows(self):
+        """Settings → General → Config backups: each copy's name, time and size, newest first"""
+        d = os.path.join(self.state_dir, "config-backups")
+        try:
+            names = sorted((f for f in os.listdir(d) if LISTS_BACKUP_RX.match(f)), reverse=True)
+        except OSError:
+            return []
+        out = []
+        for name in names:
+            try:
+                st = os.lstat(os.path.join(d, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                out.append({"name": name, "at": _stamp_iso(name), "size": st.st_size})
+        return out
+
+    def _lists_backup(self, name):
+        """an overlay.json copy, by a name the list gives (never a path from the request) -> the document"""
+        if not isinstance(name, str) or not LISTS_BACKUP_RX.match(name) or \
+                name not in {r["name"] for r in self.lists_backup_rows()}:
+            raise ValueError("no such copy of the lists")
+        try:
+            doc = self._read_json(os.path.join(self.state_dir, "config-backups", name))
+        except (OSError, ValueError) as e:
+            raise ValueError(f"{name} can't be read ({type(e).__name__})")
+        if not isinstance(doc, dict) or not isinstance(doc.get("instances"), dict):
+            raise ValueError(f"{name} holds no lists")
+        return doc
+
+    @staticmethod
+    def _list_places(ov):
+        """{(library, id or "title|year"): (list, title, year)} of an overlay document. A title on Standard counts as on
+        no list: both leave it on its library's own profile"""
+        out = {}
+        for n, inst in (ov.get("instances") or {}).items():
+            block = inst.get("variants") if isinstance(inst, dict) else None
+            for v, lst in block.items() if isinstance(block, dict) else ():
+                for x in lst if isinstance(lst, list) and not str(v).startswith("_") else ():
+                    if isinstance(x, dict) and v != "Standard":
+                        t = str(x.get("title") or "")
+                        out[(n, x.get("tvdbId") or x.get("tmdbId") or f"{t.lower()}|{x.get('year')}")] = (v, t, x.get("year"))
+        return out
+
+    def lists_backup_diff(self, name):
+        """what the lists had in this copy against the live ones: [{instance, title, year, id, now, then}] (a list's name,
+        or None for a title on no list)"""
+        now, then = self._list_places(self.live_overlay()), self._list_places(self._lists_backup(name))
+
+        def named(a, b):
+            """a title that one side holds without its id is the same title as the other side's"""
+            by = {(n, t.lower(), y): (n, k) for (n, k), (_v, t, y) in b.items() if not isinstance(k, str)}
+            return {(by.get((n, t.lower(), y), (n, k)) if isinstance(k, str) else (n, k)): (v, t, y)
+                    for (n, k), (v, t, y) in a.items()}
+        now, then = named(now, then), named(then, now)
+        out = []
+        for k in set(now) | set(then):
+            a, b = now.get(k), then.get(k)
+            if (a or (None,))[0] != (b or (None,))[0]:
+                _v, t, y = b or a
+                out.append({"instance": k[0], "title": t, "year": y, "id": None if isinstance(k[1], str) else k[1],
+                            "now": a[0] if a else None, "then": b[0] if b else None})
+        return sorted(out, key=lambda r: (r["instance"], r["title"].lower(), str(r["year"])))
+
+    def lists_staged(self):
+        """is a change to the lists staged now? A roll back is worked out against the live lists, so it waits"""
+        return any(e.get("kind") in ("overlay", "unlist") for e in self.pending_edits())
+
+    def lists_rollback_plan(self, name):
+        """what Roll back… of this copy would stage -> (its diff, the edits, [why each other title is left out]). Each
+        title is checked as one staged by hand is (_overlay_edit): its id comes from the last audit or the live lists"""
+        if self.lists_staged():
+            raise ValueError("a change to the Keep, Efficient or style lists is staged on Changes: apply or discard it "
+                             "first. Nothing was staged.")
+        rows = self.lists_backup_diff(name)
+        try:
+            ov, model = self.overlay_choices(), self.load_model()
+        except arrtool.Abort as e:
+            raise ValueError(f"the current config doesn't load: {e}")
+        # Lossless too, where the library has it: no page button stages it, but a copy may hold such a list
+        ov = {n: [v for v in ("Keep", "Efficient", "Lossless") if v in ((c.get("features") or {}).get("variants") or [])]
+              + [v for v in ov.get(n) or () if v not in OVERLAY_VARIANTS]
+              for n, c in model.c["instances"].items() if c.get("mode") not in ("protect", "addon") and c.get("app") in OVERLAY_ID}
+        ids, names = {r["id"] for r in rows if r["id"]}, {r["title"].lower() for r in rows}
+        snap, items = {"instances": {}}, {}
+        for n, inst in (self._overlay_snapshot().get("instances") or {}).items():
+            fs = [f for f in (inst or {}).get("files") or [] if isinstance(f, dict) and (
+                (f.get("tvdbId") or f.get("tmdbId")) in ids or str(f.get("title") or "").lower() in names)]
+            snap["instances"][n] = {"files": fs}
+            items.update({(n, f.get("tvdbId") or f.get("tmdbId")): f.get("item") for f in fs})
+        edits, left = collections.OrderedDict(), []
+        for r in rows:
+            n = r["instance"]
+            try:
+                e = self._overlay_edit({"instance": n, "variant": r["then"] or "Standard", "item": items.get((n, r["id"])),
+                                        "title": r["title"], "year": r["year"]}, ov, model, snap)
+                if r["id"] and e["id"] != r["id"]:
+                    raise ValueError(f"{n}: {r['title']} is another title now")
+            except ValueError as ex:
+                left.append(str(ex)[:200])
+                continue
+            edits[self._edit_key(e)] = e
+        return rows, list(edits.values()), left
+
+    def stage_lists_rollback(self, name):
+        """Roll back… of a lists copy: stage every title whose list differs, in one step, beside what else is staged.
+        Nothing reaches the live lists or an app before the plan and Apply on Changes. -> message"""
+        with self.pending_lock:
+            rows, new, left = self.lists_rollback_plan(name)
+            if not rows:
+                return f"Nothing to stage: the lists already match {name}."
+            if not new:
+                raise ValueError("nothing staged: " + "; ".join(left[:3]))
+            keys = {self._edit_key(e) for e in new}
+            self._write_pending([e for e in self.pending_edits() if self._edit_key(e) not in keys] + new)
+        return (f"Staged {plural(len(new), 'title')} as in {name}. Run the plan and Apply to put them in place."
+                + (f"\nLeft out ({len(left)}): " + "; ".join(left[:3]) + ("; …" if len(left) > 3 else "") if left else ""))
 
     def _moves_backup(self, name):
         """a rank-moves copy, by a name the list gives (never a path from the request), checked as a rank-moves
@@ -8297,30 +8434,46 @@ class Service(PushRetry):
 
     def _drop_unlisted(self):
         """1.3.0 (S9-1): staged files with nothing listed: a save cut off (a full disk, a kill) between them and the list.
-        Changes shows and discards nothing then, while every plan carried them and Apply was refused. They go; a list
-        that is damaged is kept in the state folder first. One that can't be read just now changes nothing"""
+        Changes shows and discards nothing then, while every plan carried them and Apply was refused. The whole folder
+        goes aside into the state folder, a damaged list with it: it may hold what the owner staged. The newest
+        UNLISTED_KEEP are kept. A list that can't be read just now, or a folder that can't be moved, changes nothing.
+        Looked at and moved under one lock: a change being staged right now has its files before its list"""
+        with self.pending_lock:
+            self._set_unlisted_aside()
+
+    def _set_unlisted_aside(self):
+        """_drop_unlisted's work; call with pending_lock held"""
         files, lst = sorted(self.pending_files()), os.path.join(self.pending_dir, "pending.json")
         if not files:
             return
-        kept = ""
         try:
             d = self._read_json(lst)
+            if self.pending_edits():
+                return                      # listed since the plan looked
             if not isinstance(d, dict) or d.get("edits") != []:
                 raise ValueError
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError):
             pass
         except OSError:
             return
-        except ValueError:
-            bad = os.path.join(self.state_dir, f"pending.json.bad-{self.clock():%Y%m%d-%H%M%S}")
-            try:
-                shutil.copyfile(lst, bad)
-            except OSError:
-                return
-            kept = f" (the damaged list is kept as {os.path.basename(bad)})"
-        self._drop_pending()
-        self.log("service").write(f"{self.clock():%m-%d %H:%M} dropped a staged change that was never listed: "
-                                  f"{', '.join(files)} saved, the list not{kept}. Stage it again if you still want it\n")
+        name = f"{UNLISTED_DIR}{self.clock():%Y%m%d-%H%M%S}"
+        while os.path.lexists(os.path.join(self.state_dir, name)):
+            name += "-2"
+        log = self.log("service")
+        try:
+            shutil.move(self.pending_dir, os.path.join(self.state_dir, name))
+        except OSError as e:
+            log.write(f"{self.clock():%m-%d %H:%M} staged files that were never listed ({', '.join(files)}) couldn't be "
+                      f"set aside: {arrtool.redact(str(e))[:200]}\n")
+            return
+        log.write(f"{self.clock():%m-%d %H:%M} set aside a staged change that was never listed: {', '.join(files)} saved, "
+                  f"the list not. Kept in the state folder as {name} (the newest {UNLISTED_KEEP} are). Stage it again if "
+                  "you still want it\n")
+        kept = sorted(n for n in os.listdir(self.state_dir) if UNLISTED_RX.match(n))
+        for n in kept[:-UNLISTED_KEEP]:
+            p = os.path.join(self.state_dir, n)
+            if not os.path.islink(p):
+                shutil.rmtree(p, ignore_errors=True)
 
     def command_behind(self, block):
         """1.3.0 (S9-1): would the printed command copy staged files over a settings file that changed since the plan?
@@ -14397,6 +14550,15 @@ class Service(PushRetry):
         return [e for e in self.press_cuts if (at := parse_iso(e["at"])) and
                 (now - at).total_seconds() < PRESS_CUT_DAYS * 86400]
 
+    def hide_press_cut(self, ident):
+        """1.3.0: Hide on a cut-off press's line on Status: the owner looked. Only this tool's own note goes"""
+        with self.lock:
+            left = [e for e in self.press_cuts if press_cut_id(e) != ident]
+            if len(left) == len(self.press_cuts):
+                raise ValueError("That line is gone already.")
+            self.press_cuts = left
+            self._press_save()
+
     @contextlib.contextmanager
     def press_running(self, f):
         """around one press's work: a stop waits for it, and one that sends something is on PRESS_FILE while it runs. Once
@@ -15190,7 +15352,8 @@ class Service(PushRetry):
                     # a Needs you download: the plain why, and that it is probably fine (Import… keeps it)
                     ny = r.get("category") == "needs_you"
                     app = str(((self.libs() or {}).get(instance) or {}).get("app") or "") if ny else ""
-                    plain_ = queue_reason_words(r.get("detail"), instance, r.get("size"), False) if ny else ""
+                    plain_ = queue_reason_words(r.get("detail"), instance, r.get("size"), False,
+                                                queue_app(r, self.libs())) if ny else ""
                     why = " ".join(x for x in (plain_ or str(r.get("detail") or "")[:300], queue_keep_words(r, app))
                                    if x)
                     return {"why": why, "private": bool(qb.get("private")),
@@ -16640,8 +16803,10 @@ class Service(PushRetry):
         if wat and isinstance(wat.get("totals"), dict):
             t = wat["totals"]
             n_w = _int(fixc.get("watch")) + _int(fixc.get("keep"))
-            robots.append(f"watch history: {_int(t.get('efficient'))} for Efficient "
-                          f"(about {t.get('gb_reclaimable')} GB), {_int(t.get('keep'))} for Keep"
+            # 1.3.0 (X10-6): "watch history: 0 for Efficient (about 0.0 GB), 169 for Keep" was no sentence
+            n_e, n_k = _int(t.get("efficient")), _int(t.get("keep"))
+            robots.append(f"watch history suggests keeping {plural(n_k, 'title') if n_k else 'none'} and "
+                          + (f"shrinking {n_e:,} (about {t.get('gb_reclaimable')} GB)" if n_e else "shrinking none")
                           + (f", in the report. On To fix: {plural(n_w, 'row')}" if n_w else ""))
             links.append("")
         sc = self.report("scorecard") or {}
@@ -16917,16 +17082,16 @@ class Service(PushRetry):
         for r in q.get("rows") or []:
             if r.get("category") == "needs_you":
                 raw = str(r.get("detail") or r.get("release") or "")
-                plain_ = queue_reason_words(raw, r.get("instance"))
-                add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
-                    qname(r), plain_ or raw,
-                    "Press Import this edition…: it shows the tracks and asks first. " + arrtool.LIDARR_EDITION_STEPS if r.get("edition") else
-                    "Look at it in Lidarr. " + arrtool.LIDARR_EDITION_STEPS if r.get("app") == "lidarr" and "edition" in r else
-                    "Press Import…: it shows what it would import and asks first. These finished downloading, but "
-                    "Radarr/Sonarr didn't import them. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
-                    "Queue → Manual Import).",
-                    link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
-                    arr_says=raw if plain_ else None)["qcat"] = "needs_you"
+                acts_ = queue_acts(r, self.libs(), qmarks)
+                can_, app_ = any(a.get("do") == "import" for a in acts_), queue_app(r, self.libs())
+                plain_ = queue_reason_words(raw, r.get("instance"), can_import=can_, app=app_)
+                fix_ = queue_fix_words(app_, can_) if "edition" not in r else \
+                    ("Press Import this edition…: it shows the tracks and asks first. " if r.get("edition") else
+                     "Look at it in Lidarr. ") + arrtool.LIDARR_EDITION_STEPS
+                it_ = add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
+                          qname(r), plain_ or raw, fix_, link=f"/queue#{queue_row_id(r)}", acts=acts_,
+                          arr_says=raw if plain_ else None)
+                it_["qcat"], it_["arr_app"] = "needs_you", app_
         done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
             if isinstance(q.get("qb_only"), list) else []
         ef = self.report("early-fakes") or {}
@@ -17154,7 +17319,7 @@ class Service(PushRetry):
         for _, kw in sorted(lang_rows, key=lambda x: x[0]):
             ref = kw.pop("ref", None)
             extra_ = {k_: kw.pop(k_) for k_ in ("was", "gspec", "replabel_n", "realow_n", "lkind", "marked",
-                                                "mark_seasons", "parts")
+                                                "mark_seasons", "parts", "hide_for", "hide_keep")
                       if k_ in kw}
             add(**kw)
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
@@ -17164,12 +17329,16 @@ class Service(PushRetry):
             grp_ = kw.pop("igroup", None)
             gs_ = kw.pop("gspec", None)
             parts_ = kw.pop("parts", None)
+            own_ = {k_: kw.pop(k_, None) for k_ in ("judge", "play")}
             add(**kw)
             items[-1]["igroup"], items[-1]["parts"] = grp_, parts_
+            items[-1].update({k_: v_ for k_, v_ in own_.items() if v_})
             if gs_:
                 items[-1]["gspec"] = gs_
         reslabel = self.reslabel_rows()
-        for n, hid, sn, pr, rs in hdr_fix_groups(self.report("hdr")):
+        hdr_rows = hdr_fix_groups(self.report("hdr"))
+        hdr_was = hdr_fix_was(hdr_rows)
+        for n, hid, sn, pr, rs in hdr_rows:
             r, c = rs[0], len(rs)
             rng = f"{r.get('range')} · " if r.get("range") else ""
             rl = reslabel.get(f"hdr:{n}:{hid}")
@@ -17184,6 +17353,8 @@ class Service(PushRetry):
                 gate={"action": RESLABEL_POST, "fields": {"id": f"hdr:{n}:{hid}"}, "label": f"Set to {rl['res']}p…",
                       "cls": "pri"} if rl and rl["ok"] else None)
             it_["parts"] = [file_part(x.get("file") or x.get("name"), sn) for x in rs]
+            if (n, hid) in hdr_was:
+                it_["was"] = [f"hdr:{n}:{hdr_was[(n, hid)]}"]
             if not hdr_counts(_strs(r.get("problems"))):
                 it_["info"] = True
             if rl and rl["ok"]:
@@ -17292,7 +17463,7 @@ class Service(PushRetry):
                            "search would grab the same copies again).")] if kind_ == "loop" else
                          [("Search", None, ": today's scores pick a better copy."),
                           ("Interactive Search", None, ": pick one release yourself.")])
-                steps.append(("Keep this copy", None, ": the copy you have stops being replaced.")
+                steps.append(("Keep this copy", None, ": after you Apply it on Changes, this copy is no longer replaced.")
                              if has_keep else
                              (LOOP_READ_ONLY_STEP, None, f": {n} is Read only, so Optimizearr sets no profile there. "
                               f"Set the profile in {arr_word(n)} yourself"
@@ -17649,6 +17820,7 @@ class Service(PushRetry):
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
         waits = self._waiting_rows(items, tables)
         items = fix_group_rows(items, self.cfg, lambda it: self._fix_row_state(it, now, seen_))
+        self._hide_groups = {it["id"] for it in items if it.get("hide_sets")}
         # 1.1.3 (FIX-5): every file marked, and the search that replaces them on: a note, not something to do. A
         # group row is one only when each of its titles waits. One a guard still holds counts (PROB-9)
         for it in items:
@@ -17757,16 +17929,18 @@ class Service(PushRetry):
         while that file is the one it is about: a new import shows it again (its Hide is taken off). A Hide from
         before 1.1.2 is tied to the file it is about now. 1.1.9 (P2-1): a row that sums up several things (hide_set)
         stays hidden while each of them was there when it was hidden; a Hide from before 1.1.9 on such a row doesn't
-        say what it was for, so it ends, once. State only; saved when something changed"""
+        say what it was for, so it ends, once. 1.3.0 (F2-4): a kind of row tied since then (hide_keep) keeps such a
+        Hide, for what it lists now. State only; saved when something changed"""
         changed = False
         ifor = self.__dict__.setdefault("ignored_for", {})
         with self.lock:
             self._hide_tokens = {it["id"]: it["hide_for"] for it in items if isinstance(it.get("hide_for"), str)}
+            keep = {it["id"] for it in items if it.get("hide_keep")}
             for i, tok in self._hide_tokens.items():
                 if i not in self.ignored:
                     continue
                 was = ifor.get(i)
-                if was is None and not tok.startswith(HIDE_SET):
+                if was is None and (i in keep or not tok.startswith(HIDE_SET)):
                     ifor[i] = tok
                     changed = True
                 elif was is None or not hide_covers(was, tok):
@@ -17781,16 +17955,19 @@ class Service(PushRetry):
 
     def fix_row_carry(self, items):
         """N8's one-time carry-over: a row whose id changed form (it lists its earlier ids in "was") takes over the
-        Hide its old id had, once: the old entry is moved, so it never applies twice. State only; saved when one moved"""
-        moved = False
+        Hide its old id had, once: the old entry is moved, so it never applies twice (1.3.0: one old row that stood for
+        two rows of now hides both). State only; saved when one moved"""
+        moved, took = False, {}
         with self.lock:                  # save() walks self.ignored under the lock from other threads
             moved = self._carry_folder_hides(items)
             for it in items:
                 if it["id"] in self.ignored or it.get("was_dirs"):
                     continue
                 for w in it.get("was") or ():
-                    if isinstance(w, str) and w != it["id"] and w in self.ignored:
-                        self.ignored[it["id"]] = self.ignored.pop(w)
+                    if isinstance(w, str) and w != it["id"] and (w in self.ignored or w in took):
+                        if w in self.ignored:
+                            took[w] = self.ignored.pop(w)
+                        self.ignored[it["id"]] = took[w]
                         moved = True
                         break
         if moved:
@@ -18364,6 +18541,8 @@ class Service(PushRetry):
         orig = orig_audio_fine(grp) if kind in ("missing", "first") else ""
         filed = FILED_ORIG_AUDIO.format(orig=orig) if orig else None
         was = [f"language:{n}:{w}" for w in language_row_was(key, kind, grp, has_missing)]
+        # 1.3.0 (F2-4): a Hide is for the files the row is about now: another copy of the title shows it again
+        tied = {"hide_for": hide_set([str(fid or x.get("file") or "") for x, _, fid, _ in grp]), "hide_keep": True}
         if al and al["ok"]:
             files_n = len(al["files"])
         else:
@@ -18373,7 +18552,7 @@ class Service(PushRetry):
             return dict(area="language", lib=n, ident=ident, what=name, detail="; ".join(ws), fix=fix, link=link,
                         acts=acts, gate=gate, why=[f"File: {x.get('file')}"] if x.get("file") else None, ref=ref,
                         filed=filed, was=was, replabel_n=files_n, realow_n=realow_n, lkind=kind,
-                        marked=[marked, 1] if marked else None, mark_seasons=seas, parts=parts)
+                        marked=[marked, 1] if marked else None, mark_seasons=seas, parts=parts, **tied)
         notes = list(dict.fromkeys(w for _, ws, _, _ in grp for w in ws))
         files = [str(x.get("file") or "") for x, _, _, _ in grp if x.get("file")]
         # 1.1.1: "9 files" beside "replace these 8…": the row says why the counts differ (a why line, so the advice
@@ -18391,7 +18570,7 @@ class Service(PushRetry):
                     what=f"{title_words(r.get('title'), None if seas else r.get('year'))} · {len(grp)} "
                          f"{'episodes' if seas else 'files'}" + (f" ({season_list_words(seas)})" if seas else ""),
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
-                    fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref)
+                    fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref, **tied)
 
     def _import_fix_rows(self, broken, near=()):
         """the import check's broken-file rows (add()'s arguments), worst kind first (unreadable, no sound, smaller
@@ -18446,7 +18625,9 @@ class Service(PushRetry):
                                    fix=import_problem_fix(other),
                                    why=[f"File: {r.get('file')}"] if r.get("file") else None,
                                    link=title_href(n, r["item_id"]) if _int(r.get("item_id")) > 0 else None,
-                                   acts=acts, igroup=kind, gspec=gspec,
+                                   acts=acts, igroup=kind, gspec=gspec, judge=kind not in IMPORT_NOT_JUDGED,
+                                   play=ms_search_links(tw_, self.ms_search_bases())
+                                   if import_problem_fix(other).startswith("Play") else None,
                                    parts=[file_part(r.get("file"), sn_)])))
         return [kw for _, kw in sorted(out, key=lambda x: x[0])]
 
@@ -18683,8 +18864,9 @@ class Service(PushRetry):
                 if r.get("dub"):
                     it = add("dubbed", n, f"{r.get('id')}", name,
                              f"{orig}, but the audio is {audio_w}{files}; subtitles in the file: {subs_w}",
-                        "Press Interactive Search, then Grab a release in the original language (avoid "
-                             "MULTI, FRENCH, RUS…). Radarr/Sonarr swaps the old file out when the new one imports. If the "
+                             "Press Interactive Search, then Grab a release "
+                             + (f"with {r['original']} audio, the title's own language. " if r.get("original") else
+                                "in the title's original language. ") + "Radarr/Sonarr swaps the old file out when the new one imports. If the "
                              "audio tag looks odd (cpe, und), play it first: the label may be wrong.",
                              arr_path=page_, acts=acts, why=(sub_row_episodes(r) + (more_s or [])) or None)
                     if isinstance(it, dict) and sub_files is not None:
@@ -19113,6 +19295,8 @@ class Service(PushRetry):
                     self._folder_was(it_, k, ident, folder, rs, before_, k == "untracked" and not why_ and
                                      sum(f_ == folder for f_, _w in by) == 1)
                 if k == "untracked" and isinstance(it_, dict):
+                    # 1.3.0 (F2-4): a Hide is for the files that are here now, not for the folder
+                    it_["hide_for"], it_["hide_keep"] = hide_set([str(r["path"]) for r in rs]), True
                     it_["free_gb"] = free_
                     if own_:
                         it_["ref"] = own_
@@ -19795,12 +19979,65 @@ class Service(PushRetry):
         members = self._fix_hide_members(ids)
         self._hide_ready()
         with self.lock:
+            # 1.3.0 (F2-5): what each of them was before, for this press's own Undo
+            ifor = self.__dict__.setdefault("ignored_for", {})
+            # a Hide from before its library was rebuilt was for another title, so that row was shown (_fix_row_state)
+            other = {x for v in (self.__dict__.get("rebuilt_hides") or {}).values() for x in _strs(v.get("ids"))}
+            before = {x: (None, None) if x in other else (self.ignored.get(x), ifor.get(x))
+                      for i in ids for x in [i, *(members.get(i) or ())]}
             for i in ids:
                 self.ignored[i] = until
                 self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
+                    self._tie_hide(m)
                 self._hidden_again({i, *(members.get(i) or ())})
+            undos = self.__dict__.setdefault("bulk_undos", collections.OrderedDict())
+            self.bulk_undo_last = os.urandom(8).hex()
+            undos[self.bulk_undo_last] = (len(ids), {x: (was, self.ignored.get(x), ifor.get(x))
+                                                     for x, was in before.items()})
+            while len(undos) > 10:
+                undos.popitem(last=False)
+        self.save()
+        return len(ids)
+
+    def undo_fix_bulk(self, tok):
+        """1.3.0 (F2-5): take back one Hide selected (its token, kept in memory, used once): each row is again what it was
+        before that press. A row hidden or shown again since keeps that. -> how many rows the press had"""
+        with self.lock:
+            got = self.__dict__.setdefault("bulk_undos", collections.OrderedDict()).pop(str(tok), None)
+            if not got:
+                raise ValueError("That Undo is used or too old. The Hidden link above the list shows the rows: tick "
+                                 "them and press Show the ticked again.")
+            ifor = self.__dict__.setdefault("ignored_for", {})
+            for x, ((until, tie), set_, tied) in got[1].items():
+                if self.ignored.get(x) != set_ or ifor.get(x) != tied:
+                    continue
+                for d_, v in ((self.ignored, until), (ifor, tie)):
+                    d_.pop(x, None) if v is None else d_.update({x: v})
+        self.save()
+        return got[0]
+
+    def show_fix_bulk(self, ids):
+        """1.3.0 (F2-5): Show the ticked again (state only): each ticked row's Hide taken back, as its own Show again does.
+        -> how many"""
+        ids = list(dict.fromkeys(i for i in ids if i))
+        if not ids:
+            raise ValueError("No rows ticked. Tick the rows to show, then press Show the ticked again.")
+        if len(ids) > BULK_HIDE_MAX:
+            raise ValueError(f"at most {BULK_HIDE_MAX} rows at once")
+        if any(i.startswith("problem:") or len(i) > 400 for i in ids):
+            raise ValueError(STALE_FORM)
+        members = self._fix_hide_members(ids)
+        with self.lock:
+            ifor = self.__dict__.setdefault("ignored_for", {})
+            for i in ids:
+                was = self.ignored.pop(i, None)
+                ifor.pop(i, None)
+                for m in members.get(i) or ():      # a group's titles hidden with it come back too
+                    if was is not None and self.ignored.get(m) == was:
+                        self.ignored.pop(m, None)
+                        ifor.pop(m, None)
         self.save()
         return len(ids)
 
@@ -19970,7 +20207,7 @@ class Service(PushRetry):
     def hide_tied(self, ids):
         """what the rows just hidden are tied to, for the answer's words: "set", "file", "" (several rows: any)"""
         toks = [t for t in ((getattr(self, "_hide_tokens", None) or {}).get(i) for i in ids) if t]
-        return "set" if any(t.startswith(HIDE_SET) for t in toks) else "file" if toks else ""
+        return "set" if any(i in getattr(self, "_hide_groups", ()) for i in ids) or any(t.startswith(HIDE_SET) for t in toks) else "file" if toks else ""
 
     def upload_cap_open(self):
         """1.1.3 (APPS-1): the upload cap (KiB/s) Queue mentions beside stalled torrents: the one the last Apps check
@@ -19999,6 +20236,7 @@ class Service(PushRetry):
                 self._tie_hide(item_id)
                 for m in members:
                     self.ignored[m] = until
+                    self._tie_hide(m)
                 self._hidden_again({item_id, *members})
         self.save()
 

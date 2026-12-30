@@ -704,7 +704,8 @@ def cmd_act_send(model, args):
         return out(ok=True, kept_in_client=keep or None,
                    message=f"{n}: removed {no_addresses(str(q.get('title') or 'the download'))} from the queue" + (
                        ", blocklisted it and searched again" if bl else "" if torrent else
-                       " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
+                       f" (the Usenet download stays in {no_addresses(str(q.get('downloadClient') or 'the download client'))[:100]}: "
+                       "remove it there if you want the space back)") + kept)
     if do == "queue-keep":
         return act_queue_keep(args, cli, app, n, label, jpath, out)
     if do == "delete-file":

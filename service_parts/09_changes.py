@@ -157,7 +157,7 @@ APPLY_LEFT_RX = re.compile(r"(?:STOP:\s*)?APPLY OK\b.*? Left out: (.+)\. Next: "
 APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?APPLY OK \(part 1 of 2\b"), f"{PART1_DONE}. {PART1_NEXT}"),
     (APPLY_KEPT_RX, lambda m: f"Every change was made and read back, but the app didn't delete {m.group(1)}. Until you take it off "
-                              "the library's delete_profiles, or change what uses it, the config check fails."),
+                              "the library's delete_profiles in the config file, or change what uses it, the config check fails."),
     (APPLY_OK_RX,
      "Every change was made and read back, and a fresh plan finds nothing left to change."),
     (re.compile(r"(?:STOP:\s*)?this plan was made with a different (tool|rank data|config or overlay|config|overlay)(?= \(|\.)(.*?)\."
@@ -2198,11 +2198,11 @@ def fmt_x265_left(pd, staged=None):
 
 
 def own_over_words(pd):
-    """1.1.3 (SAME-12): "together 3,830 points over the room in films" while open ones pass a library's room (Profiles
+    """1.1.3 (SAME-12): "together 3,830 points too many in films" while open ones pass a library's room (Profiles
     warns there: own_over, Service.own_rooms_over), else "" """
     o = (pd or {}).get("own_over") if isinstance(pd, dict) else None
     o = [(str(n), _int(v)) for n, v in sorted(o.items()) if _int(v) > 0] if isinstance(o, dict) else []
-    return "together " + ", ".join(f"{plural(v, 'point')} over the room in {n}" for n, v in o[:3]) + (
+    return "together " + ", ".join(f"{plural(v, 'point')} too many in {n}" for n, v in o[:3]) + (
         f" and {plural(len(o) - 3, 'more library', 'more libraries')}" if len(o) > 3 else "") if o else ""
 
 
@@ -2211,7 +2211,7 @@ def own_over_html(pd, one=False):
     w = own_over_words(pd)
     if not w:
         return ""
-    it = "it is" if one else "they are"
+    it = "it scores" if one else "they score"
     return (f"Leaving {'it' if one else 'them'} changes nothing, but {it} {_e(w)}, so a release {'it matches' if one else 'they match'} "
             "could rank above a better one. See <a href='/profiles'>Profiles</a>.")
 
@@ -2411,7 +2411,7 @@ def fmt_block(pd, staged=None, flash=None, plan_moved=False, flash_top="", bulk=
            + (f"<li><b>Decide {_e(', '.join(x[1] for x in stops[:3]))}:</b> {'it stops' if len(stops) == 1 else 'they stop'} "
               "x265 releases, which this tool ranks first. The plan leaves it unless you press Stop scoring it. "
               + ("Leaving the others is safe.</li><li>" if not own_over_words(pd) else
-                 f"All of them are {_e(own_over_words(pd))} (<a href='/profiles'>Profiles</a>).</li><li>") if stops and not one else
+                 f"All of them score {_e(own_over_words(pd))} (<a href='/profiles'>Profiles</a>).</li><li>") if stops and not one else
               "<li><b>Decide this one:</b> it stops x265 releases, which this tool ranks first. The plan leaves it unless "
               "you press Stop scoring it.</li><li>" if stops else
               f"<li>{own_over_html(pd, one)}</li><li>" if own_over_html(pd, one) else
@@ -5324,14 +5324,14 @@ def queue_noimport_note(r, libs):
     lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
     if "edition" in r:
         return arrtool.LIDARR_EDITION_STEPS                  # shown with Import this edition… too: the same by hand
-    app = APP_NAMES.get(str(lib_.get("app") or r.get("app") or ""), "Radarr/Sonarr")
-    if r.get("protocol") == "usenet":
+    app = queue_app(r, libs)
+    if r.get("protocol") == "usenet" and app != "Lidarr":
         if str(lib_.get("ui") or "").startswith(("http://", "https://")):
             return ""       # the group's lead line says why and where; Open in <app> ↗ on the row goes there
         # one short line; the reason is the group's lead line (QUEUE_USENET_NOIMPORT) and this line's hover
-        return (f"<span title='{_e(QUEUE_USENET_NOIMPORT)}'>No Import… here: import it in {_e(app)} (Activity → "
-                "Queue → Manual Import).</span>")
-    return f"Import it in {_e(app)} → Activity → Queue → Manual Import."
+        return (f"<span title='{_e(QUEUE_USENET_NOIMPORT)}'>Import it in {_e(app)}: Activity → Queue → Manual "
+                "Import.</span>")
+    return f"Import it in {_e(app)}: Activity → Queue → Manual Import."
 
 
 def queue_import_withheld(r):
@@ -5354,7 +5354,7 @@ def queue_title_cell(r, libs, name=""):
         return title_link(name or queue_name(r), r.get("instance"), queue_item(r), libs) + queue_rel_html(r.get("release"))
     # unmatched: the release name in the title's place, wrapping only between its parts, then a quiet line saying so
     return (f"<span class=unmatched>{wrap_name(queue_name(r))}</span>"
-            "<div class=mut>Radarr/Sonarr couldn't match it to a title</div>")
+            f"<div class=mut>{_e(queue_app(r, libs))} couldn't match it to a title</div>")
 
 
 def queue_recheck_act(r, clients, marks=None):
@@ -5387,7 +5387,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
         out = "".join(act_form(a, back, "pri") for a in main)
         if not imp:
             lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
-            app = APP_NAMES.get(str(lib_.get("app") or r.get("app") or ""), "Radarr/Sonarr")
+            app = queue_app(r, libs)
             ui = str(lib_.get("ui") or "")
             # the arr's own queue first, where Manual Import is (the address is the Apps check's, never a request's)
             # why there is no Import… is said in the Why cell (queue_noimport_note), not here
@@ -5970,7 +5970,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                                          "version of the tool"))
         bl = bl and arrtool.queue_blocklists(cat, rep.get("settings") if isinstance(rep.get("settings"), dict) else {})
         # what already says "never removed" / "no strikes": how only adds what to do
-        how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
+        how = ("Import… here, or decide in {0} (Activity → Queue)" if any(
+            a.get("do") == "import" for r in rows for a in queue_acts(r, libs, marks)) else
+            "Import by hand in {0}: Activity → Queue → Manual Import").format(" or ".join(sorted(
+                {queue_app(r, libs) for r in rows}))) if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
             "Check the release in {0}. Remove it there if it is a fake".format(" or ".join(a.capitalize() for a in sorted(
                 {str((libs or {}).get(r.get("instance"), {}).get("app") or "") for r in rows} & {"radarr", "sonarr"})
@@ -6010,7 +6013,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         gone_w = queue_gone_words(rows, marks, rep.get("at"))
         if gone_w:
             intro += f"<p class='mut qgone'>{_e(gone_w)} Rows already off the queue stay listed until the next check.</p>"
-        if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
+        if cat == "needs_you" and any(
+                queue_import_withheld(r) and queue_app(r, libs) != "Lidarr" for r in rows):
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
             intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
                       f"<p class=mut>{_e(sentence(QUEUE_USENET_NOIMPORT))}.</p></details>")
@@ -6072,15 +6076,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if nimp:
                 ia_html = f"<p class='mut qnoimp'>{nimp}</p>" + ia_html
             # a Needs you row: the plain why first (as To fix says it), the arr's own words kept under it
-            plain_ = queue_reason_words(r.get("detail"), r.get("instance"), r.get("size"),
-                                        any(a.get("do") == "import" for a in r_acts)) if cat == "needs_you" else ""
+            plain_ = queue_reason_words(r.get("detail"), r.get("instance"), r.get("size"), any(
+                a.get("do") == "import" for a in r_acts), queue_app(r, libs)) if cat == "needs_you" else ""
             said = str(r.get("detail") or "")
             sz = _QR_SIZE.search(said)
             if plain_ and sz and re.sub(r"\s", " ", sz.group(1)) in re.sub(r"\s", " ", plain_):
                 # the plain words already give the size: the arr's own text without the appended "(the file is …)"
                 said = re.sub(r"\s{2,}", " ", _QR_SIZE.sub("", said)).strip()
             # 1.0.6 L5: the Why cell starts with a capital, as every other row's (x265 keeps its small x)
-            why_html = (f"{_e(plain_)}<div class='mut qsaid'>{_e(arr_word(r.get('instance')))} says: "
+            why_html = (f"{_e(plain_)}<div class='mut qsaid'>{_e(queue_app(r, libs))} says: "
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
             xs.append({"r": r, "rid": rid, "mark": mark, "title": queue_title_cell(r, libs), "whys": why_html,

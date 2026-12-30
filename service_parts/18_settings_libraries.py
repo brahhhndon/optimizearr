@@ -500,6 +500,8 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     sec = (f or {}).get("section")
     does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
             else f"{_e(sentence(what))}.")
+    if sec == "instance_remove":
+        does += " No job reads it again."
     staged = any(e.get("mode") is not None for e in mode_edits or [])
     ranked = any(e.get("kind") == "files" and e.get("value") for e in mode_edits or [])
     keeps = (f"Radarr, Sonarr and your files. {'A change of type' if staged else 'What its files are ranked for'} is staged "
@@ -2015,9 +2017,6 @@ def naming_diff_html(diff):
     return out
 
 
-# a media server's address from Settings → Integrations, the whole value: scheme://host[:port] and an optional path
-MS_BASE_RX = re.compile(r"https?://[^/\s'\"<>]+(?:/[^\s'\"<>?#]*)?\Z")
-
 NAMING_KEY_WORDS = {"standardMovieFormat": "Movie file name", "movieFolderFormat": "Movie folder",
                     "standardEpisodeFormat": "Episode file name", "dailyEpisodeFormat": "Daily episode file name",
                     "animeEpisodeFormat": "Anime episode file name", "seriesFolderFormat": "Series folder",
@@ -2050,7 +2049,7 @@ def render_naming(st, err="", note=""):
     if run.get("kind") == "rename-plan" and run.get("rc") == 0 and not busy:
         pw = ""
     out = [flash_html(note, err), f"<p class=pans>{lead} This renames them so Radarr/Sonarr score them right. Your "
-           "media server keeps watch history (the pilot in step 3 checks it). Every step after the first asks "
+           "media server usually keeps watch history: check it on the pilot (step 3). Every step after the first asks "
            "first, and nothing is renamed in bulk before you tick that you checked the pilot.</p>", pw]
     if not st.get("auth_on"):
         out.append("<section class=warn><p>These steps need a login: set a page password on <a href='/settings?tab=login'>"
@@ -2305,16 +2304,8 @@ def pilot_find_html(title, bases):
     plain words when none is. The link uses the address Optimizearr reaches the server on, which may not open from
     the owner's browser (a container name), so the title is always in the text to search by hand"""
     t = str(title or "")[:200]
-    links = []
-    for name, url in bases or []:
-        url = str(url or "")
-        if not MS_BASE_RX.match(url):
-            continue
-        q = urllib.parse.quote(t)
-        href = (f"{url}/web/index.html#!/search?query={q}" if name == "Plex" else
-                f"{re.sub(r'/emby$', '', url, flags=re.I)}/web/index.html#!/search.html?query={q}" if name == "Emby"
-                else f"{url}/web/#/search.html?query={q}")
-        links.append((name, f"<a href='{_e(href)}' target=_blank rel=noopener>search for it in {_e(name)} ↗</a>"))
+    links = [(name, f"<a href='{_e(href)}' target=_blank rel=noopener>search for it in {_e(name)} ↗</a>")
+             for name, href in ms_search_links(t, bases)]
     if not links:
         return f"Search for <b>{_e(t)}</b> in Plex, Jellyfin or Emby and open it there first."
     names = " or ".join(_e(n) for n, _ in links)
@@ -4736,7 +4727,7 @@ def unread_logs_link(n, err, cfg, ui=""):
     """Apps → Couldn't read: a library that answered with an error of its own gets "Open <name>'s logs ↗" (its address
     from the config, else the address the app check tried it at (the fleet report's unreachable_ui, for an Unraid
     connection whose config has no url); never from the error or a request); "" otherwise"""
-    if error_words(err, lib=str(n)).kind != "apperror":
+    if error_words(err, lib=str(n)).kind not in ("apperror", "appdb", "applocked", "appdisk"):
         return ""
     inst = ((cfg or {}).get("instances") or {}).get(n) if isinstance((cfg or {}).get("instances"), dict) else None
     url = str((inst or {}).get("url") or "").strip() if isinstance(inst, dict) else ""
@@ -5426,7 +5417,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     # 1.0.10 (16): the count links to the list it counts, just under it
     tw = apps_tally_words(apps_tally(rep, libs))
     summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
-            "at ↓</a></span>" + (f" <span class=mut>(each app counts once · inside them: {_e(tw)})</span>" if tw else "")
+            "at ↓</a></span>" + (f" <span class=mut>(one per app. Inside them: {_e(tw)})</span>" if tw else "")
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
     summ += (f"<span class=dsep> · </span><a class='warn nw' href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a>"
              if _ix else "")
@@ -6086,11 +6077,15 @@ def render_fleet_indexers(rep, total=None, suggested=None):
     ui = str(pr.get("ui") or "")
     opn = _open_a(ui.rstrip("/") + "/indexers", "prowlarr") if ui else ""
     # the buttons are named only when a row shows them (each the Apps page's own, behind its confirm page)
+    # 1.3.0 (X11-5): one without "…" (Retest) is sent at once, so it is not said to ask
+    now_, labels_ = [x for x in labels if not x.endswith("…")], labels
+    labels = [x for x in labels if x.endswith("…")]
     btn_words = (", ".join(labels[:-1]) + " and " + labels[-1]) if len(labels) > 1 else (labels[0] if labels else "")
-    out.append("<p class=mut>" + (f"{_e(btn_words)} on a row {'shows' if len(labels) == 1 else 'show'} what "
+    one_press = f"{_e(' and '.join(now_))} on a row tests the indexer at once and changes nothing. " if now_ else ""
+    out.append("<p class=mut>" + one_press + (f"{_e(btn_words)} on a row {'shows' if len(labels) == 1 else 'show'} what "
                                   f"{'it changes' if len(labels) == 1 else 'they change'} and "
                                   f"{'asks' if len(labels) == 1 else 'ask'} first (the same buttons as on Apps). "
-                                  "Anything else: " if labels else "To change an indexer: ")
+                                  "Anything else: " if labels else "Anything else: " if labels_ else "To change an indexer: ")
                + "Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
                + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit: a priority makes no search faster, "
                   "only turning it off does), <b>nothing grabbed</b> "

@@ -396,7 +396,7 @@ FLASH_HERE = "here"         # a flash whose way out is on the page it is shown o
 
 def flash_text(msg, fix="", undo=None):
     """FlashText for msg: fix kept only when it is a known key, FLASH_HERE or schedule:<job> (else guessed from the words), undo
-    only in its one shape: ("hide", row id, a To fix back that hide_back accepts)"""
+    only in its shapes: ("hide", row id, a To fix back that hide_back accepts), ("bulk", undo_fix_bulk's token, the same)"""
     plain, detail = split_said(msg)
     t = FlashText(plain)
     t.detail = detail[:ERR_DETAIL_MAX]
@@ -408,6 +408,9 @@ def flash_text(msg, fix="", undo=None):
         t.fix = next((k for w, k in FLASH_FIX_WORDS if w in t), "")
     if isinstance(undo, tuple) and len(undo) == 3 and undo[0] == "hide" and isinstance(undo[1], str) \
             and 0 < len(undo[1]) <= 400 and hide_back(undo[2]) == undo[2]:
+        t.undo = undo
+    if isinstance(undo, tuple) and len(undo) == 3 and undo[0] == "bulk" and BULK_UNDO_RX.match(str(undo[1])) \
+            and hide_back(undo[2]) == undo[2]:
         t.undo = undo
     return t
 
@@ -428,7 +431,9 @@ def flash_fix_html(t):
         path, label = FLASH_FIX_BUTTONS[fix]
         out.append(post_form(path, {}, label, "small"))
     u = getattr(t, "undo", None)
-    if u:
+    if u and u[0] == "bulk":
+        out.append(post_form(BULK_HIDE_POST, {"days": "show", "undo": u[1], "back": u[2]}, "Undo: show them again", "small"))
+    elif u:
         out.append(post_form("/fix/ignore", {"id": u[1], "days": "0", "back": u[2]}, "Undo: show it again", "small"))
     return f"<div class='pline flashfix'>{' '.join(out)}</div>" if out else ""
 
@@ -525,6 +530,8 @@ STORAGE_Q_FIELDS = ("title", "path", "lib", "codec", "quality")
 COPIES_SORTS = {"title": lambda g: str(g.get("title") or "").lower(), "size": lambda g: g["bytes"],
                 "back": lambda g: (copies_back(g), g["bytes"])}
 STORAGE_PAGE = 25                  # file rows a page
+# 1.3.0 (X9-6): Space hogs' own address with its filters, order and page: where its bar's Stage selected comes back to
+HOGS_BACK_RX = re.compile(r"^/storage\?view=hogs(?:&[A-Za-z0-9_.~=&%+-]{1,1500})?\Z")
 COPIES_PAGE = 30                   # titles a page on Copies
 STORAGE_BACKS = frozenset(f"/storage?view={v}" for v in STORAGE_VIEWS)   # an empty view's Run now comes back to it
 
@@ -802,6 +809,23 @@ def _storage_hogs(d, q):
                sort_th("score (points)", "score", sort, dd, href, "num")
                + ("<th class=act><span class=sr>Actions</span></th>" if with_acts else "")
                + "</tr>")
+    # 1.3.0 (X9-6, the owner's yes of 2026-12-29): tick boxes and Titles by style's bar, for the rows that have the row's
+    # own Stage: Efficient button. Only with STORAGE_PAGE rows a page: a longer one may be windowed (power-virt.mjs), and
+    # a tick must never sit on a row that is off the page
+    ticks = {i for i, r in enumerate(page_rows) if acts_of[i] and not replaced.get(f"{r.get('lib')}|{_int(r.get('item'))}")} \
+        if per_key == str(STORAGE_PAGE) else set()
+    sel_all, picked, fid = q.get("select_all") == "1", set(), "bulk-hogs"
+    here = page_url("/storage", **dict(keep, sort=q.get("sort"), dir=q.get("dir"), page=p if p > 1 else None))
+
+    def tick(i, r):
+        """the row's tick box. Two files of one title are one title: Select all ticks its first row"""
+        if i not in ticks:
+            return ""
+        k = (r.get("lib"), _int(r.get("item")))
+        on = sel_all and k not in picked
+        picked.add(k)
+        cb = bulk_cb(fid, ov, r.get("lib"), r.get("item"), on, _row_title(r, by == "file"))
+        return cb + " " if cb else ""
     trs = []
     # value bars: size and GB/h against this page's biggest
     top_size = max([r["size"] for r in page_rows if isinstance(r.get("size"), (int, float))] or [0])
@@ -824,7 +848,7 @@ def _storage_hogs(d, q):
                  + (f"<div class='mut hpb'>{wrap_name(os.path.basename(str(r.get('path'))))}</div>" if r.get("path") else ""))
         w_ = why_of.get(i, "")
         acts = acts_of[i] or ("" if r.get("lib") in shared else f"<span class=mut>{_e(w_)}</span>")
-        trs.append(f"<tr{' class=gone' if rep_at else ''}><td>{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
+        trs.append(f"<tr{' class=gone' if rep_at else ''}><td>{tick(i, r)}{title_link(_row_title(r, by == 'file'), r.get('lib'), r.get('item'), libs)}"
                    f"{hog_phone_lines(r, bits, hrs, by)}"
                    f"{rep}{under}</td><td class='lib sc' title='{_e(r.get('lib'))}'>{_e(r.get('lib'))}</td><td class=sc>{codec_pill(r.get('codec'), r.get('mixed'))}"
                    f"{codec_detail(r.get('codec'), r.get('video'))}</td><td class=q>{_e(r.get('quality'))}<div class=mut>{bits}"
@@ -837,9 +861,15 @@ def _storage_hogs(d, q):
     tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
                     what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
+    bar = bulk_bar(fid, BULK_POST, here, [stage_button("Efficient")],
+                   "<span class=mut><span class=tkoff>Tick rows first.</span> "
+                   + ("" if by == "title" else "A tick stands for the whole title, not one file. ")
+                   + "Nothing changes in Radarr and Sonarr until you plan and Apply on Changes.</span>"
+                   + bulk_caps_line([("to stage", BULK_MAX)])
+                   + f"<span class=bsall>{select_all_links(here, sel_all)}</span>") if ticks else ""
     out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
         "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
-        pager(lambda n: href(sort, dd, n), p, pages)) + tbl
+        pager(lambda n: href(sort, dd, n), p, pages)) + tbl + bar
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>" + bars)
     return "".join(out)
 
@@ -2839,8 +2869,8 @@ def upgrade_needs_lead(lt, nflag, searching=False):
 
 def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, leg_live=0):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
-    do, on one line: "41 imports scored lower → 17 titles in the report (12 scored lower, 5 replaced a legacy label) → 3 to
-    do, 14 filed as fine", then "Of the 12 scored lower: 3 still worse or looping, 5 with no file any more, 4 better now or
+    do, on one line: "17 files in the report (12 scored lower, 5 replaced a legacy label): 3 to do, 14 filed as fine. The
+    libraries count 41 in all.", then "Of the 12 scored lower: 3 still worse or looping, 5 with no file any more, 4 better now or
     no real drop". split
     (PROB-12): {"worse", "gone", "fine", "rest"}: how many of each. leg_live: how many that replaced a legacy label are
     to do too. "" while searching, or with nothing to explain"""
@@ -2849,26 +2879,29 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
     if lt is not None and not n_leg and _int(lower) in (0, nflag) and _int(lt.get("todo")) == nflag and \
             not any(_int(lt.get(k)) for k in ("filed", "hidden", "resolved", "staged", "grouped", "notes")):
         return ""                        # every number is the same: "1 -> 1 -> 1" explains nothing
-    steps = []
-    if _int(lower):
-        steps.append(f"{count_words(lower, 'import')} scored lower (each library's count)")
+    n_low = nflag - n_leg
     parts = [f"{_int((split or {}).get(k)):,} {w}" for k, w in (
         ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"),
         ("rest", "resting, hidden or handled since"))
              if _int((split or {}).get(k))]
-    kinds = [f"{nflag - n_leg:,} scored lower"] + (
-        [f"{n_leg:,} replaced a legacy label" + (f" ({leg_live:,} of them to do)" if leg_live else "")] if n_leg else [])
-    steps.append(f"{count_words(nflag, 'file')} in the report, a row each, going back and forth included ("
-                 + ", ".join(kinds) + ")")
+    # 1.3.0 (U6-6): one sum, said once: "18 imports scored lower: 17 to do, 1 resolved since the scan."
+    head = f"{count_words(n_low, 'import')} scored lower" if not n_leg else (
+        f"{count_words(nflag, 'file')} in the report ({n_low:,} scored lower, {n_leg:,} replaced a legacy label"
+        + (f", {leg_live:,} of them to do" if leg_live else "") + ")")
+    more = f" The libraries count {_int(lower):,} in all." if _int(lower) > n_low else ""
+    said = []
     if lt is not None:
         rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
                                                          ("resolved", "resolved since the scan"), ("staged", "staged"),
                                                          ("grouped", "counted in a group row"), ("notes", "notes"))
                 if _int(lt.get(k))]
-        steps.append(", ".join([f"{_int(lt.get('todo')):,} to do"] + rest))
+        said = [f"{_int(lt.get('todo')):,} to do"] + rest
+        left = nflag - _int(lt.get("todo")) - sum(_int(lt.get(k)) for k in ("filed", "hidden", "resolved", "staged"))
+        if not n_leg and len(parts) == 2 and not left and not _int(lt.get("filed")) and _int((split or {}).get("worse")) == _int(lt.get("todo")):
+            parts = []                   # the split would say the same two numbers again
     # the split on a line of its own: one line with it all was a wall of text
-    return "<p class='mut ufunnel'>" + " → ".join(steps) + "." + (
-        f"<span class=ln>Of the {nflag - n_leg:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
+    return "<p class='mut ufunnel'>" + head + (": " + ", ".join(said) if said else "") + "." + more + (
+        f"<span class=ln>Of the {n_low:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
 
 
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None, sub=False):

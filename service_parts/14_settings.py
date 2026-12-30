@@ -946,7 +946,10 @@ def render_torrent_jobs(v):
                 "it runs, and starts them after.", help_list(["Unraid's mover can't move a file a torrent is seeding.",
                          "Mover pause stops those torrents just before the mover runs, and starts them after.",
                          "It follows Unraid's mover schedule, or the Mover's schedule field below."],
-                        more=MOVER_SCRIPT_LINES) + lead + form, mp_open, split_state_line(mp_on, "mover-pause", v.get("jobs")))
+                        more=MOVER_SCRIPT_LINES) + (
+                    "<p class=mut>Your connection is static, so this only helps when the apps run on Unraid all the same. Its job is "
+                    "listed on Settings → Schedule once something is saved here.</p>" if v.get("method") == "static" else "")
+                + lead + form, mp_open, split_state_line(mp_on, "mover-pause", v.get("jobs")))
             + space_pause_card(v, qw, bool(sw.get("qbit_writes.space_pause.enabled")))
             + category_moves_card(v, qw, bool(sw.get("qbit_writes.category_moves.enabled"))) + "</div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
@@ -1528,8 +1531,8 @@ def plex_row_acts(r):
 
 
 def ms_row_acts(kind, r):
-    """a media-addedat row's buttons: Refresh in Jellyfin/Emby… and put one item's date back (both ask first, through
-    the confirm page)"""
+    """a media-addedat row's buttons: Refresh in Jellyfin/Emby (one press) and Put the date back… (asks first,
+    through the confirm page)"""
     back = f"/media?server={kind}"                 # this tab, not /media (Plex first when it is set up)
     refresh = "".join(act_form(a, back, "small") for a in ms_refresh_acts(kind, r.get("rk"), r.get("title")))
     if r.get("result") == "put back" or not arrtool.MS_ID_RX.match(str(r.get("rk") or "")) or \
@@ -2470,6 +2473,7 @@ def render_viewer(v, auth):
               "<code>/metrics</code> and <code>/healthz</code>. Anything that would change something is refused "
               "(HTTP 403)."),
          Html("Both are kept in <code>secrets.json</code> as hashes. The token is shown once, when it is made."),
+         "The day the token was last used is noted from 1.3.0 on. A new token starts without one.",
          Html(f"Examples for Homepage and Prometheus: <a href='{_e(VIEWER_DOCS_URL)}' target=_blank "
               "rel=noopener>Viewer login in the docs ↗</a>")],
         lead="A second login that can look but not change anything.")]
@@ -2481,7 +2485,9 @@ def render_viewer(v, auth):
         out.append("<p class=bad>secrets.json can't be read: no viewer login works until it can.</p></section>")
         return "".join(out)
     if v.get("token"):
-        tok = (f"<span class=ok>set</span> <span class=mut>({_e(str(v.get('token_created') or '')[:10])})</span> " +
+        used = str(v.get("token_used") or "")[:10]
+        tok = (f"<span class=ok>set</span> <span class=mut>(made {_e(str(v.get('token_created') or '')[:10])}, "
+               f"{'last used ' + _e(used) if used else 'no use seen yet'})</span> " +
                post_form(VIEWER_POST, {"action": "token-rotate"}, "Rotate…", aria="Rotate the viewer token…") +
                post_form(VIEWER_POST, {"action": "token-remove"}, "Remove…", aria="Remove the viewer token…"))
     else:
@@ -2668,6 +2674,32 @@ def moves_rollback_confirm(name, words):
                        "<code>instances.json</code> (roll it back in the list above), <code>secrets.json</code>, "
                        "overlay.json and <code>config/pending</code> are never touched. The current file is kept in "
                        "<code>state/config-backups</code> first."))
+
+
+LISTS_DIFF_ROWS = 300            # titles a lists copy's Diff shows; the rest is counted
+
+
+def lists_diff_table(rows):
+    """a lists copy's Diff: a title a row, the list it is on now and the one it was on in the copy"""
+    said = lambda v: _e(variant_words(v)) if v else "<span class=mut>on no list</span>"          # noqa: E731
+    return ("<table><tr><th>title</th><th>library</th><th>now</th><th>in the copy</th></tr>" + "".join(
+        f"<tr><td>{_e(r['title'])}{f" ({_e(r['year'])})" if r.get('year') else ''}</td><td>{_e(r['instance'])}</td>"
+        f"<td>{said(r.get('now'))}</td><td>{said(r.get('then'))}</td></tr>" for r in rows) + "</table>")
+
+
+def lists_rollback_confirm(name, rows, n, left):
+    """Roll back… for a copy of the Keep, Efficient and style lists: each title that changes list, and what is staged"""
+    more = f"<p class=mut>and {len(rows) - 40} more</p>" if len(rows) > 40 else ""
+    lead = lists_diff_table(rows[:40]) + more if rows else "<p class=mut>Nothing differs: the lists already match this copy.</p>"
+    out = "".join(f"<li>{_e(w)}</li>" for w in left[:10])
+    return (f"<h2>Stage the lists as they were in {_e(name)}?</h2>" + lead
+            + (f"<p><b>Left out ({len(left)}):</b></p><ul class=rleft>{out}</ul>" if left else "") + confirm_lines(
+                does=f"{plural(n, 'title')} {'is' if n == 1 else 'are'} staged on <a href='/changes'>Changes</a>, as if you had "
+                     "staged each one there. Nothing else happens until you run the plan and Apply.",
+                keeps="The live lists, Radarr and Sonarr until that Apply, and everything else staged on Changes.",
+                undo="Unstage or Discard staged changes… on Changes. After an Apply: roll back to the copy that Apply keeps.",
+                detail="A title on Standard counts as on no list. Each title is looked up in the last audit, so one that "
+                       "has left its library is left out."))
 
 
 # K22: the alerts the page has no fixed name for that a Mute… is offered on, in words
@@ -4157,6 +4189,38 @@ def render_moves_backups(rows, staged=False):
     return "".join(out)
 
 
+def render_lists_backups(rows, staged=False, diff=None):
+    """1.3.0 (C14-4): the copies of the Keep, Efficient and style lists (overlay.json) Apply keeps, each with a Diff and
+    Roll back… (a confirm page, then staged on Changes). diff: {"name", "lists"} of the one compared"""
+    if not rows:
+        return ""
+    off = "<button disabled title='Off while Changes holds a staged change to these lists'>Roll back…</button>"
+    out = ["<section id=lists-backups><h3>Copies of the Keep, Efficient and style lists</h3><p class=mut>Each Apply that changes "
+           "these lists keeps the old ones here. Roll back… stages the difference on <a href='/changes'>Changes</a>. Nothing is "
+           "put back before you run the plan and Apply.</p><table><tr><th>copy</th><th>taken</th><th>size</th>"
+           "<th><span class=sr>Actions</span></th></tr>"]
+    name = (diff or {}).get("name")
+
+    def roll(n):
+        return off if staged else post_form(LISTS_ROLLBACK_POST, {"backup": n}, "Roll back…")
+    for r in rows:
+        here = r["name"] == name
+        out.append(f"<tr{' class=cur aria-current=true' if here else ''}><td><code>{_e(r['name'])}</code>"
+                   + (" <span class='pill p-mut'>open below</span>" if here else "")
+                   + f"</td><td>{_e(str(r.get('at') or '').replace('T', ' '))}</td><td>{_e(_size(r.get('size')))}</td><td>"
+                   f"<a class=btn href='/settings?tab=general&amp;diff={_e(urllib.parse.quote(r['name']))}#diff'>Diff →</a> "
+                   + roll(r["name"]) + "</td></tr>")
+    out.append("</table></section>")
+    if diff and "lists" in diff:
+        rs = diff["lists"]
+        out.append(f"<section id=diff><h2>{_e(name)} against the live lists</h2>"
+                   + (lists_diff_table(rs[:LISTS_DIFF_ROWS]) + (f"<p class=mut>and {len(rs) - LISTS_DIFF_ROWS:,} more</p>"
+                                                                if len(rs) > LISTS_DIFF_ROWS else "") if rs else "<p class=mut>No difference: the live lists match this copy.</p>")
+                   + "<div class=dacts><a class=btn href='/settings?tab=general#lists-backups'>Close</a> "
+                   + (roll(name) if rs else "") + "</div></section>")
+    return "".join(out)
+
+
 CONFIG_BACKUPS_OPEN = 5             # config backups listed open; older ones fold under "Older backups (N)" (C30)
 
 
@@ -4176,11 +4240,13 @@ def defaults_diff_html(rows):
             + "<div class=dacts><a class=btn href='/settings?tab=general#config-backups'>Close</a></div></section>")
 
 
-def render_config_backups(rows, diff=None, staged=False, moves=(), defaults=None):
+def render_config_backups(rows, diff=None, staged=False, moves=(), defaults=None, lists=""):
     """Settings → General → Config backups: the copies the Settings saves kept, each with the save that replaced it
     ("Before a save: Schedule, 2 changes"), a redacted diff of one against the live config in plain names, and
     Roll back… (a confirm page; the backup must pass the same check a save does first). defaults: changed_from_defaults'
-    rows, counted in the first line (None: not known)"""
+    rows, counted in the first line (None: not known). lists: render_lists_backups' own block"""
+    if "lists" in (diff or {}):
+        diff = None                       # shown under its own table
     show_dfl = defaults is not None and (diff or {}).get("name") == "defaults"
     diff = None if show_dfl else diff
     out = ["<section id=config-backups><h2>Config backups</h2>" + help_list(
@@ -4200,7 +4266,7 @@ def render_config_backups(rows, diff=None, staged=False, moves=(), defaults=None
                    "back would leave them made from the old config. Apply or discard them there first.</p>")
     if not rows:
         out.append("<p class='mut emptyl'>None yet: one is kept before every save from Settings.</p>"
-                   + render_moves_backups(moves, staged) + "</section>" + (defaults_diff_html(defaults) if show_dfl else ""))
+                   + render_moves_backups(moves, staged) + lists + "</section>" + (defaults_diff_html(defaults) if show_dfl else ""))
         return "".join(out)
     open_name = (diff or {}).get("name")
     # C30 (1.0.8): what replaced it and when lead; the file name is small under them. The newest few are open, the
@@ -4228,7 +4294,7 @@ def render_config_backups(rows, diff=None, staged=False, moves=(), defaults=None
         op = " open" if any(r["name"] == open_name for r in older) else ""
         out.append(f"<details class=hfold id=older-config-backups{op}><summary>Older backups ({len(older)})</summary>"
                    + head + "".join(trs[CONFIG_BACKUPS_OPEN:]) + "</table></details>")
-    out.append(render_moves_backups(moves, staged) + "</section>")
+    out.append(render_moves_backups(moves, staged) + lists + "</section>")
     if show_dfl:
         out.append(defaults_diff_html(defaults))
     if diff:
@@ -4795,8 +4861,12 @@ def _render_config_tab(tab, v, auth):
                 rec_off.setdefault(grp, []).append(n)
             line = job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, "")
             line_h = marked_html(JOB_WORDS[n]) if n in JOB_WORDS else _e(line)
+            # its fields stay in the form (Save reads every job's), so a save changes nothing about it
+            unlisted = n == "mover-pause" and not ticked and rows.get(grp) and mover_job_hidden(
+                v.get("method") == "static", on, (runs.get(n) or {}).get("last"),
+                (v.get("qbit_writes") or {}).get("mover_pause") if isinstance(v.get("qbit_writes"), dict) else None)
             rows.setdefault(grp, []).append(
-                f"<tr id='job-{_e(n)}'{pcls}><td>{phead}<label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
+                f"<tr id='job-{_e(n)}'{' hidden' if unlisted else ''}{pcls}><td>{phead}<label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
                 f"{' disabled' if locked else ''}> "
                 f"<b title='job id: {_e(n)}'>{_e(job_label(n)[0])}</b></label>{wpill}"
                 f"{REC_PILL if n in SCHEDULE_RECOMMENDED else ''}<div class=mut title='Config file: service.jobs.{_e(n)}'>"
@@ -4804,6 +4874,9 @@ def _render_config_tab(tab, v, auth):
                 f"</div>{extra}</td>"
                 "<td class=when>"
                 f"{cell}</td></tr>{pace_row}")
+            if unlisted:
+                rows[grp][-2:] = ["".join(rows[grp][-2:])]      # one row to the counts, which leave it out
+                continue
             on = on and not by_sweep                # from here on only counts: what runs by itself
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
             if not on:
@@ -5148,7 +5221,9 @@ def _render_config_tab(tab, v, auth):
         out.append(render_connection_form(v))
         out.append(render_folders_form(v))
         out.append(render_config_backups(v.get("backup_rows") or [], v.get("diff"), staged=bool(v.get("staged")),
-                                         moves=v.get("moves_backup_rows") or (), defaults=v.get("default_changes")))
+                                         moves=v.get("moves_backup_rows") or (), defaults=v.get("default_changes"),
+                                         lists=render_lists_backups(v.get("lists_backup_rows") or (), bool(v.get("lists_staged")),
+                                                                    v.get("diff"))))
     return "".join(out)
 
 

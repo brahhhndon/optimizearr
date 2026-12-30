@@ -804,6 +804,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._lib_remembered = v
                 return
 
+    @staticmethod
+    def _bulk_hide_back(b, other="/fix"):
+        """the To fix list a bulk Hide or Show again goes back to, its filter and the Hidden view kept (hide_back), else other"""
+        return b if str(b or "").startswith("/fix?") and hide_back(b) == b else other
+
     def _fix_filter_of(self, back):
         """1.1.2 (R04-6): the library and text filter a To fix page was shown with, for a Hide's in-place counts: its
         back's lib= and q= (url_keep writes them there), else the remembered library (_remember_lib's cookie)"""
@@ -1524,12 +1529,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     view["dl_pool"] = downloads_pool(svc, view["pools"])
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
+                view["lists_backup_rows"] = svc.lists_backup_rows()
+                view["lists_staged"] = svc.lists_staged()
                 view["default_changes"] = changed_from_defaults(svc.cfg)
                 if q.get("diff") == "defaults":
                     view["diff"] = {"name": "defaults"}
                 elif q.get("diff"):
                     try:
-                        view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
+                        view["diff"] = {"name": q["diff"], "lists": svc.lists_backup_diff(q["diff"])} \
+                            if LISTS_BACKUP_RX.match(q["diff"]) else \
+                            {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:
                         err = err or arrtool.redact(e)
             mp_ = (view.get("qbit_writes") or {}).get("mover_pause")
@@ -2923,21 +2932,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 got = self._form(BULK_HIDE_FORM_MAX, pairs=True)
                 f = dict(got)
-                if f.get("days") not in BULK_HIDE_DAYS:
+                if f.get("days") not in BULK_HIDE_DAYS + ("show",):
                     raise ValueError(STALE_FORM)
-                n = self.service.ignore_fix_bulk([v for k, v in got if k == "id"], f["days"])
+                n = self.service.undo_fix_bulk(f["undo"]) if f["days"] == "show" and "undo" in f else \
+                    self.service.show_fix_bulk([v for k, v in got if k == "id"]) if f["days"] == "show" else self.service.ignore_fix_bulk([v for k, v in got if k == "id"], f["days"])
             except (ValueError, KeyError) as e:
                 if self._script():
                     return self._js_reply(False, e)
-                bk = f.get("back") if f.get("back") in FIX_BACKS else ""
+                bk = self._bulk_hide_back(f.get("back"), "")
                 if bk and "text/html" in (self.headers.get("Accept") or ""):
                     # nothing ticked (or a stale form): back to the same list, its tabs and filter, with the reason
                     # at the top (round 26, D16)
                     return self._send(303, "refused", extra={"Location": flash_to(bk, "error", self.service.flash_error(
                         arrtool.redact(e)))})
                 return self._refused_page(400, arrtool.redact(e), "/fix")
-            back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
-            words = (f"Hid {plural(n, 'row')} " + ("for good: they stay off To fix and never alert again" if
+            back, shows = self._bulk_hide_back(f.get("back")), f["days"] == "show"
+            words = f"{plural(n, 'row')} shown on To fix again." if shows else (f"Hid {plural(n, 'row')} " + ("for good: they stay off To fix and never alert again" if
                                                    f["days"] == "forever" else "for 30 days")
                      + (". One that sums up several things comes back when something new joins it"
                         if self.service.hide_tied([v for k, v in got if k == "id"]) == "set" else "")
@@ -2946,15 +2956,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # 1.1.0: Hide selected in place: the same words; the page takes the ticked rows off the list. 1.1.2
                 # (R04-6): with the section's and the tabs' new counts, written on the page as text
                 ids_ = [v for k, v in got if k == "id"]
-                ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
-                return self._js_reply(True, words, hidden=n,
+                ar_ = ids_[0].split(":", 1)[0] if ids_ else f.get("area", "")
+                ar_ = ar_ if ar_ in FIX_AREAS else ""
+                return self._js_reply(True, words, hidden=n, undo=None if shows else {
+                    "path": BULK_HIDE_POST, "label": "Undo: show them again",
+                    "fields": {"days": "show", "undo": getattr(self.service, "bulk_undo_last", ""), "back": back, "area": ar_}},
                                       counts=self.service.fix_answer_counts(ar_, *self._fix_filter_of(f.get("back")))
                                       if ar_ else None)
             # R17-6: with script off the result shows inside the section the rows were hidden from (at=), where
             # the browser lands (#msg), not at the top of a long page
             ids_ = [v for k, v in got if k == "id"]
             ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
-            loc = flash_to(back, "msg", self.service.flash_error(words))
+            loc = flash_to(back, "msg", self.service.flash_error(words, undo=None if shows else (
+                "bulk", getattr(self.service, "bulk_undo_last", ""), back)))
             return self._send(303, "ok", extra={"Location": loc[:-len("#msg")] + (f"&at={ar_}" if ar_ else "")
                                                 + "#msg"})
         if path == BULK_RENAME_POST:
@@ -2976,6 +2990,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/fix/ignore":
             try:
                 f = self._form()
+                if str(f.get("id") or "").startswith(PRESS_CUT_ID) and f.get("days") == "forever":
+                    self.service.hide_press_cut(f["id"])
+                    return self._send(303, "hidden", extra={"Location": flash_to("/", "msg", self.service.flash_error(
+                        "Line hidden. Nothing else changed."))})
                 if f.get("days") not in ("0", "30", "7", "90", "forever"):
                     raise ValueError("days must be 0, 7, 30, 90 or forever")
                 hid = next((str(r.get("what") or "") for r in self._fix_rows() if r["id"] == f.get("id")), "") if f.get("review") else ""
@@ -3267,11 +3285,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
-                    do in ("grab", "sweep-allow", "queue-keep") else None,
+                    do in ("grab", "sweep-allow", "queue-keep", "quarantine") else None,      # quarantine: Undo moves it back
+                    deletes=act_deletes_files(f, preview),
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
                     if do in arrtool.DANGER_ACTIONS else
-                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and not delete_file_bin(preview) else
+                    DELETE_FILE_UNDERSTOOD if do == "delete-file" and delete_file_bin(preview) == "" else
+                    DELETE_FILE_MAYBE if do == "delete-file" and not delete_file_bin(preview) else
                     SWEEP_ALLOW_CHECK if do == "sweep-allow" else
                     QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
@@ -3842,8 +3862,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "cmd")}
         ids = [v for k, v in got if k == "id"]
-        back = f.get("back") if f.get("back") in FIX_BACKS or WANTED_BACK_RX.match(f.get("back") or "") else \
-            "/wanted" if any(i.startswith("wanted:") for i in ids) else "/fix"           # 1.3.0 (M7-6): Wanted's Search the ticked…
+        back = fix_list_back(f.get("back")) or (f["back"] if WANTED_BACK_RX.match(f.get("back") or "") else
+                                                "/wanted" if any(i.startswith("wanted:") for i in ids) else "/fix")   # M7-6
         kind = f.get("kind", "")
         if kind not in FIX_BULK_REPORT_ONLY_KINDS and svc.report_only_on():
             # Report only: every bulk kind that sends to an app is refused, the confirm page included (Skip only
@@ -4298,7 +4318,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _stop_checking_post(self, f, html_):
         """Apps → Stop checking (an unreachable archived library out of this tool's own config) and its undo (the
-        backup it made). The confirm page is in the danger style with a tick box the server checks too."""
+        backup it made). 1.3.0 (X11-4, the owner's yes of 2026-12-29): the confirm page is amber without a tick box, like
+        Remove… on Settings → Libraries: a config backup brings the library back."""
         svc = self.service
         n, undo = f.get("instance", ""), f.get("section") == "stop_checking_undo"
         back = f.get("back") if f.get("back") in UNDO_BACKS else ""      # pressed on the Undo list: back there
@@ -4321,7 +4342,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "detail": f"The backup is <code>state/config-backups/{_e(f.get('backup'))}</code>."}
                 else:
                     going = svc.stop_checking_keys(n)
-                    body = (f"<h2>Stop checking {_e(n)}?</h2><div class='banner bad' role=alert><b>{_e(n)} is taken "
+                    body = (f"<h2>Stop checking {_e(n)}?</h2><div class='banner warn' role=alert><b>{_e(n)} is taken "
                             "out of Optimizearr's settings.</b> No job reads it again and it leaves this page.</div>")
                     slots = {"does": f"Optimizearr stops reading {_e(n)}: it is taken out of its own settings{_e(library_goes_with(svc.cfg, n))}." + (
                                  " Its saved " + ("key is" if len(going) == 1 else "keys are") + " removed from "
@@ -4337,13 +4358,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, render_confirm(
                     "Confirm", body, CONFIG_POST, {**{k: f[k] for k in ("section", "instance", "backup") if f.get(k)},
                                                  **({"back": back} if back else {})},
-                    "Put it back" if undo else f"Stop checking {n}", back or "/apps", danger=not undo,
-                    check=None if undo else stop_understood(n), **slots), "text/html; charset=utf-8")
+                    "Put it back" if undo else f"Stop checking {n}", back or "/apps",
+                    tone=None if undo else "warn", **slots), "text/html; charset=utf-8")
             if undo:
                 msg = svc.stop_checking_undo(n, f.get("backup", ""))
             else:
-                if f.get("understood") != "1":
-                    raise ValueError(f"tick \"{stop_understood(n)}\" first: nothing was changed")
                 b, gone = svc.stop_checking(n)
                 msg = f"Stopped checking {n}" + (f", and removed {', '.join(gone)} from Settings → Keys" if gone
                                                  else "") + \
@@ -5040,7 +5059,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, render_confirm(
                         "Nothing to save" if nothing else "Confirm", sbody, CONFIG_POST, f,
                         None if nothing else save_confirm_words(f, what)[1], back,
-                        tone="info" if nothing else schedule_save_tone(f, svc.cfg),
+                        tone="info" if nothing else "warn" if f.get("section") == "instance_remove" else
+                        schedule_save_tone(f, svc.cfg),
                         # R3: the secrets this save names, pasted here in the same step (drawn empty, never echoed)
                         inputs="" if nothing else paste_fields_html(offered), **slots), "text/html; charset=utf-8")
                 qc_on = queue_removals_on(svc.cfg)
@@ -5416,6 +5436,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         svc = self.service
         html_ = "text/html" in (self.headers.get("Accept") or "")
         tab = {VIEWER_POST: "login", HOME_POST: "login", ROLLBACK_POST: "general", MOVES_ROLLBACK_POST: "general",
+               LISTS_ROLLBACK_POST: "general",
                MUTE_POST: "notifications"}[path]
         back = "/settings" + ("" if tab == SETTINGS_FIRST else f"?tab={tab}")
 
@@ -5507,6 +5528,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return confirm(moves_rollback_confirm(name, svc.moves_rollback_words(name)), {"backup": name},
                                    f"Roll the rank moves back to {name}")
                 msg = svc.moves_rollback(name)
+            elif path == LISTS_ROLLBACK_POST:
+                name = f.get("backup", "")
+                if not sure:
+                    rows, edits, left = svc.lists_rollback_plan(name)       # refused before the confirm page, too
+                    return confirm(lists_rollback_confirm(name, rows, len(edits), left), {"backup": name},
+                                   f"Stage {plural(len(edits), 'title')}" if edits else None)
+                msg = svc.stage_lists_rollback(name)
+                back = "/changes"
             else:
                 act = f.get("action", "")
                 if act == "mute":
@@ -5701,6 +5730,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         do = f.get("do", "")
         try:
             if not svc.auth_on():
+                if do == "join" and "text/html" not in (self.headers.get("Accept") or ""):
+                    return self._send(400, NOPASS_TIP_CONFIG + "\n")        # it saves a setting: as Searched first
                 raise ValueError("this needs a login: set a page password on Settings first")
             if do == "pilot-checked":
                 inst = f.get("instance", "")
@@ -5763,7 +5794,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
                 f = dict(got)
-                if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")):
+                if f.get("back") in BULK_BACKS or fix_list_back(f.get("back")) or STYLES_BACK_RX.match(str(f.get("back") or "")) or \
+                        HOGS_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
                 picks, left = svc.fix_overlay_picks([v for k, v in got if k == "id"], f.get("variant", ""))
                 picks = [v for k, v in got if k == "sel"] + picks

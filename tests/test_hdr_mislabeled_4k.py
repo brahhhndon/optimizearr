@@ -124,7 +124,31 @@ class MislabelRow(C.ServiceBase):
         ids = [i["id"] for i in svc.fix_items() if i["area"] == "hdr"]
         self.assertEqual(len(ids), 2)
         self.assertEqual(len(set(ids)), 2)
-        self.assertEqual(ids[0], "hdr:sonarr:Show|1|")             # the first keeps the id a hide used before
+        self.assertEqual(ids[0], "hdr:sonarr:i3|1|")
+
+    def two_of_a_name(self, svc):
+        os.makedirs(svc.state_dir, exist_ok=True)
+        bad = ["labeled 2160p but the video is 1920x1080: not a 4K file"]
+        with open(os.path.join(svc.state_dir, S.REPORTS["hdr"]), "w") as fh:
+            json.dump({"instances": {"radarr": {"rows": [
+                {"title": "Made Up Ride", "year": y, "item_id": i, "range": "", "group": "X", "problems": bad}
+                for y, i in ((1984, 1), (2021, 2))]}}}, fh)
+        return [i for i in svc.fix_items() if i["area"] == "hdr"]
+
+    def test_two_movies_of_one_name_are_two_rows(self):
+        """1.3.0 (F2-3): they were one row, with the link and the search of the first"""
+        rows = self.two_of_a_name(self.service(jobs={}))
+        self.assertEqual([r["what"] for r in rows], ["Made Up Ride (1984)", "Made Up Ride (2021)"])
+        self.assertEqual([r["link"].split("id=")[1][:1] for r in rows], ["1", "2"])
+
+    def test_a_hide_from_before_covers_both_once(self):
+        svc = self.service(jobs={})
+        old = "hdr:radarr:Made Up Ride|None|"
+        svc.ignored[old] = "forever"
+        self.assertEqual([r["ignored"] for r in self.two_of_a_name(svc)], [True, True])
+        self.assertNotIn(old, svc.ignored)
+        svc.ignore_fix("hdr:radarr:i1|None|", "0")
+        self.assertEqual([r["ignored"] for r in self.two_of_a_name(svc)], [False, True])
 
 
 if __name__ == "__main__":

@@ -2643,7 +2643,7 @@ def restore_dry_run_html(text, inst):
              f"<p>{said} Nothing has been restored yet.</p>") + titles + restore_again_html(text)
             + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
-            + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
+            + "<details open><summary>What the restore would change (the box below says you read this)</summary>"
             + f"<pre>{_e(text)}</pre></details>")
 
 
@@ -2926,7 +2926,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                       "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
                       + "</label> ")
         label = f"Delete {what}"
-    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
+    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True, deletes=op != "seerr",
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 
 

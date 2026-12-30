@@ -5,9 +5,6 @@
 # arr, Plex or disk read here is an arrtool subprocess (the keys stay out of this process) or a report a job wrote.
 ROW_FRAG_RX = re.compile(r"^r-[A-Za-z0-9_-]{1,80}\Z")
 IMG_PATH_RX = re.compile(r"^/img/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/([1-9]\d{0,8})\.jpg\Z")
-WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutoff|calendar|gaps))?"
-                            r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?(&q=[A-Za-z0-9%._~-]{1,900})?|all=1(&tab=(cutoff|calendar))?"
-                            r"(&sort=(oldest|title))?)\Z")
 WANTED_TTL = 300               # seconds a library's Wanted lists are reused before arrtool reads them again
 # 1.1.2: past WANTED_TTL a library's page 1 is still shown at once while one background read gets it again
 WANTED_FAIL_TTL = 60           # seconds a failed Wanted read is kept (the every-library view doesn't wait on it again)
@@ -2745,8 +2742,9 @@ BUNDLE_POST = "/settings/bundle"
 VIEWER_POST = "/settings/viewer"
 ROLLBACK_POST = "/settings/rollback"
 MOVES_ROLLBACK_POST = "/settings/rollback-moves"     # a rank-moves.json copy Apply kept
+LISTS_ROLLBACK_POST = "/settings/rollback-lists"     # an overlay.json copy Apply kept: staged on Changes, never written live
 MUTE_POST = "/settings/notify-mute"
-OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
+OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, LISTS_ROLLBACK_POST, MUTE_POST)
 VIEWER_ACTIONS = {"token-create": "Make a viewer token", "token-rotate": "Rotate the viewer token",
                   "token-remove": "Remove the viewer token", "password-set": "Set the viewer password",
                   "password-remove": "Remove the viewer password"}
@@ -2884,6 +2882,8 @@ def script_form_refusal(path, f):
     if path == "/fix/ignore":
         if f.get("days") not in FIX_IGNORE_DAYS:
             return "days must be 0, 7, 30, 90 or forever"
+        if str(f.get("id") or "").startswith(PRESS_CUT_ID):
+            return "this line changes the page around it: press it on the page"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
         if str(f.get("id") or "").startswith((UPLOAD_CAP_ID, ORDER_NOTE_ID)):
@@ -2895,6 +2895,8 @@ def script_form_refusal(path, f):
             return "only a review card's own Hide"
         return ""
     if path == BULK_HIDE_POST:
+        if f.get("days") == "show":         # 1.3.0 (F2-5): its Undo, and Show the ticked again: this tool's own Hide only
+            return "" if "undo" not in f or BULK_UNDO_RX.match(str(f["undo"])) else "only the Undo of a Hide selected"
         return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
     if path == BULK_POST:
         # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)
@@ -3959,6 +3961,7 @@ RECHECK_POSTS = {
     "/settings/home-look": ((), "the page login"),
     "/settings/notify-mute": ((), "it mutes a push. Nothing changed in an app"),
     "/settings/rollback-moves": ((), "rank moves: Changes says to plan again"),
+    "/settings/rollback-lists": ((), _STAGES_ONLY),
     "/settings/webhook": ((), "it sets up incoming webhooks"),
     "/settings/import": ((), "it reads a file into a proposal"), "/settings/import/stage": ((), _STAGES_ONLY),
     "/status/hide-setup": ((), "it hides a banner"), "/login": ((), "the page login"), "/logout": ((), "the page login"),
