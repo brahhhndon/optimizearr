@@ -270,6 +270,8 @@ class ListsRollback(VR.Base):
         self.assertNotIn("T300 ", h)
         page = S.page("x", S.render_config_backups([{"name": "instances-20261201-010203.json"}]))
         self.assertRegex(page, r"<table class='cards cfgbk'")
+        with open(os.path.join(os.path.dirname(S.__file__), "ui", "css", "07-layout-a11y.css")) as fh:
+            self.assertIn("table.cards:not(.setupt) tr.cur{padding-left:10px", fh.read())   # the mark isn't on the name
 
     def test_confirm_then_staged_and_the_live_lists_stay(self):
         code, body, _ = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS})
