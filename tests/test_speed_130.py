@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import test_adversarial as RV  # noqa: E402
+import test_file_only_penalty as FO  # noqa: E402
 from test_side_by_side_129 import Counted  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0" + b"made up" * 9
@@ -128,6 +129,64 @@ class SideBySide(RV.Base):
         self.assertEqual((got["lib0"]["error"], got["lib1"]["error"]), (None, "HTTP 500"))
         self.assertIn("not found", got["gone"]["error"])
         self.assertEqual(got["lib1"]["profiles"], [])
+
+
+class ReadOnlyAudit(RV.Base):
+    """the audit of a Read only library reads its titles, profiles and files once for all it says"""
+
+    def setUp(self):
+        super().setUp()
+        FO.mp4_wrap(self.radarr)
+        for n in ("radarr", "sonarr"):
+            self.model.c["instances"][n]["mode"] = "protect"
+        self.seen = {n: [] for n in self.clients}
+        self.broken = set()
+        broken = self.broken
+
+        class Breaks(Counted):
+            def get(self, path):
+                got = super().get(path)
+                if (path.split("?")[0], self._seen.count(path)) in broken:
+                    raise RuntimeError("HTTP 500")
+                return got
+        self.clients = {n: (Breaks(c[0], self.seen[n]), *c[1:]) for n, c in self.clients.items()}
+
+    def audit(self):
+        for s in self.seen.values():
+            s.clear()
+        rc, out = self.run_cmd(T.cmd_audit)
+        self.assertEqual(rc, 0, out)
+        kept = []
+        for f in (T.FILE_ONLY_FILE, T.MONITOR_REVIEW_FILE):
+            with open(T.state_path(self.model, f)) as fh:
+                kept.append(json.load(fh)["instances"])
+        lines = [x for x in out.splitlines() if not x.startswith(("report:", "# arrtool audit"))]
+        return lines, kept
+
+    def test_each_file_is_read_once(self):
+        lines, kept = self.audit()
+        for n in ("radarr", "sonarr"):
+            files = [p for p in self.seen[n] if p.startswith(("/moviefile", "/episodefile", "/movie", "/series"))]
+            self.assertEqual(len(files), len(set(files)), files)
+            self.assertEqual(self.seen[n].count("/qualityprofile"), 1)
+        self.assertEqual([r["title"] for r in kept[0]["radarr"]["rows"]], ["Fast Five"])
+        self.assertIn("radarr", kept[1])
+        text = "\n".join(lines)
+        self.assertLess(text.index("scored down by a file-only format"), text.index("monitor review"))
+
+    def test_a_failed_read_is_read_again_by_each_check_as_before(self):
+        want = self.audit()
+        self.broken.update({("/movie", 1), ("/series", 1)})
+        self.assertEqual(self.audit(), want)
+        self.assertGreater(self.seen["radarr"].count("/movie"), 1)
+
+    def test_files_the_first_check_did_not_get_are_read_by_the_second(self):
+        want = self.audit()
+        self.broken.add(("/moviefile", 1))
+        lines, kept = self.audit()
+        self.assertEqual(kept[0], want[1][0])                                 # the file-only rows are all there
+        self.assertIn("error", kept[1]["radarr"])
+        self.assertIn("monitor review: not checked", "\n".join(lines))
 
 
 if __name__ == "__main__":

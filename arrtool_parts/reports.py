@@ -482,11 +482,18 @@ def cmd_audit(model, args):
     for n, (cli, app, ver) in clients.items():
         rep.append(f"\n## {n} ({app} {ver}){' PROTECTED' if model.protected(n) else ''}")
         if model.protected(n):
-            rep += _audit_file_only(model, n, cli, app, fonly)        # reading only: a report
-            # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well
-            rep += audit_monitor_review(model, n, cli, app, monrev)
+            path, items, profs, got = "/movie" if app == "radarr" else "/series", None, None, {}
             try:
-                rep += [x for x in (note_library_ids(model, n, app, cli.get("/movie" if app == "radarr" else "/series")),) if x]
+                items, profs = cli.get(path) or [], cli.get("/qualityprofile") or []
+            except (RuntimeError, *NO_ANSWER_ERRORS):
+                items = None                                          # each check below reads, and says, for itself
+            # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well. It goes
+            # first: the files it reads are kept in got, and the file-only check takes them from there (1.3.0)
+            review = audit_monitor_review(model, n, cli, app, monrev, items, profs, got)
+            rep += _audit_file_only(model, n, cli, app, fonly, items, profs, got)        # reading only: a report
+            rep += review
+            try:
+                rep += [x for x in (note_library_ids(model, n, app, cli.get(path) if items is None else items),) if x]
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 rep.append(f"- its titles' numbers weren't read ({redact(str(e))[:100]})")
             continue
