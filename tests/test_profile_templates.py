@@ -3,7 +3,7 @@ tool's own quality_profiles entries (read-only, public GETs only), and the Templ
 library's base profile into the pending instances.json (looked up again by id, never from the form; refused on
 protect, unusable templates and the wrong app; checked by the model). Offline: fake fetches.
 Run: python3 -m unittest discover -s tests -v"""
-import json, os, sqlite3, sys, unittest, unittest.mock, urllib.error
+import json, os, re, sqlite3, sys, unittest, unittest.mock, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -99,6 +99,23 @@ class Convert(unittest.TestCase):
             if not t["unusable"]:
                 self.assertEqual(T.profile_conf_errors("x", {"app": t["app"], "mode": "tiered",
                                                              "quality_profiles": {"P": t["value"]}}), [], t["id"])
+
+    def test_the_test_profile_is_skipped_and_a_description_is_whole(self):
+        """1.3.0 (F11-5): TRaSH's base-profile.json is a profile they test with"""
+        read = []
+
+        def fetch(url, limit=None):
+            read.append(url)
+            if "api.github.com" in url:
+                return json.dumps([{"name": n, "type": "file"} for n in ("base-profile.json", "web.json")]).encode()
+            return json.dumps(TRASH_RADARR).encode()
+        tpls, _ = T.trash_templates(fetch)
+        self.assertEqual([t["id"] for t in tpls], ["trash:radarr:web", "trash:sonarr:web"])
+        self.assertFalse([u for u in read if u.endswith("base-profile.json")])
+        h = S.render_templates({"at": "2026-12-08T05:40:00", "templates": tpls, "notes": []}, {})
+        self.assertIn("<div class=mut>Covers: - WEBDL 1080p</div>", h)
+        long = [dict(tpls[0], about="word " * 100)]
+        self.assertRegex(S.render_templates({"at": "x", "templates": long, "notes": []}, {}), r"word…</div>")
 
     def test_dictionarry(self):
         tpls, notes = T.dict_templates(dict_db())
@@ -247,6 +264,44 @@ class Stage(P3.Base):
         self.assertIn("name=back value='/templates?source=Dictionarry&amp;app=sonarr'", only)
         empty = S.render_templates(None, {})
         self.assertIn("No profile templates yet", empty)
+
+    def test_a_library_first_then_only_what_it_takes(self):
+        """1.3.0 (F11-7)"""
+        def tpl(n, app="radarr", bad=()):
+            return {"id": f"trash:{app}:x{abs(hash(n))}", "source": "TRaSH", "app": app, "name": n, "about": "", "url": "",
+                    "value": {"qualities": ["Bluray-2160p"] if n == "Only 4K" else ["Bluray-1080p"], "cutoff": "Bluray-1080p",
+                              "upgrade_allowed": True}, "scores": {}, "unusable": list(bad), "left_out": []}
+        rep = {"at": "2026-12-08T05:40:00", "notes": [], "templates": [
+            tpl("Plain"), tpl("Only 4K"), tpl("Broken", bad=["x"]), tpl("[German] HD"), tpl("Series", "sonarr")]}
+
+        def show(q=None, profiles=None):
+            return S.render_templates(rep, profiles or self.svc.profiles_page(), q, insts=self.svc.cfg["instances"])
+
+        def names(h):
+            return re.findall(r"<span class=t>([^<]+)</span>", h)
+        h = show({"lib": "radarr"})
+        self.assertEqual(names(h), ["Plain", "[German] HD"])
+        self.assertIn("2 templates left out", h)
+        self.assertEqual(set(re.findall(r"<option value='([a-z0-9-]+)\|", h)), {"radarr"})
+        self.assertIn("name=back value='/templates?lib=radarr'", h)
+        self.assertIn("<a href='/templates?source=TRaSH&amp;lib=radarr'", h.replace("TRaSH&lib", "TRaSH&amp;lib"))
+        self.assertNotIn("aria-label='App'", h)
+        main, fold = h.split("<details class=hfold><summary>For French or German releases (1)</summary>")
+        self.assertIn(">Plain<", main)
+        self.assertIn("[German] HD", fold)
+        every = show()                                           # none picked: every one, folded, and the picker
+        self.assertEqual(len(names(every)), 5)
+        self.assertIn("Pick a library to see only what fits it", every)
+        self.assertIn("href='/templates?lib=radarr'", every)
+        self.assertNotIn("<section class=fold><details open>", every)
+        self.assertNotIn("lib=radarr-4k'", every)                # protected: nothing may be staged there
+        self.assertEqual(len(names(show({"lib": "radarr-4k"}))), 5)
+        pp = self.svc.profiles_page()
+        lone = dict(pp, libraries=[x for x in pp["libraries"] if x["instance"] == "radarr"])
+        self.assertEqual(names(show(profiles=lone)), ["Plain", "[German] HD"])       # the only library: picked by itself
+        for back, ok in (("/templates?lib=radarr", True), ("/templates?source=TRaSH&lib=tv-4k", True),
+                         ("/templates?lib=a&msg=x", False), ("/templates?lib=//evil", False), ("/templates?lib=x\n", False)):
+            self.assertEqual(bool(S.TEMPLATE_BACK_RX.match(back)), ok, back)
 
     def test_wiring(self):
         self.assertIn("profile-templates", S.RUN_NOW)

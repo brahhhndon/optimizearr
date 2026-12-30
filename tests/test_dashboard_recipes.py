@@ -1,10 +1,13 @@
 """1.2.7 (F18-2): the ready recipes for "is everything fine" read the open problems too, not `ok` alone (its meaning stays).
 Run: python3 -m unittest discover -s tests -v"""
-import os, re, sys, unittest
+import json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
 
 DOCS = os.path.join(os.path.dirname(HERE), "docs")
 
@@ -24,6 +27,77 @@ class Recipes(unittest.TestCase):
         self.assertIn("`ok and $count(open_problems) = 0`", d)
         self.assertIn("expr: optimizearr_open_problems > 0", d)
         self.assertNotIn("Set the query to `ok`", d)
+
+
+class Known(C.ServiceBase):
+    """M4-1: what no check has read yet is null, never 0"""
+    KEYS = ("misscored", "cutoff_unmet", "queue_needs_you", "upgrades_7d", "to_fix", "queue_at", "upgrades_at", "audit_at")
+
+    def fill(self, svc, queue=(), up=0, at=None):
+        st, now = self.cfg["state_dir"], S.iso(svc.clock())
+        for f, d in (("queue-clean.json", {"at": at or now, "rows": list(queue)}),
+                     ("upgrades.json", {"at": now, "instances": {"radarr": {"counts_7d": {"up": up}}}})):
+            with open(os.path.join(st, f), "w") as fh:
+                json.dump(d, fh)
+        os.makedirs(os.path.join(st, "history"), exist_ok=True)
+        with open(os.path.join(st, "history", f"{now[:7]}.jsonl"), "w") as fh:
+            fh.write(json.dumps({"instance": "radarr", "at": now, "files": 5, "codec": {"x265": 5}, "misscored": 0,
+                                 "cutoff_unmet": 0, "missing": 0, "free_bytes": 5e12}) + "\n")
+        svc.jobs["audit"] = dict(svc.jobs.get("audit") or {}, last=now, rc=0)
+        return now
+
+    def test_before_any_check_and_after(self):
+        svc = self.service(jobs={})
+        s = svc.summary()
+        self.assertEqual({k: s[k] for k in self.KEYS}, dict.fromkeys(self.KEYS))
+        for name in ("queue_needs_you", "upgrades_7d", "to_fix"):
+            self.assertNotRegex(svc.metrics(), rf"(?m)^optimizearr_{name}\b")
+        now = self.fill(svc)
+        s = svc.summary()
+        self.assertEqual({k: s[k] for k in self.KEYS}, dict(zip(self.KEYS, [0] * 5 + [now] * 3)))
+        self.assertIn("\noptimizearr_queue_needs_you 0\n", svc.metrics())
+
+    def test_a_report_without_seven_days_is_not_known(self):
+        svc = self.service(jobs={})
+        now = self.fill(svc)
+        with open(os.path.join(self.cfg["state_dir"], "upgrades.json"), "w") as fh:
+            json.dump({"at": now, "instances": {"radarr": {"counts": {"up": 5}}}}, fh)
+        self.assertIsNone(svc.summary()["upgrades_7d"])
+
+    def test_say(self):
+        """M4-2: problems first, then what needs the owner, then the week; "all fine" only when it knows"""
+        svc = self.service(jobs={})
+        said = lambda: svc.summary()["say"]                                                         # noqa: E731
+        self.assertEqual(said(), "No config check has passed yet.")
+        with mock.patch.object(svc, "read_verified", lambda: {"at": S.iso(svc.clock())}):
+            self.assertEqual(said(), "No problems found, but not every check has run yet.")
+            self.fill(svc, up=12)
+            self.assertEqual(said(), "All fine. 12 upgrades in 7 days.")
+            row = {"instance": "radarr", "downloadId": "abc", "title": "Made Up Movie", "category": "needs_you", "detail": "no match"}
+            self.fill(svc, [row, dict(row, downloadId="abd")], up=1)
+            self.assertEqual(said(), "No open problems. 2 downloads need you. 1 upgrade in 7 days.")
+            self.fill(svc, [row], at="2026-12-01T05:00:00")
+            self.assertRegex(said(), r"^No open problems\. The queue was last read on Dec 1\. 0 upgrades in 7 days\.\Z")
+            self.fill(svc, up=3)
+            now, old = svc.clock(), "2026-12-01T05:00:00"
+            s = svc.summary()
+            for change, want in (({}, "All fine. 3 upgrades in 7 days."),
+                                 ({"to_fix_old": 20}, "No open problems. 20 rows on To fix are from before the update. 3 upgrades in 7 days."),
+                                 ({"audit_at": old}, "No open problems. The files were last scored on Dec 1. 3 upgrades in 7 days."),
+                                 ({"upgrades_at": old}, "No open problems. 3 upgrades in the 7 days before Dec 1.")):
+                with self.subTest(change):
+                    self.assertEqual(svc._say(dict(s, **change), now), want)
+            self.fill(svc, [row], at=old)
+            svc.alert("fleet problems", "Sonarr is not answering")
+            self.assertRegex(said(), r"^1 problem: App problems\. ")
+            self.assertNotIn("Made Up", said())
+
+    def test_the_docs_say_which_can_be_null(self):
+        d = doc("dashboards.md")
+        for k in ("misscored", "cutoff_unmet", "queue_needs_you", "upgrades_7d", "to_fix"):
+            self.assertIn(f"| `{k}` | number or null |", d)
+        for k in ("queue_needs_you", "upgrades_7d", "to_fix", "x265_pct"):
+            self.assertIn(f'availability: "{{{{ value_json.{k} is not none }}}}"', d)
 
 
 if __name__ == "__main__":

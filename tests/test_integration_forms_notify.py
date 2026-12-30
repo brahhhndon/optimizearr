@@ -62,7 +62,7 @@ class Editors(unittest.TestCase):
 
     def test_nested_policy_fields(self):
         c = cfg()
-        c["queue_clean"] = {"strikes": 3, "categories": {"slow": False}, "protected_libraries": ["x"]}
+        c["queue_clean"] = {"strikes": 3, "slow_days": 3, "categories": {"slow": False}, "protected_libraries": ["x"]}
         c2, _ = apply({"block": "queue_clean", "categories.slow": "on", "categories.stalled": "default",
                        "strikes": "4"}, c)
         self.assertEqual(c2["queue_clean"]["categories"], {"slow": True})

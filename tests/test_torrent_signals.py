@@ -180,7 +180,8 @@ class Signals(unittest.TestCase):
         return T.qbit_signals_scan(snap, QW.qb_client(fake), sconf or self.sconf(), seen, time.time())
 
     def test_dead_needs_checks_runs(self):
-        ts = [QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4)]
+        ts = [QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4),
+              QW.tor(H2, num_seeds=1)]                             # one with a peer: the client reaches someone
         seen = {}
         for n in (1, 2, 3):
             rows, _ = self.scan(ts, {}, seen)
@@ -188,6 +189,23 @@ class Signals(unittest.TestCase):
         ts[0]["num_seeds"] = 2                                     # alive again: the count starts over
         rows, _ = self.scan(ts, {}, seen)
         self.assertEqual((rows, seen), ([], {}))
+
+    def test_no_run_counts_while_the_client_reaches_nobody(self):
+        """1.3.0 (C1-2): after a lost VPN every torrent reads as stalled without seeders: three such runs tagged them all"""
+        unreg = [{"url": "https://t.example/a", "status": 4, "msg": "Torrent not registered with this tracker"}]
+        dead = dict(state="stalledDL", progress=0.3, num_seeds=0, availability=0)
+        ts = [QW.tor(H1, **dead), QW.tor(H2, **dead), QW.tor(H3, tracker="")]
+        seen = {H1: {"dead": 2}}
+        for _ in range(4):
+            rows, notes = self.scan(ts, {H3: unreg}, seen)
+            self.assertEqual({r["hash"]: (r["count"], r["ready"], r.get("held")) for r in rows if r["hash"] != H3},
+                             {H1: (2, False, "not counted this run"), H2: (0, False, "not counted this run")})
+            self.assertEqual(len([x for x in notes if "the internet or its VPN may be down" in x]), 1)
+        self.assertEqual(seen, {H1: {"dead": 2}, H3: {"dead": 4}})       # what the tracker says still counts
+        ts.append(QW.tor(H4, state="uploading"))                          # back: it goes on from where it was
+        rows, notes = self.scan(ts, {H3: unreg}, seen)
+        self.assertEqual({r["hash"]: (r["count"], r["ready"]) for r in rows if r["hash"] != H3}, {H1: (3, True), H2: (1, False)})
+        self.assertEqual(notes, [])
 
     def test_unregistered_outage_tags_nothing(self):
         unreg = [{"url": "https://t.example/a", "status": 4, "msg": "Torrent not registered with this tracker"}]
@@ -227,7 +245,7 @@ class Signals(unittest.TestCase):
         m = G7.Model({"qbit": {"url": "http://q"}, "qbit_writes": {"enabled": True, "signals": {"checks": 1,
                                                                                                 "nohl_tag": ""}}}, tmp)
         fake = QW.FakeQbHttp()
-        ts = {H1: QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4)}
+        ts = {H1: QW.tor(H1, state="stalledDL", progress=0.3, num_seeds=0, availability=0.4), H2: QW.tor(H2, num_seeds=1)}
         snap = {"ok": True, "torrents": ts, "clients": {"qbit": QW.qb_client(fake)}}
         rc, out = quiet(T.qbit_signals_run, m, False, snap=snap)
         self.assertEqual(fake.posts, [])
@@ -238,6 +256,192 @@ class Signals(unittest.TestCase):
         m.c["qbit_writes"]["enabled"] = False
         with self.assertRaises(T.Abort):
             quiet(T.qbit_signals_run, m, True, snap=snap)
+
+
+class EveryClient(unittest.TestCase):
+    """1.3.0: one finished and one stalled torrent, the same in all four clients, each through its client's own reader and
+    then through every rule of the buttons, the jobs and queue cleaning. A client that doesn't give a field shows here"""
+    NOW = 1_790_000_000.0
+    DONE, STUCK = "a" * 40, "b" * 40
+    TRK = "https://tracker.example.org/announce"
+
+    def reader(self, kind):
+        day, now_ = 86400, self.NOW
+        if kind == "qbit":
+            cl = QW.qb_client(G7.FakeQb([
+                QW.tor(self.DONE, name="Done", completion_on=now_ - 30 * day, seeding_time=30 * day, ratio_limit=2, num_seeds=0,
+                       dlspeed=0, upspeed=0, availability=1),
+                QW.tor(self.STUCK, name="Stuck", state="stalledDL", progress=0.4, ratio=0, seeding_time=0, completion_on=-1,
+                       availability=0.4, num_seeds=0, dlspeed=0, upspeed=0)]))
+            real = cl.get
+            cl.get = lambda path, **kw: {"connection_status": "connected"} if path == "transfer/info" else real(path, **kw)
+            return cl
+        if kind == "transmission":
+            t = {"isPrivate": False, "downloadDir": "/data/torrents", "totalSize": 1000, "addedDate": 100, "labels": ["radarr"],
+                 "error": 0, "errorString": "", "rateDownload": 0, "rateUpload": 0, "peersSendingToUs": 0, "metadataPercentComplete": 1,
+                 "trackerStats": [{"announce": self.TRK, "lastAnnounceSucceeded": True}], "seedRatioMode": 1, "seedRatioLimit": 2,
+                 "seedIdleMode": 2, "seedIdleLimit": 0}
+            return DL.transmission([
+                dict(t, hashString=self.DONE, name="Done", status=6, percentDone=1, uploadRatio=2.5, secondsSeeding=30 * day,
+                     leftUntilDone=0, doneDate=now_ - 30 * day),
+                dict(t, hashString=self.STUCK, name="Stuck", status=4, percentDone=0.4, uploadRatio=0, secondsSeeding=0,
+                     leftUntilDone=600, doneDate=0)])[0]
+        if kind == "deluge":
+            t = {"private": False, "download_location": "/data/torrents", "total_size": 1000, "total_wanted": 1000, "time_added": 100,
+                 "label": "radarr", "tracker_status": "Announce OK", "tracker_host": "tracker.example.org", "num_seeds": 0,
+                 "download_payload_rate": 0, "upload_payload_rate": 0, "stop_at_ratio": True, "stop_ratio": 2}
+            with mock.patch.object(DL, "DE_TORRENTS", {
+                    self.DONE: dict(t, name="Done", state="Seeding", progress=100, ratio=2.5, seeding_time=30 * day, total_remaining=0,
+                                    is_finished=True, completed_time=now_ - 30 * day),
+                    self.STUCK: dict(t, name="Stuck", state="Downloading", progress=40, ratio=0, seeding_time=0, total_remaining=600,
+                                     is_finished=False, completed_time=0)}):
+                cl = DL.deluge()[0]
+                rows = cl.torrents()
+            cl.torrents = lambda: rows
+            return cl
+
+        def rt(h, name, done, left, ratio, fin):
+            d = {"hash": h.upper(), "name": name, "state": 1, "is_active": 1, "complete": done, "size_bytes": 1000, "left_bytes": left,
+                 "ratio": ratio, "custom1": "radarr", "directory": "/data/torrents", "base_path": f"/data/torrents/{name}",
+                 "is_multi_file": 0, "is_private": 0, "message": "", "is_hash_checking": 0, "down.rate": 0, "up.rate": 0,
+                 "timestamp.started": 100, "peers_complete": 0, "timestamp.finished": fin, "is_meta": 0}
+            return [d[f[2:-1]] for f in T.RTorrentClient.D_FIELDS] + [[[self.TRK, 1, 3, 0]]]
+        rows = [rt(self.DONE, "Done", 1, 0, 2500, now_ - 30 * day), rt(self.STUCK, "Stuck", 0, 600, 0, 0)]
+        with mock.patch.object(DL, "rt_answer", lambda m, p: rows):
+            cl = DL.rtorrent()[0]
+            got = cl.torrents()
+        cl.torrents = lambda: got
+        return cl
+
+    def snap(self, kind):
+        s = T.qbit_snapshot(DL.model(**({"qbit": {"url": "http://qb:8080"}} if kind == "qbit" else {kind: {"url": "http://x", "writes": True}})),
+                            {}, readers={kind: self.reader(kind)})
+        self.assertTrue(s["ok"], s["why"])
+        return s
+
+    def answers(self, kind):
+        s = self.snap(kind)
+        done, stuck = s["torrents"][self.DONE], s["torrents"][self.STUCK]
+        tags = T.signals_conf({"qbit_writes": {"signals": {"checks": 1}}})
+        time_goal = {self.DONE: (None, 72 * 60, "Ix")}                    # the indexer's 72 hours, when the client has no goal
+        no_goal = dict(done, ratio_limit=-1, seeding_time_limit=-1)
+        with mock.patch.object(T, "_outside_link", lambda h, st: False):
+            signals = T.qbit_signals_scan(s, None, tags, {}, self.NOW, kinds=(kind,))[0]
+        conf = {"rules": [{"from": "radarr", "to": "seeding"}], "min_hours": 1}
+        with mock.patch.object(T, "torrent_category_block", lambda *a, **k: ""):
+            moves = T.category_moves_plan(s, conf, set(), ["seeding"], self.NOW, {kind: ["seeding"]}, (kind,))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        m = G7.Model({kind: {"url": "http://x", "writes": True}, "qbit_writes": {"enabled": True, "space_pause": {"enabled": True}}}, tmp)
+        space = quiet(T.space_pause_run, m, False, free=(1, "test"), when=DT(2026, 12, 10, 12, 0), readers={kind: s["clients"][kind]})[1]
+        return {
+            "states": (done["state"], stuck["state"]),
+            "signals": sorted((r["name"], r["signal"], r["ready"]) for r in signals),
+            "category": {r["name"]: r["why"] for r in moves},
+            "space pause": [x.strip() for x in space.splitlines() if x.startswith("  ")],
+            "ratio goal": T.qbit_seed_done(done, None) == "",
+            "time goal": T.qbit_seed_done(no_goal, None, None, time_goal) == "",
+            "the arr's goal": T.arr_seed_limit_reached(done, s["clients"][kind].seed_prefs(), self.NOW),
+            "finished": T.hours_since_finished(done, self.NOW), "never finished": T.hours_since_finished(stuck, self.NOW),
+            "queue rule": T.queue_torrent_rule(stuck, None, T.QUEUE_CLEAN_DEFAULTS, {"status": "downloading"})[0],
+            "stalled": stuck["state"] in T.QB_STALLED, "quiet": bool(T.client_quiet(s, kind))}
+
+    def test_every_rule(self):
+        """what differs between the clients, and nothing else"""
+        moves = {"Done": "", "Stuck": "not finished"}
+        both = {"states": ("stalledUP", "stalledDL"), "signals": [], "category": moves, "space pause": ["Stuck"], "ratio goal": True,
+                "time goal": True, "the arr's goal": True, "finished": 720.0, "never finished": None, "queue rule": None,
+                "stalled": True, "quiet": True}
+        no_cat = T.TORRENT_CANT["transmission", "category"]
+        differs = {
+            "qbit": {"signals": [("Done", "nohl", True), ("Stuck", "dead", False)], "queue rule": "low_availability"},
+            # no availability: a torrent nobody seeds is never dead there, nor low on availability
+            "transmission": {"signals": [("Done", "nohl", True)], "category": {"Done": no_cat, "Stuck": no_cat}},
+            "deluge": {},
+            # no limit of a torrent's own
+            "rtorrent": {"ratio goal": False, "the arr's goal": None}}
+        self.assertEqual(set(differs), set(T.TORRENT_CAN))
+        for kind, own in differs.items():
+            with self.subTest(kind):
+                self.assertEqual(self.answers(kind), dict(both, **own))
+
+    def test_a_stalled_one_without_availability_is_counted_in_words(self):
+        """1.3.0 (F19-3): Transmission never says how much its peers have, so the job says what it left out"""
+        s = self.snap("transmission")
+        notes = T.qbit_signals_scan(s, None, T.signals_conf({}), {}, self.NOW, kinds=("transmission",))[1]
+        self.assertIn("1 stalled torrent without seeders in Transmission not counted as dead: Transmission doesn't say whether the "
+                      "peers have a full copy between them", notes)
+        s = self.snap("qbit")
+        notes = T.qbit_signals_scan(s, None, T.signals_conf({}), {}, self.NOW, kinds=("qbit",))[1]
+        self.assertFalse([x for x in notes if "not counted as dead" in x])
+
+    def test_a_seed_time_that_isnt_given_is_said(self):
+        """1.3.0 (F19-4): "seeded 0 h of 72 h" for a torrent that seeded for a month, in the client that keeps no clock"""
+        rt = dict(self.snap("rtorrent")["torrents"][self.DONE], completion_on=None)
+        self.assertEqual(T.qbit_seed_done(rt, None, None, {self.DONE: (3, 72 * 60, "Ix")}),
+                         "ratio 2.50 of 3, how long it has seeded isn't known (the goal is 72 h) (the seed settings of indexer Ix)")
+        de = self.snap("deluge")["torrents"][self.DONE]
+        self.assertEqual(T.qbit_seed_done(dict(de, ratio_limit=3, seeding_time=7200), None), "ratio 2.50 of 3, seeded 2 h")
+        # an idle limit of the whole session is no goal, and the words say so
+        tr = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=-2)
+        self.assertEqual(T.qbit_seed_done(tr, {"inactive": 30}), "no seed goal is set for it (torrent or global share limit; its limit of 30 "
+                                                     "idle minutes isn't read as one), so it is never done")
+
+    def test_transmissions_own_idle_limit_is_its_time_goal(self):
+        """1.3.0 (F19-4, the owner's yes of 2026-12-29): the arrs write a seeding time into it"""
+        none_set = {self.DONE: (None, None, "Ix")}                              # its indexer was read, and has no goal
+
+        def why(limit, fallback=none_set, conf=None, **kw):
+            t = dict(self.snap("transmission")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=limit)
+            return T.qbit_seed_done(dict(t, **kw), None, conf, fallback)
+        self.assertEqual(why(72 * 60), "")
+        self.assertEqual(why(72 * 60, seeding_time=71 * 3600), "ratio 2.50, seeded 71 h of 72 h")
+        self.assertEqual(why(72 * 60, ratio_limit=3), "")                       # either is enough, as with the other limits
+        for unknown in (None, "9999999", True):
+            self.assertIn("isn't known (the goal is 72 h)", why(72 * 60, seeding_time=unknown))
+        self.assertIn("seeded 2 h of 72 h", why(30, {self.DONE: (None, 72 * 60, "Ix")}, seeding_time=7200))     # the indexer's is longer
+        self.assertIn("seeded 2 h of 72 h", why(72 * 60, {self.DONE: (1, 30, "Ix")}, seeding_time=7200))
+        for unread in (None, {}, {"b" * 40: (None, 30, "Ix")}):                 # the indexer's goal isn't known: it stays
+            self.assertIn("its limit of 30 idle minutes isn't read as one", why(30, unread, seeding_time=31 * 60))
+        self.assertIn("ratio 0.10 of 1,", why(30, {self.DONE: (1, None, "Ix")}, ratio=0.1, seeding_time=31 * 60))
+        self.assertIn("ratio 0.10 of 3,", why(30, {self.DONE: (1, None, "Ix")}, ratio=0.1, ratio_limit=3, seeding_time=31 * 60))
+        self.assertEqual(why(30, {self.DONE: (1, 30, "Ix")}, ratio=0.1, seeding_time=31 * 60), "")
+        both = {"seed_goal_and": ["tracker.example.org"]}
+        self.assertIn("only one is set", why(72 * 60, conf=both))
+        self.assertIn("of 3", why(72 * 60, conf=both, ratio_limit=3))
+        for none in (-1, 0, None, "60", True):
+            self.assertIn("no seed goal is set", why(none))
+        t = dict(self.snap("deluge")["torrents"][self.DONE], ratio_limit=-1, inactive_seeding_time_limit=60)
+        self.assertIn("no seed goal is set", T.qbit_seed_done(t, None))         # another client's idle limit is none
+
+    def test_rtorrents_time_counts_from_when_it_finished(self):
+        """1.3.0 (F19-4): only while it seeds now, and only against a goal that is known"""
+        goal = {self.DONE: (None, 72 * 60, "Ix")}
+        t = self.snap("rtorrent")["torrents"][self.DONE]
+
+        def why(hours, fallback=goal, **kw):
+            with mock.patch.object(T.time, "time", lambda: self.NOW):
+                return T.qbit_seed_done(dict(t, completion_on=self.NOW - hours * 3600, **kw), None, None, fallback)
+        self.assertEqual(why(73), "")
+        self.assertEqual(why(71), "ratio 2.50, seeded 71 h of 72 h (the seed settings of indexer Ix)")
+        self.assertIn("no seed goal is set", why(9999, None))
+        for state in ("stoppedUP", "pausedUP", "checkingUP", "error", "missingFiles", None):
+            self.assertIn("isn't known (the goal is 72 h)", why(9999, state=state), state)
+        for at in (None, 0, -1, "x", self.NOW + 3600):
+            with mock.patch.object(T.time, "time", lambda: self.NOW):
+                self.assertIn("isn't known", T.qbit_seed_done(dict(t, completion_on=at), None, None, goal), at)
+        self.assertIsNone(T.arr_seed_limit_reached(t, None, self.NOW))          # the pause jobs still can't tell
+
+    def test_the_buttons_go_by_the_table(self):
+        """a client is refused with TORRENT_CANT's words for what TORRENT_CAN doesn't give it, and for nothing else"""
+        for kind, can in T.TORRENT_CAN.items():
+            s = self.snap(kind)
+            ctx = {"conf": T.qbit_writes_conf({}), "tracked": set(), "kinds": None}
+            for do, what in T.QBIT_DO_CAN.items():
+                for t in s["torrents"].values():
+                    why = T.qbit_check(do, t, s, ctx)[1]
+                    with self.subTest(kind=kind, do=do, name=t["name"]):
+                        self.assertEqual(why == T.TORRENT_CANT.get((kind, what)), what not in can)
 
 
 class QueueRules(RV.Base):

@@ -140,6 +140,33 @@ class TitlePlexRows(P3.Base):
             self.assertNotIn(f"name='rk' value='{rk}'", html)
 
 
+class TitleMediaServerRows(P3.Base):
+    """1.3.0 (M7-1): the title page showed only Plex's rows; Jellyfin's and Emby's by the same rule, each with its Refresh"""
+    def test_jellyfin_and_emby_rows(self):
+        a, b, c = "a" * 32, "b" * 32, "c" * 32
+        rep = {"sections": [{"key": "1", "type": "movie", "title": "Movies"}],
+               "missing": [{"instance": "radarr", "title": "Heat", "year": 1995, "path": "/m/h.mkv"},
+                           {"instance": "radarr-4k", "title": "Heat", "year": 1995, "path": "/m4/h.mkv"}],
+               "watched_lost": [{"section_key": "1", "title": "Heat", "year": 1995, "rk": a},
+                                {"section_key": "1", "title": "Heat", "year": 1986, "rk": b}],
+               "unmatched": [{"section_key": "1", "title": "Heat", "year": 1995, "rk": c}]}
+        U.wj(os.path.join(self.sd, T.MS_CHECK_REPORT), {"servers": {
+            "jellyfin": rep, "emby": {"error": "no answer", "last": {"missing": rep["missing"][:1]}}}})
+        self.svc.cfg = dict(self.svc.cfg, jellyfin={"url": "http://jf"}, emby={"url": "http://emby"})
+        ctx = self.svc.title_context("radarr", 5, "Heat", 1995, "radarr")
+        self.assertEqual([r["kind"] for r in ctx["ms"]["jellyfin"]], ["missing", "unmatched", "watched_lost"])
+        self.assertEqual([r["path"] for r in ctx["ms"]["emby"]], ["/m/h.mkv"])
+        self.assertEqual(ctx["plex"], [])
+        S.PAGE_AUTH_FN = lambda: "password"
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        html = S.render_title(P3.TITLE, ctx, [], P3.TitleRender.LIBS, {})
+        self.assertIn("<h3>Jellyfin</h3><ul><li>not in Jellyfin: /m/h.mkv</li>", html)
+        self.assertIn("<h3>Emby</h3><ul><li>not in Emby: /m/h.mkv</li>", html)
+        self.assertIn(f"name='rk' value='{a}'", html)
+        for rk in (b, c):                                    # another film's; and a Refresh doesn't match an item
+            self.assertNotIn(f"name='rk' value='{rk}'", html)
+
+
 class MSAmbiguousIds(MS.Base):
     """4: a provider key that matches several items is never written (date fix) or picked (Leaving Soon);
     media-check lists the titles that share an id. 27/46: episode identity and the lighter episode query."""

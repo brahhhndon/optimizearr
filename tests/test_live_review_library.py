@@ -145,7 +145,17 @@ class WhatTheSearchesBrought(unittest.TestCase):
         h = beside(found(5, 45), 20, 200e9, 210e9)
         self.assertIn("5 of 50 searches here with a known result brought a better copy (10%)", h)
         self.assertIn("x265 replaced 20 x264 files in the last 30 days: 200 GB before, 210 GB after (5% larger). The "
-                      "estimate above goes by 37% smaller.", h)
+                      "estimate below goes by 37% smaller.", h)
+        up = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 20, "old_bytes": 200e9, "new_bytes": 100e9}}}}
+        few = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 19, "old_bytes": 200e9, "new_bytes": 100e9}}}}
+        for u, first in ((up, True), (few, False)):            # 1.3.0 (M5-4): real swaps lead once there are 20
+            h = S.render_simulate(sim, beside=S.estimate_beside(u))
+            self.assertEqual(h.index("What really happened here") < h.index("Would upgrade"), first)
+            self.assertEqual(h.count("What really happened here"), 1)
+        part = {"instances": {"radarr": {"mix": [], "lanes": {"x264": dict(lanes["x264"], est_files=30, est_size_gb=296.0)}}}}
+        h = words(S.render_simulate(part, beside=S.estimate_beside(up)))
+        self.assertIn("about 148 GB smaller for 30 of them", h)
+        self.assertIn("The estimate below goes by 50% smaller.", h)
         up = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 21, "unsized": 39, "old_bytes": 200e9, "new_bytes": 100e9}}}}
         self.assertIn("x265 replaced 60 x264 files in the last 30 days. Both sizes are known for 21 of them: 200 GB before",
                       words(S.render_simulate(sim, beside=S.estimate_beside(up))))
@@ -199,7 +209,10 @@ class WantedAddsUp(unittest.TestCase):
     def test_headline_one_name_and_its_source(self):
         h = S.wanted_lead(400, 908, 12, split=(813, 95))
         t = words(h)
-        self.assertIn("400 missing and 908 below cutoff across 12 libraries, as Radarr and Sonarr say now.", t)
+        self.assertIn("400 missing and 908 below cutoff across 12 libraries, as Radarr and Sonarr say.", t)
+        # 1.3.0 (F5-8): two lines stay, the rest is folded
+        self.assertEqual(h.split("<details")[0].count("<span class=ln>"), 2)
+        self.assertIn("<details class=hmore><summary>What is counted here</summary>", h)
         self.assertIn("Below cutoff: 813 in scored libraries (Trends counts these", t)
         self.assertNotIn(") (", t)
         self.assertEqual(S.RELEASE_KIND_WORDS["in cinemas"], "In cinemas")
@@ -211,9 +224,10 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
 
     def test_funnel_line(self):
         h = words(S.upgrade_funnel_html(41, 17, 5, {"todo": 2, "filed": 15}))
-        self.assertEqual(h, "41 imports scored lower (each library's count) → 17 files in the report, a row each, "
-                            "going back and forth included (12 scored lower, 5 replaced a legacy label) → 2 to do, "
-                            "15 filed as fine.")
+        self.assertEqual(h, "17 files in the report (12 scored lower, 5 replaced a legacy label): 2 to do, 15 filed as fine. "
+                            "The libraries count 41 in all.")
+        self.assertEqual(words(S.upgrade_funnel_html(18, 18, 0, {"todo": 17, "resolved": 1}, split={"worse": 17, "rest": 1})),
+                         "18 imports scored lower: 17 to do, 1 resolved since the scan.")      # one sum, once (1.3.0, U6-6)
         self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")
         # one number all the way through explains nothing
         self.assertEqual(S.upgrade_funnel_html(1, 1, 0, {"todo": 1}, split={"worse": 1}), "")
@@ -228,6 +242,18 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
         h = words(S.upgrades_summary_html(rep, rep["instances"], 0))
         self.assertIn("Replacements saved 604.5 GB net: 612.4 GB by upgrades, minus 7.9 GB grown by other "
                       "replacements.", h)
+
+
+    def test_the_rest_is_folded(self):
+        """1.3.0 (F5-8): the headline, the space saved, what to do and the date; the disks' own numbers are folded"""
+        rep = {"days": 30, "at": "2026-12-21T08:00:00", "instances": {"sonarr": {
+            "imports": 5, "counts": {"up": 5}, "space": {"30": {"sized": 5, "saved": 10 ** 9}}}}}
+        with unittest.mock.patch.object(S, "space_beside_words", lambda sb, days=None: ["The Recycle Bin holds 3 GB."]):
+            h = S.upgrades_summary_html(rep, rep["instances"], 0, beside={"x": 1})
+        top, fold = h.split("<details class=hmore>", 1)
+        self.assertEqual(top.count("<span class=ln>") + top.count("<span class='ln mut'>"), 4)
+        self.assertNotIn("Recycle Bin", top)
+        self.assertIn("The Recycle Bin holds 3 GB.", fold)
 
 
 class OneLibraryNotice(unittest.TestCase):
@@ -327,11 +353,11 @@ class TitlePagePlainAndFits(unittest.TestCase):
         self.assertLess(css.index(".toolbar .tb form.tba>button{color:var(--hi);border:1px solid var(--btnb)"),
                         css.index(".toolbar .tb form.tba.tbquiet>button{"))
         # the verdict says "Score 5,600 (target 3,700)": the goal line doesn't repeat the score target
-        self.assertNotIn("score target 3,700", h[h.index("class=pills"):h.index("Files")])
+        self.assertNotIn("until score 3,700", h[h.index("class=pills"):h.index("Files")])
 
     def test_a_missing_title_wants_its_quality(self):
         res = self.movie(files=[], files_total=0)
-        self.assertTrue(S.title_goal_words(res).startswith("wants Bluray-1080p · score target 3,700"))
+        self.assertTrue(S.title_goal_words(res).startswith("wants Bluray-1080p · until score 3,700"))
 
     def test_files_table_folds_audio_and_keeps_group_apart(self):
         h = S.title_files_table(self.movie(), self.movie()["files"], "/title?lib=radarr&id=7", {"radarr": {}})
@@ -377,7 +403,7 @@ class SpaceHogsFitAt1024(unittest.TestCase):
 
     def test_quality_detail_wraps_between_its_parts(self):
         css = S.load_css()
-        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:normal")
+        i = css.index("@media (min-width:47.5625em) and (max-width:75em){table.hogs td.lib{white-space:normal")
         self.assertIn("table.hogs td.q div.mut{white-space:normal}}", css[i:i + 500])
 
 

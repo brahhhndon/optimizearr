@@ -4,7 +4,7 @@ Efficient gets those profile copies, built and scored as Sonarr's; overlay.json'
 an unresolved entry fails closed). With Lossless on too: a movie named in Keep or Efficient goes there even with a
 lossless x264 file, and the Lossless moves never take a movie out of Keep or Efficient. Offline.
 Run: python3 -m unittest tests.test_radarr_variants -v"""
-import copy, gzip, json, os, sys, unittest
+import copy, gzip, json, os, re, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -216,6 +216,22 @@ class OnlyAdds(RadarrVariants):
         self.assertNotIn(BARB, to)                 # stays in Keep
         self.assertEqual(to.get(HACK), EFF)        # moves in still happen
 
+    def test_the_plan_says_which_unlisted_titles_are_there_again(self):
+        """1.3.0 (opt-1000 g): plan --unlisted, beside the changes, so Apply finds the same plan without it"""
+        tmdb = next(x["tmdbId"] for x in self.radarr.items if x["id"] == BARB)
+        rc, out = self.run_cmd(T.cmd_plan, unlisted=[f"radarr={tmdb},999999"])
+        self.assertEqual(rc, 0, out)
+        path = re.search(r"plan file: (.+)", out).group(1)
+        with open(path) as fh:
+            inst = json.load(fh)["instances"]["radarr"]
+        self.assertEqual((inst["back"], "back" in inst["ops"]), ([tmdb], False))
+        self.assertIn("note: in radarr again: 1 title staged to come off the lists", out)
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        self.assertNotIn("back", self.radarr_plan()[1])
+        for bad in ("radarr", "radarr=", "radarr=1;2", "radarr=x", "a b=1", "radarr=1\n"):
+            with self.assertRaises(T.Abort):
+                T.unlisted_ids(type("A", (), {"unlisted": [bad]}))
+
     def test_a_first_file_between_plan_and_apply_is_no_difference(self):
         """1.2.8 (R1-1, L6-4): a deleted title on a list, a move that is held, and a movie gets its first file,
         and one the list names comes back"""
@@ -310,7 +326,12 @@ class HeldOutOfKeep(RadarrVariants):
                     self.assertTrue(S.is_lossless_hold(hold))
                 rc, out = self.run_cmd(T.cmd_drift)
                 self.assertEqual(rc, 0, out)
-                self.assertIn("radarr a move waits", out)
+                self.assertIn("radarr a move to Keep is held", out)       # 1.3.0: never the words of a move to Lossless
+                libs = S.drift_libraries(rc, out.splitlines())
+                why_q = T.not_upgrade_lib_hold("radarr", "x", T.not_upgrade_libs(type("A", (), {
+                    "hold_not_upgrade": "x", "not_upgrade_libs": f"radarr={libs['radarr']}"})), "")
+                self.assertIn("a title in radarr can't move to Keep", why_q)
+                self.assertNotIn("Lossless", why_q)
                 h = S.why_not_card({"id": BARB, "instance": "radarr", "title": "B", "year": 2002, "monitored": True,
                                     "targets": [{"lane": "x264", "skip": why}]}, {"radarr": {"app": "radarr"}}, None, "/why-not")
                 self.assertIn(words, h)
@@ -467,12 +488,13 @@ class PageStaging(unittest.TestCase):
         self.assertIn("Stage: Keep this copy", html)
         self.svc.stage({"kind": "overlay", "instance": "radarr", "variant": "Keep", "item": "5", "tmdbId": "1"})
         keep = self.pending()["instances"]["radarr"]["variants"]["Keep"]
-        self.assertEqual(keep, [{"title": "Heat", "year": 1995, "tmdbId": 949}])    # the id from the audit
+        day = f"{self.svc.clock():%Y-%m-%d}"                    # 1.3.0: the day it was chosen is kept with it
+        self.assertEqual(keep, [{"title": "Heat", "year": 1995, "tmdbId": 949, "since": day}])    # the id from the audit
         self.assertEqual(self.svc.title_overlay("radarr", "radarr", {"tmdbId": 949})["staged"], ["Keep"])
         n, skipped = self.svc.stage_bulk("Efficient", ["radarr|6", "radarr|404"])
         self.assertEqual((n, len(skipped)), (1, 1))
         eff = self.pending()["instances"]["radarr"]["variants"]["Efficient"]
-        self.assertEqual(eff, [{"title": "Smart House", "year": 1999, "tmdbId": 26229}])
+        self.assertEqual(eff, [{"title": "Smart House", "year": 1999, "tmdbId": 26229, "since": day}])
 
     def test_no_staging_when_the_features_dont_list_it(self):
         self.base.cfg["instances"]["radarr"]["features"]["variants"] = ["Lossless"]

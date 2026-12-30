@@ -196,15 +196,16 @@ class Notices(N.F.Base):
         e = self.state()["instances"]["radarr"]["entries"]["tmdb:101"]
         self.assertEqual((e["status"], "unsaid" in e), ("in", False))
 
-    def test_a_requester_isnt_told_that_watching_saves_a_tagged_title(self):
+    def test_a_requester_is_told_that_watching_saves_a_tagged_title(self):
+        """since 1.3.0 (F13-2) a play or a request after it entered saves one that is in by its tag too"""
         comps = {"radarr": {"app": "radarr", "items": {"tmdb:101": N.F.movie(1, "Alpha", 101, 9)}}}
         seerr = {("movie", 101): {"last": 0, "by": {"ann"}}}
         conf = {"collection": "Leaving Soon", "libraries": {"radarr": {"tag_schedules": {"7d": 7}}}}
-        for rule, want in (("tag_schedules: 7d", False), ("watched_more_than_days", True)):
+        for rule in ("tag_schedules: 7d", "watched_more_than_days"):
             rep = {"radarr": {"entered": [{"key": "tmdb:101", "title": "Alpha", "deadline": N.NOW + 14 * N.DAY, "rule": rule}], "due": []}}
             ((_, text),) = T.ls_requester_lines(["Ann"], conf, rep, comps, seerr)
             self.assertIn("Alpha", text)
-            self.assertEqual("is watched before that stays" in text, want, rule)
+            self.assertIn("is watched or requested again before that stays", text)
 
 
 class QuietDisk(D.Alert):

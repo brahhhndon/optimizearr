@@ -652,6 +652,13 @@ class Builder:
         # the library's own tier data: the owner's moves for this library only laid on (rank-moves.json schema 2)
         d_for = getattr(model, "d_for", None)
         self.d = d_for(name) if d_for and cfg is None else model.d
+        self.kept = {}                   # answers that depend on config and rank data alone (_keep): never change those after
+
+    def _keep(self, key, make):
+        """make()'s answer, worked out once in this Builder (1.3.0, P8-2). The caller hands out a copy"""
+        if key not in self.kept:
+            self.kept[key] = make()
+        return self.kept[key]
 
     def season_pack_types(self):
         """decisions.season_pack_release_types for this library. Sonarr 4 has no release type 4 (multi-season pack,
@@ -698,16 +705,39 @@ class Builder:
     def _utr_names(names):
         return "(?:" + "|".join("(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names) + ")"
 
-    def utr_exclusion_regex(self, names, compact=False):
+    def utr_exclusion_regex(self, names, compact=False, own=None):
         """what a tier that keeps encoder re-posts refuses: a title naming one of its encoders with UTR anywhere but in
         the encoder's own "(... Name) [UTR]" form ("REUP ... Tigole-UTR"). The arr tests a title condition against the
         file's scene name and its file name separately, and a renamed file ("21 Jump Street (2012)
         [Bluray-1080p][x265]-UTR.mkv") names no encoder: so the encoder's name must be in the same string as UTR, or
-        that file name would refuse the scene name's tier and leave the file with no rank at all"""
+        that file name would refuse the scene name's tier and leave the file with no rank at all.
+        own: the whole list when `names` is a part of it, so the encoder's own form counts whichever part its name is in"""
         # 1.1.1: "names one of" in the Group condition's own form, so a risky name that is only a title word ("A Ghost
         # Story", "Kung Fu Panda") is not an encoder: with the list split in parts, that word's part refused the
         # re-post of an encoder in another part ("A Ghost Story ... Tigole) [UTR]" lost x265 Bluray source)
-        return r"^(?=.*" + self.names_regex(names, compact) + r")(?!.*" + self.utr_repost_regex(names) + r").*\bUTR\b"
+        return r"^(?=.*" + self.names_regex(names, compact) + r")(?!.*" + self.utr_repost_regex(own or names) + r").*\bUTR\b"
+
+    def utr_parts(self, names, compact=False):
+        """[(names of one part, the names whose own form lets a title pass there)] for utr_exclusion_regex. Each part refuses
+        only a title naming one of its own encoders, and lets the own form of every encoder of the list pass, so the parts
+        together refuse the same wherever the list breaks (1.3.0, 129: with two names side by side, "(... Ghost Celdra)
+        [UTR]", it depended on the break). In a long list the end-anchored names are parts of their own, with their own
+        forms alone: their anchor leaves no room, and a title that ends in such a form is that encoder's re-post"""
+        fits = max(850, len(self.utr_exclusion_regex(names[:1], compact, names)) + 250)
+        if len(self.utr_exclusion_regex(names, compact)) <= fits:
+            return [(names, names)]
+        out = []
+        plain, risky = self.split_risky(names)
+        for some, own in ((plain, names), (risky, risky)):
+            cur = []
+            for nm in some:
+                if cur and len(self.utr_exclusion_regex(cur + [nm], compact, own)) > fits:
+                    out.append((cur, own))
+                    cur = []
+                cur.append(nm)
+            if cur:
+                out.append((cur, own))
+        return out
 
     def group_regex(self, g):
         # Radarr and Sonarr store "x265-10bit-HDS" as group "10bit-HDS" (checked live with /parse)
@@ -737,18 +767,11 @@ class Builder:
             if x == "UTR" and un and utr_form:
                 # a UTR re-post that names its encoder the way QxR does, "(... Tigole) [UTR]", is that encoder's
                 # file: it scores as the encoder's tier. Any other UTR title ("... Tigole-UTR", a REUP) stays fallback.
-                # A long name list (x265 Bluray source) is split so no regex passes the importers' length limit: each
-                # part refuses only a title naming one of its own encoders, so the parts together refuse the same
-                chunks, cur = [], []
-                for nm in un:
-                    if cur and len(self.utr_exclusion_regex(cur + [nm], compact)) > 600:
-                        chunks.append(cur)
-                        cur = []
-                    cur.append(nm)
-                chunks.append(cur)
-                for i, ch in enumerate(chunks):
+                # A long name list (x265 Bluray source) is split so no regex passes the importers' length limit
+                chunks = self.utr_parts(list(un), compact)
+                for i, (ch, own) in enumerate(chunks):
                     out.append(spec("Not UTR" + (f" ({i + 1})" if len(chunks) > 1 else ""), "ReleaseTitleSpecification",
-                                    self.utr_exclusion_regex(ch, compact), negate=True, required=True))
+                                    self.utr_exclusion_regex(ch, compact, own), negate=True, required=True))
                 continue
             out.append(spec("Not " + x, "ReleaseTitleSpecification", r"\b" + re.escape(x) + r"\b",
                             negate=True, required=True))
@@ -809,6 +832,9 @@ class Builder:
         return {n.lower() for t in self.d["x265_tiers"].values() for n in t["names"]}
 
     def trusted265_groups(self):
+        return list(self._keep("trusted265", self._trusted265_groups))
+
+    def _trusted265_groups(self):
         g = self.d["x264_groups"]
         # extra_t2 (scene Bluray x264 groups) never joined the trusted-HEVC tier: their x265 is unvetted
         no = {x.lower() for k in ("extra_t3", "asian1", "asian2", "asian3", "no_trusted265_extra", "extra_t2")
@@ -971,6 +997,9 @@ class Builder:
     def utr_encoder_names(self):
         """the names of the ladder tiers that score an encoder's own "(... Name) [UTR]" re-post (keeps_utr_reposts):
         the fallback format yields to them. A name also in a tier that doesn't (Sartre) is left out"""
+        return list(self._keep("utr_encoders", self._utr_encoder_names))
+
+    def _utr_encoder_names(self):
         keep, drop = [], set()
         for t in self.ladder():
             if t == "fallback":
@@ -984,6 +1013,9 @@ class Builder:
     def utr_named(self):
         """the names (lowercase) whose "(... Name) [UTR]" is the encoder's own: utr_encoder_names, and the tiers of any
         source that never refuse UTR (Prof, SEV)"""
+        return set(self._keep("utr_named", self._utr_named))
+
+    def _utr_named(self):
         return {n.lower() for n in self.utr_encoder_names()} | {
             n.lower() for t in self.ladder() if t not in ("fallback", "trusted265") and not self.tier_def(t).get("source")
             and "UTR" not in self.tier_def(t).get("exclude", ()) for n in self.tier_names_of(t)}
@@ -1272,6 +1304,9 @@ class Builder:
                 if pk is None or n in pk.get("guards", []):     # a pack keeps only the guards that suit it
                     if n in t["cfs"]:
                         R["cfs"][n], R["scores"][n] = t["cfs"][n], t["scores"][n]
+                        if n == "Foreign dub (RU/UA)" and pk and pk.get("multi_ok"):
+                            R["cfs"][n] = c = copy.deepcopy(t["cfs"][n])        # MULTi is no dub in this pack
+                            c["specifications"][0]["fields"][0]["value"] = m.rx("foreign")
                         if n == "Dual audio (extra language)" and "dual_extra" not in (cfg.get("score_overrides") or {}):
                             # the tiered -3000 assumes their -1000 floor; an add-on library keeps its own (often 0)
                             R["scores"][n] = d["scores"].get("dual_extra_addon", R["scores"][n])
@@ -1427,7 +1462,8 @@ class Builder:
         guards = language_guards_on(cfg)
         if guards:
             # a legacy label keeps its own score: a guard's -10000 on top would make the sweep search it first
-            add("Foreign dub (RU/UA)", [spec("RU/UA, MULTi", "ReleaseTitleSpecification", m.rx("foreign"),
+            add("Foreign dub (RU/UA)", [spec("RU/UA, MULTi", "ReleaseTitleSpecification",
+                                             m.rx("foreign_multi") + "|" + m.rx("foreign"),
                                              required=True)] + self.not_legacy(), S["foreign_block"])
         add("Audio description", [spec("Audio description", "ReleaseTitleSpecification", m.rx("audio_description"),
                                        required=True)] + self.not_legacy(), S["audio_description"])
@@ -1450,7 +1486,8 @@ class Builder:
                 S["dual_english"])
             nm, rx = d["lang_beside_english_sound"]
             add("Not original language", [lang, spec("Language tag", "ReleaseTitleSpecification",
-                                                     m.lang_named_re(d["lang_tag_template"]), required=True)]
+                                                     m.lang_named_re(d["lang_tag_template"], app) + "|" + m.rx("rus_ukr"),
+                                                     required=True)]
                 + [spec(nm, "ReleaseTitleSpecification", rx, negate=True, required=True)
                    for nm, rx in beside + [(nm, m.lang_named_re(rx))]] + self.not_legacy(), S["not_original"])
         else:
@@ -2035,9 +2072,46 @@ def release_title(title):
     return ARR_MEDIA_EXT_RX.sub("", t) if ARR_MEDIA_EXT_RX.search(t) else t
 
 
+# 1.3.0 (S13-3): where Radarr's Parser.cs (ReportMovieTitleRegex) says a movie's name ends. In its order: a [group] in
+# front, German or TrueFrench without a year before it, an edition before the year, the year, brackets in the name
+_EDITION = (r"\(?\b(?:(?:(?:Recut.|Extended.|Ultimate.)?(?:Director.?s|Collector.?s|Theatrical|Ultimate|Extended|Despecialized|"
+            r"(?:Special|Rouge|Final|Assembly|Imperial|Diamond|Signature|Hunter|Rekall)(?=.(?:Cut|Edition|Version))|"
+            r"\d{2,3}(?:th)?.Anniversary)(?:.(?:Cut|Edition|Version))?"
+            r"(?:.(?:Extended|Uncensored|Remastered|Unrated|Uncut|Open.?Matte|IMAX|Fan.?Edit))?)|"
+            r"Uncensored|Remastered|Unrated|Uncut|Open?.Matte|IMAX|Fan.?Edit|Restored|Encore|Redux|[234]in1)\b\)?")
+_MOVIE_NAME_RXS = tuple(re.compile(x, re.I) for x in (
+    r"^\[.+?\][-_. ]?(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)\[!]))*(?:1[89]|20)\d{2}(?!p|i|x|\d|\]|\W\d)",
+    r"^(?P<name>(?![(\[])(?:(?!(?:19|20)\d{2}).)+?)[\W_](?:" + _EDITION + r".{1,3})?(?<!Good[_ .-])(?<!The[_ .-])"
+    r"(?:German|TrueFrench).",
+    r"^(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)\[!]))*" + _EDITION + r".{1,3}(?:1[89]|20)\d{2}(?!p|i|\d|\]|\W\d)(?:\W|_|$)",
+    r"^(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)\[!]))*(?:1[89]|20)\d{2}(?!p|i|(?:1[89]|20)\d{2}|\]|\W+(?:1[89]|20)\d{2})(?:\W|_|$)",
+    r"^(?P<name>(?![(\[]).+?)(?:[-_\W](?<![)!]))*(?:1[89]|20)\d{2}(?!p|i|\d|\W\d)(?:\W|_|$)",
+    r"^(?P<name>.+?)(?:[-_\W](?<![)\[!]))*(?:1[89]|20)\d{2}(?!p|i|\d|\]|\W\d)(?:\W|_|$)"))
+# a site's name in front, which Radarr leaves out first (ParserCommon.cs, WebsitePrefixRegex)
+# (_NOT_NAME_RX: words Radarr takes out before it looks for the year, SimpleTitleRegex; dots here, so the places stay the same)
+_NOT_NAME_RX = re.compile(r"(?:(?:480|540|576|720|1080|2160)[ip]|[xh][\W_]?26[456]|DD\W?5\W1|848x480|1280x720|1920x1080|3840x2160|"
+                          r"4096x2160|(?:8|10)b(?:it)?|10-bit)\s*?(?![a-b0-9])", re.I)
+_SITE_RX = re.compile(r"^(?:[\[(]\s*)?(?:www\.)?[-a-z0-9]{1,256}\.[a-z]{2,6}(?:\.[a-z]{2,6})?\b(?:\s*[\])]|[ -]{2,})[ -]*", re.I)
+
+
+@functools.lru_cache(maxsize=4096)
+def radarr_release_title(title):
+    """a release title as Radarr's formats see it: "A.Movie" stands for the movie's name (Parser.cs, SimpleReleaseTitle),
+    so a name such as Kievan Rus or The MP3 Story matches no format. The file keeps its whole name. Sonarr swaps nothing"""
+    site = _SITE_RX.match(title)
+    front, rest = (site.group(), title[site.end():]) if site else ("", title)
+    plain = _NOT_NAME_RX.sub(lambda m: "." * len(m.group()), rest)
+    for rx in _MOVIE_NAME_RXS:
+        m = rx.search(plain)
+        if m:
+            a, b = m.span("name")
+            return front + rest[:a] + ("A.Movie" if "." in rest[a:b] else "A Movie") + rest[b:]
+    return title
+
+
 def evaluate(cfs, title, app, filename=None, **over):
     """the formats `cfs` that match. A release (filename None): its title with a trailing media extension stripped,
-    as the arr parses it. A file on disk: its title (scene name, else file name) and its file name WITH the
+    as the arr parses it (Radarr without the movie's name: radarr_release_title). A file on disk: its title (scene name, else file name) and its file name WITH the
     extension (`filename`), which title conditions see too (ReleaseTitleSpecification matches either), as the
     arrs score a stored file (CustomFormatCalculationService: Filename = GetFileName(RelativePath)).
     over["size_gib"] is the size the arr hands a Size condition: a release's whole size (a season pack's total:
@@ -2047,6 +2121,9 @@ def evaluate(cfs, title, app, filename=None, **over):
         ctx["filename"] = str(filename)
     else:
         ctx = _parse_ctx(release_title(title))
+        if filename is None and app == "radarr":         # "": a file whose name isn't known, scored on its whole title
+            ctx["title"] = t = radarr_release_title(ctx["title"])
+            ctx["languages"] = _parse_languages(t)
     ctx.update(over)
     ctx.setdefault("title_seen", {})                 # one name, many formats: a shared pattern is searched once
     if isinstance(cfs, PreparedCFs):

@@ -73,7 +73,7 @@ class JumpIndex(unittest.TestCase):
             if "report-only" in u:
                 self.assertEqual(got[0], u, q)
         h = S.render_find("stop everything", [], [], titles=([], 0), pages_=S.jump_match("stop everything"))
-        self.assertLess(h.index("Report only"), h.index("Looking for a title?"))
+        self.assertLess(h.index("Pause all changes"), h.index("Looking for a title?"))
         self.assertIn("<h2>Why not</h2>", S.render_find("paper lantern", [], [], titles=([], 0), pages_=[]))
 
     def test_the_phones_sheet_has_find_first(self):
@@ -81,7 +81,7 @@ class JumpIndex(unittest.TestCase):
         links = S.nav_html("/", 3).split("<div class=links>", 1)[1]
         self.assertTrue(links.startswith("<div class=mtools><a class=mfind href='/find'>Find a page or title</a></div>"))
         self.assertTrue(css_has_rule("nav .mtools", "display"))
-        self.assertTrue(css_has_rule("header.top .hl a[href='/help']", "display", media="(max-width:767px)"))
+        self.assertTrue(css_has_rule("header.top .hl a[href='/help']", "display", media="(max-width:47.9375em)"))
         self.assertIn("<form class=findbig method=get action='/find' role=search><input type=search name=q", S.render_find("", [], []))
 
     def test_index_is_served_once_by_hash_not_inline(self):
@@ -113,6 +113,13 @@ class JumpIndex(unittest.TestCase):
             t = json.load(fh)
         for q, href in t["first"]:
             self.assertEqual((S.jump_match(q) or [("", "")])[0][1], href, q)
+        # 1.3.0 (U3-1): ordinary phrases, and titles no page may answer for
+        for q, href in t["everyday"]:
+            self.assertIn(href, [h for _l, h in S.jump_match(q)], q)
+        for q in t["no_page"]:
+            self.assertEqual(S.jump_match(q), [], q)
+        small = re.search(r'SMALL_WORDS = Object\.freeze\(\s*"([a-z ]+)"', _src("ui/js/lib/power-jump.mjs")).group(1)
+        self.assertEqual(set(small.split()), set(S.JUMP_SMALL))
         ix = S.jump_index()
         for part, whole in ((t["p"], ix["p"]), (t["j"], ix["j"]), (t["fields"], S.jump_fields())):
             self.assertEqual([x for x in part if x not in whole], [], "jump_words.json has an old copy of these")
@@ -121,7 +128,7 @@ class JumpIndex(unittest.TestCase):
         self.assertEqual(S.jump_match("grace period"), [("Settings › Leaving Soon rules · Grace period (days)",
                                                          "/settings?tab=rules&open=leaving_soon#leaving_soon-grace_days")])
         self.assertEqual(S.jump_match("quarantine")[0][0], "Settings › Quarantine")          # by its own name: as it was
-        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Report only")               # a setting comes last
+        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Pause all changes")               # a setting comes last
         for q in ("keep seeding", "days", "timeout", "stop"):
             got = [h for _t, h in S.jump_match(q, 50)]
             self.assertEqual(len(got), len(set(got)), q)                                     # no place twice
@@ -179,7 +186,8 @@ class KeepTheLibrary(unittest.TestCase):
         tabs = S.hub_tabs("What if", "/what-if")                    # 1.1.2: Organize is the Ladder
         self.assertIn("href='/ladder?lib=sonarr'", tabs)
         self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups'", tabs)
-        self.assertIn("href='/what-if?lib=sonarr'", tabs)
+        self.assertIn("href='/ladder?lib=sonarr&amp;tab=groups' aria-current=page", tabs)   # 1.3.0: What if goes with Groups
+        self.assertNotIn("/what-if", tabs)
         self.assertIn("href='/explain'", tabs)                        # reads no library: plain
         nav = S.nav_html("/what-if")
         self.assertIn("href='/styles/about?lib=sonarr'", nav)
@@ -203,9 +211,9 @@ class KeepTheLibrary(unittest.TestCase):
 
 class Css(unittest.TestCase):
     def test_held_pill_rule_is_inside_the_narrow_media_query(self):
-        self.assertTrue(css_has_rule("header.top a.pill.heldpill+.hl", "margin-left", media="(max-width:1023px)"))
+        self.assertTrue(css_has_rule("header.top a.pill.heldpill+.hl", "margin-left", media="(max-width:63.9375em)"))
         self.assertFalse(css_has_rule("header.top a.pill.heldpill+.hl", "margin-left"))
-        self.assertTrue(css_has_rule("header.top a.pill.heldpill", "display", media="(min-width:1024px)"))
+        self.assertTrue(css_has_rule("header.top a.pill.heldpill", "display", media="(min-width:64em)"))
 
     def test_width_button_shows_only_where_full_width_changes_something(self):
         cap = int(re.search(r"\.content\{[^}]*max-width:(\d+)px", S.CSS).group(1))
@@ -213,7 +221,7 @@ class Css(unittest.TestCase):
         self.assertTrue(css_has_rule("header.top .hl form.wdt", "display", media=f"(max-width:{cap + side}px)"))
 
     def test_tasks_took_column_is_not_display_none(self):
-        for m in ("(min-width:761px) and (max-width:1279px)", "(min-width:1280px) and (max-width:1399px)"):
+        for m in ("(min-width:47.5625em) and (max-width:79.9375em)", "(min-width:80em) and (max-width:87.4375em)"):
             self.assertTrue(css_has_rule("table.tasks:not(.toff) :is(th,td):nth-child(4)", "width", media=m), m)
             self.assertFalse(css_has_rule("table.tasks:not(.toff) :is(th,td):nth-child(4)", "display", media=m), m)
 

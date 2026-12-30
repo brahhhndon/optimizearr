@@ -54,6 +54,110 @@ class Base(TS.D.HttpBase):
         return {k: v for k, v in dict(f, section="schedule").items() if v is not None}
 
 
+class ConfirmSaysWhatItMeans(Base):
+    """1.3.0: a save's confirm names what the save also does, and a save that could never act is refused"""
+    def page(self, form, host=None):
+        hd = self.html(self.ck)
+        if host:
+            hd = dict(hd, Host=host)
+        code, body, h = self.req("POST", "/settings/config", hd, form)
+        return code, body.decode(), h
+
+    def write(self, change):
+        c = self.file()
+        change(c)
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(c, fh)
+        self.svc.reload_if_changed()
+
+    def flash(self, h):
+        q = TS.urllib.parse.parse_qs(TS.urllib.parse.urlsplit(h.get("Location") or "").query)
+        return str(self.svc.flash.get((q.get("error") or [""])[0], ""))
+
+    def test_taking_out_the_name_the_page_is_open_at(self):
+        """F17-4"""
+        self.write(lambda c: c.setdefault("service", {}).update(allowed_hosts=["tower.example", "other.example"]))
+        cfg = self.svc.cfg
+        gone = lambda c: c["service"].update(allowed_hosts=["other.example"])  # noqa: E731
+        said = S.page_host_lost_html("tower.example:8484", cfg, gone)
+        self.assertIn("class=bad", said)
+        self.assertIn("You have this page open at tower.example. After this save it no longer opens there.", said)
+        self.assertIn("IP address", said)
+        for host, change in (("other.example:8484", gone), ("192.0.2.7:8484", gone), ("localhost:8484", gone),
+                             ("tower.example", lambda c: None), ("evil.example", gone), (None, gone)):
+            with self.subTest(host=host):
+                self.assertEqual(S.page_host_lost_html(host, cfg, change), "")
+        # the connection's own address is allowed too, and named when it is one
+        con = dict(cfg, connection=dict(cfg.get("connection") or {}, host="192.0.2.7"))
+        self.assertIn("(192.0.2.7)", S.page_host_lost_html("tower.example", con, gone))
+
+    def test_the_confirm_page_shows_it(self):
+        """F17-4, over HTTP"""
+        self.write(lambda c: c.setdefault("service", {}).update(allowed_hosts=["tower.example"]))
+        with mock.patch.object(S, "page_host_lost_html", wraps=S.page_host_lost_html) as seen:
+            code, body, _ = self.page({"section": "general", "allowed_hosts": ""})
+        self.assertEqual(code, 200)
+        self.assertTrue(seen.called)
+        with mock.patch.object(S, "page_host_lost_html", lambda *a: "<section class=bad>LOST</section>"):
+            self.assertIn("LOST", self.page({"section": "general", "allowed_hosts": ""})[1])
+
+    def test_the_first_queue_rule_turns_bulk_remove_on(self):
+        """F17-5"""
+        said = "Remove the flagged downloads…: it comes with the first rule you save"
+        self.write(lambda c: c.pop("queue_clean", None))
+        rule = {"section": "integration", "block": "queue_clean", "strikes": "5"}
+        self.assertIn(said, self.page(rule)[1])
+        self.assertIn(said, self.page({"section": "writer_switch", "switch": "queue_clean.slow_blocklist",
+                                       "enabled": "off"})[1])
+        self.assertIsNotNone(self.svc.queue_bulk_off())
+        self.write(lambda c: c.update(queue_clean={"strikes": 4}))
+        body = self.page(rule)[1]
+        self.assertIn("Strikes", body)
+        self.assertNotIn(said, body)                          # one is saved already: nothing new comes with it
+
+    def test_a_cron_line_that_never_comes(self):
+        """F17-6"""
+        never = "0 5 31 2 *"
+        with self.assertRaises(S.ScheduleFieldError) as e:
+            S.schedule_timing("audit", {"kind_audit": "cron", "cron_audit": never}, {"at": "04:00"})
+        self.assertIn("never comes: none of its months has that day", str(e.exception))
+        self.assertFalse(S.schedule_preview("audit", {"kind": "cron", "cron": never}, S.datetime.datetime(2026, 12, 1))["ok"])
+        # one saved already stays as it is, and a day that does come is fine (29 February too)
+        self.assertEqual(S.schedule_timing("audit", {"kind_audit": "cron", "cron_audit": never}, {"cron": never}),
+                         {"cron": never})
+        for ok in ("0 5 29 2 *", "0 5 31 * *", "0 5 31 2 1"):
+            self.assertEqual(S.schedule_timing("audit", {"kind_audit": "cron", "cron_audit": ok}, {"at": "04:00"}),
+                             {"cron": ok})
+        with self.assertRaisesRegex(ValueError, "never comes"):
+            S.mover_pause_mutation({"section": "mover_pause", "mp_schedule": never}, {})
+        S.mover_pause_mutation({"section": "mover_pause", "mp_schedule": never, "mp_lead_minutes": "20"},
+                               {"qbit_writes": {"mover_pause": {"schedule": never}}})
+
+    def test_quiet_hours_that_are_never_quiet(self):
+        """F17-6"""
+        for v in ("22:00-22:00", "07:30-7:30"):
+            with self.assertRaisesRegex(S.ScheduleFieldError, "start and end are the same"):
+                S.sweep_pace_form({"sw_shown": "1", "sw_quiet": v}, {})
+            with self.assertRaisesRegex(ValueError, "start and end are the same"):
+                S.config_mutation({"section": "notify", "quiet_hours": v}, {})
+            # saved already: the rest of the form still saves
+            S.sweep_pace_form({"sw_shown": "1", "sw_quiet": v, "sw_batch": "4"}, {"sweep": {"quiet_hours": v}})
+            S.config_mutation({"section": "notify", "quiet_hours": v, "digest_at": "09:00"},
+                              {"notify": {"quiet_hours": v}})
+        self.assertEqual(S.sweep_pace_form({"sw_shown": "1", "sw_quiet": "22:00-07:00"}, {}), {"quiet_hours": "22:00-07:00"})
+
+    def test_the_default_is_named(self):
+        """F17-7"""
+        self.write(lambda c: (c.pop("leaving_soon", None), c.pop("sub_audit", None)))
+        days = S.arrtool.LEAVING_SOON_DEFAULTS["grace_days"]
+        words = S.config_change_words(self.svc.config_path, lambda c: c.update(leaving_soon={"grace_days": 1}))
+        self.assertTrue(any(w.endswith(f"{days} (default) → 1") for w in words), words)
+        words = S.config_change_words(self.svc.config_path, lambda c: c.update(sub_audit={"languages": ["French"]}))
+        self.assertTrue(any(w.endswith("English (default) → French") for w in words), words)
+        words = S.config_change_words(self.svc.config_path, lambda c: c.setdefault("sweep", {}).update(skip_recent_grab_days=6))
+        self.assertTrue(any(w.endswith("not set (default) → 6") for w in words), words)      # none known: as before
+
+
 class ConfigTabs(Base):
     def test_tabs_render_and_need_a_login(self):
         for tab in ("schedule", "notifications", "general"):

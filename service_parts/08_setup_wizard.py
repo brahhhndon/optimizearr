@@ -47,7 +47,7 @@ KIND_PICK_IF = {
 KIND_CAVEATS = {
     "tiered": ["Managed adds its own formats beside yours. Where one of yours does the same job (TRaSH's or Recyclarr's "
                "tier formats, for one), the plan sets yours to 0 in the profiles it scores and names each one. Nothing "
-               "of yours is renamed or rewritten. It also sets the profiles' minimum and cutoff scores.",
+               "of yours is renamed or rewritten. It also sets the profiles' minimum score and upgrade until score.",
                "If Recyclarr, Configarr or Notifiarr scores these profiles too, turn its scores off for them (its formats "
                "may stay) and Recyclarr's reset_unmatched_scores, or each sync undoes these."],
     "addon": ["Your own formats and scores stay. Coming from Managed, the plan sets this tool's scores to 0 and gives "
@@ -79,7 +79,8 @@ WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|trkn|pk|ptext|pshow
 WIZ_LOGIN_BLOCKS = ("qbit",)
 WIZ_LOGIN_ENVS = {"qbit": {"user_env": "QBIT_USER", "pass_env": "QBIT_PASSWORD"}}
 HOST_HINT_TTL = 600
-WIZARD_MANUAL_MAX = 10
+WIZARD_MANUAL_MAX = WIZARD_LIBS_MAX          # above the 30 libraries instance_add_mutation takes, so none is dropped
+WIZARD_AT_ONCE = 4              # step 2's key tests and pings side by side
 WIZARD_TRACKERS_MAX = 50
 _WIZ_STEP_RX = re.compile(r"[1-7]\Z")
 _WIZ_TEXT_RX = re.compile(r"[^\x00-\x1f\x7f]{1,100}\Z")
@@ -765,7 +766,7 @@ def wizard_word_items(draft, cfg, noted=False):
                 elif k.startswith("vkshown~"):
                     n = k.split("~", 1)[1]
                     vs = [v2 for k2, v2 in sorted(f.items()) if k2.startswith(f"vk~{n}~")]
-                    add("lib", f"{n}: Keep this copy is offered (per-title copies: {', '.join(vs)}). A title moves "
+                    add("lib", f"{n}: Keep this copy is offered (styles: {', '.join(vs)}). A title moves "
                                "only when you stage it.")
                 elif k.startswith("files_"):
                     n = k[6:]
@@ -774,7 +775,7 @@ def wizard_word_items(draft, cfg, noted=False):
                     add("lib", f"{n}: Smallest files. " + " ".join(small_files_what(app)))
                 elif k.startswith("llshown~") and not f.get(f"ll~{k.split('~', 1)[1]}"):
                     add("lib", f"{k.split('~', 1)[1]}: titles with lossless audio stay in their profile (no "
-                               "Lossless copy).")
+                               "Lossless style).")
                 elif k.startswith("spshown~"):
                     n = k.split("~", 1)[1]
                     names = [v2 for k2, v2 in sorted(f.items()) if k2.startswith(f"spk~{n}~")]
@@ -1372,19 +1373,20 @@ def wizard_add_hand(f, draft, cfg):
 
 
 # ------------------------------------------------------------------------------------- the wizard's pages
+# 1.3.0 (X10-4): the wizard's links said that nothing is saved before the last step, but its keys are
+WIZ_SAVED_WORDS = "Settings are saved at the last step. An API key is saved as soon as you test or enter it."
 WIZARD_OFFER = ("<div class='pline wiz-offer'><p class=mut>New here, or changing the basics? The wizard walks through "
-                "libraries, profiles and apps in seven steps. Nothing is saved until its last step.</p><div class=btnrow>"
+                "libraries, profiles and apps in seven steps. " + WIZ_SAVED_WORDS + "</p><div class=btnrow>"
                 + post_form(WIZARD_POST, {"step": "1", "go": "start"}, "Run the setup wizard", "small") + "</div></div>")
 
 
 # Setup once the first steps are done: the wizard is its tab above, so a line, not a button (J18)
 SETUP_WIZARD_LINE = ("<p class='mut wiz-offer'>New here, or changing the basics? The <a href='/wizard'>Setup wizard</a> "
-                     "tab walks through libraries, profiles and apps in seven steps. Nothing is saved until its last "
-                     "step.</p>")
+                     "tab walks through libraries, profiles and apps in seven steps. " + WIZ_SAVED_WORDS + "</p>")
 
 
 WIZARD_OFFER_LEAD = ("<section class=wiz-lead><h2>Start with the wizard</h2><p>Seven short steps: your libraries, "
-                     "what you want, profiles and apps. Nothing is saved until its last step.</p>"
+                     "what you want, profiles and apps. " + WIZ_SAVED_WORDS + "</p>"
                      + post_form(WIZARD_POST, {"step": "1", "go": "start"}, "Run the setup wizard", "pri") +
                      "</section>")
 
@@ -1415,7 +1417,8 @@ def wiz_unreached(draft, ctx):
 
 # step 2's pill by the kind of error: "not reachable" only when it didn't answer; an app that answered says so
 WIZ_REACH_PILL = {"down": "not reachable", "timeout": "not reachable", "dns": "not reachable",
-                  "key": "key refused", "login": "login refused", "apperror": "answered with an error"}
+                  "key": "key refused", "login": "login refused", "apperror": "answered with an error",
+                  "appdb": "answered with an error", "applocked": "answered with an error", "appdisk": "answered with an error"}
 
 
 # J4: on a static connection's step 2 the fix is in the library's own row (its address field and Save and test),
@@ -1592,7 +1595,8 @@ def _wiz_welcome(ctx):
     out = [help_list(
         ["It reads your Radarr and Sonarr and scores releases by encoder quality, x265 first.",
          "It changes Radarr and Sonarr only when you review a plan and press Apply on Changes: this wizard never does.",
-         "It never deletes media on its own. Every delete is a button you press, on a confirm page."],
+         "It never deletes media on its own, unless you later let it remove imported fake episodes. Every other delete is a "
+         "button you press, on a confirm page."],
         lead="This wizard sets up the basics in seven short steps, then reads your libraries once to show what "
              "it would change.")]
     if not ctx.get("auth"):
@@ -1943,12 +1947,12 @@ WIZ_LANG_NO = ("Mostly English (recommended)",
                "allowed: the anime pack sets its own. The library's name never decides it.")
 WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u2011: a hyphen that never breaks the line
                 "Dubbed and dual-audio releases are allowed, not preferred: they get no extra points, so a better-"
-                "scored English copy can replace one. The language guards are off, but two blocks stay "
-                "(Polish voice-overs, and releases tagged with another language's code). Use this when most of "
-                "what you watch isn't in English, or you want an English dub.",
-                "Polish voice-overs and releases tagged "
+                "scored English copy can replace one. The language guards are off, but these blocks stay: Polish "
+                "voice-overs, AI dubs, releases tagged with another language's code and, in Managed libraries, names with ITA, "
+                "HIND or UKR right before ENG. Use this when most of what you watch isn't in English, or you want an English dub.",
+                "Polish voice-overs, AI dubs and releases tagged "
                 "with another language's code stay refused, so a Language guards only library then adds just those "
-                "two blocks.")
+                "three blocks.")
 
 
 # 1.1.1 (backlog 37): step 3's presets, the owner's three (2026-12-19). A preset only fills step 3's starting choices
@@ -1961,7 +1965,7 @@ WIZ_PRESETS = (
         "movies, so a QxR movie can still be replaced by its Bluray, Sartre, SEV or Prof. A file there or above is never "
         "replaced.",
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
-        "Lossless copy).",
+        "Lossless style).",
         "Language guards on: a title's own language first, dubbed releases refused.")),
     ("smallest", "Smallest files", (
         "The smallest x265 encodes win, not the best ones: x265 Tier 8 compact first (then MeGusta for TV). Picture quality "
@@ -1969,10 +1973,10 @@ WIZ_PRESETS = (
         "It goes by release group, not by the size of the file: now and then the new file is bigger.",
         "A good, bigger file you have now can be replaced by a small one, and only the app's Recycle Bin can bring it back.",
         "You pick which Managed libraries get it below. The others keep Best encoders, still small.",
-        "No Lossless copies: big files with lossless audio are replaced too. Language guards on.")),
+        "No Lossless style: big files with lossless audio are replaced too. Language guards on.")),
     ("keep", "Keep big x264 / lossless", (
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up: lower "
-        "x265 ranks never replace it (their Lossless copy).",
+        "x265 ranks never replace it (their Lossless style).",
         "Other x264 files, big ones too, are still replaced by x265 QxR or better, unless you press Keep this copy on "
         "the title: it is offered on every Managed library, and a title you keep is never replaced.",
         "New grabs still follow the ladder (x265 first, until x265 QxR). Language guards on.")),
@@ -1983,8 +1987,14 @@ WIZ_PRESETS = (
         "language.")),
 )
 WIZ_PRESET_KEYS = tuple(k for k, _n, _w in WIZ_PRESETS)
+# 1.3.0 (U1-4): each preset in one sentence for somebody new; what it sets, in the ladder's words, is in the fold under it
+WIZ_PRESET_SAID = {
+    "small": "Smaller files from careful encoders. Good files are kept.",
+    "smallest": "The smallest files win, not the best ones: picture quality goes down, and a good bigger file can be replaced.",
+    "keep": "Big movie files with lossless sound stay until one of the best small ones turns up.",
+    "originals": "Films and shows in their own language first. Dubbed copies are refused."}
 WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays until one of " + lossless_top_words()
-                  + " turns up (its Lossless copy). Any other x264 file is replaced by x265 QxR or better unless you "
+                  + " turns up (its Lossless style). Any other x264 file is replaced by x265 QxR or better unless you "
                   "keep it: Keep this copy is offered on every Managed library for any title you want to keep as it is.")
 
 
@@ -2118,9 +2128,9 @@ def wiz_presets_html(draft, cfg):
     no_anime = not wiz_anime_libs(draft, cfg)
     opts = "".join(
         f"<label class=wchoice><input type=radio name=preset value={k}{' checked' if k == cur else ''}> <b>{_e(n)}</b>"
-        + "<ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws)
-        + (f"<li><b>{_e(WIZ_NO_ANIME)}</b></li>" if k == "originals" and no_anime else "")
-        + "</ul></label>" for k, n, ws in WIZ_PRESETS)
+        + f"<span class=mut>{_e(WIZ_PRESET_SAID[k])}{' ' + _e(WIZ_NO_ANIME) if k == 'originals' and no_anime else ''}</span></label>"
+        + "<details class=hfold><summary>What it sets</summary><ul class=mut>" + "".join(f"<li>{_e(w)}</li>" for w in ws)
+        + "</ul></details>" for k, n, ws in WIZ_PRESETS)
     said = (f"<p class=mut>Filled in from <b>{_e(dict((k, n) for k, n, _w in WIZ_PRESETS)[draft['preset']])}</b>. "
             "Change anything below before you press Next.</p>" if draft.get("preset") in WIZ_PRESET_KEYS else "")
     return ("<fieldset class=wpreset><legend>Start from a preset</legend><p class=mut>For a new setup. A preset fills "
@@ -2285,9 +2295,8 @@ def wiz_suggest(n, app, inst, cfg):
 
 
 WIZ_TYPICAL = "Managed for your main Radarr and Sonarr, Managed (4K) or (anime) where the name says so"
-# right on a first run and on a re-run: a library already Managed keeps its type; switching it to Read only is a change
-WIZ_NOT_SURE = ("Not sure about a library? Keep the type it has. For a new one pick Read only: it changes nothing, and "
-                "Settings → Libraries changes it later.")
+WIZ_LOOK_ONLY = ("Pick Read only if you only want to look around: it changes nothing, and Settings → Libraries changes it "
+                 "later.")
 
 
 # step 3's lead when no library is marked Suggested: no word about a mark the page doesn't show (J9)
@@ -2299,10 +2308,10 @@ WIZ_4K_GRAY = "not for 4K: use Managed (4K)"
 
 def wiz_taste_lead(n_sg, any_sugg):
     """step 3's first help line: take the Suggested picks only when Use the suggestions would change one"""
-    # one answer to "not sure": Read only (it changes nothing); Suggested is the usual setup, not a second answer
+    # 1.3.0 (U1-4): when each of the two is right, in one line; before, the page named both as the safe pick
     if n_sg:
-        return (f"Suggested marks the usual setup: {WIZ_TYPICAL}. A library with no Suggested mark keeps its pick. "
-                f"{WIZ_NOT_SURE}")
+        return (f"Suggested is the usual choice: {WIZ_TYPICAL}. {WIZ_LOOK_ONLY} A library with no Suggested mark keeps its "
+                "pick.")
     if any_sugg:
         return "Each library marked Suggested is already on its suggestion. Every library keeps its pick."
     return WIZ_TASTE_PLAIN
@@ -2367,7 +2376,7 @@ def _wiz_profiles(draft, ctx):
                  if wizard_host(draft, cfg) == "" else "")
     out.insert(1, host_warn)
     body = []
-    ro = []
+    ro, small = [], wiz_small_libs(draft, cfg)
     for n, app, here in wizard_libraries(draft, cfg):
         v = libs.get(n) or {}
         ci = _wiz_insts(cfg).get(n) or {}
@@ -2426,7 +2435,8 @@ def _wiz_profiles(draft, ctx):
                         f"that already has format scores, {ticked}. Apply sets each one's scores, "
                         + ("minimum, cutoff and language" if lang else "minimum and cutoff") + ". A 4K profile you don't "
                         + ("tick" if profs else "name") + " is left alone.</p>")
-        body.append(wiz_size_suggestion(n, app, mode, ci))
+        if n not in small:
+            body.append(wiz_size_suggestion(n, app, mode, ci))
         body.append("</fieldset>")
     if ro and not body:
         # nothing to pick: no Read the profiles card, a plain notice and the two ways on
@@ -2446,9 +2456,10 @@ def _wiz_profiles(draft, ctx):
 def wiz_size_suggestion(n, app, mode, ci):
     """1.1.0 (backlog 22A): at first setup, the suggested Bluray-1080p preferred size for a Managed Radarr or Sonarr
     library, as a proposal the owner stages himself on Profiles after setup (a link to the filled-in form; the wizard
-    never writes it). '' when the library's config already sets that preferred size: never offered over it"""
+    never writes it). '' when the library's config already sets that preferred size: never offered over it; nor with the
+    Smallest files preset (1.3.0)"""
     v = suggested_preferred()
-    if v is None or mode != "tiered" or app not in ("radarr", "sonarr") or config_sets_preferred(ci):
+    if v is None or small_files_on(dict(ci or {}, app=app)) or mode != "tiered" or app not in ("radarr", "sonarr") or config_sets_preferred(ci):
         return ""
     href = page_url("/profiles", suggest_size=n) + "#qs-" + n
     return ("<p class=help>Suggested after setup: a preferred size for Bluray-1080p of "
@@ -2609,7 +2620,8 @@ def _wiz_apps(draft, ctx):
             "<p class=mut>The indexer's name as Radarr or Sonarr show it (Settings → Indexers), one per line, e.g. "
             "MyTracker (Prowlarr). "
             "Ticking or typing one picks Yes, these.</p>"
-            + "<p class=mut>Leave both unpicked to decide later (Setup keeps asking).</p></fieldset>")
+            + "<p class=mut>Leave both unpicked to decide later (Setup keeps asking).</p>"
+            f"<p class=mut>{WEEK_GB_ASK} It is on Settings → Schedule, the upgrade search's row: GB a week.</p></fieldset>")
     return "".join(out) + _wiz_form(5, "".join(body))
 
 
@@ -3259,7 +3271,7 @@ def wizard_verify_section(st, state):
     sw = st.get("sweep") or {}
     sched = f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>"
     if sweep_report_only_now(sw):
-        then = "the upgrade search waits while Report only is on (Settings → General)."
+        then = "the upgrade search waits while all changes are paused (Settings → General)."
     elif sw.get("enabled"):
         then = "the upgrade search starts once it passes (it still waits for its safety checks)."
     else:
@@ -3271,7 +3283,7 @@ def wizard_verify_section(st, state):
                 f"the plan, reading only; {then}</p></section>", True)
     if v.get("rc") == 0:
         if sweep_report_only_now(sw):
-            nxt = "The upgrade search waits while Report only is on (Settings → General)."
+            nxt = "The upgrade search waits while all changes are paused (Settings → General)."
         elif sw.get("enabled"):
             nxt = ("The upgrade search starts by itself, as soon as its safety checks allow: "
                    "<a href='/search#sweep'>Search</a> shows it.")
@@ -3616,8 +3628,12 @@ def render_tasks(st, anchors=None, q=None):
             f"the container: on Unraid <code>/config</code> is <code>{_e(UNRAID_CONFIG_DIR)}</code> by default.</p>"
             if st.get("connection") == "local" else "")
     rb = st.get("run_batch") if isinstance(st.get("run_batch"), dict) else None
+    mp = st["jobs"].get("mover-pause") or {}
+    # the block's own settings aren't in st: one that is set up shows as soon as it is on
+    jobs = {n: j for n, j in st["jobs"].items() if n != "mover-pause" or not mover_job_hidden(
+        st.get("connection") == "static", mp.get("enabled"), mp.get("last"), None)}
     return page("Tasks", render_sweep_task(st) + run_all_row(st.get("run_all")) + run_queue_html(st.get("run_queue"), rb) +
-                render_jobs(st["jobs"], st.get("now"), log_links=True,
+                render_jobs(jobs, st.get("now"), log_links=True,
                                                          configured=st.get("configured"),
                                                          fix_counts=st.get("to_fix"), anchors=anchors,
                                                          old_n=(st.get("run_all") or {}).get("old")
@@ -3631,18 +3647,23 @@ def render_tasks(st, anchors=None, q=None):
 
 
 LOG_RUN_RX = re.compile(r"^===== (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):\d\d ")
-LOG_ERROR_RX = re.compile(r"error|fail|traceback|exception|refused|abort|safety stop|timed out|crashed|held:|"
-                          r"^\s+formats: .*\b(?:missing|unexpected): ", re.I)
+# 1.3.0 (F16-1, F16-2): whole words, so a title such as "The Terror" is no error; KeyError and the like by their capital
+LOG_ERROR_RX = re.compile(r"\berrors?\b|(?-i:\b[A-Z]\w*(?:Error|Exception)\b)|\bfail(?:s|ed|ing|ures?)?\b|\btraceback\b|"
+                          r"\bexceptions?\b|\brefused\b|\babort(?:s|ed)?\b|safety stop|\btimed out\b|\bcrashed\b|\bheld:|"
+                          r"(?-i:\bSTOP: |^Killed\b)|\bnot reachable\b|\bcould(?: not|n't)\b|\bpermission denied\b|"
+                          r"\bHTTP (?:Error )?[45]\d\d\b|^\s+formats: .*\b(?:missing|unexpected): ", re.I)
+# the time in front of a line: a job's (hour:minute:second) or the service's own (month-day hour:minute)
+LOG_STAMP_RX = re.compile(r"^(?:\d\d-\d\d )?\d\d:\d\d(?::\d\d)? ")
 LOG_Q_RX = re.compile(r"^[^\x00-\x1f\x7f]{1,100}\Z")
 # not an error, though the words match: a count of none ("652 parser checks, 0 failures") and a problem that cleared
 # ("RESOLVED apply from the page failed: resolved after 2 h")
-_LOG_ZERO_FAIL_RX = re.compile(r"\b0 fail\w*", re.I)
+_LOG_ZERO_FAIL_RX = re.compile(r"(?<![\d.,])0 (?:health )?(?:fail\w*|errors?\b(?:\(s\))?|not reachable\b)", re.I)
 _LOG_RESOLVED_RX = re.compile(r"(?:^|\s)RESOLVED\s")
 
 
 def log_line_is_error(ln):
     """does a log line read as an error (red, and kept by Errors only)?"""
-    t = str(ln)
+    t = LOG_STAMP_RX.sub("", str(ln))
     return not _LOG_RESOLVED_RX.search(t) and bool(LOG_ERROR_RX.search(_LOG_ZERO_FAIL_RX.sub("", t)))
 
 
@@ -3695,6 +3716,126 @@ def log_lines_shown(path, job, count=True):
     return lines, (max(0, log_line_count(path) - len(lines)) if count else 0)
 
 
+LOG_FIND_BYTES = 40 * 1024 * 1024       # a search over all logs reads at most this much, the newest files first
+LOG_RUN_ID_RX = re.compile(r"run-\d{8}-\d{4}(?:-\d{1,3})?\Z")
+
+
+def log_copies(path):
+    """a log file and its older copies (RotatingLog), the newest first"""
+    return [p for p in [path] + [f"{path}.{i}" for i in range(1, LOG_KEEP + 1)] if os.path.isfile(p)]
+
+
+def log_file_lines(path, q=""):
+    """every line of one log file; [] when it can't be read, or when q isn't in it anywhere"""
+    try:
+        with open(path, "rb") as fh:
+            text = fh.read(2 * LOG_MAX).decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return text.splitlines() if not q or q.lower() in text.lower() else []
+
+
+def log_matches(path, level="", q="", most=LOG_LINES):
+    """1.3.0 (F16-4): the newest lines of one file that hold q (and read as errors) -> ([(the run's ===== line or "", its
+    anchor or "", the line)], oldest first, whether there are more). A line is compared as the page shows it, with its
+    secrets blanked: a search never tells whether a key is in there"""
+    lines, ql, out, clean = log_file_lines(path, q), q.lower(), [], lambda x: SECRET_RX.sub("[redacted]", no_names(x))
+    ids = log_run_ids(lines)
+    for i in range(len(lines) - 1, -1, -1):
+        while ids and ids[-1][0] > i:
+            ids.pop()
+        ln = lines[i]
+        if not ln.strip() or ids and ids[-1][0] == i or ql not in ln.lower() or level == "error" and not log_line_is_error(ln):
+            continue
+        ln = clean(ln)
+        if ql in ln.lower():
+            if len(out) >= most:
+                return out[::-1], True
+            out.append((clean(lines[ids[-1][0]]) if ids else "", ids[-1][1] if ids else "", ln))
+    return out[::-1], False
+
+
+def log_find(path, level="", q=""):
+    """a log's lines for the filtered view: the matches of the file and its older copies, at most LOG_LINES, each run's
+    ===== line above its own -> (lines, the matches, whether there are more)"""
+    got, more = [], False
+    for p in log_copies(path):
+        if len(got) >= LOG_LINES:
+            more = more or bool(log_matches(p, level, q, 0)[1])
+            break
+        rows, cut = log_matches(p, level, q, LOG_LINES - len(got))
+        got, more = rows + got, more or cut
+    out, head = [], ""
+    for h, _a, ln in got:
+        if h and h != head:
+            out.append(h)
+        head = h
+        out.append(ln)
+    return out, len(got), more
+
+
+def log_one_run(path, run):
+    """one run whole, from the file or an older copy (at most LOG_RUN_CAP lines, its last ones) -> [line]"""
+    for p in log_copies(path) if LOG_RUN_ID_RX.match(str(run)) else ():
+        lines = log_file_lines(p)
+        ids = log_run_ids(lines)
+        for k, (i, a) in enumerate(ids):
+            if a == run:
+                rows = lines[i:ids[k + 1][0] if k + 1 < len(ids) else None]
+                while rows and not rows[-1].strip():
+                    rows.pop()
+                rows = rows[:1] + rows[1:][-(LOG_RUN_CAP - 1):]
+                return [SECRET_RX.sub("[redacted]", no_names(x)) for x in rows]
+    return []
+
+
+def log_find_all(d, q):
+    """the Logs list's search: every log and its older copies, the file written last first, at most LOG_LINES matches and
+    LOG_FIND_BYTES read -> ([(log name, run's ===== line, anchor, line)], newest first, whether something was left out)"""
+    files = []
+    for n in log_names():
+        for p in log_copies(os.path.join(d, f"{n}.log")):
+            try:
+                st_ = os.stat(p)
+            except OSError:
+                continue
+            files.append((-st_.st_mtime, n, p, st_.st_size))
+    out, left, more = [], LOG_FIND_BYTES, False
+    for _at, n, p, size in sorted(files):
+        if len(out) >= LOG_LINES or size > left:
+            more = True
+            continue
+        left -= size
+        rows, cut = log_matches(p, q=q, most=LOG_LINES - len(out))
+        more = more or cut
+        out += [(n, h, a, ln) for h, a, ln in rows[::-1]]
+    return out, more
+
+
+def log_find_form(q):
+    """the search box above the Logs list"""
+    return ("<form method=get action='/system/logs' class=filters><label class=sr for=laq>Find in all logs</label>"
+            f"<input type=search id=laq name=q maxlength=100 value='{_e(q)}' placeholder='find in all logs'><button>Find</button>"
+            + (" <a href='/system/logs'>Clear</a>" if q else "") + "</form>")
+
+
+def log_find_html(d, q):
+    """the Logs list's search result: each hit with its log, its run and a link to that run whole"""
+    rows, more = log_find_all(d, q)
+    said = (f"<p class='mut logshow'>{count_words(len(rows), 'line')} in all logs and their older copies "
+            f"{'contain' if len(rows) != 1 else 'contains'} “{_e(q)}”, the newest file first."
+            + (" There may be more: not everything was read. Search inside one log for the rest." if more else "") + "</p>")
+    if not rows:
+        return said + "<section class=empty><h2>No line matches</h2><p>Try fewer or other words.</p></section>"
+    out = []
+    for n, h, a, ln in rows:
+        href = page_url("/system/logs", job=n, run=a or None, q=None if a else q)
+        when = " ".join(h.split()[1:3])[:16] if h else ""
+        out.append(f"<tr><td><a href='{_e(href)}'>{_e(log_label(n))}</a>" + (f"<div class=mut>{_e(when)}</div>" if when else "")
+                   + f"</td><td><code{' class=lerr' if log_line_is_error(ln) else ''}>{_e(ln[:300])}</code></td></tr>")
+    return said + "<section><table class=logfind><tr><th>log</th><th>line</th></tr>" + "".join(out) + "</table></section>"
+
+
 def log_shown_anchors(state_dir, names):
     """{job: the run anchors its log page shows now}: Tasks' dots link only to these"""
     d = os.path.join(state_dir, "logs")
@@ -3728,14 +3869,16 @@ def log_view(lines, level="", q=""):
     return "\n".join(out), kept
 
 
-def log_what_to_do(job, lines):
+def log_what_to_do(job, lines, j=None):
     """above a log whose last run went wrong: what to do, in words, from its last error line (a refused key, an app
     that didn't answer, a config check that failed, a bug), with the links to where it is fixed. One "What to do"
     section: it names each app the log says wasn't reachable and where to fix it (log_next_steps), and is
     log_next_steps' own section when the last run has no error line. The service's own log (and the page's writes,
     the cookie cache) aren't runs of a job: nothing is said above them. A RESOLVED line and "0 failures" aren't errors.
-    Plan and apply are Changes' runs: their advice and button point there, not to Tasks"""
-    if job in LOG_NO_RUNS:
+    Plan and apply are Changes' runs: their advice and button point there, not to Tasks. j: the job's view: while it runs,
+    or when its last run neither failed nor needs setup, nothing is said, whatever words its log holds"""
+    if job in LOG_NO_RUNS or isinstance(j, dict) and (j.get("running") or job_pill(
+            job, dict(j, queued=False, waits_setup=False))[0] not in ("failed", "setup", "never")):
         return ""
     run = []
     for ln in lines or []:
@@ -3750,22 +3893,23 @@ def log_what_to_do(job, lines):
     on_changes = job in LOG_CHANGES
     again = ("run plan again on <a href='/changes#plan'>Changes</a>" if on_changes else
              "run it again from <a href='/system/tasks#job-" + _e(job) + "'>Tasks</a>")
-    last = re.sub(r"^\d\d-\d\d \d\d:\d\d(:\d\d)? ", "", errs[-1].strip())
+    last = LOG_STAMP_RX.sub("", errs[-1]).strip()
     app = job_error_app(job, last)
     ew = error_words(last, app)
     tm = _JOB_LIMIT_RX.search(last) if "TIMED OUT:" in last else None
     if tm:
-        # the time limit stopped it, not an error: where the limit is set (Last result's Config file fold above), and
-        # the log line itself as the last error
+        # the time limit stopped it, not an error: where the limit is set (as job_timeout_fold says it above), and the log
+        # line itself as the last error
         mins = tm.group(1) or tm.group(2)
+        where = (f"on <a href='{_e(job_limit_url(job))}'>Settings → Schedule</a>" if schedule_job_known(job) and job != "sweep"
+                 else f"in the config file (service.jobs.{_e(job)}.timeout_min)")
         what = (f"It was stopped after {_e(mins)} minutes, its time limit: not an error. The lines below show how far "
-                "it got. If it needs longer (a large library can), raise the limit in the config file (the Config "
-                f"file fold under Last result shows the key), then {again}.")
+                f"it got. If it needs longer (a large library can), raise the limit {where}, then {again}.")
         return (f"<section class=warn><p><b>What to do:</b> {what}</p><p class=mut>Last error: "
                 f"<code>{_e(last[:ERR_DETAIL_MAX])}</code></p><p>"
                 + ("<a class='btn small' href='/changes#plan'>Open Changes →</a>" if on_changes else
                    f"<a class='btn small' href='/system/tasks#job-{_e(job)}'>Open it on Tasks →</a>") + "</p></section>")
-    if looks_like_bug("\n".join(errs)) or any(x.startswith("Traceback") for x in errs) or ew.kind == "bug":
+    if looks_like_bug("\n".join(errs)) or any(LOG_STAMP_RX.sub("", x).startswith("Traceback") for x in errs) or ew.kind == "bug":
         what = ("It stopped on an error inside Optimizearr itself: a bug, not a setting. <a href='/system/about#support'>"
                 f"Download the support bundle</a> and open an issue. First {again}; it may pass.")
     elif job == "verify" and _NO_TITLE_RX.search(last) and not any(re.search(r"\bFAIL\b", str(x)) for x in run):
@@ -3845,9 +3989,6 @@ def log_legend(job):
             + (LOG_LEGEND_PLAN if job in LOG_CHANGES else "") + "</ul></details>")
 
 
-LOG_LEGEND = log_legend("apply")      # every marker (the fold as it was before it was cut to each log's own)
-
-
 def log_last_result(job, j):
     """above a log: the job's last result, as its Tasks row says it (a pill, then the result in plain words with the
     links to where it is fixed: job_failed_html / job_result_html), from the service's jobs"""
@@ -3863,13 +4004,21 @@ def log_last_result(job, j):
     return f"<div class=lastres><p class=pans><b>Last result:</b> {pill}{when}</p>{said}</div>"
 
 
-def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
-    """/system/logs: one row per log; ?job=NAME its last lines (redacted, as everywhere; for verify, plan and apply
-    the newest run whole: log_lines_shown), ?level=error and ?q= to narrow them"""
+def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None, run=""):
+    """/system/logs: one row per log, and a search over all of them (?q=); ?job=NAME its last lines (redacted, as
+    everywhere; for verify, plan and apply the newest run whole: log_lines_shown), ?level=error and ?q= to narrow them, over
+    the whole log and its older copies; ?run= one run whole"""
     d = os.path.join(state_dir, "logs")
+    q = q if isinstance(q, str) and LOG_Q_RX.match(q) else ""
+    if job and run and (one := log_one_run(os.path.join(d, f"{job}.log"), run)):
+        name = log_label(job)
+        body = (f"<p class=mut><a href='/system/logs'>All logs</a> · One run of the {_e(name)} log"
+                + (f", its last {count_words(len(one) - 1, 'line')}" if len(one) >= LOG_RUN_CAP else ", whole")
+                + f". <a class=nw href='{_e(page_url('/system/logs', job=job))}'>The newest lines →</a></p>" + log_legend(job)
+                + f"<section><pre class=full>{log_view(one)[0]}</pre></section>")
+        return page(f"Log: {name}", body, h1=f"Logs · {name}")
     if job:
         level = "error" if level == "error" else ""
-        q = q if isinstance(q, str) and LOG_Q_RX.match(q) else ""
         # where the log ends before it is read: the page script's live tail starts there (a line written meanwhile
         # may show twice, never not at all)
         at = log_stream_at(os.path.join(d, f"{job}.log"))
@@ -3899,12 +4048,16 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
             body = (f"<p class=mut><a href='/system/logs'>All logs</a></p><section class=empty><h2>Nothing logged yet"
                     f"</h2><p>{_e(name)} hasn't saved a log yet: {how}</p></section>")
             return page(f"Log: {name}", body, h1=f"Logs · {name}")
-        html_, kept = log_view(lines, level, q)
+        found, kept, more = log_find(os.path.join(d, f"{job}.log"), level, q) if level or q else (lines, 0, False)
+        html_ = log_view(found, level, q)[0]
         # the filter showing now is marked (a filled pill, aria-current) and said in words
         pills = quick_filters([(w, page_url('/system/logs', job=job, level=v or None, q=q or None), v)
                                for v, w in (("", "Every line"), ("error", "Errors only"))], level)
         showing = (f"<p class='mut logshow'>Showing {'errors only' if level else 'every line'}"
-                   + (f" that contains “{_e(q)}”" if q else "") + ".</p>")
+                   + (f" that contains “{_e(q)}”" if q else "")
+                   + "." + ((f" The newest {LOG_LINES} lines" if more else f" {count_words(kept, 'line')}")
+                            + " in the whole log and its older copies" + ("; older ones are left out." if more else ".")
+                            if level or q else "") + "</p>")
         form = (f"<form method=get action='/system/logs' class=filters><input type=hidden name=job value='{_e(job)}'>"
                 + ("<input type=hidden name=level value=error>" if level else "")
                 + f"<label class=sr for=lq>Find in this log</label><input type=search id=lq name=q maxlength=100 "
@@ -3920,8 +4073,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                 f"the last {count_words(len(lines), 'line')}")
         cut = (f" {count_words(earlier, 'earlier line')} not shown." if earlier else "")
         # how a line or a run starts is in the "How to read this log" fold below, said once
-        within = "in this run" if run_whole else "in the last " + count_words(len(lines), "line")
-        body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines) +
+        body = (log_last_result(job, (jobs or {}).get(job)) + log_what_to_do(job, lines, (jobs or {}).get(job)) +
                 f"<p class=mut><a href='/system/logs'>All logs</a> · {span} of the {_e(name)} log ({_e(job)}.log), "
                 f"newest at the bottom.{cut} <a class=nw href='#log-end'>Newest line ↓</a></p>"
                 + log_legend(job)
@@ -3932,10 +4084,12 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                    + ("" if level or q else f"<span hidden id=live-log data-job='{_e(job)}' data-at='{_e(at)}'></span>")
                    # 1.1.2 (F1-06): where Newest line ↓ lands (live-log.mjs opens a plain view there)
                    + "<span id=log-end></span></section>" if kept or not (level or q) else
-                   f"<section class=empty><h2>No line matches</h2><p>Nothing {within}"
+                   "<section class=empty><h2>No line matches</h2><p>Nothing in the whole log and its older copies"
                    + (" reads as an error" if level else "") + (f" contains “{_e(q)}”" if q else "")
                    + ".</p></section>"))
         return page(f"Log: {name}", body, h1=f"Logs · {name}")
+    if q:
+        return page("Logs", log_find_form(q) + log_find_html(d, q))
     rows, empty = [], []
     for i, n in enumerate(log_names()):
         p = os.path.join(d, f"{n}.log")
@@ -3960,7 +4114,7 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
                      f"<td>{when_text(when, now)}</td><td>{st_.st_size / 1024:.0f} KB</td></tr>"))
     rows = [r[2] for r in sorted(rows)]
     rows += empty if rows else []
-    body = ("<section><table><tr><th>log</th><th>last result</th><th>last updated</th><th>size</th></tr>"
+    body = (log_find_form("") + "<section><table><tr><th>log</th><th>last result</th><th>last updated</th><th>size</th></tr>"
             + "".join(rows) +
             "</table><p class=mut>Each log keeps about 5 MB and three old copies. Keys and tokens are blanked.</p>"
             "</section>" if rows else "<section class=empty><h2>No logs yet</h2><p>Each job saves one when it "
@@ -3969,11 +4123,11 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None):
 
 
 def state_db_words(sd):
-    """the About page's State database line: SQLite and its mode, or that the files are read"""
+    """the About page's Find's title index line: SQLite and its mode, or that Find reads the last audit's list"""
     if not isinstance(sd, dict):
         return "not checked"
     if not sd.get("ok"):
-        return "not in use: the files are read, as before"
+        return "not in use: Find reads the last audit's list"
     if not sd.get("wal"):
         return f"SQLite. {statedb.LOCAL_STORAGE_WORDS}"
     return "SQLite database (write-ahead log)" + ("" if sd.get("fts") else ", title search without FTS5")
@@ -4031,6 +4185,26 @@ def state_health_html(h):
     return f" <span class=sfh>· {_e(free_w)} · {can}</span>"
 
 
+# 1.3.0 (U3-6): what acts differently since a version, for someone who changed nothing: at most ACTS_MAX lines, each
+# (what, the page that shows it, its name). Set with the version that ships it; the changelog has everything else
+ACTS_MAX = 3
+ACTS_DIFFERENTLY = {
+    "1.3.0": (("The upgrade search, when it is on, can search up to 20 more titles a day.",
+               schedule_url("sweep") + "-pace", "Extra searches a day"),
+              ("Queue cleaning, when it removes, takes a proven fake episode at its first look, without strikes.",
+               "/settings?tab=rules", "Queue cleaning rules"),
+              ("Leaving Soon always takes out a title that somebody watches or requests, whatever its rules say.",
+               "/leaving-soon", "Leaving Soon")),
+}
+
+
+def acts_differently_html(version):
+    """the lines for this version as a list, or """""
+    rows = ACTS_DIFFERENTLY.get(str(version), ())[:ACTS_MAX]
+    return ("<p>Acts differently now:</p><ul>" + "".join(
+        f"<li>{_e(what)} <a class=nw href='{_e(href)}'>{_e(name)} →</a></li>" for what, href, name in rows) + "</ul>") if rows else ""
+
+
 def render_about(st, info):
     """System → About. Review 5 (A7): this page loads no script on purpose. It holds the support bundle's form
     (BUNDLE_POST), and the owner's decision 6 (1.1.0) keeps script off any page with it (NO_SCRIPT_RX). So its search
@@ -4050,7 +4224,7 @@ def render_about(st, info):
             ("State folder", Html(_e(f"{info.get('state')}{on_host(info.get('state'))}"
                                      + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else ""))
                                   + state_health_html(info.get("state_health")))),
-            ("State database", state_db_words(st.get("state_db"))),
+            ("Find's title index", state_db_words(st.get("state_db"))),
             ("Connection to Radarr and Sonarr", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
                                                             str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),
@@ -4069,6 +4243,7 @@ def render_about(st, info):
             ("Python", info.get("python")),
             ("Server time", f"{about_time(st.get('now'))} {zone_name()}".strip()
              + (" (no zone set, or TZ is not a zone name)" if zone_is_utc() else "")))
+    acts = acts_differently_html(v.get("tool"))
     get_help = ("<section id=help><h2>Get help</h2><p>Found a bug or have a question? " + ext_link(ISSUES_URL, "Open an issue on GitHub") +
                 ". The <a href='#support'>Support "
                 "bundle</a> below builds a redacted .zip to attach. Read it before you share it.</p>"
@@ -4082,7 +4257,9 @@ def render_about(st, info):
                 "".join(f"<tr><th>{_e(k)}</th><td>{x if isinstance(x, Html) else _e(x)}</td></tr>" for k, x in rows) +
                 upd + "</table>" + zone_note() + "<details class=hmore><summary>Checksums (for a bug report)</summary><ul class=cksum>"
                 f"<li>Optimizearr: {_e(v.get('tool_sha'))}</li><li>Release-group data: {_e(v.get('data_sha'))}</li>"
-                f"<li>Config: {_e(v.get('config_sha'))}</li></ul></details></section>" + get_help
+                f"<li>Config: {_e(v.get('config_sha'))}</li></ul></details>"
+                + (f"<details class=hmore><summary>New in {_e(v.get('tool'))}</summary>{acts}</details>" if acts else "")
+                + "</section>" + get_help
                 + support_bundle_html(info.get("bundle")) + support,
                 h1="About and support", doc_title="About and support")
 
@@ -4115,7 +4292,7 @@ def support_bundle_html(on):
               "share it.")],
         lead="A .zip for an issue report:") + f"<form method=post action='{BUNDLE_POST}' data-download><label><input "
             "type=checkbox name=titles> <span>Include library titles <span title='overlay.json'>(and your "
-            "Keep / Efficient lists)</span></span></label> <button>Download "
+            "style lists: Keep, Efficient)</span></span></label> <button>Download "
             "support bundle</button></form><p class=mut>Then " + ext_link(ISSUES_URL, "open an issue on GitHub") + " and attach it.</p></section>")
 
 

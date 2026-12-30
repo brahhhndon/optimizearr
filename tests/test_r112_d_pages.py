@@ -259,6 +259,23 @@ class ActivityCounts(unittest.TestCase):
         self.assertGreaterEqual(a, n)
 
 
+    def test_a_run_that_failed_by_day_is_in_all_entries(self):
+        """F16-5: with its reason and its day; last night's own rows aren't said twice"""
+        now = datetime.datetime(2026, 12, 21, 15)
+        runs = [{"at": at, "kind": k, "rc": rc, "why": why} for at, k, rc, why in (
+            ("2026-12-20T10:00:00", "failed", 2, "STOP: made up reason one"), ("2026-12-21T03:00:00", "failed", 2, "STOP: at night"),
+            ("2026-12-21T10:00:00", "failed", 1, "STOP: made up reason two"), ("2026-12-21T14:00:00", "ok", 0, ""),
+            ("no time", "failed", 1, ""))]
+        jobs = {"audit": {"runs": runs + ["odd"], "last": "2026-12-21T14:00:00"}, "fleet": None}
+        night = S.overnight_events([], jobs, [], now)
+        every = S.activity_all_events([], night, S.failed_runs_beside(jobs, night))
+        self.assertEqual([e["at"][8:13] for e in every], ["21T10", "21T03", "20T10"])
+        self.assertTrue(all(e["bad"] and e["log"] == "audit" for e in every))
+        h = S.render_history(every, "", overnight=night)
+        self.assertIn("made up reason one", h)
+        self.assertIn("made up reason two", h)
+
+
 class SmallOnes(unittest.TestCase):
     def test_strikes_link_their_titles(self):
         rep = {"at": "2026-12-20T10:00:00", "rows": [{"instance": "radarr", "title": "Made Up Alien", "movieId": 9,
@@ -273,7 +290,7 @@ class SmallOnes(unittest.TestCase):
         rep = {"at": "2026-12-20T10:00:00", "rows": [{"kind": "group", "group": "BiOMA", "ours": ["x264 list extra_t3"],
                                                       "theirs": "Tier 01", "why": "x"}]}
         try:
-            h = S.render_trash(rep)
+            h = S.render_guides(rep, None)
         except Exception:                                   # an odd row shape for this report: the helper alone
             h = ""
         self.assertNotIn("extra_t3", h)

@@ -12,7 +12,7 @@
       "negate": false,
       "required": false,
       "fields": {
-        "value": "\\b(HDR10(?=[+]|P(lus)?))"
+        "value": "\\b(dv|dovi|dolby[ .]?v(ision)?)?(HDR10(?=[+]|P(lus)?))"
       }
     }
   ]

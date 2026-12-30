@@ -312,8 +312,10 @@ class Decision4(Base):
     def test_turn_quarantine_on_needs_the_danger_confirm(self):
         self.go()
         ck = self.set_password()
-        tab = self.req("GET", "/settings?tab=general", self.html(ck))[1].decode()
-        self.assertIn("Turn quarantine on…", tab)
+        tab = self.req("GET", "/settings?tab=rules", self.html(ck))[1].decode()
+        card = tab[tab.index("id='int-quarantine'"):]
+        self.assertIn("Turn quarantine on…", card[:card.index("id='int-integrity_scan'")])     # 1.3.0 (F17-8): with its limits
+        self.assertNotIn("Turn quarantine on…", self.req("GET", "/settings?tab=general", self.html(ck))[1].decode())
         form = {"section": "quarantine_on", "enabled": "on"}
         page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()
         self.assertIn("class='dlg dlg-bad'", page)

@@ -67,7 +67,7 @@ def cmd_search_report(model, args):
     t = time.time()
     lanes = sweep_lanes(sw)
     give_after = sw.get("snooze_after", 3) + 2
-    snoozed, give = [], []
+    snoozed, give, searched = [], [], _read_sweep_state(model)
     # 1.1.9 (P2-2): who is still monitored, there, and in the profile it was searched for. One list a library, and only
     # for the libraries with an empty search on record
     keys = [k for k, v in meta.items() if isinstance(v, dict) and _plain_int(v.get("streak")) and v["streak"] > 0]
@@ -107,6 +107,11 @@ def cmd_search_report(model, args):
         for row in sorted(rows, key=lambda r: (r["manual"], r["next"] or 0, r["streak"])):
             best[row["key"]] = row
         rows[:] = [row for row in rows if best[row["key"]] is row]
+    for row in snoozed:                                   # 1.3.0 (F6-3): the later of the rest's end and recheck_days after its search
+        last = searched.get(row["key"]) if isinstance(searched, dict) else 0
+        turn = turn_after(row["next"], last if isinstance(last, (int, float)) else 0, sw, t)
+        if turn > (row["next"] or 0):
+            row["turn"] = turn
     try:
         pcli = prowlarr_client(model, discover(model))[0]
         used = None
@@ -124,9 +129,10 @@ def cmd_search_report(model, args):
     reasons = collections.Counter()
     for v in near.values():
         for r, c in v.get("reasons") or []:
-            reasons[r] += c
+            reasons[rejection_kind(r)] += c             # one kept before 1.3.0 still has its numbers
+    shares = _read_sweep_state(model)
     out = {"at": now().isoformat(timespec="seconds"),
-           "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
+           "lanes": {L: {"per_day": lanes.get(L), "today": lane_share_today(shares, meta, L)} for L in LANE_ORDER},
            "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
            "give_up": sorted(give, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
            "give_up_count": len(give), "snoozed_count": len(snoozed), "profiles": profiles,
@@ -267,9 +273,9 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
         if leaving_profile(ctx["lib"], pname) not in notes:
             notes.append(leaving_profile(ctx["lib"], pname))
         return rows
-    if sw.get("skip_keep") and variant_of(pname) == "Keep":        # 1.2.7: as wanted_targets, in these lanes too
-        if not any("sweep.skip_keep" in x for x in notes):
-            notes.append(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
+    if keep_left_alone(prof, sw):                                  # 1.2.7: as wanted_targets, in these lanes too
+        if keep_left_alone(prof, sw) not in notes:
+            notes.append(keep_left_alone(prof, sw))
         return rows
     if "tags" in ctx:
         why = ("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read" if ctx["tags"] is None
@@ -488,6 +494,7 @@ def title_looks(res):
                 r"not aired yet|file-only format check", str(x))][:60]}
 
 
+LISTS_AT_ONCE = 4                     # whole title lists of them: each is in memory in full while it is looked through (1.3.0)
 WHY_AT_ONCE = 8                       # reads one Why not sends ahead at once, over all apps (1.2.9)
 
 
@@ -508,6 +515,16 @@ def _why_ahead(model, found, sw, clients, pool):
             if app == "sonarr" and not model.protected(n):
                 cli.ahead(pool, "/config/naming")
     return later
+
+
+def _titles_here(cli, app, query, once=False):
+    """the titles of one library that the query names. With once (cli is a _ReadOnce) a list where nothing matches is let go here,
+    as soon as it was looked through: it is the largest thing a lookup holds, and nothing asks for it again"""
+    path = "/movie" if app == "radarr" else "/series"
+    got = match_titles(cli.get(path) or [], query)
+    if once and not got:
+        cli.forget(path)
+    return got
 
 
 def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False):
@@ -551,23 +568,19 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
     ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
-    if pool:
-        for cli, app, _ver in clients.values():
-            cli.ahead(pool, "/movie" if app == "radarr" else "/series")
+    lists = ReadAhead(LISTS_AT_ONCE) if pool else None
+    here = {n: lists.submit(_titles_here, c[0], c[1], query, True) for n, c in clients.items()} if pool else {}
     for n, it in picks or []:
         cli, app, ver = clients[n]
         found.append((n, cli, app, model.inst(n), it))
     for n, (cli, app, ver) in ([] if picks is not None else sorted(clients.items())):
         cfg = model.inst(n)
         try:
-            items = cli.get("/movie" if app == "radarr" else "/series") or []
+            mine = here[n].result() if n in here else _titles_here(cli, app, query)
         except Exception as e:
             errors.append(f"{n}: not read ({str(e)[:80]})")
             continue
-        here = match_titles(items, query)
-        found += [(n, cli, app, cfg, it) for it in here]
-        if pool and not here:
-            cli.forget("/movie" if app == "radarr" else "/series")       # a big list, and nothing asks for it again
+        found += [(n, cli, app, cfg, it) for it in mine]
     if len(found) > WHY_NOT_MAX and picks is None:
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
@@ -679,6 +692,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
         if blocked is None:
             blocked = naming_blocked(model, clients, sw) if not light or sw.get("tv_requires_naming_fix") else set()
+        looked = None
         if light:
             recent[n], queued[n] = {}, set()
         elif n in later:
@@ -690,7 +704,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             k = target_key(r)
             if off:
                 res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
-                                    f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
+                                    f"it would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
                 continue
             if light and unread:
                 _not_unread(r)
@@ -729,6 +743,10 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
                              **({"ended": h["ended"]} if h.get("ended") else {})}
                             for h in hist if h.get("instance") == n and h.get("id") == r["id"]
                             and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
+            if looked is None and not light:
+                looked = title_looked(model.state_dir, n, r["id"], app, files)
+            if lane != "missing" and str(r["season"]) in (looked or {}):
+                t["looked"] = looked[str(r["season"])]
             nm = near.get(k) or {}
             if nm:
                 t["near_miss"] = {"at": nm.get("at"), "top": (nm.get("top") or [])[:3],
@@ -741,10 +759,12 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
                             p.get("id") == str(r["id"]) and p.get("season") == str(r["season"])), None)
                 t["plan"] = {"at": datetime.datetime.fromtimestamp(plan_at).strftime("%Y-%m-%d %H:%M"),
                              "position": pos, "eligible": len(same)}
-            t["lane_today"] = lane_count_today(meta, lane, now_ts)
+            t["lane_today"] = lane_share_today(state, meta, lane, now_ts)
             t["lane_per_day"] = lanes.get(lane)
+            t["all_per_day"] = sw.get("max_searches_per_day") or None       # 1.3.0 (F9-6): over all kinds together
             res["targets"].append(t)
-        res["notes"].sort(key=lambda x: int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1)
+        # what is still to come says nothing about the files there are: last, so it is the reason only when it is the one reason
+        res["notes"].sort(key=lambda x: (" not aired yet" in x, int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1))
         res["verdict"] = _why_verdict(res)
     waits = [h for h in hist if h.get("wait")]
     last = hist[-1] if hist else None
@@ -825,6 +845,8 @@ def cmd_why_not(model, args):
             if x.get("last_search"):
                 print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
                       + (f"; {x['streak']} empty search(es)" if x["streak"] else ""))
+            if (x.get("looked") or {}).get("n"):
+                print(f"            {x['looked']['n']} search(es) since {str(x['looked']['since'])[:10]} took no better copy")
             for h in x["history"]:
                 e = h.get("ended") or {}
                 rel = e.get("release") or h.get("release")
@@ -881,6 +903,7 @@ def title_file_row(f):
             "size": size, "added": str(f.get("dateAdded") or "")[:25],
             "quality": str(q.get("name") or "")[:60], "resolution": res[:20],
             "codec": file_codec(f), "video": str(mi.get("videoCodec") or "")[:30],
+            "bits": mi["videoBitDepth"] if _plain_int(mi.get("videoBitDepth")) else None,
             "hdr": str(mi.get("videoDynamicRangeType") or "")[:30],
             "audio": (ac + (f" {ch}" if isinstance(ch, (int, float)) and not isinstance(ch, bool) else "")).strip()[:40],
             "audio_langs": _mi_list(mi.get("audioLanguages")), "subs": _mi_list(mi.get("subtitles")),
@@ -976,6 +999,8 @@ def _title_reads(cli, app, item_id, secs):
         return run
 
     def files():
+        if app == "radarr":                  # one read whatever the title says, so it doesn't wait for it (1.3.0)
+            return timed("files", lambda: _title_files_raw(cli, app, item_id, 0, None))()
         it = futs["title"].result()          # an id the arr doesn't have: nothing more to read
         st = it.get("statistics") if isinstance(it, dict) and isinstance(it.get("statistics"), dict) else {}
         return timed("files", lambda: _title_files_raw(cli, app, item_id, _int0(st.get("episodeFileCount")),
@@ -1099,6 +1124,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                 h["ep"] = eps[h["ep_id"]]
     if app == "radarr" and not it.get("movieFile") and raw:
         it = dict(it, movieFile=raw[0], hasFile=True)
+    out["looked"] = title_looked(model.state_dir, n, item_id, app, raw)       # 1.3.0 (opt-BEST), for Why not's card too
     # 1.2.7: the page promises no search that Why not says won't happen: both from the one answer, by the sweep's own rules
     t = time.monotonic()
     try:
@@ -1132,10 +1158,15 @@ def cmd_title_info(model, args):
     if app not in ("radarr", "sonarr"):
         die(f"{n}: not a Radarr or Sonarr")
     cli.write_block = "title-info only reads"         # nothing here may write, whatever the library's mode
+
+    def poster():
+        t = time.monotonic()
+        return cache_poster(model, n, cli, args.item), round(time.monotonic() - t, 2)
+    pool = ReadAhead(1)                                # beside the rest, not after it (1.3.0)
+    pic = pool.submit(poster)
     res = title_info(model, n, cli, app, args.item, getattr(args, "why_not", False), ver)
-    t = time.monotonic()
-    res["poster"] = cache_poster(model, n, cli, args.item)
-    res["reads"] = dict(res.get("reads") or {}, connect=con, poster=round(time.monotonic() - t, 2))
+    res["poster"], took = pic.result()
+    res["reads"] = dict(res.get("reads") or {}, connect=con, poster=took)
     print(json.dumps(res), flush=True)
     return 0
 
@@ -2455,7 +2486,8 @@ def cmd_profile_usage(model, args):
             why.update({n: redact(str(e)) for n in ask or names})
         finally:
             model.discover_only = None
-    for n in names:
+
+    def look(n):
         row = {"app": None, "profiles": [], "error": None}
         try:
             if n not in disc:
@@ -2471,7 +2503,10 @@ def cmd_profile_usage(model, args):
             row["facts"] = library_facts(app, items)           # 1.2.0: the setup wizard's step 3
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             row["error"] = redact(str(e))[:160]
-        out["libraries"][n] = row
+        return row
+    pool = ReadAhead(LISTS_AT_ONCE)                      # side by side (1.3.0): each reads a whole library's list
+    rows = {n: pool.submit(look, n) for n in names}
+    out["libraries"] = {n: f.result() for n, f in rows.items()}
     print(json.dumps(out), flush=True)
     return 0
 
@@ -2949,25 +2984,42 @@ def restore_saved(d, n):
     return out, bad
 
 
+def apply_log_changed(d, n):
+    """does that Apply's own log say it wrote to library n? None: the folder has no log. A log that can't be read is a yes"""
+    try:
+        with open(os.path.join(d, "apply.log"), encoding="utf-8", errors="replace") as fh:
+            return any(int(k) > 0 for k in re.findall(rf"(?m)^--- applying {re.escape(n)} \((\d+) changes\)", fh.read()))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return True
+
+
 def restore_unmonitored(folder, n):
-    """1.2.3 (F4-1): (titles, series with seasons) that the Apply that took this backup, or a later one, unmonitored in
+    """1.2.3 (F4-1): (titles, series with seasons, Applies nobody can tell it of) that the Apply that took this backup, or a later one, unmonitored in
     library n (Leaving Soon): a backup holds no monitored state, so a restore leaves them. From the Applies' own
     journals, which keep a long list of ids as its length: a count, never whether they are monitored again since.
-    Only Applies without a list of their own (restore_saved): the others' titles are restore_again's"""
-    titles, seasons = 0, set()
+    Only Applies without a list of their own (restore_saved): the others' titles are restore_again's. 1.3.0 (C15-6): an
+    Apply that wrote to n and whose journal is gone, can't be read or has a damaged line is counted as not known"""
+    titles, seasons, unsure = 0, set(), 0
     for d in restore_applies(folder):
         if restore_saved(d, n) is not None:
             continue
         try:
             with open(os.path.join(d, "journal.jsonl"), encoding="utf-8", errors="replace") as fh:
                 lines = fh.readlines()
-        except OSError:
+        except FileNotFoundError:                # made with its first write: none is right for an Apply that wrote nothing
+            unsure += apply_log_changed(d, n) is True
             continue
-        sent = 0
-        for x in lines:
+        except OSError:
+            unsure += apply_log_changed(d, n) is not False
+            continue
+        sent = bad = 0
+        for i, x in enumerate(lines):
             try:
                 r = json.loads(x)
-            except ValueError:                   # a line cut off by a crash
+            except ValueError:                   # the last one may be cut off by a crash: nothing was sent before it was whole
+                bad += bool(x.strip()) and (i < len(lines) - 1 or x.endswith("\n"))
                 continue
             if not isinstance(r, dict) or r.get("instance") != n or r.get("method") != "PUT":
                 continue
@@ -2981,15 +3033,19 @@ def restore_unmonitored(folder, n):
                     titles, sent = titles + (sent if r.get("phase") != "error" else 0), 0
             elif re.match(r"/series/\d+\Z", path) and r.get("phase") in ("ok", "unknown"):
                 seasons.add(path)                # an Apply saves a series' own record only for this
-    return titles, len(seasons)
+        unsure += bool(bad) and apply_log_changed(d, n) is not False
+    return titles, len(seasons), unsure
 
 
 def restore_unmonitored_words(folder, app, n):
     """what a restore says of them, or "" when there are none"""
-    titles, series = restore_unmonitored(folder, n)
+    titles, series, unsure = restore_unmonitored(folder, n)
     what = [plural_n(titles, "title")] * bool(titles) + [f"seasons of {series} series"] * bool(series)
-    return "" if not what else (f"{' and '.join(what)} an Apply unmonitored (Leaving Soon): turn monitoring on again in "
-                                f"{app.capitalize()} where you want it")
+    ap = app.capitalize()
+    return "; ".join(
+        [f"{' and '.join(what)} an Apply unmonitored (Leaving Soon): turn monitoring on again in {ap} where you want it"] * bool(what)
+        + [f"couldn't tell whether {'an Apply' if unsure == 1 else f'{unsure} Applies'} unmonitored titles (Leaving Soon): "
+           f"{'its journal' if unsure == 1 else 'their journals'} can't be read. Look in {ap}"] * bool(unsure))
 
 
 def restore_again(cli, app, folder, n):
@@ -3215,7 +3271,7 @@ def cmd_restore(model, args):
         journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
         for s in snaps:
             clients[s["instance"]][0].journal = journal
-        back = f"python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+        back = shown_command(args, "restore", bdir, "--apply", "--understood")
         again_ = f"part-way through the restore: run the same restore again, or go back with: {back}"
         PART_WAY["words"] = again_
         mine = [s["instance"] for s in snaps if not model.protected(s["instance"])]

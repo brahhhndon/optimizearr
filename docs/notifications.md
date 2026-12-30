@@ -15,7 +15,8 @@ pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, T
 Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
 the weekly report would send now, built the same way and sent nowhere), or in the config's `notify` block. The page's
 **What gets sent** list names every kind of message (high and low alerts, the 24 h and 72 h reminders, the "fixed"
-message, the digest, the weekly report) and when each goes; the weekly report's day and time are shown there, not editable: change them in the config (`notify.weekly_at`, default `Sun 09:00`). A blank status page address means the
+message, the digest, the weekly report) and when each goes; the digest's time and tick, and the weekly report's day and time, are fields of
+**When and how**. A blank status page address means the
 messages carry no links, and the page says so. The target table says "Everything" or "High alerts only" in its Sends
 column. **Add target…** opens its confirm page, which asks for the URL (and the token, for the types that take one):
 paste it there and the target is added with it saved, in one step. Left blank, the page says "Added. Next: paste your
@@ -174,7 +175,8 @@ row says when it last took a message, how many failed since and how many wait.
   pushes raised inside the window wait for the digest. A target that gets high alerts only takes no digest: the
   "fixed" of a problem it was told about comes by itself when quiet hours end. High alerts still push at once: a
   problem that needs you doesn't wait for morning. (The upgrade search has quiet hours of its own, `sweep.quiet_hours`.)
-- **Daily digest** (`notify.digest_at`, 08:00): one push with what waited (digest-level alerts, quiet-hours ones)
+- **Daily digest** (`notify.digest_at`, 08:00; `"off"`, or no tick on the page: no digest, and what waits for it isn't
+  sent): one push with what waited (digest-level alerts, quiet-hours ones)
   and every problem still open past its last reminder. It is not sent inside quiet hours: when its time falls in
   them, it goes out as they end. Nothing is sent when there is nothing to say. A muted alert is left out, here and in
   the **Preview**.
@@ -216,7 +218,8 @@ Pushover: the user key); 429, rate-limited for a while; 5xx, an error on the ser
 
 Each row has **Mute…** for its alert key: 1 day, 7 days, 30 days or until unmuted, after a confirm page. A muted key's
 pushes (its reminders and its "fixed" push included) are written to the log as `muted` and not sent; other keys are
-not affected, and the status page still shows the problem. Mutes are kept in `state/notify-mutes.json`; **Unmute…**
+not affected, and the status page still shows the problem. Mutes are kept in `state/notify-mutes.json` (a damaged one is kept
+beside it as `.bad-<time>` and said on Status, and the alerts muted in it are sent again); **Unmute…**
 under Muted alerts ends one. The config check failing (`verify failed`), the queue-cleaning safety stop, config
 unreadable and state not writable always push and can't be muted.
 

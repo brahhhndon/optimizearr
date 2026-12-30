@@ -194,6 +194,11 @@ class DemoIsHermetic(unittest.TestCase):
             st, _, body = self.req(page)
             if st == 200:
                 bad += [(page, x[:160]) for x in page_lint(body)]
+                # 1.3.0 (X8-5): where a button says it comes back to is taken, never swapped for To fix
+                p = Forms()
+                p.feed(body)
+                bad += [(page, f"way back refused: {v}") for a, vals in p.forms if a == S.ACT_POST for n, v in vals
+                        if n == "back" and S.act_back(v) != v]
         self.assertEqual(bad, [])
 
     def test_a_search_that_finds_nothing_says_so(self):
@@ -375,7 +380,7 @@ class DemoIsHermeticBroken(DemoIsHermetic):
         self.assertEqual(self.svc.jobs["trash-watch"]["rc"], 124)
         # two jobs stopped by the down library: said with its row, and on Tasks named for it, never "Refused" taken
         # for an app
-        self.assertIn("Failed because of it too: <span class=chip>4K HDR check</span><span class=chip>Edits in Radarr or Sonarr</span>", status)
+        self.assertIn("Failed because of them too: <span class=chip>4K HDR check</span><span class=chip>Edits in Radarr or Sonarr</span>", status)
         _, _, tasks = self.req("/system/tasks")
         for page in (status, tasks):
             self.assertNotIn("Refused isn", page)

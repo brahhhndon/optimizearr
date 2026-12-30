@@ -14,8 +14,9 @@ import collections, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
+sys.path[:0] = [ROOT, HERE]
 import arrtool as T  # noqa: E402
+import vendor_trash  # noqa: E402
 
 OUT = os.path.join(ROOT, "data", "trash-ids.json")
 
@@ -25,31 +26,13 @@ def _load(path):
         return json.load(fh)
 
 
-def _commit(guides):
-    """the checkout's commit, read from .git without running git"""
-    g = os.path.join(guides, ".git")
-    try:
-        head = open(os.path.join(g, "HEAD")).read().strip()
-        if head.startswith("ref: "):
-            ref = head[5:]
-            p = os.path.join(g, ref)
-            if os.path.exists(p):
-                return open(p).read().strip()
-            for line in open(os.path.join(g, "packed-refs")):
-                if line.strip().endswith(ref):
-                    return line.split()[0]
-        return head
-    except OSError:
-        return "unknown"
-
-
-def build(guides):
+def build(guides, commit):
     base = os.path.join(guides, "docs", "json")
     out = collections.OrderedDict([
         ("_about", "Vendored from TRaSH Guides (MIT, LICENSES/TRaSH-Guides-MIT.txt) by tools/vendor_trash_ids.py for "
                    "arrtool.py import: custom-format names, quality-profile templates and quality-size presets by "
                    "trash_id. Changed only by a reviewed commit; never fetched at run time."),
-        ("source_commit", _commit(guides)), ("cf", {}), ("profiles", {}), ("sizes", {})])
+        ("source_commit", commit), ("cf", {}), ("profiles", {}), ("sizes", {})])
     for app in ("radarr", "sonarr"):
         cf = collections.OrderedDict()
         for fn in sorted(os.listdir(os.path.join(base, app, "cf"))):
@@ -90,7 +73,7 @@ def main(argv):
     if len(argv) != 1 or not os.path.isdir(os.path.join(argv[0], "docs", "json")):
         print(__doc__)
         return 2
-    data = build(argv[0])
+    data = build(argv[0], vendor_trash.checkout_commit(argv[0])[0])     # stops at a checkout with changes, as vendor_trash.py
     with open(OUT, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=1, ensure_ascii=False)
         fh.write("\n")

@@ -48,17 +48,16 @@ class FoldFade(unittest.TestCase):
 
 class WideScreens(unittest.TestCase):
     def test_queue_actions_wrap_inside_the_card_and_line_up_right(self):
-        wide = media(CSS, "min-width:1280px")
+        wide = media(CSS, "min-width:80em")
         self.assertIn("table:has(>colgroup.qcols) td.act.fx{min-width:0}", wide)
         self.assertIn("table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}", wide)
         self.assertIn("td.act.fx>.v>.acts{justify-content:flex-end}", wide)     # cards tables wrap cells in div.v
 
-    def test_to_fix_tables_fill_their_card_and_hide_stays_on_one_line(self):
+    def test_to_fix_tables_fill_their_card(self):
         self.assertNotIn("table.fixt{max-width:1400px}", CSS)
-        self.assertIn("div.mrow.inl{flex-wrap:nowrap;white-space:nowrap}div.mrow.inl>span.mut{flex-basis:auto;white-space:nowrap}", CSS)
 
     def test_head_toolbar_and_footer_end_where_the_content_ends(self):
-        big = media(CSS, "min-width:1600px")
+        big = media(CSS, "min-width:100em")
         self.assertIn("header.top,.toolbar{padding-right:max(20px,calc(100% - 1580px))}", big)
         self.assertIn("body>footer{max-width:1560px}", big)
 
@@ -148,12 +147,12 @@ class AfterApply(unittest.TestCase):
 
 class Tablets(unittest.TestCase):
     def test_sidebar_folds_into_the_menu_below_1024(self):
-        tab = media(CSS, "max-width:1023px")
+        tab = media(CSS, "max-width:63.9375em")
         self.assertIn("body{padding-left:0}nav{position:sticky;", tab)
         self.assertIn("nav .links{display:none;", tab)
         self.assertIn("nav input.mtog:checked~.links{display:block}", tab)
         self.assertIn("nav input.mtog:checked~label.mbtn{font-size:0}", tab)
-        self.assertNotIn("body{padding-left:0}", media(CSS, "max-width:760px"))
+        self.assertNotIn("body{padding-left:0}", media(CSS, "max-width:47.5em"))
         # the Menu button keeps the ink band's colors in both themes
         self.assertIn("border:1px solid var(--sideline2);background:transparent;\nborder-radius:4px;"
                       "color:var(--sidehi)", tab)
@@ -170,7 +169,7 @@ class Phones(unittest.TestCase):
         self.assertIn("table.cards td:first-child{overflow-wrap:break-word}", CSS)
 
     def test_history_bar_targets_ticks_and_gauge(self):
-        ph = media(CSS, "max-width:760px")
+        ph = media(CSS, "max-width:47.5em")
         self.assertIn("table.cards tr[class^=ev-] td:first-child{padding-left:8px}", ph)
         self.assertIn("nav div.sub>a,div.qf>a,div.tabs a,a.chip,span.chip{min-height:40px", ph)
         self.assertIn("header.top .hl a{width:40px;height:40px}", ph)
@@ -200,6 +199,22 @@ class States(unittest.TestCase):
         dele = S.render_confirm("Confirm", "<h2>Delete CleanTree?</h2>", "/act", {"do": "delete-file"},
                                 "Delete the file", "/title?lib=radarr&id=1", danger=True)
         self.assertIn("<section class='dlg dlg-bad dlg-del' ", dele)
+        # 1.3.0 (X11-2): the bin is a fact of the action, never of the button's words
+        def sign(f, preview, label, **kw):
+            return "dlg-del" in S.render_confirm("Confirm", "<h2>x</h2>", "/act", f, label, "/fix", danger=True,
+                                                 deletes=S.act_deletes_files(f, preview), **kw)
+        for f, p, label in (({"do": "delete-file", "after": "search"}, {}, "Replace file"),
+                            ({"do": "queue-remove"}, {"protocol": "torrent"}, "Remove and delete its files"),
+                            ({"do": "qbit-remove-done-files"}, {"quarantine": False}, "Remove"),
+                            ({"do": "replace-corrupt"}, None, "x"), ({"do": "remove-fake"}, None, "x"),
+                            ({"do": "quarantine-expire"}, None, "x"),
+                            ({"do": "force-import"}, {"files": [{"replaces": [{"id": 1}]}]}, "Import 1 file")):
+            self.assertTrue(sign(f, p, label), f)
+        for f, p, label in (({"do": "queue-remove"}, {"protocol": "usenet"}, "Delete it"),
+                            ({"do": "qbit-remove-done-files"}, {"quarantine": True}, "Remove with files"),
+                            ({"do": "quarantine"}, {}, "Move"), ({"do": "indexer-delete"}, {}, "Delete the indexer"),
+                            ({"do": "force-import"}, {"files": [{"replaces": []}]}, "Import 1 file")):
+            self.assertFalse(sign(f, p, label), f)
         self.assertRegex(undo, r"<a [^>]*href='/activity'[^>]*aria-current=page")   # the sidebar keeps its place
 
     def test_tab_counts_read_apart(self):

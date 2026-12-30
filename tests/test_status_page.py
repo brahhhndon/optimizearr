@@ -188,12 +188,13 @@ class OneList(unittest.TestCase):
                                            connect_errors={"cleantree-anime": DOWN,
                                                            "cleantree": "HTTP Error 401: Unauthorized"}))
         broken = S.status_lists(s)[0]
-        self.assertEqual(len(broken), 2)                       # one row per library, the two problems under them
+        self.assertEqual(len(broken), 1)       # 1.3.0 (X1-3): one row for every app that can't be read, the problems under it
+        self.assertIn("<b>2 apps can't be read</b>: cleantree-anime, cleantree", broken[0])
         self.assertIn("cleantree-anime isn&#x27;t answering", broken[0])
-        self.assertIn("Failed because of it too: <span class=chip>Config check</span>", broken[0])
+        self.assertIn("Failed because of them too: <span class=chip>Config check</span>", broken[0])
         self.assertIn(f"value='{S.RECHECK_APPS}'", broken[0])
-        self.assertIn("cleantree refused its key", broken[1])                            # not "not reachable"
-        self.assertIn("Check the key on Settings → Keys", broken[1])
+        self.assertIn("cleantree refused its key", broken[0])                            # not "not reachable"
+        self.assertIn("Check the key on Settings → Keys", broken[0])
         self.assertNotIn("urlopen", "".join(broken))
         self.assertIn("refused its key", S.unreachable_links(["cleantree"], {"cleantree": "HTTP 401"}))
 
@@ -362,7 +363,7 @@ class Verdict(unittest.TestCase):
         h = S.needs_you_html(status(sweep_day={"grabs": 5, "searches": 40}, strip={"saved_gb_30d": 350.8}))
         self.assertIn("<section class='needs hero ok allclear' role=status><svg class=ac", h)      # S3
         self.assertIn("<div class=hmain><p class=verdict><b>All good.</b>", h)
-        self.assertIn("5 grabs in 24 h · 350.8 GB saved in 30 days (free space: not known, "
+        self.assertIn("5 grabs in 24 h · 350.8 GB saved in 30 days (change in free space: not known, "
                       "Recycle Bins: not known)", h)
         self.assertNotIn("class=chips", h)
         self.assertIn("Nothing is waiting for you.", S.needs_you_html(status()))
@@ -497,8 +498,8 @@ class Labels(unittest.TestCase):
         self.assertIn("<h1>Mis-scored files</h1>", S.page("Mismatches", ""))
         # 1.1.2 (R13-F4): a hub's tab page is headed by the tab's own name, its hub a small crumb before it
         self.assertIn("<h1><span class=hubc>Ladder<span class=crsep aria-hidden=true> › </span><span class=sr>: </span>"
-                      "</span>TRaSH compare</h1>", S.page("TRaSH lists", ""))
-        self.assertIn("<title>TRaSH compare · Ladder · Optimizearr</title>", S.page("TRaSH lists", ""))
+                      "</span>TRaSH and Dictionarry</h1>", S.page("Other guides", ""))
+        self.assertIn("<title>TRaSH and Dictionarry · Ladder · Optimizearr</title>", S.page("Other guides", ""))
         self.assertIn("</span>Upgrade search</h1>", S.page("Search", ""))
         self.assertIn(">Weekly report</a>", S.hub_tabs("Trends"))
         self.assertIn("aria-label='Tasks and logs pages'", S.hub_tabs("Tasks"))
@@ -638,6 +639,28 @@ class RerunAfterARulesChange(R.Base):
         self.assertNotIn("themselves", text(S.after_update_html(au)))
         self.assertIn("It runs again by itself. Or now:", text(S.after_update_html(
             {"version": "1.1.3", "old": 1, "old_jobs": [["audit", "update"]], "due": ["audit"]})))
+
+    def test_the_update_notice_says_what_acts_differently(self):
+        """U3-6: at most three lines, each with its page, in the closed line; none for a version without any, nor when the
+        checks run again for another reason"""
+        lines = {"9.9.9": tuple((f"Made up {i}.", f"/activity?page={i}", "Activity") for i in range(1, 6))}
+        old = [[n, "update"] for n in ("audit", "fleet", "scorecard")]
+        au = {"version": "9.9.9", "plan": False, "old": 3, "new": [], "old_jobs": old, "due": []}
+        with mock.patch.dict(S.ACTS_DIFFERENTLY, lines):
+            h = S.after_update_html(au, jobs={})
+            self.assertTrue(h.startswith("<details "))
+            self.assertNotIn("Made up", h[:h.index("</summary>")])
+            self.assertEqual(h.count("Made up"), 3)
+            self.assertIn("<li>Made up 1. <a class=nw href='/activity?page=1'>Activity →</a></li>", h)
+            self.assertIn("<summary>What acts differently</summary>", S.after_update_html(dict(au, plan=True), jobs={}))
+            self.assertNotIn("Made up", S.after_update_html(dict(au, old_jobs=[[n, "settings"] for n, _ in old]), jobs={}))
+            self.assertNotIn("Made up", S.after_update_html(dict(au, version="9.9.8"), jobs={}))
+            self.assertIn("<summary>New in 9.9.9</summary>", S.render_about({"versions": {"tool": "9.9.9"}}, {}))
+        for v, rows in S.ACTS_DIFFERENTLY.items():
+            self.assertRegex(v, r"^\d+\.\d+\.\d+\Z")
+            self.assertLessEqual(len(rows), S.ACTS_MAX)
+            for what, href, _name in rows:
+                self.assertTrue(href.startswith("/") and len(what) <= 110, what)
 
     def test_the_update_notice_is_closed_with_nothing_to_press(self):
         """1.2.10 (backlog 115): an open amber card pushed the news down after every update, asking for nothing"""
@@ -1438,8 +1461,9 @@ class QueueRows(unittest.TestCase):
         h = S.render_queue(qrep(qb_only=[{"name": "Quiet.Pines.2020", "category": "bravo", "state": "metaDL"}]),
                            "report only", "cmd", libs=LIBS)
         part = h.split("id='q-qb_only'", 1)[1].split("</table>", 1)[0]
-        self.assertIn("<div class='mut qwhere'>category bravo · fetching its metadata</div>", part)
-        self.assertEqual(part.count("<th"), 1)
+        self.assertIn("<div class='mut qwhere'>category bravo</div>", part)
+        self.assertIn("Fetching its metadata", part)
+        self.assertEqual(part.count("<th"), 3)
 
 
 class ToFixRows(unittest.TestCase):
@@ -1693,7 +1717,7 @@ class AppsOneHistory(unittest.TestCase):
 
 class MismatchesActions(unittest.TestCase):
     def test_the_actions_column_fits_its_button(self):
-        self.assertIn("@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.mmcols) col.mm-act{width:132px}}", CSS3)
+        self.assertIn("@media (min-width:47.5625em) and (max-width:79.9375em){table:has(>colgroup.mmcols) col.mm-act{width:132px}}", CSS3)
 
 
 class MergeFollowUps(unittest.TestCase):
@@ -1702,7 +1726,7 @@ class MergeFollowUps(unittest.TestCase):
     advice's allowance); Undo this search run's flash lists its skips and failures with " · ", not "; " """
 
     def test_queue_arr_quote_fits_three_lines_at_1280(self):
-        self.assertIn("@media (min-width:1280px){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}", CSS3)
+        self.assertIn("@media (min-width:80em){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}", CSS3)
 
     def test_old_drift_list_warning_is_two_short_sentences(self):
         why = S.OLD_RESULT_WHY["apply"]

@@ -2,6 +2,7 @@
 same ffprobe call (the default audio track for import-check, image-only subtitles, Dolby Vision profile), and
 following a replacement after Delete & search. Read-only. Offline. Run: python3 -m unittest discover -s tests -v"""
 import json, os, subprocess, sys, tempfile, shutil, time, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -150,6 +151,212 @@ class Scan(unittest.TestCase):
         self.assertEqual([x["result"] for x in done2], ["ok"])
         self.assertNotIn("_follow", rep)
         self.assertNotIn("replaced_ok", rep)
+
+
+NO_VIDEO = "Invalid data found when processing input"
+
+
+class CouldNotCheck(unittest.TestCase):
+    """1.3.0: a file that couldn't be checked waits behind the ones never tried; a week goes by without asking for known files"""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.now, self.seen = 10 ** 9, []
+
+    def files(self, n):
+        out = []
+        for i in range(n):                     # f0 is the newest
+            p = os.path.join(self.tmp, f"f{i}.mkv")
+            with open(p, "wb") as fh:
+                fh.write(b"x" * 10)
+            os.utime(p, (self.now - i * 60,) * 2)
+            out.append(({"id": i + 1, "title": f"F{i}"}, {"id": i + 1, "path": f"/m/f{i}.mkv", "size": 10,
+                                                           "dateAdded": f"2020-01-01T00:{59 - i:02d}:00Z"}))
+        return {"radarr": {"app": "radarr", "files": out}}
+
+    def runner(self, bad, err=NO_VIDEO):
+        def run(args, **kw):
+            name = os.path.basename(args[-1])
+            self.seen.append(name)
+            if name in bad:
+                return subprocess.CompletedProcess(args, 1, "", err)
+            return subprocess.CompletedProcess(args, 0, json.dumps(PROBE), "")
+        return run
+
+    def night(self, per, cache, state, bad, budget=10, hours=24, err=NO_VIDEO):
+        self.now += hours * 3600
+        self.seen = []
+        return T.integrity_scan(per, {"/m": self.tmp}, cache, "ffprobe", dict(T.INTEGRITY_DEFAULTS, files_per_run=budget),
+                                self.runner(bad, err), now_ts=self.now, state=state, index={})
+
+    def test_the_scan_moves_on_past_files_that_cannot_be_opened(self):
+        per, bad, state = self.files(30), {f"f{i}.mkv" for i in range(10)}, {}
+        rep, cache = self.night(per, {}, state, bad)
+        self.assertEqual((rep["scanned"], len(rep["unchecked"]), len(cache)), (10, 10, 0))
+        rep, cache = self.night(per, cache, state, bad)
+        self.assertEqual((len(cache), len(set(self.seen) & bad)), (9, 1))       # a tenth of the run goes to the old ones
+        self.assertEqual(len(rep["unchecked"]), 10)                             # those not tried this time are still named
+        rep, cache = self.night(per, cache, state, bad)
+        rep, cache = self.night(per, cache, state, bad)
+        self.assertEqual((len(cache), rep["left"]), (20, 2))                    # what the others leave goes to them too
+        # the longest ago comes first, and a changed file counts as never tried
+        with open(os.path.join(self.tmp, "f3.mkv"), "wb") as fh:
+            fh.write(b"y" * 20)
+        rep, cache = self.night(per, cache, state, bad - {"f3.mkv"}, budget=2)
+        self.assertEqual(self.seen[0], "f3.mkv")
+        self.assertNotIn(os.path.join(self.tmp, "f3.mkv"), state["tries"])
+
+    def test_two_nights_are_two_nights(self):
+        per, bad, state = self.files(1), {"f0.mkv"}, {}
+        nights = lambda **kw: self.night(per, {}, state, bad, **kw)[0]["unchecked"][0]["nights"]  # noqa: E731
+        self.assertEqual([nights(), nights(hours=1), nights()], [1, 1, 2])
+        self.assertEqual(nights(err="Input/output error"), 0)                   # a disk that fails says nothing about the file
+        self.assertEqual(nights(err="Permission denied"), 0)
+        self.assertEqual(nights(), 1)
+        real = open
+
+        def shut(p, *a, **kw):
+            if str(p).endswith("f0.mkv"):
+                raise PermissionError(13, "no")
+            return real(p, *a, **kw)
+        with mock.patch("builtins.open", shut):
+            self.assertEqual(nights(), 0)                                       # nor does one this app can't read itself
+        self.assertNotIn("probe_failed", T.INTEGRITY_FAIL_KINDS)
+
+    def test_known_files_are_asked_for_once_a_week(self):
+        per, state, asked, real = self.files(5), {}, [], os.stat
+
+        def stat(p, *a, **kw):
+            if str(p).endswith(".mkv"):
+                asked.append(os.path.basename(p))
+            return real(p, *a, **kw)
+        with mock.patch.object(T.os, "stat", stat):
+            rep, cache = self.night(per, {}, state, ())
+            asked.clear()
+            rep, cache = self.night(per, cache, state, ())
+            self.assertEqual((asked, len(cache), rep["per_library"]["radarr"]["checked"]), ([], 5, 5))
+            per["radarr"]["files"][2][1]["size"] = 11                           # the app has another file there now
+            self.night(per, cache, state, ())
+            self.assertEqual(asked, ["f2.mkv"])
+            asked.clear()
+            self.night(per, cache, state, (), hours=24 * 8)
+            self.assertEqual(len(asked), 5)
+
+    def test_an_empty_mount_is_still_noticed(self):
+        per, state = self.files(4), {}
+        rep, cache = self.night(per, {}, state, ("f1.mkv",))
+        full = state["full"]["radarr"]
+        for i in range(4):
+            os.rename(os.path.join(self.tmp, f"f{i}.mkv"), self.tmp + f"-f{i}")
+            self.addCleanup(os.remove, self.tmp + f"-f{i}")
+        rep, cache2 = self.night(per, cache, state, ())
+        self.assertIn("folder not readable", " ".join(rep["notes"]))
+        self.assertEqual((cache2, state["full"]["radarr"], len(state["tries"])), (cache, full, 1))
+
+
+class OldFilesAgain(unittest.TestCase):
+    """1.3.0 (M2-3): once every file was checked, a few of those read longest ago are read again and compared by samples"""
+    setUp, files, runner = CouldNotCheck.setUp, CouldNotCheck.files, CouldNotCheck.runner
+
+    def night(self, per, cache, state, bad=(), budget=10, days=1, again=3, **kw):
+        self.now += days * 86400
+        self.seen = []
+        return T.integrity_scan(per, {"/m": self.tmp}, cache, "ffprobe", dict(T.INTEGRITY_DEFAULTS, files_per_run=budget,
+                                recheck_per_run=again), self.runner(bad), now_ts=self.now, state=state, index={}, **kw)
+
+    def damage(self, name, data=b"z" * 10):
+        p = os.path.join(self.tmp, name)
+        st = os.stat(p)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        os.utime(p, (st.st_atime, st.st_mtime))
+        return p
+
+    def test_off_by_default_and_only_after_the_first_pass(self):
+        self.assertEqual(T.INTEGRITY_DEFAULTS["recheck_per_run"], 0)
+        per, state = self.files(12), {}
+        rep, cache = self.night(per, {}, state, again=0)
+        rep, cache = self.night(per, cache, state, again=0)
+        rep, cache = self.night(per, cache, state, again=0, days=30)
+        self.assertEqual((self.seen, rep["reread"]), ([], 0))
+        self.assertNotIn("fp", next(iter(cache.values())))
+        per, state = self.files(12), {}
+        rep, cache = self.night(per, {}, state)
+        rep, cache = self.night(per, cache, state, days=30, budget=2)       # two files never checked: all of a run of 2
+        self.assertEqual((sorted(self.seen), rep["reread"], rep["scanned"]), (["f10.mkv", "f11.mkv"], 0, 2))
+        rep, cache = self.night(per, cache, state, budget=2)                # never more than files_per_run
+        self.assertEqual((rep["reread"], rep["scanned"], rep["left"], rep["per_library"]["radarr"]["checked"]), (2, 0, 0, 12))
+        rep, cache = self.night(per, cache, state)
+        self.assertEqual(self.seen, ["f2.mkv", "f3.mkv", "f4.mkv"])         # the longest ago, a week at least
+        for _ in range(3):
+            rep, cache = self.night(per, cache, state)
+        self.assertEqual(rep["reread"], 0)
+
+    def test_other_bytes_with_the_same_size_and_date(self):
+        per, state = self.files(2), {}
+        rep, cache = self.night(per, {}, state)
+        p = self.damage("f1.mkv")
+        rep, cache = self.night(per, cache, state, days=8)
+        self.assertEqual([(x["path"], x["kind"], x["title"], x["at"]) for x in rep["changed"]], [(p, "changed", "F1", self.now)])
+        self.assertEqual((rep["failures"], rep["unchecked"], cache[p]["ok"]), ([], [], True))
+        at = self.now
+        rep, cache = self.night(per, cache, state)                          # it stays listed in between
+        self.assertEqual([x["at"] for x in rep["changed"]], [at])
+        self.damage("f1.mkv", b"x" * 10)                                    # it reads as before again
+        rep, cache = self.night(per, cache, state, days=8)
+        self.assertEqual(rep["changed"], [])
+
+    def test_a_file_that_fails_now_is_a_failure(self):
+        per, state = self.files(1), {}
+        rep, cache = self.night(per, {}, state)
+
+        def run(args, **kw):
+            return subprocess.CompletedProcess(args, 0, json.dumps(PROBE), "[h264] error while decoding MB 1 2")
+        self.now += 8 * 86400
+        rep, cache = T.integrity_scan(per, {"/m": self.tmp}, cache, "ffprobe", dict(T.INTEGRITY_DEFAULTS, recheck_per_run=1), run,
+                                      now_ts=self.now, state=state)
+        self.assertEqual([x["kind"] for x in rep["failures"]], ["decode_errors"])
+        self.assertEqual(cache[os.path.join(self.tmp, "f0.mkv")]["ref"]["item"], 1)
+
+    def test_one_that_cannot_be_read_now_keeps_its_result_and_makes_room(self):
+        per, state = self.files(2), {}
+        rep, cache = self.night(per, {}, state)
+        rep, cache = self.night(per, cache, state, bad={"f0.mkv"}, again=1, days=8)
+        self.assertEqual((self.seen, len(cache), rep["failures"], rep["changed"]), (["f0.mkv"], 2, [], []))
+        rep, cache = self.night(per, cache, state, bad={"f0.mkv"}, again=1)
+        self.assertEqual(self.seen, ["f1.mkv"])
+
+    def test_another_file_in_its_place_is_not_damage(self):
+        per, state = self.files(1), {}
+        rep, cache = self.night(per, {}, state)
+        p = os.path.join(self.tmp, "f0.mkv")
+        real = T.ffprobe_file
+
+        def probe(*a, **kw):                                                # replaced while the run goes on
+            with open(p, "wb") as fh:
+                fh.write(b"new" * 9)
+            return real(*a, **kw)
+        with mock.patch.object(T, "ffprobe_file", probe):
+            rep, cache = self.night(per, cache, state, days=8)
+        self.assertEqual((rep["changed"], cache[p]["key"].split(":")[0]), ([], "27"))
+
+    def test_samples(self):
+        p = os.path.join(self.tmp, "big")
+        with open(p, "wb") as fh:
+            fh.write(bytes(range(256)) * 40000)
+        size = os.path.getsize(p)
+        was = T.integrity_samples(p, size)
+        self.assertEqual(T.integrity_samples(p, size), was)
+        for at in (0, size - 1):
+            with open(p, "r+b") as fh:
+                fh.seek(at)
+                b = fh.read(1)
+                fh.seek(at)
+                fh.write(bytes([b[0] ^ 1]))
+            now = T.integrity_samples(p, size)
+            self.assertNotEqual(now, was)
+            was = now
+        self.assertIsNone(T.integrity_samples(p + "-none", 5))
 
 
 class DefaultTrack(unittest.TestCase):

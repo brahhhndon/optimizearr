@@ -227,7 +227,7 @@ class Filters(unittest.TestCase):
             h = S.render_queue(self.queue(), "report only", "cmd", libs=LIBS, q={"lib": "sonarr", "open": "stalled"})
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertIn("href='/queue?lib=sonarr&amp;open=stalled#q-stalled'", h)
+        self.assertIn("href='/queue?lib=sonarr&amp;show=stuck'", h)            # 1.3.0: the buttons filter the one list
         self.assertIn("id='q-stalled'><details open>", h)
         self.assertIn("name=back value='/queue?lib=sonarr&amp;open=stalled#r-q-", h)  # the back URL keeps the open fold too
 
@@ -302,14 +302,14 @@ class TitlePage(unittest.TestCase):
 
     def test_goal_words_and_gauge(self):
         res = {"app": "radarr", "cutoff": "Bluray-1080p", "cutoff_score": 5600, "files": [{"score": 5200}]}
-        self.assertEqual(S.title_goal_words(res), "upgrade until Bluray-1080p · score target 5,600 (this file: 5,200)")
+        self.assertEqual(S.title_goal_words(res), "upgrade until Bluray-1080p · until score 5,600 (this file: 5,200)")
         self.assertEqual(S.title_ladder_gauge(res), "")                  # a movie: the verdict line says it
         ser = {"app": "sonarr", "cutoff": "WEB 1080p", "cutoff_score": 5600,
                "episodes": [{"has_file": True}, {"has_file": True, "cutoff_unmet": True}]}
         self.assertEqual(S.title_goal_words(ser), "upgrade until WEB 1080p")      # no score known: none is claimed
         scored = {**ser, "episodes": [{"has_file": True, "score": 5600},
                                       {"has_file": True, "score": 4800, "cutoff_unmet": True}]}
-        self.assertIn("score target 5,600 · 1 of 2", S.title_goal_words(scored))
+        self.assertIn("until score 5,600 · 1 of 2", S.title_goal_words(scored))
         g = S.title_ladder_gauge(ser)
         self.assertIn("aria-label='50% 1 of 2 at target'", g)   # read as one line (no file scores known)
         self.assertIn(">1 of 2</text>", g)                            # drawn on two: inside the arc, then below it

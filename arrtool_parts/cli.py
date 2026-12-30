@@ -1,9 +1,20 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# commands only the page runs (docs/commands.md lists the same ones): --help shows them apart, after the others
+PAGE_ONLY_COMMANDS = ("title-info", "wanted", "discover", "detect-apps", "profile-usage", "posters", "lookup-worker", "test-key",
+                      "test-client", "act", "ls-delete")
+
+
 def cli_parser():
     """arrtool's whole command line (main parses with it; the lookup worker never does: it builds its few read
     commands' arguments itself, LOOKUP_WORKER_CMDS)"""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    class Parser(argparse.ArgumentParser):        # add_subparsers makes each command's parser of this class too
+        def error(self, message):
+            """1.3.0 (U9-7): "apply --only radarr PLAN" took PLAN for a second library and only said planfile is missing"""
+            word = {"planfile": "plan file", "journal": "journal"}.get(message.rpartition(" are required: ")[2])
+            super().error(message + (f". Put the {word} first, before --only and --exclude: they take every name after them"
+                                     if word else ""))
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--data")
     ap.add_argument("--overlay")
@@ -11,43 +22,50 @@ def cli_parser():
                     help="the owner's rank moves (default: rank-moves.json beside the config)")
     ap.add_argument("--secrets", metavar="FILE",
                     help="the page's saved keys (default: secrets.json beside the config); only read, never copied")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
 
     def p(name, **kw):
         sp = sub.add_parser(name, **kw)
-        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries")
+        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries (spaces or commas between them)")
         sp.add_argument("--exclude", nargs="+", metavar="NAME",
                         help="leave these libraries out (the opposite of --only)")
         sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
         return sp
-    sp = p("doctor"); sp.add_argument("--fleet", action="store_true",
+    sp = p("doctor", help="checks connections, versions, the safety rules and the config (only reads)")
+    sp.add_argument("--fleet", action="store_true",
                                      help="read every Radarr and Sonarr, Lidarr and Prowlarr: health, settings, sync, file loss")
     sp.add_argument("--config-review", action="store_true",
                     help="list every finding of the config review (your config against this version), with why and "
                          "where to change it; plain doctor says the counts and the problems")
-    p("fleet")
-    p("plan")
-    sp = p("apply", description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
+    p("fleet", help="only reads: every Radarr, Sonarr, Lidarr and Prowlarr: health, settings, sync, file loss (doctor --fleet)")
+    sp = p("plan", help="only reads: every change the config would make in Radarr and Sonarr, written to a plan file for apply")
+    sp.add_argument("--unlisted", action="append", metavar="LIB=ID,ID", help=argparse.SUPPRESS)     # the page's own (unlisted_ids)
+    sp = p("apply", help="writes a plan file's changes to Radarr and Sonarr, after a backup, and reads them back",
+           description="Write a plan file (made by plan) to Radarr and Sonarr, then read it back. Read the plan first.")
     sp.add_argument("planfile", help="the plan file that plan printed")
     sp.add_argument("--confirm-deletes", action="store_true",
                     help="needed when the plan deletes a format that still has a non-zero score somewhere")
     sp.add_argument("--confirm-demotions", action="store_true",
                     help="needed when the plan demotes files on disk into upgrade targets (its FILES DEMOTED block), "
                          "or when that check couldn't run (no audit yet)")
-    p("verify", description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
-    p("drift")
-    sp = p("audit")
+    p("verify", help="only reads: the config check: test releases score as the config expects, and a new plan is empty",
+      description="Check that test releases score as the config expects. It only reads; the upgrade search runs only after it passes.")
+    p("drift", help="only reads: what was edited in Radarr or Sonarr since the last apply")
+    sp = p("audit", help="only reads: how the files on disk score today, and which are scored wrong")
     sp.add_argument("--merge", action="store_true",
                     help="with --only, --exclude or --app: keep the last audit's results for the libraries this run "
                          "leaves out (the page's audit after an Apply reads only the libraries it changed)")
-    sp = p("groups-report"); sp.add_argument("--days", type=float, default=30)
+    sp = p("groups-report", help="only reads: grabbed release groups that no rank knows")
+    sp.add_argument("--days", type=float, default=30)
     sp = p("scorecard", help="indexer and release-group scorecard from Radarr and Sonarr's history (only reads)")
     sp.add_argument("--days", type=float, default=30); sp.add_argument("--no-prowlarr", action="store_true")
-    sp = p("explain"); sp.add_argument("--title", action="append"); sp.add_argument("--json", action="store_true")
+    sp = p("explain", help="only reads: what each library's own parser and the formats make of a release name")
+    sp.add_argument("--title", action="append"); sp.add_argument("--json", action="store_true")
     sp.add_argument("--titles-file"); sp.add_argument("--offline", action="store_true",
                                                       help="this tool's formats only; no Radarr/Sonarr call")
     sp.add_argument("--fixtures", action="store_true", help="print tests/fixtures.json entries for the titles")
-    sp = p("undo-search-run", description="Undo this search run…: the downloads one upgrade-search run started "
+    sp = p("undo-search-run", help="one upgrade-search run's downloads still in the queue: lists them, or removes them with --apply --understood",
+           description="Undo this search run…: the downloads one upgrade-search run started "
            "that are still in Radarr/Sonarr's queue (a dry run), and with --apply --understood their removal")
     sp.add_argument("--journal", required=True, help="the run's journal name, sweep-YYYYmmdd-HHMMSS.jsonl (never a path)")
     sp.add_argument("--apply", action="store_true")
@@ -56,7 +74,8 @@ def cli_parser():
                     help="with --apply: the downloads the confirm listed (library|download id|files or queue, comma "
                          f"separated, at most {SEARCH_UNDO_MAX})")
     sp.add_argument("--max", type=int, default=None, help="with --only-ids: the number of ids the confirm listed")
-    sp = p("queue-clean"); sp.add_argument("--apply", action="store_true")
+    sp = p("queue-clean", help="stuck, fake and failed downloads in the queue: lists them, or removes them with --apply")
+    sp.add_argument("--apply", action="store_true")
     sp.add_argument("--preview", action="store_true",
                     help="the run without --apply, it only reads and saves nothing (strikes, report): one JSON line of "
                          "the downloads a run would remove now (the page's bulk confirm)")
@@ -88,19 +107,28 @@ def cli_parser():
                                   "and the Cloudflare cache are ready (prints what it would do without --apply, "
                                   "which is refused while its switches are off)")
     sp.add_argument("--apply", action="store_true")
+    sp = p("early-fakes", help="find fake episodes, in the queue and just imported, by their size and air date (reads only; the "
+                               "flags are the service's)")
+    sp.add_argument("--apply", action="store_true", help="remove a proven imported one (refused while "
+                                                         "queue_clean.remove_imported_fakes is off)")
+    sp.add_argument("--apply-queue", action="store_true", dest="apply_queue",
+                    help="remove a proven one from the queue, as queue-clean --apply does")
+    sp.add_argument("--search", action="store_true", help="search for a removed episode once it has aired")
     sp = p("space-pause", help="stop downloading torrents while free space is below a floor and start them again "
                                "above it (qbit_writes.space_pause; prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")
     sp = p("qbit-category", help="move finished torrents to the category an owner's rule names "
                                  "(qbit_writes.category_moves; prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")
-    sp = p("upgrade-report"); sp.add_argument("--days", type=float, default=30)
+    sp = p("upgrade-report", help="only reads: what was upgraded, what got worse, and titles that go back and forth")
+    sp.add_argument("--days", type=float, default=30)
     sp.add_argument("--loop-min", type=int, default=3)
-    sp = p("import-check"); sp.add_argument("--days", type=float, default=0)
-    p("group-audit")
-    p("hdr-audit")
-    p("dict-watch")
-    p("trash-watch")
+    sp = p("import-check", help="only reads: recent imports whose file is not what the release said")
+    sp.add_argument("--days", type=float, default=0)
+    p("group-audit", help="only reads: files whose stored release group is not the one in their name")
+    p("hdr-audit", help="only reads: files whose HDR or resolution does not fit their name or library")
+    p("dict-watch", help="only reads: your group lists next to Dictionarry's")
+    p("trash-watch", help="only reads: your group lists next to TRaSH's")
     sp = p("import", help="only reads: another tool's settings file -> the matching Optimizearr settings")
     sp.add_argument("--from", dest="source", required=True, choices=IMPORT_SOURCES)
     sp.add_argument("file", help="the file, or - for stdin"); sp.add_argument("--json", action="store_true")
@@ -108,12 +136,12 @@ def cli_parser():
         sp.add_argument(k)
     p("profile-templates", help="only reads: fetch TRaSH's and Dictionarry's quality-profile templates for the "
                                 "Templates page")
-    p("blocklist-report")
-    p("removal-regret")
-    p("torrent-audit")
-    p("storage-audit", help="only reads: duplicates across libraries, space by codec and variant; with a storage "
+    p("blocklist-report", help="only reads: the blocklist of Radarr and Sonarr, by reason")
+    p("removal-regret", help="only reads: downloads queue cleaning removed that you may have wanted")
+    p("torrent-audit", help="only reads: orphaned, unregistered, cross-seeded and done-seeding torrents")
+    p("storage-audit", help="only reads: duplicates across libraries, space by codec and style; with a storage "
                             "block, untracked and not-hardlinked files and the recycle bins")
-    p("search-report")
+    p("search-report", help="only reads: what the upgrade search looks for, what it skips and gave up on, and why")
     p("cross-seed-trigger", help="only reads: the torrent imports the upgrade search caused that cross-seed would be "
                                  "asked to search (the sweep sends them when cross_seed.trigger_after_upgrade is on)")
     p("integrity-scan", help="only reads: ffprobe each library file once (integrity_scan.files_per_run a run) and list "
@@ -159,7 +187,7 @@ def cli_parser():
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
     sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
-                                                              "replace-corrupt, sweep-allow: you "
+                                                              "replace-corrupt, remove-fake, lidarr-edition, sweep-allow: you "
                                                               "ticked the danger confirm's box; with --bulk: "
                                                               "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")
@@ -169,7 +197,7 @@ def cli_parser():
     p("hygiene-audit", help="only reads: tags nothing uses, and per import list what it added and how much of it was "
                             "watched, went to Leaving Soon or is gone")
     p("lidarr-report", help="only reads: each Lidarr's quality profiles, size limits, Wanted totals and artists per "
-                            "profile (Lidarr is never written)")
+                            "profile")
     sp = p("why-not", help="only reads: why the sweep hasn't upgraded or fetched one movie or series")
     sp.add_argument("--title", required=True, help="the movie or series name, optionally 'Title (2011)'")
     sp.add_argument("--season", type=int); sp.add_argument("--json", action="store_true")
@@ -208,7 +236,7 @@ def cli_parser():
                     help=f"fetch at most this many missing posters a run (at most {POSTER_RUN_CAP}); then at most "
                          f"{POSTER_REFRESH_MAX} older than {POSTER_MAX_AGE // 86400} days, within the same total")
     p("backup-check", help="only reads: open each app's newest backup zip and integrity-check its database copy")
-    p("load-report")
+    p("load-report", help="only reads: how much each library's RSS asks of the indexers")
     p("plex-check", help="only reads: arr files vs Plex (missing, stale paths, duplicates, unmatched, watched state)")
     p("plex-snapshot", help="only reads: record every Plex movie's and episode's date added (plex.sections)")
     sp = p("plex-addedat", help="give upgraded titles their original Plex date added back (dry run without --apply)")
@@ -229,8 +257,9 @@ def cli_parser():
                              "confirm). --preview only reads")
     sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
     sp.add_argument("--shown", action="append", metavar="LIBRARY:KEY=WHAT", help="what the confirm page listed for "
-                    "a title: its size in bytes, e.g. radarr:tmdb:603=size:8589934592 (another size now is refused), or the seasons "
-                    "in a per_season library, e.g. sonarr:tvdb:121361=1,2 (only those are deleted)")
+                    "a title: its size in bytes, e.g. radarr:tmdb:603=size:8589934592 (another size now is refused), or, in a "
+                    "per_season library, the seasons with their sizes, e.g. sonarr:tvdb:121361=1:8589934592,2:4294967296 (only "
+                    "those are deleted, and a season of another size now is refused)")
     sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
     sp.add_argument("--no-recycle-understood", action="store_true", help="Radarr/Sonarr has no recycle bin: you ticked "
                                                                           "that it can't be undone")
@@ -261,7 +290,8 @@ def cli_parser():
     sp.add_argument("kind", choices=sorted(set(DL_CLASSES) | {"qbit"}))
     sp.add_argument("--client", help="NZBGet, qBittorrent: which server, by its name in the config (needed when there "
                                      "are several)")
-    sp = p("what-if"); sp.add_argument("--move", action="append", metavar="GROUP=TIER")
+    sp = p("what-if", help="only reads (offline): how files and recent grabs would score if a group moved to another rank")
+    sp.add_argument("--move", action="append", metavar="GROUP=TIER")
     sp.add_argument("--show", type=int, default=25)
     sp.add_argument("--library", metavar="NAME", help="the move for this Managed library only (scores only it)")
     sp.add_argument("--place", action="append", metavar="RANK=PLACE",
@@ -283,15 +313,18 @@ def cli_parser():
                                                                       "config's state folder)")
     p("lookup-worker", help="only reads: the page's lookup process (title-info, explain, why-not, wanted), one JSON "
                             "request a line on stdin; started by the page, not by hand")
-    p("backup")
-    sp = p("queue-review"); sp.add_argument("--apply", action="store_true")
+    p("backup", help="saves each library's formats, profiles and settings to a folder; writes nothing to Radarr or Sonarr")
+    sp = p("queue-review", help="queued downloads that are no real upgrade: lists them, or removes them with --apply")
+    sp.add_argument("--apply", action="store_true")
     sp = p("import-as", help="import a stuck download as the title you name, when its only problem is the match")
     sp.add_argument("--instance", required=True); sp.add_argument("--download", required=True, metavar="DOWNLOAD_ID")
     sp.add_argument("--movie-id", type=int); sp.add_argument("--series-id", type=int)
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--key", help="the KEY the look without --apply printed: stops when anything changed since")
-    sp = p("rename-plan"); sp.add_argument("--all-instances", action="store_true")
-    sp = p("rename-apply"); sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
+    sp = p("rename-plan", help="only reads: the naming format's changes, and the titles whose files score wrong because of their name")
+    sp.add_argument("--all-instances", action="store_true")
+    sp = p("rename-apply", help="sets the naming format and renames files, a pilot title first (dry run without --apply)")
+    sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
     sp.add_argument("--pilot-id", type=int, metavar="ID", help="with --pilot TITLE: that title's id in the --only library, when two have its name")
     sp.add_argument("--affected", action="store_true"); sp.add_argument("--limit", type=int, default=0)
     sp.add_argument("--every-title", action="store_true",
@@ -301,10 +334,37 @@ def cli_parser():
                     help="--set-format on every library that may be renamed, not only the primary/rename ones")
     sp.add_argument("--understood", action="store_true",
                     help="with --affected --limit N --apply: the batch confirm's tick box (N is 10, 25 or 50)")
-    sp = p("repair-names"); sp.add_argument("--apply", action="store_true"); sp.add_argument("--overwrite", action="store_true")
-    for nm in ("relabel-lo", "relabel-hq", "relabel-groups", "label-imports", "label-fragments", "overlay-pin"):
-        sp = p(nm); sp.add_argument("--apply", action="store_true")
-    sp = p("undo-labels"); sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
+    sp = p("repair-names", help="sets a scene name for files whose name can't be read (dry run without --apply)")
+    sp.add_argument("--apply", action="store_true"); sp.add_argument("--overwrite", action="store_true")
+    for nm, words in (
+            ("relabel-groups", "writes the group names of group_relabel in the config to the files (dry run without --apply)"),
+            ("overlay-pin", "adds TVDB and TMDB ids to the entries of overlay.json (dry run without --apply)")):
+        sp = p(nm, help=words); sp.add_argument("--apply", action="store_true")
+    sp = p("label-files", help="gives old files a legacy group label: " + "; ".join(
+        f"{k}: {words}" for k, (_, words) in LABEL_KINDS.items()) + " (dry run without --apply)")
+    sp.add_argument("kind", choices=tuple(LABEL_KINDS), help="which files, one kind a run"); sp.add_argument("--apply", action="store_true")
+    for kind, (old, _) in LABEL_KINDS.items():
+        p(old, help=f"the same as label-files {kind} (dry run without --apply)").add_argument("--apply", action="store_true")
+    sp = p("legacy-groups", help="only reads: the real release group of files with a legacy label or none, from "
+                                 "Radarr and Sonarr's own records")
+    sp.add_argument("--minutes", type=int, default=LEGACY_GROUPS_MINUTES, help="stop after this long; the next run goes on")
+    sp.add_argument("--again", action="store_true", help="read every file again, not only those not read yet")
+    sp = p("legacy-relabel", help="give files the real group legacy-groups found, and the name that goes with it: one library, "
+                                  "title by title (dry run unless --apply --understood)")
+    sp.add_argument("--library", help="the library (required, unless --undo)")
+    sp.add_argument("--list", choices=("safe", "lower"), default="safe",
+                    help="safe: files whose score doesn't drop; lower: files that score lower afterwards")
+    sp.add_argument("--files", metavar="IDS", help="only these files (Radarr/Sonarr's file ids, comma-separated, at most "
+                                                   f"{LEGACY_RELABEL_MAX}); required with --list=lower --apply")
+    sp.add_argument("--finish", action="store_true", help="only finish, or put back, what a run that was cut off left halfway")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back the old group and the old name of that run's files")
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help=f"required with --apply: {LEGACY_RELABEL_UNDERSTOOD}")
+    sp.add_argument("--checked", action="store_true", help=f"required with --apply after the first title: {LEGACY_RELABEL_CHECKED}")
+    sp.add_argument("--apply", action="store_true")
+    sp = p("undo-labels", help="puts back the old values a labels or rename journal holds (dry run without --apply)")
+    undo_page_args(sp)
+    sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
     sp = p("relabel-files", help="the page's Relabel…: one library, one stored group -> the group its files are named")
     sp.add_argument("--library", required=True); sp.add_argument("--stored", required=True)
     sp.add_argument("--found", required=True); sp.add_argument("--max", type=int, default=RELABEL_MAX)
@@ -313,7 +373,8 @@ def cli_parser():
     sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")
-    sp = p("repair-imports"); sp.add_argument("--days", type=float, default=3); sp.add_argument("--apply", action="store_true")
+    sp = p("repair-imports", help="recent imports that lost their release group: puts it back and renames them (dry run without --apply)")
+    sp.add_argument("--days", type=float, default=3); sp.add_argument("--apply", action="store_true")
     sp = p("repair-quality", help="files Radarr/Sonarr holds as Remux that are encodes: set the quality, rename them")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back a run's qualities (dry run without --apply)")
@@ -360,11 +421,13 @@ def cli_parser():
                               "same fix as its single button to what is newly wrong, capped a run (dry run unless "
                               "--apply)")
     sp.add_argument("--apply", action="store_true", help="act for the switches that are on (the service adds it)")
-    sp = p("restore", description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
+    sp = p("restore", help="puts back the settings saved in a backup folder (dry run without --apply)",
+           description="Put back the settings saved in a backup folder. A dry run (nothing written) unless --apply.")
     sp.add_argument("dir", help="the backup folder to restore from")
     sp.add_argument("--apply", action="store_true", help="write it (without this it is a dry run)")
     sp.add_argument("--understood", action="store_true", help="with --apply: you read the dry run")
-    sp = p("sweep", description="The upgrade search: searches for better copies, a few at a time. A dry run unless --apply.")
+    sp = p("sweep", help="the upgrade search: searches for better copies, a few at a time (dry run without --apply)",
+           description="The upgrade search: searches for better copies, a few at a time. A dry run unless --apply.")
     sp.add_argument("--apply", action="store_true", help="run the searches (without this it is a dry run)")
     sp.add_argument("--batch", type=int, help="searches per batch")
     sp.add_argument("--pause", type=int, help="seconds to wait between batches"); sp.add_argument("--max-batches", type=int, default=0)
@@ -373,12 +436,28 @@ def cli_parser():
                          "(with counts; also state/sweep-preview.json); no indexer call, no write to Radarr or Sonarr")
     sp.add_argument("--probe", type=int, metavar="N",
                     help="interactive-search the next N targets (indexer load, never grabs) and report the best")
+    sp.add_argument("--try", dest="trial", action="append", metavar="LIBRARY:ID:SEASON",
+                    help="with --apply: search only this title, once, with every limit and check (repeat it, at most 10; the page's "
+                         "Try 10 titles): it never waits, and sends searches only")
+    # I6-8: --help lists the commands a person runs first, then the older names, then the ones only the page runs
+    rows, last = sub._choices_actions, []
+    for title, names in (("older names, which still work:", [old for old, _ in LABEL_KINDS.values()]),
+                         ("run by the page itself, never needed by hand:", PAGE_ONLY_COMMANDS)):
+        last += [sub._ChoicesPseudoAction(title, (), None)] + [r for r in rows if r.dest in names]
+    rows[:] = [r for r in rows if r not in last] + last
     return ap
 
 
 def main(argv=None):
     ap = cli_parser()
     a = ap.parse_args(argv)
+    for k in ("only", "exclude"):        # U9-7: "radarr,sonarr" too (a library's name never holds a comma, INSTANCE_NAME_RX)
+        v = getattr(a, k, None)
+        if v:
+            names = [x.strip() for w in v for x in w.split(",") if x.strip()]
+            if not names:                # never an empty list: that would mean every library
+                ap.error(f"--{k} names no library")
+            setattr(a, k, names)
     if a.cmd == "explain" and not (a.title or a.titles_file):
         ap.error("explain needs --title (repeat it for several) or --titles-file")
     if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
@@ -396,7 +475,15 @@ def run_parsed(a):
     try:
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
         model.secrets_file = secrets_file_arg(getattr(a, "secrets", None))
-        lib_filter(model, a)
+        for k in ("journal", "undo") if a.cmd != "undo-search-run" else ():      # that one takes the name itself, never a path
+            v = getattr(a, k, None)
+            # U9-7: a run's journal by its name alone, or journals/NAME, is looked up in the journals folder. A file that
+            # is there as typed comes first, as before
+            if isinstance(v, str) and not os.path.exists(v):
+                name = v.removeprefix("journals/")
+                path = os.path.join(model.state_dir, "journals", name)
+                if name == os.path.basename(name) and os.path.isfile(path):
+                    setattr(a, k, path)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
         if getattr(a, "draft_lib", None):
@@ -406,17 +493,19 @@ def run_parsed(a):
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
         # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
         apply_saved_keys(model.c, model.config_path, secrets=model.secrets_file)
+        lib_filter(model, a)                  # after the drafts and the keys: it may have to look for the libraries
         if a.cmd == "doctor" and a.fleet:
             a.cmd = "fleet"
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
               "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
               "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
-              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "label-files": cmd_label_files, "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
-              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "legacy-groups": cmd_legacy_groups, "legacy-relabel": cmd_legacy_relabel, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
               "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,

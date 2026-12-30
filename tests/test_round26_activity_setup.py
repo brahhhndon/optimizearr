@@ -279,9 +279,11 @@ class Activity(unittest.TestCase):
         self.assertNotIn("see the searches", h)
         self.assertIn("<span class='pill p-mut'>searched</span>", h)
         self.assertIn("<span class='pill p-run'>grabbed</span> Dune.<wbr>2021.<wbr>x265-GRP", h)
-        # 1.2.0: the night in four lines, then the window and what the list holds in a fold, all in the list's card
-        self.assertRegex(h, r"<section class=hist><p><span class=ln>.*?</p><details class=hmore><summary>From [^<]*</summary>"
-                            r"<p class=mut><span class=ln>.*?</p></details>(<div class='qf sortp'>.*?</div>)?<table")
+        # 1.2.0: the night in four lines, then the window and what the list holds in a fold; 1.3.0 (X1-5): in a card
+        # of its own, first on the page
+        self.assertRegex(h, r"<section id=night><h2>Last night</h2><p><span class=ln>.*?</p><details class=hmore><summary>From [^<]*"
+                            r"</summary><p class=mut><span class=ln>.*?</p></details></section>.*<section class=hist>"
+                            r"(<div class='qf sortp'>.*?</div>)?<table")
 
     def test_empty_states_and_tab_names(self):
         self.assertEqual(S.HISTORY_EMPTY["apply"][0], "No applies yet")
@@ -389,6 +391,15 @@ class LastNightInFourLines(unittest.TestCase):
             {"at": f"2026-12-15T0{i}:30:00", "rc": 0, "kind": "ok"} for i in (1, 2, 3)]}})
         self.assertIn("Jobs: 1 worked, none failed. Done by jobs: 1 line.", self.said(self.page(night)))
 
+    def test_the_answer_comes_first(self):
+        """1.3.0 (X1-5): on a phone, twelve controls stood before it"""
+        for kw in ({}, {"only": "files"}, {"q": "zzz"}, {"night": S.overnight_events([], {}, [], NIGHT_NOW)}):
+            h = self.page(**kw)
+            self.assertLess(h.index("<section id=night><h2>Last night</h2>"), h.index("class='qf kinds'"), kw)
+            self.assertLess(h.index("came in" if "zzz" not in str(kw) else "No file matches"), h.index("class='qf kinds'"), kw)
+            self.assertEqual(h.count("what this list holds"), 1)
+        self.assertNotIn("id=night", self.page(kind=""))
+
     def test_an_empty_night(self):
         night = S.overnight_events([], {}, [], NIGHT_NOW)
         h = self.page(night)
@@ -425,6 +436,10 @@ class LastNightInFourLines(unittest.TestCase):
         self.assertIn("files_at", self.reads({"at": "2026-12-15T06:12:00"}, datetime.datetime(2026, 12, 15, 6, 30)))
         none = S.overnight_events([], {}, [], NIGHT_NOW)
         self.assertEqual(self.said(self.page(none, reads=self.reads(None)))[0], "Files: no upgrade report yet.")
+        # 1.3.0 (F1-2): a report from before the night began saw nothing of it: never "No file came in"
+        for at, want in (("2026-12-14T05:00:00", "Files not known yet (the last upgrade report is from Dec 14 05:00)."),
+                         ("2026-12-14T20:30:00", "No file came in (files as of Mon 20:30, the last upgrade report).")):
+            self.assertEqual(self.said(self.page(none, reads=self.reads({"at": at})))[0], want)
 
     def test_a_list_cut_at_its_limit_says_at_least(self):
         def rep(n, more, at="2026-12-15T01:00:00"):
@@ -441,6 +456,10 @@ class LastNightInFourLines(unittest.TestCase):
         self.assertEqual(self.reads(None, rows=one * S.NIGHT_JOURNAL_ROWS)["cut"], {"writes"})
         self.assertEqual(self.reads(None, rows=one, files=one * S.NIGHT_JOURNALS)["cut"], {"writes"})
         self.assertEqual(self.reads(None, rows=one, files=one)["cut"], set())
+        # 1.3.0: one journal too long to read whole, its first row read inside the night, before it, or not known
+        for start, cut in (("2026-12-15T01:00:00", {"writes"}), ("2026-12-14T19:00:00", set()), ("", {"writes"})):
+            self.assertEqual(self.reads(None, rows=one, files=[{"more": True, "from": start}])["cut"], cut, start)
+        self.assertEqual(self.reads(None, rows=one, files=[{"more": False, "from": "2026-12-15T01:00:00"}])["cut"], set())
         ev, night = night_of_rows()
         got = self.said(self.page(night, ev, reads={"cut": {"files", "searches", "writes"}}))
         self.assertEqual([got[0], got[1], got[3]], [
@@ -448,6 +467,15 @@ class LastNightInFourLines(unittest.TestCase):
             "The search looked for at least 3 titles and grabbed at least 1.",
             "Buttons and Applies: 1 Apply, 1 Restore, at least 1 button pressed."])
         self.assertTrue(got[2].endswith("Done by jobs: at least 1 line."), got[2])
+
+    def test_a_run_too_long_to_read_says_at_least(self):
+        ev, night = night_of_rows()
+        f = {"journal": "res-label-20261215-010000.jsonl", "path": "/none", "rows": 1000, "writes": 1000, "unknown": 2}
+        for more, words in ((True, (">at least 1000</div>", "at least 2 without a result")),
+                            (False, (">1000</div>", ">2 without a result"))):
+            h = self.page(night, ev, kind="", files=[dict(f, more=more)], cmd=lambda c: c)
+            for w in words:
+                self.assertIn(w, h)
 
     def test_an_unknown_number_shows_the_whole_night(self):
         ev, night = night_of_rows()
@@ -457,7 +485,7 @@ class LastNightInFourLines(unittest.TestCase):
         # a number that is empty now (an old link) says so, with the way back
         h = self.page(night, ev, only="downgraded")
         self.assertIn("Nothing matches these filters", h)
-        self.assertIn("href='/activity?kind=overnight'>Show all</a></p></section>", h)      # in the card, once
+        self.assertEqual(h.count("href='/activity?kind=overnight'>Show all</a></p>"), 1)
         self.assertNotIn("Only the lines behind one number", h)
 
     def test_other_tabs_stay_as_they_were(self):
@@ -480,7 +508,7 @@ class Round26Check(unittest.TestCase):
         i = css.index("div.qf.kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))")
         # inside a phone rule, and after the shared bar's sideways scroller so it wins
         self.assertGreater(i, css.index("div.qf,div.qf.sortp{flex-wrap:nowrap;overflow-x:auto"))
-        self.assertIn("@media (max-width:760px){", css[css.rindex("\n", 0, i):i])
+        self.assertIn("@media (max-width:47.5em){", css[css.rindex("\n", 0, i):i])
 
     def test_a12_title_link_wraps_as_text(self):
         self.assertIn("main:has(div.qf.kinds) table.cards td a.tl{display:inline;padding:0;margin:0}", S.CSS)

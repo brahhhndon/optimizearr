@@ -9,6 +9,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: F401,E402
 from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 
@@ -33,7 +34,18 @@ CLASSES = (
     ("radarr: GET /api/v3/movie/403: HTTP 404", "notfound"),
     ("sonarr: HTTP 503 Service Unavailable", "starting"),
     ("STOP: radarr: HTTP Error 502: Bad Gateway", "starting"),
-    ('GET /api/v3/system/status: HTTP 500 {"message":"database is locked"}', "apperror"),
+    ('GET /api/v3/system/status: HTTP 500 {"message":"database is locked"}', "applocked"),
+    ('GET /api/v3/system/status: HTTP 500 {"message":"Sequence contains no elements"}', "apperror"),
+    # 1.3.0 (U8-7): what an app says about its own side
+    ('radarr: GET /api/v3/movie: HTTP 500 {"message":"database disk image is malformed"}', "appdb"),
+    ('radarr: PUT /api/v3/movie/1: HTTP 500 {"message":"database or disk is full"}', "appdisk"),
+    ("sonarr: POST /api/v3/command: HTTP 500 No space left on device", "appdisk"),
+    # 1.3.0 (U8-6): the app's own code says who answered; its words are about something else
+    ("radarr: POST /api/v3/command: HTTP 500 download client: Connection refused", "apperror"),
+    ("radarr: GET /api/v3/queue: HTTP 500 The operation has timed out", "apperror"),
+    ("radarr: GET /api/v3/release: HTTP 409 indexer answered HTTP 401 Unauthorized", "refusedreq"),
+    ("radarr: POST /api/v3/downloadclient/test: HTTP 400 wrong password", "refusedreq"),
+    ("radarr: connection refused", "down"),
     ("POST /api/v3/command: HTTP 400 {\"message\":\"Movie not found\"}", "refusedreq"),
     ("Expecting value: line 1 column 1 (char 0)", "notjson"),
     ("radarr: ConnectionError: GET /api/v3/queue: IncompleteRead: IncompleteRead(0 bytes read)", "notjson"),
@@ -44,6 +56,10 @@ CLASSES = (
     ("[Errno 2] No such file or directory: '/host/cache'", "missing"),
     ("GET /api: HTTP 400 (the app refused this host name: add radarr to the app's allowed hosts; in SABnzbd, to host_whitelist) x",
      "host"),
+    ("SABnzbd: HTTP 403 on /api (the app refused this host name: add sab to the app's allowed hosts; in SABnzbd, to host_whitelist)",
+     "host"),                                                # 1.3.0: said its key was refused
+    ("SABnzbd: HTTP 403 on /api" + T.host_refused_hint(403, "denied - X-Forwarded-For received from 172.20.0.9, which is not in "
+                                                       "xff_trusted_hosts", "http://sab.example/"), "proxy"),
     ("local connection: connection.host (the server's address) is not set", "setup"),
     ("CRASHED: see the traceback above", "bug"),
     ("audit exited with code 2: KeyError: 'qualityProfileId'", "bug"),

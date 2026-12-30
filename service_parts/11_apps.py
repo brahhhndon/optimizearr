@@ -124,13 +124,15 @@ CHECK_MEANS = {
     "health": "The app's health could not be read.",
     "not-checked": "The app didn't answer a part of the check. That says nothing about those settings, good or bad.",
     "unreachable": "This app could not be read at all.",
+    "not-found": "The last check found this app and this one didn't. That doesn't say it was removed.",
     "prowlarr-definition": "Prowlarr no longer has this indexer's definition, so it can't work and can't be fixed or "
                            "re-added as it is.",
     "prowlarr-proxy": "Cloudflare-protected indexers go to the solver without this container's cookie cache, so each "
                       "search may start a new browser.",
     "prowlarr-failing": "This indexer has failed for hours and Prowlarr is backing off it, so searches miss it.",
     "indexer-failing": "Many of this indexer's searches fail (often its login or the Cloudflare solver).",
-    "indexer-slow": "This indexer answers slowly. Every search waits for it.",
+    "indexer-slow": "This indexer answers slowly. Every search waits for it, whatever its priority: that only decides "
+                    "which of two releases that score the same is taken.",
     "indexer-zero-yield": "This indexer is searched a lot but nothing it finds gets grabbed: it costs queries for "
                           "nothing.",
     "prowlarr-sync": "Prowlarr doesn't push indexer changes to this app automatically.",
@@ -351,7 +353,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         ix = pid("indexer")
         out = []
         if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
-            out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all…"})
+            out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all"})
         if key == "prowlarr-missing" and not ref.get("stays"):    # stays: more syncs haven't added it (APPS-3)
             out.append({"do": "prowlarr-sync", "label": "Sync now…"})
         if key == "prowlarr-proxy" and pid("proxy"):
@@ -360,12 +362,12 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         if ix is None:
             return out
         if key in ("prowlarr-failing", "indexer-failing"):
-            out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest…"})
-        if key == "indexer-slow" and ref.get("priority") != arrtool.INDEXER_LOW_PRIORITY:
-            out.append({"do": "indexer-priority", "target": str(ix), "label": "Set priority to 50 (lowest)…"})
+            out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest"})
         if key in ("prowlarr-failing", "indexer-failing", "indexer-slow", "indexer-zero-yield"):
             if ref.get("enable") is not False:
                 out.append({"do": "indexer-disable", "target": str(ix), "label": "Disable…"})
+        if key == "indexer-slow" and ref.get("priority") != arrtool.INDEXER_LOW_PRIORITY:     # second: it only decides ties
+            out.append({"do": "indexer-priority", "target": str(ix), "label": "Set priority to 50 (lowest)…"})
         if key == "prowlarr-definition":
             # no Disable: Prowlarr answers 404 to reading or saving an indexer whose definition is gone
             out.append({"do": "indexer-delete", "target": str(ix), "label": "Delete…"})
@@ -375,7 +377,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return []
     base = {"instance": n}
     if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
-        return [dict(base, do="arr-retest", label="Retest indexers…")]
+        return [dict(base, do="arr-retest", label="Retest indexers")]
     if key == "indexer-blocklist":
         # 1.1.10: where Prowlarr's own switch for this library is known, its indexers get only the button that lasts
         # (none when it is on there already), and the library's own indexers keep theirs
@@ -503,7 +505,7 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
                 f["note"] = "Nothing to do now. Lower it before you give titles this profile."
                 f["means"] = "A title given this profile would keep upgrading forever: no release reaches that score."
             elif lib.get("mode") in ("tiered", "ladder"):
-                f["note"] = ("Not a button: Changes can't stage one profile's cutoff score. In this library it comes "
+                f["note"] = ("Not a button: Changes can't stage one profile's upgrade until score. In this library it comes "
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
             elif f["acts"]:
@@ -515,7 +517,7 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
                              "Until Custom Format Score.")
             else:
                 f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
-                             "doesn't manage cutoff scores here. Change it in Radarr/Sonarr.")
+                             "doesn't manage the upgrade until score here. Change it in Radarr/Sonarr.")
         out.append(f)
     return out
 
@@ -541,14 +543,14 @@ FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {l
                          "Set Only for Bulk Season Releases"),
 }
 # what Prowlarr's own sync does right after it saves an app (it runs with every save there, not only this one)
-PROWLARR_APP_SYNC_WORDS = ("That sync is Prowlarr's usual one: it may send each indexer a test search, it puts back Prowlarr's "
-                           "own priorities, seed limits and categories, adds back indexers deleted in the library, and "
+PROWLARR_APP_SYNC_WORDS = ("That sync is Prowlarr's usual one: it may send each indexer a test search. It puts back Prowlarr's "
+                           "own priorities, seed limits and categories. It also adds back indexers deleted in the library, and "
                            "removes ones whose categories no longer match.")
 FIX_WHAT = {   # do -> (what happens, what stays) in words
     "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
                         "The indexer is not deleted. Its settings stay."),
     "indexer-priority": ("When two indexers have the same release, Radarr and Sonarr take it from the other one first.",
-                         "The indexer stays on, with all its other settings."),
+                         "The indexer stays on, with all its other settings. Every search still waits for its answer."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr checks a torrent against its blocklist before it sends it to the "
                                    "download client.", "Everything else in the library's indexer settings."),
     "prowlarr-app-reject": ("Prowlarr tests its connection to the library, saves this one setting, and passes it on to the "
@@ -576,7 +578,7 @@ FIX_UNDO_WHAT = {
     "indexer-disable": ("Prowlarr searches this indexer again and sends it to Radarr and Sonarr again.",
                         "Its other settings, and every other indexer."),
     "indexer-priority": ("Radarr and Sonarr choose between this indexer and the others by its old priority again. A "
-                         "lower number is tried first.", "The indexer stays as it is, with all its other settings."),
+                         "lower number wins a tie.", "The indexer stays as it is, with all its other settings."),
     "indexer-reject-blocklisted": ("Radarr/Sonarr stops checking a torrent against its blocklist before it sends it "
                                    "to the download client. A release you blocked can come back under another name.",
                                    "Everything else in the library's indexer settings, and the blocklist itself."),
@@ -641,9 +643,9 @@ def fix_parts(f, p):
                 return f"Put {name}'s old Host back in Prowlarr?", "Put the old host back"
             return f"Point Prowlarr's proxy {name} at this container's Cloudflare cache?", "Point it here"
         if undo:
-            return f"Put {lib}'s {name} cutoff score back to {_e(rows[0].get('after'))}?", "Put it back"
-        return (f"Set {lib}'s {name} cutoff score to the {_e(rows[0].get('after'))} its formats can reach?",
-                "Set the cutoff score")
+            return f"Put {lib}'s {name} upgrade until score back to {_e(rows[0].get('after'))}?", "Put it back"
+        return (f"Set {lib}'s {name} upgrade until score to the {_e(rows[0].get('after'))} its formats can reach?",
+                "Set upgrade until score")
     if not spec or not rows:
         return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
     after = rows[0].get("after")
@@ -740,7 +742,7 @@ def fix_confirm_text(f, p):
                             detail=detail + ". Recorded in the Activity log first: the setting, its old and new "
                                             "value, never the record.")
     if do == "indexer-suggested":
-        return confirm_text("".join(out), does="Prowlarr gets each indexer's suggested priority (lower is tried first): "
+        return confirm_text("".join(out), does="Prowlarr gets each indexer's suggested priority (lower wins a tie): "
                                                "Radarr and Sonarr take a release from the indexer whose grabs most often import "
                                                "before the others.",
                             keeps="Every other setting of these indexers, and every indexer not listed. One whose "
@@ -786,13 +788,14 @@ def fix_recent_presses(rows):
     return [g for _, g in out]
 
 
-def _fix_recent_cell(r):
+def _fix_recent_cell(r, back="/apps#changed"):
     u = r.get("undo")
     if isinstance(u, dict) and u.get("form") == "config":
-        return post_form(CONFIG_POST, {k: v for k, v in u.items() if k not in ("form", "label")},
+        return post_form(CONFIG_POST, {**{k: v for k, v in u.items() if k not in ("form", "label")},
+                                       **({"back": back} if back in UNDO_BACKS else {})},
                          u.get("label") or "Undo…", "small")
     if isinstance(u, dict):
-        return act_form(u, "/apps#changed", "small")
+        return act_form(u, back, "small")
     return f"<span class=mut>{_e(r.get('why') or 'no undo')}</span>"
 
 
@@ -1973,9 +1976,9 @@ def recommend_confirm(tick, dec, left):
                      "no longer flagged).</p>")
     return confirm_text(
         "".join(parts),
-        does="Each change in turn, through the same check as its own button: an app setting through the Apps fix "
-             "(each library read again right before it is changed), the indexer priorities through Set the "
-             "suggested priorities, fix searches and date fix libraries through a Settings save.",
+        does="Each change in turn, through the same check as its own button. An app setting goes through the Apps fix, which "
+             "reads each library again right before it changes it. Indexer priorities go through Set the suggested "
+             "priorities. Fix searches and date fix libraries go through a Settings save.",
         keeps="Everything not listed, and anything that changed since the page read it.",
         undo=f"Apps → {FIX_CHANGED_LINK} for Radarr/Sonarr settings and indexer priorities. A Settings save is rolled back on "
              f"{CONFIG_BACKUPS_LINK}.",
@@ -2132,6 +2135,7 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "jellyfin-addedat": "Jellyfin date fix", "jellyfin-addedat-undo": "Jellyfin date fix undo",
                       "emby-addedat": "Emby date fix", "emby-addedat-undo": "Emby date fix undo",
                       "quality": "Quality repair", "quality-undo": "Quality repair undo", "labels": "Relabel files",
+                      "labels-undo": "Relabel files undo",
                       "rename": "Renames", "scenenames": "Scene-name repair", "queue-clean": "Queue cleaning",
                       "queue": "Queue removals", "sweep": "Upgrade search", "sweep-quality": "Upgrade search quality fix",
                       "sweep-repairs": "Upgrade search repairs", "import-as": "Import", "cross-seed": "Cross-seed",
@@ -2140,7 +2144,8 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "replace-label-undo": "Low score for a new copy undo",
                       "replace-real": "Low score for a new copy (release group)",
                       "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed",
-                      "search-undo": "Upgrade search undo"}
+                      "search-undo": "Upgrade search undo", "legacy-group": "Real group of legacy files",
+                      "legacy-group-undo": "Real group of legacy files undo"}
 
 
 def journal_words(name):
@@ -2236,9 +2241,11 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
         out.append(f"<p>File: {_e(f)}" + (f" <span class=mut>(the best-ranked group scores "
                                            f"{_e(f'{pb:,}' if isinstance(pb, int) else pb)} in this profile)</span>"
                                            if pb is not None else "") + "</p>")
-    notes = _strs(t.get("notes"))
+    # 1.3.0 (F9-8): a title off the list has its reason in the sentence already
+    notes = [n for n in why_notes_grouped(_strs(t.get("notes")))
+             if t.get("targets") or n != str(t.get("verdict") or "").removeprefix("not a sweep target: ")]
     if notes:
-        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in why_notes_grouped(notes)) + "</ul>")
+        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in notes) + "</ul>")
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     if tg:
         out.append("<details class=wndet><summary>Details</summary>")
@@ -2278,7 +2285,8 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
                     f"{search_result_html(h)}</li>" for h in hist[:20]) + \
                     "</ul></details>"
             nm = x.get("near_miss") if isinstance(x.get("near_miss"), dict) else None
-            near = "<span class=mut>none</span>"
+            near = ("<span class=mut title='Radarr/Sonarr ran its searches and keeps no list of what it refused. Optimizearr has one only from a "
+                    "search whose releases it read itself'>not recorded</span>")
             if nm:
                 top = [r for r in nm.get("top") or [] if isinstance(r, dict)] if isinstance(nm.get("top"), list) \
                     else []
@@ -2386,6 +2394,7 @@ def why_words(text):
     t = _WHY_LANE_RX.sub(lambda m: f"the “{sweep_lane_words(m.group(1))}” search", t)
     t = re.sub(r"\bthe sweep\b", "the upgrade search", t)
     t = re.sub(r"\bsweep target\b", "upgrade search target", t)
+    t = re.sub(r"\bis a (Keep|Efficient|Lossless) variant\b", r"is the copy for the \1 style", t)
     return t.strip(), keys
 
 
@@ -2427,6 +2436,35 @@ def why_off_list_words(t, link=True):
     return "there is nothing to upgrade or fetch under the current rules"
 
 
+# 1.3.0 (F9-5): what to do about each reason a title is off the list (arrtool's own words for it), the first that fits
+_WHY_KINDS_HREF = f"<a href='{schedule_href('sweep')}-pace'>Settings → Schedule</a>"
+_WHY_OFF_STEPS = tuple((re.compile(rx), step) for rx, step in (
+    (r"a protected library|the sweep only searches tiered", "Nothing to do, unless you want another kind of library: "
+     "<a href='/settings?tab=libraries'>Settings → Libraries</a>."),
+    (r"lane, which is off|lane is off \(", f"To have it searched, give that kind of search a daily number on {_WHY_KINDS_HREF}."),
+    (r"has upgrades turned off", "To let better copies in, turn Upgrades Allowed on for that profile on <a href='/profiles'>Profiles</a>."),
+    (r"is a Keep variant", "Nothing to do if you want to keep this copy. Otherwise give it another profile in Radarr or Sonarr."),
+    (r"in the library's delete_profiles", ""),                       # these words end with their own step
+    (r"tags couldn't be read|gave no scores? for|could not read", "Check again later. If it stays, see <a href='/apps'>Apps</a>."),
+    (r"none of the tags", "To have it searched, give it one of those tags in Radarr or Sonarr."),
+    (r"a tag in sweep\.", "To have it searched, take that tag off in Radarr or Sonarr."),
+    (r"scores no x265 tier", "To have better copies looked for, tick its profile under "
+     "<a href='/settings?tab=libraries'>Settings → Libraries</a>."),
+    (r"still score as unknown", "Rename them first: <a href='/naming'>Naming fix</a>."),
+    (r"specials?\b.*sweep\.skip_specials", "Nothing to do, unless you want specials searched too (a setting in the config file)."),
+    (r"season \d+: not monitored|season \d+: the series isn't monitored|its season is no longer", "To have it searched, monitor it in Sonarr."),
+    (r"left to RSS", "Nothing to do: Radarr and Sonarr take new releases by themselves, and the search follows after those days."),
+    (r"not released yet|not aired yet", "Nothing to do until it is out."),
+    (r"at or above the best tier|is under sweep\.cf_score_min_gain|nothing to upgrade or fetch", "Nothing to do."),
+))
+
+
+def why_off_list_step(t):
+    """what to do about the reason why_off_list_words gives, as HTML; "" when that ends with its own step"""
+    said = str(t.get("verdict") or "") or " ".join(_strs(t.get("notes"))[:1])
+    return next((step for rx, step in _WHY_OFF_STEPS if rx.search(said)), "Its title page says what you can change.")
+
+
 _WHY_EPS_RX = re.compile(r"\((\d{1,5}) episode\(s\)\)")
 
 
@@ -2456,8 +2494,7 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
     if not tg:
         why = why_off_list_words(t, link=not (state or {}).get("stop_lib"))      # the title page's own words end with it
         return (f"<p class=pans><span class=ln>It isn't on the upgrade search's list: {why}.</span>"
-                + (f" <span class=ln>{unmon}</span>" if unmon else "") + (f" <span class=ln>{close}</span>" if close
-                                                                        else "") + "</p>")
+                + "".join(f" <span class=ln>{x}</span>" for x in (unmon, close or ("" if unmon else why_off_list_step(t))) if x) + "</p>")
     x = next((y for y in tg if y.get("queued")), None) or next((y for y in tg if not y.get("skip")), None) or tg[0]
     bits = []
     where = f"Season {x['season']}" if x.get("season") not in (None, "") else "It"
@@ -2468,7 +2505,10 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
         if x.get("last_search"):
             bits.append(f"{where} was last searched {_when(x.get('last_search'))}.")
             k = _int(x.get("streak"))           # settle_snoozes: a search whose result isn't known adds nothing
-            if k:
+            lk = x.get("looked") if isinstance(x.get("looked"), dict) else {}
+            if lk.get("n") or lk.get("lost"):   # 1.3.0 (opt-BEST): the count Filed as fine and Trends go by
+                bits.append(_e(looked_words(lk, t.get("app"), where != "It")))
+            elif k:
                 bits.append(f"Nothing better came in from the last {'search' if k == 1 else f'{k:,} searches'} with a "
                             "known result.")
         else:
@@ -2478,17 +2518,17 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
             # 1.0.6 L5: how many episodes the season lacks, not only its place in the Missing line
             bits.append(f"{where} has {plural(miss, 'missing episode')}.")
         pl = x.get("plan") if isinstance(x.get("plan"), dict) else {}
-        pos, per = pl.get("position"), x.get("lane_per_day")
+        pos = pl.get("position")
+        per = min((c for c in (x.get("lane_per_day"), x.get("all_per_day")) if isinstance(c, int) and c > 0), default=0)
         if idle and not x.get("skip"):
             if not state or idle not in " ".join(state["words"]):
                 bits.append(f"{_e(idle)} See <a href='/search'>Upgrade search</a>.")
         elif isinstance(pos, int) and pos > 0 and not x.get("skip"):
             of = f" of {_int(pl.get('eligible')):,}" if pl.get("eligible") is not None else ""
             nxt = ""
-            if isinstance(per, int) and per > 0:
+            if per:                              # the other kinds use the overall limit too: it can only take longer
                 d = -(-pos // per)
-                nxt = (", so the next try is about today or tomorrow" if d <= 1
-                       else f", so the next try is in about {d} days")
+                nxt = f", so the next try is {'today or tomorrow' if d <= 1 else f'in about {d:,} days'} at the earliest"
             bits.append(f"It's {_e(ordinal(pos))}{of} in the “{_e(sweep_lane_words(x.get('lane')))}” line{nxt}.")
         elif x.get("skip"):
             sk = str(x["skip"])
@@ -2601,7 +2641,7 @@ def why_not_file_only_html(t):
     return "<section class=warn>" + "".join(out) + "</section>"
 
 
-def render_search_caps(caps, day=None):
+def render_search_caps(caps, day=None, extra=None):
     """Upgrade search → Caps: the hourly and daily caps with what they counted, and the build-5 settings (season
     searches for the cutoff lane, the retry window after release, tag excludes per lane). Read-only. day:
     sweep_day_counts, so "last 24 h" here is Now's number and not the report's older one (1.1.3, C-03)"""
@@ -2621,12 +2661,17 @@ def render_search_caps(caps, day=None):
             cap_row("Searches in the last 24 h", "max_searches_per_day", caps.get("last_24h"), caps.get("per_day"),
                     f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>",
                     "no overall cap: each kind has its own daily limit")]
+    x = extra if isinstance(extra, dict) else caps.get("extra") if isinstance(caps.get("extra"), dict) else None
+    if x:                                               # 1.3.0 (M6-4)
+        rows.append(cap_row("Extra searches in the last 24 h", "extra_searches_per_day", x.get("used"), x.get("per_day"),
+                            f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>", "off"))
     rr = caps.get("recent_release_retry") if isinstance(caps.get("recent_release_retry"), dict) else None
     facts = [("Cutoff unmet, Sonarr", "one season search per season" if caps.get("cutoff_season_search") is True
               else "episode search for 1 or 2 episodes, season search for more", "cutoff_season_search"),
              ("Retry after release", (f"missing titles released in the last {_int(rr.get('hours'))} h are searched "
                                       f"again every {_int(rr.get('every_hours'))} h, at most "
-                                      f"{_int(rr.get('max_per_day'))} a day ({_int(caps.get('retries_today'))} today)")
+                                      f"{_int(rr.get('max_per_day'))} a day ({_int(caps.get('retries_today'))} today); they use the missing "
+                                      "files' own daily limit")
               if rr else "off", "recent_release_retry")]
     lx = caps.get("lane_exclude_tags") if isinstance(caps.get("lane_exclude_tags"), dict) else {}
     facts.append(("Tags left out per kind", "; ".join(f"{sweep_lane_words(k)}: {', '.join(str(t) for t in v[:10])}"
@@ -2885,7 +2930,7 @@ def search_cut_note(shown, listed, real):
     return f"<p class=mut>Showing the first {min(shown, listed):,} of {n:,}.</p>" if n > min(shown, listed) else ""
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None):
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None, trial=""):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
@@ -2903,6 +2948,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         top = render_sweep_block(st, libs, lead_said=bool(rep), cap=((rep or {}).get("caps") or {}).get("per_day")
                                  if isinstance((rep or {}).get("caps"), dict) else None, anchor=not summ) \
             + render_safety(st.get("guards"), st.get("sweep") or {})
+    top += trial                                 # 1.3.0 (M6-2): Try 10 titles
     tail_ = render_sweep_activity(activity)
     act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
     tail_ = search_fold(tail_, search_totals_words(activity) if act_libs else "")
@@ -2929,20 +2975,27 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
               "<th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>")
            + "<th>daily limit</th></tr>"]
     lanes_ = rep.get("lanes") or {}
+    extra = ((st or {}).get("sweep") or {}).get("extra") if isinstance(st, dict) else None
+    extra = extra if isinstance(extra, dict) else None
     for k in sorted(lanes_, key=lambda x: (x in SWEEP_FIX_LANES, list(SWEEP_LANE_WORDS).index(x)
                                            if x in SWEEP_LANE_WORDS else 99)):
         v = lanes_[k]
         cap = v.get("per_day")
         fix = k in SWEEP_FIX_LANES
         limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if k in SWEEP_SET_LANES else "off") if cap == 0 else _e(cap))
+        if extra and k in (extra.get("kinds") or []):
+            limit += " <span class=mut>and extra searches</span>"
+        got = _int((extra.get("turns") or {}).get(k)) if extra else 0
+        got = f" <span class=mut>({got} extra)</span>" if got and day else ""
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
                    + (f"<td class=nw>{plan['lanes'].get(k, (0, 0))[0]:,} of {plan['lanes'].get(k, (0, 0))[1]:,}</td>"
                       if plan and plan["lanes"] else "")
-                   + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}</td>"
+                   + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}{got}</td>"
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
+               + (f"<p class=mut>{sweep_extra_words(extra)}</p>" if extra else "")
                + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
                + sweep_over_titles(plan, libs) + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
@@ -2970,7 +3023,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     own_ = render_own_scores(rep, libs)
     out.append(search_fold(own_, plural(len(own_score_rows(rep)), "library", "libraries")))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
-    out.append(search_fold(render_search_caps(rep.get("caps"), day),
+    out.append(search_fold(render_search_caps(rep.get("caps"), day, extra),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
                            (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
                             else "no daily cap") if cp_ else ""))
@@ -3008,13 +3061,15 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                "<li>Went back and forth: it rests until the date.</li>"
                "<li>Nothing it found scored higher (Your own scores): it rests 90 days. The second time only Stop "
                "skipping ends it.</li>"
-               "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
+               "<li>Skipped by you: only Stop skipping ends it.</li>"
+               "<li>A title is searched again 30 days after its last search at the earliest (or your sweep.recheck_days), also "
+               "after Stop skipping: the date is the later of the two.</li></ul>"
                "<p class=mut>As of the last search report.</p>")
     if sz:
         out.append("<table><tr><th>title</th><th>kind</th><th>until</th><th>by</th><th class=act><span class=sr>Actions</span></th></tr>")
         for r in sz[:300]:
             nx = _int(r.get("next"))
-            until = "you press Stop skipping" if nx >= arrtool.SNOOZE_FOREVER else _date(nx)
+            until = "you press Stop skipping" if nx >= arrtool.SNOOZE_FOREVER else _date(max(nx, _int(r.get("turn"))))
             rid = row_id("s", r.get("key"))
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), *key_item(r.get('key')), libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(until)}</td>"

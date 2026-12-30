@@ -6,8 +6,6 @@
 # Both only read and only list: nothing here deletes, moves, searches or stages anything.
 SPACE_STEPS = ("bins", "quarantine", "copies", "torrents", "twice", "leaving", "uhd", "x264")
 SPACE_OLD_DAYS = 8                       # a weekly report and a day: an older one is said and adds nothing
-# why a 4K copy with an HD copy isn't on the list
-UHD_KEPT = ("played", "new", "one_file", "episodes", "unread", "poor", "unmatched")
 # a release name that says its picture is no HD copy, whatever quality the app gave it
 UHD_POOR_RX = re.compile(r"(?<![a-z0-9])(?:(?:hd|web|dvd|hq)?cam(?:[ ._-]?rip)?|(?:hd|hq)?ts(?:rip)?|telesync|(?:hd)?tc|telecine|"
                          r"(?:dvd|bd|web|hd)?scr|(?:dvd|bd|web)?[ ._-]?screener|workprint|r5)(?![a-z0-9])", re.I)
@@ -39,7 +37,7 @@ def _uhd_unmatched(plays, rows, cut):
 def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Tautulli's watch history starts", plays=None):
     """the 4K copies with no play of either copy in watch_audit.unwatched_days, where the HD copy holds everything the
     4K copy does -> {"window_days", "since": the day the known history starts, "why": why there is no list ("" when
-    there is one), "young": is it only that the history is too short, "titles": [...], "kept": {UHD_KEPT: how many},
+    there is one), "young": is it only that the history is too short, "titles": [...], "kept": {why it stays: how many},
     "not_read": [libraries]}. days: how far back stats go. since, who, plays: as watch_audit's. Reads titles and files
     only (GET); any doubt leaves a title out."""
     now_ts = now_ts or time.time()
@@ -174,6 +172,20 @@ def _space_age(rep, at, now_ts):
         return "damaged"
 
 
+def files_once(rows):
+    """the storage check's file rows with a file that several libraries list ("shared") in it once: the first row of it. Such
+    a file has the same size and the same libraries in each of its rows"""
+    first, out = {}, []
+    for r in rows or ():
+        both = r.get("shared") if isinstance(r.get("shared"), list) else None
+        if both:
+            k = (frozenset([r.get("lib"), *map(str, both)]), r.get("tmdb") or r.get("tvdb"), r.get("size"))
+            if first.setdefault(k, r.get("lib")) != r.get("lib"):
+                continue
+        out.append(r)
+    return out
+
+
 def _uhd_clean(t):
     """one title of a saved uhd_unplayed list as the page needs it, or None when its libraries, ids or files aren't there"""
     if not (all(isinstance(t.get(k), str) and t[k] for k in ("lib", "hd")) and _plain_int(t.get("item")) and
@@ -261,8 +273,10 @@ def space_steps(reps, conf, now_ts=None):
     s = step("bins", st, walked, missing=b["missing"], least=b["part"])
     if not s["state"]:
         s["bytes"] = size(b["bytes"])
-        s["n"] = sum(_num(dct(x).get("files")) or 0 for x in dct(fs.get("recycle_bins")).values())
+        s["n"] = sum((_num(dct(x).get("files")) or 0) - (_num(dct(x).get("again_files")) or 0) for x in dct(fs.get("recycle_bins")).values())
         done(s, off=never)
+        if s["state"] == "empty" and b.get("linked"):
+            s["state"] = "ok"                    # its files are all linked elsewhere: it holds some, and frees nothing
         if s["state"] == "empty" and b["bytes"] is None:
             s["state"] = "unknown"               # no bin set, or none that could be measured
 
@@ -322,7 +336,8 @@ def space_steps(reps, conf, now_ts=None):
                 taken |= {(n, f.get("file")) for f in fs_}
                 keep = next(k for k in rule["kept"] if marks[k] == marks[n])
                 stay.update({(n, f.get("item")): (keep, by[keep][0].get("item")) for f in fs_})
-                s["bytes"], s["n"] = s["bytes"] + sum(size(f.get("size")) for f in fs_), s["n"] + len(fs_)
+            once = files_once([f for fs_ in going.values() for f in fs_])
+            s["bytes"], s["n"] = s["bytes"] + sum(size(f.get("size")) for f in once), s["n"] + len(once)
             s["titles"], s["doubt"] = s["titles"] + bool(going), s["doubt"] + bool(going and rule["doubt"])
         done(s)
 

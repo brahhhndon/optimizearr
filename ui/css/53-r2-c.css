@@ -2,7 +2,7 @@
 
 /* S05-09: up to 1024 px (a 1024 x 768 window too) the ticked bar is one line, as on a phone: the count, the first
    button, More actions (the other buttons, the staging note and the caps line behind it) */
-@media (min-width:761px) and (max-width:1024px){
+@media (min-width:47.5625em) and (max-width:64em){
   form.bulk.bmbar{flex-wrap:wrap;align-items:center;gap:6px 8px}
   form.bulk.bmbar span.tksel,form.bulk.bmbar span.bxl{display:none}
   form.bulk.bmbar>span.qk-over{order:9}
@@ -21,7 +21,7 @@
 }
 
 /* S05-10: the count is the one number that matters: it never shrinks to "1 selec…"; the first button gives way */
-@media (max-width:1024px){
+@media (max-width:64em){
   form.bulk.bmbar>span.qk-sel{flex:none;overflow:visible}
   form.bulk.bmbar>button.bfirst{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 }
@@ -32,9 +32,9 @@ html.js form.bulk:has(>span.qk-sel:not(:empty)) :is(span.tksel,span.tkn){display
    reached with j or a #row link never sits under it; the toasts sit above it */
 html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,96px) + 8px)}
 section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:calc(var(--oa-bmh,96px) + 8px)}
-@media (max-width:760px){
-  html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,64px) + 8px)}
-  section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:calc(var(--oa-bmh,64px) + 8px)}
+@media (max-width:47.5em){
+  html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,4rem) + 8px)}
+  section:has(input.bsel:checked) table.fixt tr{scroll-margin-bottom:calc(var(--oa-bmh,4rem) + 8px)}
 }
 html.js:has(section input.bsel:checked) .toasts{bottom:calc(var(--oa-bmh,0px) + 16px)}
 

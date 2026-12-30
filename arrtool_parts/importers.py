@@ -18,8 +18,8 @@ IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
 IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "cleanup_enabled",
                 "add_import_exclusion", "repair_quality", "repair_imports", "delete", "plex_promote", "mover_pause",
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
-                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups",
-                "own_score", "own_score_under"}
+                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups", "remove_imported_fakes",
+                "remove_left_behind", "own_score", "own_score_under"}
 # the lists of what to leave alone: an import adds to the owner's own list and never replaces it, or a title, tag or
 # tracker they protected would lose that without a word. "*" is any name. The lists that say what to pick
 # (include_tags, genres_in, labels_in, strike_rules...) are not here: added to, they would pick more. favorites_users is:
@@ -1667,11 +1667,13 @@ _CLEANUPARR_COLUMNS = {
     "slow_rules": ("name", "enabled", "max_strikes", "privacy_type", "reset_strikes_on_progress", "min_speed",
                    "max_time_hours", "ignore_above_size", "ignore_while_alt_speed_active",
                    "max_completion_percentage", "delete_private_torrents_from_client"),
-    "general_configs": ("dry_run", "ignored_downloads"),
-    "content_blocker_configs": ("enabled", "delete_private", "ignore_private"),
+    "general_configs": ("dry_run", "ignored_downloads", "connectivity_check_enabled"),
+    "content_blocker_configs": ("enabled", "delete_private", "ignore_private", "ignored_downloads"),
     "download_cleaner_configs": ("enabled", "ignored_downloads"),
     "q_bit_seeding_rules": ("name", "max_ratio", "min_seed_time", "max_seed_time", "min_seeders", "privacy_type",
                             "delete_source_files", "action"),
+    "deluge_seeding_rules": ("name",),
+    "transmission_seeding_rules": ("name",),
     "dead_torrent_configs": ("enabled", "max_strikes", "target_category", "use_tag"),
     "unlinked_configs": ("enabled", "target_category", "use_tag"),
     "orphaned_files_configs": ("enabled", "purge_after_hours", "min_file_age_hours", "exclude_patterns"),
@@ -1844,8 +1846,8 @@ def import_cleanuparr(res, db, opts):
             if n > 0:
                 used_strikes["metadata_stuck"] = int(n)
         if qc.get("failed_import_force_import"):
-            res.miss("queue_cleaner.failed_import.force_import", "Force Import is not offered: those downloads are "
-                     "listed as needs you", True)
+            res.miss("queue_cleaner.failed_import.force_import", "nothing is force-imported by itself: those "
+                     "downloads are listed as needs you, and Force import… on the Queue page is a button you press", True)
         if qc.get("failed_import_pattern_mode"):
             res.miss("queue_cleaner.failed_import.patterns", "Queue cleaning sorts Radarr/Sonarr's own messages itself; "
                      "patterns are not copied")
@@ -1920,6 +1922,15 @@ def import_cleanuparr(res, db, opts):
         res.mapped.append({"from": "malware blocker", "to": "queue_clean.content_blocker", "value": True,
                            "note": "built in and on by default (data/malware-patterns.json, pinned): blocklists "
                                    "from addresses are never fetched"})
+    if any(_db_list(r.get("ignored_downloads")) for r in db.get("content_blocker_configs") or []):
+        res.miss("malware blocker: ignored downloads", "not copied: a download it left alone is checked for malware here "
+                 "like any other")
+    if any(r.get("connectivity_check_enabled") for r in db.get("general_configs") or []):
+        res.miss("general: internet check", "not copied: there is no test of the internet connection before a run here")
+    for t, what in (("deluge_seeding_rules", "Deluge"), ("transmission_seeding_rules", "Transmission")):
+        if db.get(t):
+            res.miss(f"seeding rules for {what}", "not copied: seed goals here are for qBittorrent, as a button you press",
+                     ", ".join(str(r.get("name") or "?") for r in db[t][:8]))
     for r in db.get("q_bit_seeding_rules") or []:
         res.miss(f"seeding rule {r.get('name') or '?'}", "seed goals: the page's Remove done seeding is a button "
                  "you press (qbit_writes.seed_goal_and for private trackers); rules by category or tracker and "

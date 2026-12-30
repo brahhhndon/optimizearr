@@ -14,6 +14,7 @@ import {
   dayOf,
   EVERY_LIBRARY,
   midValue,
+  movedWords,
   nearestAt,
   nearestIndex,
   parseVals,
@@ -320,7 +321,11 @@ function bigChart(table, lines, pageLibs) {
     setText(xTo, last);
     const said = [];
     if (shown.length) {
-      said.push(`${SERIES_TITLE[kind]} per library, ${first} to ${last}.`);
+      const moved = movedWords(shown, kind, from, to, first);
+      said.push(moved || `${SERIES_TITLE[kind]} per library, ${first} to ${last}.`);
+      if (lo > 0) {
+        said.push(`The scale starts at ${valueText(lo, kind)}, not at 0.`);
+      }
       for (const same of sameLines(shown)) {
         said.push(`${andList(same)}: the same every day, so their lines are drawn on top of each other.`);
       }

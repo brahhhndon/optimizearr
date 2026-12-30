@@ -223,7 +223,8 @@ class ScheduleConfirms(unittest.TestCase):
         _body, slots = S.save_confirm_page({"section": "schedule"}, "the schedule", "", [], [], [])
         self.assertIn("Roll back… puts the schedule back as it was before this save", slots["undo"])
         self.assertIn("Untick a job on Settings → Schedule", slots["undo"])
-        self.assertIn(S.SCHEDULE_UNDO, S.schedule_danger_text([("repair-imports", "Repair imports")]))
+        said = S.schedule_danger_text([("repair-imports", "Repair imports")])
+        self.assertIn(S.SCHEDULE_UNDO, said.replace("</p><p class=dlg-undo>", " "))        # 1.3.0: a paragraph for each part
 
     def test_rows_say_it_on_the_big_demo(self):
         st, h = get(DEMO.port, "/settings?tab=schedule")
@@ -340,7 +341,7 @@ class Queue(Auth):
         h = S.render_queue(rep, "report only", "cmd", libs=libs,
                            import_cmd=lambda n, d: f"python3 arrtool.py import-as --download {d}")
         self.assertIn("import-as --download D2", h)
-        self.assertIn("Import it in Radarr → Activity → Queue → Manual Import.", h)
+        self.assertIn("Import it in Radarr: Activity → Queue → Manual Import.", h)
 
     def test_unpacking_gets_a_plain_remove_and_honest_words(self):
         acts = S.queue_acts(qrow(3, "unpacking", protocol="usenet"), LIBS)
@@ -399,11 +400,12 @@ class Queue(Auth):
         self.assertEqual(S.qb_state_words("metaDL"), "fetching its metadata")
         self.assertEqual(S.qb_state_words("somethingNew"), "somethingNew")
         h = self.render([qrow(5, "stalled", qb={"state": "stalledDL", "num_seeds": 0, "availability": 0.5})])
-        self.assertIn("qBittorrent: stalled: nothing is coming in, no seeders, availability", h)
+        self.assertIn("Stalled: nothing is coming in, no seeders</b>", h)
+        self.assertIn("availability", h)
         self.assertNotIn("0 seeds", h)
         self.assertNotIn("stalledDL", h)
         h = self.render([qrow(5, "stalled", qb={"state": "stalledDL", "num_seeds": 3, "availability": 0.5})])
-        self.assertIn("qBittorrent: stalled: nothing is coming in, 3 seeds", h)
+        self.assertIn("Stalled: nothing is coming in, 3 seeds", h)
         self.assertNotIn("no seeders", h)
 
     def test_delay_profile_is_a_category_choice(self):

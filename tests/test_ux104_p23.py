@@ -433,7 +433,7 @@ class Words(unittest.TestCase):
     def test_4k_rows_say_none_on_a_4k_library(self):
         for mode in ("protect", "addon", "tiered"):
             self.assertEqual(S.variants_settable("radarr-4k", {"mode": mode, "is_4k": True}),
-                             "Per-title copies (Keep, Efficient): none on a 4K library.")
+                             "Styles (Keep, Efficient): none on a 4K library.")
         self.assertIn("for a Managed library only", S.variants_settable("radarr", {"mode": "protect",
                                                                                    "is_4k": False}))
 

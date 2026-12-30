@@ -67,6 +67,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   series' episodes when a season goes pack first, below). `sweep --preview` and each
   run say how old the list is, and say plainly when it is more than 7 days old: run `audit` for a fresh one.
 - The skipped titles are listed in `sweep --preview` with the reason, and all of them in `sweep-targets.csv`.
+  That file has every title as the app gives it: a title that starts with `=`, `+`, `-` or `@` can be read as a formula
+  by a spreadsheet program, so import that column as text.
   `why-not` gives the same reason.
 - The list keeps 200 rows per library. When a library had more, the sweep says some flagged titles may not be
   skipped.
@@ -78,6 +80,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   unflagged episodes, in one episode search; it never sends a season search for that season, because Sonarr would
   search each episode inside it and take the flagged one again. With `sweep_min_tier` set the episode search still
   runs when no pack reaches that rank, so the unflagged episodes don't wait; Sonarr may grab one of them below it.
+  When the best pack is the release that all the season's files came from, nothing is grabbed and no episode is searched
+  (1.3.0); with `sweep_min_tier` the same goes for a movie or a season. The result says so.
   The names `mid`, `midweb` and `trusted265` ask for the rank above them: a release of that very rank isn't taken. A
   season's search then grabs one release, and the season waits its usual 30 days.
   - A pack-first season can cost several searches (the interactive search, then one for each episode it searches), so it
@@ -121,7 +125,8 @@ A season with a held file is searched two episodes at a time, so a season pack c
 
 **Whose turn.** Within a lane, titles the search never searched go first, then the one it searched longest ago, so
 every title gets a turn before any gets a second one. Among those the lane's own order counts (biggest gain, lowest
-bitrate).
+bitrate). Of the missing titles never searched, the newest release goes first (1.3.0). Once a day the oldest of them goes
+before all the others, so new releases never shut the old ones out; with a share of 1 a day that is every second day.
 
 A season with 3 or more missing episodes gets one season search. Sonarr may then also take a pack that scores above the
 episodes you have, so a season holding files the guards protect is searched by episode instead, two at a time. The
@@ -148,7 +153,7 @@ nothing is left to search, the next run starts after an hour.
 Right before each search the title's files are read again. When they changed since the run's list was made (you picked
 a release meanwhile, say), it isn't searched until the next list.
 
-With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
+With [Tautulli](integrations.md#tautulli), or without it Plex (1.3.0), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
 last, among titles searched equally long ago. A title grabbed or searched recently waits. After 3 empty searches
 (nothing was grabbed, or the download failed or never came) with no better copy in between, a title rests for a while and shows as
 skipped. A better copy that comes in ends the rest. A search whose result isn't known, or that brought a copy that is no
@@ -309,6 +314,10 @@ Nothing it already grabbed is undone.
 You don't need to stop it to apply a plan: **Apply…** asks it to pause, waits up to 5 minutes for it, and it starts again
 by itself once the config check passes. **Restore…** and the Naming fix still need it stopped.
 
+**Not sure yet?** While it is off, **Upgrade search → Try 10 titles…** (1.3.0) names the ten titles that are first in line and, after you
+confirm, searches each of them once, with every check and limit above. It stays off. The page then shows what each search brought, with
+the sizes, and offers to turn it on or to try 10 more.
+
 ## The settings most people change
 
 On the page, **Settings → Schedule → Upgrade search** has quiet hours, titles per batch, minutes between batches,
@@ -339,7 +348,22 @@ the page picks up an edit within a minute, with no restart):
 - `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers. A new
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
+- `extra_searches_per_day` (1.3.0; 0 to 20, not set = 20, 0 = none): searches a day on top of the daily numbers of `cutoff`
+  and `missing`, for both together. They go out only when no other lane has a title left, also none that waits for
+  its lane's next day, and the two lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
+  limit, and 0 stays off. `max_searches_per_day`, `max_searches_per_hour`, quiet hours, the indexers' limits, every pause and
+  hold, Skip and Read only count for them as for any search. **Extra searches a day** on Settings → Schedule sets it and
+  says how many were used; so does Upgrade search. They never use up the next day's own numbers.
+- `max_gb_per_week` (1.3.0; off unless you set it): the search waits while searches grabbed this many GB or more in the last 7
+  days. For a private tracker's ratio, or a line with a data cap. It counts by Radarr's and Sonarr's own histories, a season
+  pack once: every grab of a search, also one you started there yourself, not what RSS grabs. A grab with no size counts as 10 GB, and a
+  history that can't be read holds the search, also that of a library that was down when the run began. One batch can go over the limit, since a size is known only after the grab.
+  **GB a week** on Settings → Schedule sets it (0 to 100,000; blank or 0: no limit).
 - `quiet_hours`: no searches inside this window.
+- `wait_while_watching` (1.3.0; off unless you tick it): the search waits while Plex, Jellyfin or Emby plays a movie or an
+  episode, and goes on when nothing plays, or after 4 hours. Paused and music don't count, and a media server that doesn't
+  answer holds nothing. The integrity scan waits too, for at most half of its time. It reads how many streams play, never who
+  watches. **wait while people are watching** on Settings → Schedule, the upgrade search's row.
 - `root_free_margin_gb`: the search waits while a library's root folder has less than this many GB free, on top of Radarr's
   or Sonarr's own minimum. A new install starts with 50 (from the example config, 1.2.9); a config without the key uses 10,
   as before. **GB to keep free** on Settings → Schedule sets it.
@@ -347,13 +371,17 @@ the page picks up an edit within a minute, with no restart):
   The confirm that turns the search on says how many searches a day it may send, how many files are x264 or below the
   wanted quality, about how much replacing them all would download, and which library has no Recycle Bin.
 - `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
-  higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
+  higher first; a library not named is 0). The search still takes turns between the lanes (from 1.3.0 each run starts with the lane
+  searched longest ago, so a small daily limit reaches them all) and keeps each library's own
   order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**
   picks one library; Upgrade search's **Searched first** section puts a library ahead of the others (one above the
-  highest number) or takes it out, one press and a confirm each.
+  highest number) or takes it out, one press and a confirm each. In each lane the other libraries wait until the first
+  one has nothing left to search there. With a long list and a small daily limit that can take weeks.
 - `exclude_tags` / `include_tags` / `lane_exclude_tags`: leave titles out by the arr's own tags, from every lane or one.
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
-  the opposite: searches a title released in the last day again every few hours.
+  the opposite: searches a title released in the last day again every few hours. Such a title goes first in the missing
+  lane, also when it was never searched (1.3.0), and its searches count toward that lane's share a day: with a share of
+  2, two are sent.
 
 ## What a search brought
 
@@ -362,7 +390,8 @@ searches say how each search ended:
 
 - *better copy, 6.1 GB became 2.4 GB*, or *a better or first copy came in, 2.4 GB* when no old size is known. A season's
   sizes are all its files that came and all they replaced: *better copies came in: 10 files, 20 GB; they replaced 3 GB*.
-- *a copy came in, but no better*.
+- *a copy came in, but no better*. The *x264 files* lane looks for x265, so an x264 copy that scores higher is counted here
+  too. It says *a better copy came in, still x264* (1.3.0).
 - *grabbed, but the download failed*, or *grabbed, but nothing came in for 4 days*.
 - *grabbed, still on its way*. After 9 days: *grabbed, not known if it came in*, because nothing looked since.
 - *nothing grabbed*: Radarr or Sonarr took nothing. It doesn't mean that no better release exists.
@@ -386,14 +415,16 @@ monitored, not released yet, too small a gain), what holds it now, its last sear
 and the verdict. It searches nothing. More, with What if and the naming trap: [why-not.md](why-not.md).
 
 **Skip in upgrade search** (7, 30, 90 days or for good; on title pages, To fix and Upgrade search) rests one title, or
-a whole series with **Skip the whole series**. **Stop skipping** ends the rest.
+a whole series with **Skip the whole series**. **Stop skipping** ends the rest. It doesn't shorten the `recheck_days` (30)
+after a title's last search: the page and `why-not` give the later date (1.3.0).
 
 **Skip the ticked for 30 days…** on a To fix section's bar skips many at once:
 
 - Tick the rows, then press it. A confirm page lists each title, season or series first.
 - At most 40 a press (the page sends at most 40 commands in 10 minutes). Press again for the rest.
 - Each is the row's own Skip 30 days, checked again right before it is sent.
-- Undo: **Stop skipping** on each title, one at a time, or wait 30 days.
+- Undo: tick them again and press **Stop skipping the ticked…** (1.3.0: the same page, tick box and 40 a press), press
+  **Stop skipping** on one title, or wait 30 days.
 
 ## Coming from another upgrade searcher
 

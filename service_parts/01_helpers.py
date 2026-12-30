@@ -116,6 +116,7 @@ CATCH_UP_JOBS = frozenset({"verify", "drift", "fleet", "audit", "groups-report",
 # one rule for Run now and a page toolbar's Refresh (Check again): once per job per 2 minutes
 RUN_NOW_EVERY = 120
 TOOLBAR_REFRESH_EVERY = RUN_NOW_EVERY
+JUST_CHECKED_S = 60                      # how long a page says "Checked just now" after its own check ended
 UI_THEMES = ("dark", "light", "auto")
 ACT_POST = "/act"            # the safe commands (search, refresh, Interactive Search, Bazarr, resume SABnzbd)
 # 1.1.0: Search now of one title, sent in place by the page script (JS_POSTS, the owner's decision 8 of 2026-12-18);
@@ -131,13 +132,20 @@ PRESS_FILE = "press-running.json"      # 1.2.9 (C10-1): the presses that send so
 PRESS_CUT_DAYS = 3           # days Status names a press that a stop cut off
 PRESS_SAME = ("instance", "item", "season", "target", "file", "queue", "client")     # what tells one press from another of its kind
 PRESS_STOPPING = "Optimizearr is stopping (a restart or an update). Nothing was sent: press it again once it is back."
+PRESS_CUT_ID = "press-cut:"      # 1.3.0: + the line's own hash: Hide on a cut-off press's line (Service.hide_press_cut)
+
+
+def press_cut_id(e):
+    return PRESS_CUT_ID + hashlib.sha256(json.dumps([e.get(k) for k in ("do", "at") + PRESS_SAME]).encode()).hexdigest()[:16]
+
+
 ACT_AT_ONCE = 3              # Interactive Searches take a minute or two: at most three commands run at the same time
 PAGE_ACTS = arrtool.SAFE_ACTIONS + ("import",)          # import: import-as --apply for one needs-you download
 CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm page first
 # the buttons that can take a while (an Interactive Search asks every indexer; an import or a delete waits on the
 # arr): the press answers within ACT_WAIT_FIRST seconds, and a "Working…" page reloads itself until the result is in
 SLOW_ACTS = ("releases", "episode-releases", "import", "search", "episode-search", "delete-file", "replace-corrupt",
-             "force-import", "grab", "queue-grab",
+             "remove-fake", "force-import", "lidarr-edition", "grab", "queue-grab",
              # 1.2.9 (X8-2): those that may take minutes too had no Working page, and their button looked unpressed
              "plex-fix-date", "ms-fix-date", "prowlarr-retest", "arr-retest", "indexer-reject-blocklisted",
              "indexer-suggested", "queue-remove") + arrtool.CLIENT_ACTIONS
@@ -149,9 +157,13 @@ ACT_WAIT_FULL = (f"{ACT_WAIT_MAX} slow buttons are still running. Wait for one t
                  "Nothing was sent.")
 ACT_WAIT_RX = re.compile(r"^[0-9a-f]{16}\Z")
 # what the Working… page says, and the wait each slow button's label shows
-ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
+ACT_WAIT_WORDS = {"ls-preview": ("Reading your libraries and what was watched, to see who would enter (nothing is changed)", "a few minutes"),
+                  "sweep-try-preview": ("Reading your libraries for the titles that are first in line (nothing is searched yet)", "a few minutes"),
+                  "releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
                   "episode-releases": ("Asking every indexer for this episode's releases", "1–2 min"),
                   "import": ("Radarr/Sonarr is importing the download", "up to a minute"),
+                  "lidarr-edition": ("Lidarr is changing the album's edition, then importing the download (copy: the download stays)",
+                                     "up to a minute or two"),
                   "force-import": ("Radarr/Sonarr is importing the download (copy: the download stays)", "up to a minute"),
                   "search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
                   "episode-search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
@@ -160,6 +172,7 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                   "delete-file": ("Radarr/Sonarr is deleting the file", "a few seconds"),
                   "replace-corrupt": ("Radarr/Sonarr is deleting the corrupt file, then searching for a new copy",
                                       "a few seconds"),
+                  "remove-fake": ("Sonarr is deleting the file, then blocklisting its release", "up to a minute"),
                   "queue-bulk-preview": ("Checking the queue again for the downloads that would go", "up to a minute"),
                   "queue-bulk": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
                   "queue-look": ("Reading every library's queue and the download clients once", "up to a minute"),
@@ -174,6 +187,8 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                   "remuxlabel-preview": ("Reading which Remux labels would change (a dry run)", "up to a few minutes"),
                   "remuxlabel": ("Setting the labels you confirmed and renaming those files, each read again first",
                                  "up to a few minutes"),
+                  "legacygroup-preview": ("Reading each file again and asking for its new score (a dry run)", "up to a few minutes"),
+                  "legacygroup": ("Giving the files you confirmed their real group and name, title by title", "up to 20 minutes"),
                   "reslabel": ("Setting the quality labels you confirmed, each file read again first",
                                "up to a few minutes"),
                   "replabel-preview": ("Reading which files would get the low score (a dry run)",
@@ -272,8 +287,115 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
+SEARCH_COMMANDS = ("MoviesSearch", "SeriesSearch", "SeasonSearch", "EpisodeSearch")
+
+
+WANTED_GONE_WORDS = "it isn't on the Wanted lists read last, or isn't out yet"
+
+
+def _utc_time(r):
+    """a Wanted row's date is a moment (an episode's air time, with a Z or an offset), not a plain day: a Radarr
+    row's dates (it carries "kind") are days, written at midnight UTC, and stay the day they name"""
+    d = str(r.get("date") or "")
+    return "kind" not in r and bool(re.search(r"T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\Z", d))
+
+
+def _cal_day(r):
+    """a calendar or Wanted row's local day (YYYY-MM-DD): an episode's air time in UTC is moved to this machine's
+    time first; a Radarr release date is a day already (moving its midnight UTC would put it a day early west of
+    UTC)"""
+    d = local_dt(r.get("date")) if _utc_time(r) else None
+    return f"{d:%Y-%m-%d}" if d else str(r.get("date") or "")[:10]
+
+
+def wanted_future(r, today=None):
+    """a Wanted row that hasn't come out: Radarr says it isn't available yet, or its date (as the row shows it, in
+    this machine's time) is after today"""
+    if r.get("available") is False:
+        return True
+    if r.get("available") is True:
+        return False
+    day = _cal_day(r)
+    return bool(day) and day > (today or datetime.date.today().isoformat())
+
+
+def wanted_ticks(app, lib, r):
+    """a Wanted row's tick box ids, each with the one search command it stands for: a movie, or an episode and its season"""
+    item = _int(r.get("item"))
+    if item <= 0 or app not in ("radarr", "sonarr") or wanted_future(r):
+        return []
+    base = {"instance": lib, "item": str(item), "title": str(r.get("title") or "")[:200]}
+    if app == "radarr":
+        return [(f"wanted:{lib}:{item}:0", dict(base, do="search"))]
+    sid = f"wanted:{lib}:{item}:s{_int(r['season'])}" if isinstance(r.get("season"), int) else ""
+    out = [(sid, dict(base, do="search", season=str(_int(r["season"]))))] if sid else []
+    if _int(r.get("ep_id")) > 0:
+        out.append((f"wanted:{lib}:{item}:{_int(r['ep_id'])}", dict(base, do="episode-search", episode=str(_int(r["ep_id"])), in_season=sid)))
+    return out
+
+
+def wanted_tick_name(app, r, act):
+    """a ticked row by name, on the confirm page"""
+    name = str(r.get("title") or "?") + (f" ({_int(r['year'])})" if r.get("year") else "")
+    if app != "sonarr":
+        return name
+    if act["do"] == "search":
+        return f"{name} · season {act['season']}"
+    return name + (f" · S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}" if r.get("episode") is not None else "")
+
+
+def searches_last_day(state_dir, now_ts):
+    """1.3.0 (M7-6): the searches of the last 24 hours: the upgrade search's own, and each search command a page button sent (its
+    attempt row in journals/actions-*.jsonl). None when one of those can't be read: then nobody knows"""
+    state, jdir, n = {}, os.path.join(state_dir, "journals"), 0
+    try:
+        with open(os.path.join(state_dir, "sweep-state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+        n = arrtool.searches_today(state, now_ts)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    try:
+        names = [f for f in os.listdir(jdir) if re.match(r"actions-\d{8}\.jsonl\Z", f)]
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return None
+    first = f"actions-{datetime.datetime.fromtimestamp(now_ts - 86400):%Y%m%d}.jsonl"
+    for f in names:
+        rows = arrtool.read_journal_rows(os.path.join(jdir, f)) if f >= first else []
+        if rows is None:
+            return None
+        for x in rows:
+            if isinstance(x, dict) and x.get("path") == "/command" and x.get("phase") == "attempt" and \
+                    isinstance(x.get("body"), dict) and x["body"].get("name") in SEARCH_COMMANDS:
+                t = arrtool._local_iso_ts(x.get("at"))
+                n += t is None or t >= now_ts - 86400
+    return n
+
+
+SWEEP_TRY_POST = "/search/try"              # 1.3.0 (M6-2): Upgrade search's Try 10 titles
+SWEEP_TRY_FILE = "sweep-try.json"
+LS_PREVIEW_POST = "/leaving-soon/preview"   # 1.3.0 (M1-4): Leaving Soon's Preview now, only while it is off
+
+
+def sweep_try_end(state_dir, now, rc, lines):
+    """1.3.0 (M6-2): a try's process ended: when, and why it sent no more, into state/sweep-try.json"""
+    path = os.path.join(state_dir, SWEEP_TRY_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        why = next((x.partition(w)[2].strip() for x in reversed([str(x) for x in lines or ()]) for w in ("STOP:", arrtool.SWEEP_TRY_ENDED)
+                    if w in x), "it stopped on an error" if rc else "")
+        arrtool.write_json_atomic(path, dict(d, done=iso(now), rc=rc, why=arrtool.redact(why)[:300]))
+    except (OSError, ValueError, TypeError):
+        pass                                    # the page then says that it ended, and shows its searches
+
+
 ACT_READS = ("releases", "episode-releases", "queue-look", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "legacygroup-preview",
+             "sweep-try-preview", "ls-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -397,12 +519,22 @@ STOP_PROTECT_VERBS = (("import", "import downloads into"), ("add the title", "ad
                       ("groups are never changed", "relabel files in"))
 
 
+PAUSED_NOTHING_SENT = "All changes are paused (Settings → General). Nothing was sent."
+
+
+def paused_words(text):
+    """a report's words, with a gate's "Report only is on" said by the switch's name on the pages"""
+    return str(text or "").replace(arrtool.REPORT_ONLY_WORDS, PAUSED_NOTHING_SENT.rstrip("."))
+
+
 def stop_line_words(line):
     """one arrtool refusal line ("STOP: …" or the text after it) in the page's words, or None when it isn't one of
     the shapes the page knows (the caller then shows the line as it is)"""
     t = re.sub(r"^\s*(?:STOP:\s*)+", "", str(line or "")).strip()
     if not t:
         return None
+    if t.endswith(arrtool.REPORT_ONLY_WORDS):          # every gate's own words: the page calls the switch Pause all changes
+        return PAUSED_NOTHING_SENT
     m = _STOP_BLOCKED_RX.match(t)
     if m:
         lib, why = m.group(2), (m.group(3) or "").strip()
@@ -533,16 +665,19 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "queue-look": "Check now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
                   "undo-preview": "Undo this run", "undo": "Undo this run",
+                  "sweep-try-preview": "Try 10 titles", "ls-preview": "Preview now",
                   "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
                   "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
+                  "legacygroup-preview": "Give the real group", "legacygroup": "Give the real group",
                   "replabel": "Let the upgrade search replace", "realow-preview": "Let the upgrade search replace",
                   "realow": "Let the upgrade search replace",
                   "queue-remove": "Remove", "monitor": "Monitor", "unmonitor": "Unmonitor",
                   "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
                   "prowlarr-retest": "Test the indexers", "arr-retest": "Test the indexers",
-                  "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file",
+                  "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file", "remove-fake": "Remove this fake",
+                  "lidarr-edition": "Import this edition",
                   "quarantine": "Move to the quarantine", "quarantine-undo": "Move the files back",
                   "quarantine-expire": "Delete the files for good"}
 
@@ -596,6 +731,8 @@ def act_wait_name(f):
 # one the service lists in its own journals folder (never a path from the request); a dry run (`--undo J --page`)
 # builds the confirm page; the danger confirm's tick box is checked here and by arrtool (`--understood`)
 UNDO_POST = "/undo/run"
+LABELS_JOURNAL_RX = re.compile(r"^(?:labels-\d{8}-\d{6}|sweep-repairs-\d{8})\.jsonl\Z")      # never labels-undo-…
+SWEEP_QUALITY_JOURNAL_RX = re.compile(r"^sweep-quality-\d{8}\.jsonl\Z")
 UNDO_FORM_MAX = 4096
 UNDO_TIMEOUT = 900                 # seconds: an undo reads each item back from the media server before it writes
 UNDO_UNDERSTOOD = arrtool.UNDO_UNDERSTOOD
@@ -698,6 +835,29 @@ REMUX_POST = "/fix/remux-label"
 REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
 REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
 REMUX_LABEL_TIMEOUT = 900
+# To fix → Legacy files with a known group (1.3.0; docs/write-gates.md, "Give legacy files their real release group"):
+# owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To fix ids, mapped back to
+# (library, list, file) from the legacy-groups report the service read (never from the request text); one library and
+# one list a press; a dry run (`legacy-relabel --page`) builds the confirm, red for files that score lower
+# afterwards; its tick boxes are checked here and by arrtool (`--understood`, `--checked` after a library's first
+# title); at most LEGACYGROUP_MAX files a press; journaled first (legacy-group-*.jsonl)
+LEGACYGROUP_POST = "/fix/legacy-group"
+LEGACYGROUP_MAX = arrtool.LEGACY_RELABEL_MAX
+LEGACYGROUP_UNDERSTOOD = arrtool.LEGACY_RELABEL_UNDERSTOOD
+LEGACYGROUP_CHECKED = arrtool.LEGACY_RELABEL_CHECKED
+LEGACYGROUP_TIMEOUT = 2700         # seconds: arrtool starts no new title after 15 minutes, and one title may take a while
+LEGACY_FIX_MAX = 200               # a library's rows on each of the two legacy lists (a press takes no more)
+LEGACY_GROUP_FIX = ("Press Give the real group… to put the true group in Radarr/Sonarr and in the file name. It lists each file "
+                    "and asks first. The gain is a true name: the score rarely goes up. You can also leave these files as they are.")
+LEGACY_RISK_FIX = ("Safest: leave these files as they are. With its real group each scores lower. One under the score where "
+                   "upgrades stop can be replaced afterwards. Give the real group… lists the ticked files and asks first.")
+LEGACY_UNKNOWN_FIX = "Nothing to do now. Press Run now on Tasks later: it asks for the score again."
+LEGACY_CLUE_WORDS = {
+    "scene": "Found in the release name stored with the file.", "original": "Found in the file's original path.",
+    "import": "Found in the import of this file.", "grab": "Found in the grab this file was imported from.",
+    "rename": "Found in an earlier name of this file."}
+LEGACYGROUP_FILE_RX = re.compile(r"[^\s:]{1,100}:[1-9]\d{0,9}\Z")
+LEGACYGROUP_JOURNAL_RX = re.compile(r"^legacy-group-\d{8}-\d{6}\.jsonl\Z")     # never legacy-group-undo-…
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
 RESLABEL_ALL = (1080, 720, 480)    # the sizes Set all N to 1080p… offers (name=all), as reslabel_rows works them out
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
@@ -776,7 +936,8 @@ REPORTS = {"queue": "queue-clean.json", "upgrades": "upgrades.json", "import-che
            "subs": "sub-audit.json", "requests": "requests-audit.json", "usenet": "usenet-audit.json",
            "storage": "storage-audit.json", "watch": "watch-audit.json", "blocklist": "blocklist-report.json",
            "torrents": "torrent-audit.json", "integrity": "integrity-scan.json",
-           "templates": "profile-templates.json", "language": "language-list.json"}
+           "templates": "profile-templates.json", "language": "language-list.json",
+           "library-ids": arrtool.LIBRARY_IDS}
 # a job that runs past this is killed and alerts (service.jobs.<name>.timeout_min overrides); a stuck arr used to
 # hold the scheduler for hours
 JOB_TIMEOUT_MIN = {"fleet": 30, "queue-clean": 30, "trash-watch": 30, "dict-watch": 15, "drift": 60, "import-check": 60,
@@ -863,7 +1024,7 @@ RUN_NOW += ("arr-settings",)
 CATCH_UP_JOBS = CATCH_UP_JOBS | {"arr-settings"}
 REPORTS["arr-settings"] = arrtool.ARR_SETTINGS_REPORT
 # lidarr-report, read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per profile, for the
-# Apps page. Weekly, off until the owner turns it on; Run now works. Lidarr is never written.
+# Apps page. Weekly, off until the owner turns it on; Run now works. It changes nothing in Lidarr.
 DEFAULTS["jobs"]["lidarr-report"] = {"enabled": False, "at": "07:50", "weekday": "sun"}
 JOB_ARGS["lidarr-report"] = ["lidarr-report"]
 JOB_ORDER.append("lidarr-report")
@@ -880,6 +1041,25 @@ JOB_ARGS["keep-fixed"] = ["keep-fixed"]
 JOB_ORDER.append("keep-fixed")
 CONFIG_HELD_WRITERS += ("keep-fixed",)
 JOB_TIMEOUT_MIN["keep-fixed"] = 60
+# early-fakes (1.3.0): fake episodes, before the import and after it. It reads; it removes a proven one from the queue only
+# while queue cleaning removes, and an imported one only with queue_clean.remove_imported_fakes (early_fakes_args). Sonarr's
+# Grab webhook makes it look WEBHOOK_LOOKS seconds later. Never Run now or Turn on and run now; held while the config can't be read.
+DEFAULTS["jobs"]["early-fakes"] = {"every_hours": 0.5}
+JOB_ARGS["early-fakes"] = ["early-fakes"]
+JOB_ORDER.append("early-fakes")
+CONFIG_HELD_WRITERS += ("early-fakes",)
+JOB_TIMEOUT_MIN["early-fakes"] = 20
+REPORTS["early-fakes"] = arrtool.EARLY_FAKES_REPORT
+# legacy-groups (1.3.0), read-only: the real release group of files with a legacy label or none, for To fix. Off: it runs
+# when the owner presses Run now, and goes on where it stopped at the next press. The change it leads to is a gate of its
+# own (LEGACYGROUP_POST), never a job
+DEFAULTS["jobs"]["legacy-groups"] = {"enabled": False, "at": "08:30", "weekday": "sun"}
+JOB_ARGS["legacy-groups"] = ["legacy-groups"]
+JOB_ORDER.append("legacy-groups")
+RUN_NOW += ("legacy-groups",)
+PRESS_ONLY_JOBS = frozenset({"legacy-groups"})     # only reads, and Run now takes it while its schedule is off
+JOB_TIMEOUT_MIN["legacy-groups"] = 60
+REPORTS["legacy-groups"] = arrtool.LEGACY_GROUPS_REPORT
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS
 # load and whether it is idle (Indexers), the arrs' blocklists by reason and removals queue cleaning may regret
 # (Queue). Weekly. Off by default for a config that doesn't name them (an existing one keeps what it has); 1.0.7: a new
@@ -895,7 +1075,7 @@ REPORTS["load"] = "load-report.json"
 REPORTS["regret"] = "removal-regret.json"
 LOG_MAX = 5 * 1024 * 1024
 LOG_KEEP = 3
-ALERT_EVERY = 86400
+ALERT_EVERY = 20 * 3600               # once a day, with room: a daily check that ends a little earlier than the day before is a new day
 APPLY_SWEEP_WAIT = 5 * 60      # an Apply waits this long for the upgrade search to pause, then applies nothing (1.1.3)
 SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 # the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
@@ -921,11 +1101,11 @@ CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. R
 UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
 SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
 # the upgrade search's waits that need nothing from the owner (its state words, SWEEP_STATE_WORDS): gray on the pages
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching", "plan first")
 UPDATE_PLAN_NEAR = 300         # that plan waits for the re-checks due this soon, not for one an import set for later
 UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
-QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
+QUEUE_FIRST_JOBS = ("mover-pause", "space-pause", "early-fakes")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
 IDLE_WAIT = 20                 # seconds between two looks of the main loop when no job can start (loop_wait)
 # a report's own words for a library that didn't answer (arrtool.not_read_words, need_an_answer), and how long after it
@@ -1451,21 +1631,53 @@ def cron_words(line):
     return f"cron {re.sub(chr(92) + 's+', ' ', str(line).strip())}"
 
 
+def clocks_changed_back(prev, now):
+    """did local time go back from prev to now only because the clocks changed for winter? now is then the second time
+    this hour comes (fold, which the system's clock sets), and the step is no bigger than the change itself"""
+    if not now.fold or prev.fold:
+        return False
+    first, second = now.replace(fold=0).astimezone().utcoffset(), now.astimezone().utcoffset()
+    return prev - now <= first - second
+
+
+def job_by_the_clock(spec):
+    """does the job run at a time of day ("at", or a cron line that names hours), not every so many minutes or hours?"""
+    f = arrtool.cron_fields(str(spec.get("cron")).strip()) if spec.get("cron") else None
+    return len(f[1]) < 24 if f else "at" in spec
+
+
+WEEKLY_ABOUT = datetime.timedelta(days=3)       # the weekly report is about the week this long before it is due
+
+
+CRON_BACK_DAYS = 32                 # how far back a cron line's last due time is looked for: a monthly one is found
+
+
+def cron_missed_before(line, now):
+    """1.3.0 (C12-3): the due time before a cron line's last one, or None: a job whose last run is older missed a whole
+    run, which is what "older than twice its schedule" says of the others (job_overdue)"""
+    f = arrtool.cron_fields(str(line or "").strip())
+    last = arrtool.cron_prev(f, now, CRON_BACK_DAYS) if f else None
+    return arrtool.cron_prev(f, last - datetime.timedelta(minutes=1), CRON_BACK_DAYS) if last else None
+
+
 def next_run(spec, now, last=None, catch_up=False, first=None):
     """when a job runs next (naive local datetimes, TZ applies), or None if it is off.
     "at": "HH:MM" -> the next time the clock shows HH:MM after now. With catch_up (the service starting, for the
     read-only jobs in CATCH_UP_JOBS): now, once, when the last run is older than the latest time it was due (the
     container was down then, as for a nightly backup or an update). A job that never ran counts from first, this
-    install's first start, so one missed every week since then runs too. "every_hours": N -> N hours after the last run,
+    install's first start, so one missed every week since then runs too; a "cron" line's too (1.3.0). "every_hours": N -> N hours after the last run,
     or now if it never ran (or is overdue). A last run stamped in the future (the clock was wrong, then corrected)
     counts as now, so the job waits N hours, not until that date."""
     if not spec or spec.get("enabled") is False:
         return None
     if spec.get("cron"):
         try:
-            return cron_next(spec["cron"], now)
+            cand = cron_next(spec["cron"], now)
         except ValueError:
             return None
+        last = first if last is None else last
+        prev = arrtool.cron_prev(arrtool.cron_fields(spec["cron"].strip()), now, CRON_BACK_DAYS) if catch_up and last is not None else None
+        return now if prev is not None and last < prev else cand
     if "at" in spec:
         h, m = (int(x) for x in str(spec["at"]).split(":"))
         cand = now.replace(hour=h, minute=m, second=0, microsecond=0)
@@ -1569,7 +1781,7 @@ def indexer_retest_lines(rep, now=None):
     fresh = seen and (local_dt(iso(now)) if now else datetime.datetime.now()) - seen < day
     for n, r in _retest_rows(rep):
         if fresh and r.get("state") == "held" and isinstance(r.get("off"), list) and r["off"] and isinstance(r.get("words"), str):
-            out.append(f"{n}: not tested again: {r['words'][:240]}")
+            out.append(f"{n}: not tested again: {paused_words(r['words'])[:240]}")
         last = r.get("last") if isinstance(r.get("last"), dict) else {}
         at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
         if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:
@@ -1687,7 +1899,10 @@ ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
 # 1.2.7 (M5-1): the low notice in its place while regular clean-ups keep a disk steady (disk_steady). The same rule for ":"
 DISK_STEADY_ALERT = "disk running out: steady"
+REPORT_ONLY_ALERT = "report only until"          # 1.3.0 (I5-6): the day the owner asked to be reminded on
+OVERLAY_NOTE_MAX = 100                            # 1.3.0 (M2-6): the reason kept with a Keep, Efficient or style choice
 DISK_STEADY_DAYS = 30               # said again for a library after this long
+DISK_CLEAR = 1.25                   # an open forecast alert ends at this many times notify.disk_days, not at the limit itself
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
@@ -1717,7 +1932,7 @@ def disk_low_shown(v):
 
 # low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes,
 # and Leaving Soon says each title once (1.2.7: a run a few seconds earlier than the last one lost its household message)
-EVERY_RUN_ALERTS = {"keep fixed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
+EVERY_RUN_ALERTS = {"keep fixed", "fake removed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
 FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
@@ -2533,6 +2748,7 @@ QBIT_SWITCH_WHERE = "Settings → Integrations → qBittorrent (Turn qBittorrent
 TORRENT_SWITCH_WHERE = ("Settings → Integrations, on the torrent client's card (Turn qBittorrent buttons on…, Turn "
                         "Transmission buttons on…, …)")
 MOVES_BACKUP_RX = re.compile(r"rank-moves-\d{8}-\d{6}\.json\Z")  # the rank-moves copies Apply keeps
+LISTS_BACKUP_RX = re.compile(r"overlay-\d{8}-\d{6}\.json\Z")   # the copies of the Keep, Efficient and style lists Apply keeps
 CONFIG_DIFF_CAP = 500
 # in the state folder, not among the copies: {copy name: "Before a save: Schedule, 2 changes"} (names, never values)
 CONFIG_SUMMARIES = "config-backup-notes.json"
@@ -2662,9 +2878,37 @@ def _journal_time(stem):
         return None
 
 
+def journal_still_needed(path):
+    """1.3.0: does this journal hold the move of a file that is still in the quarantine? Empty expired… deletes a file only with
+    the record of its move. A journal or a folder that can't be read, or is empty (a disk that isn't there), is a yes"""
+    roots = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"quarantine"' not in line:
+                    continue
+                try:
+                    q = json.loads(line).get("quarantine")
+                except (ValueError, AttributeError):
+                    continue
+                if not isinstance(q, dict) or q.get("undo_of") or not q.get("dst"):
+                    continue
+                dst = str(q["dst"])
+                if os.path.lexists(dst):
+                    return True
+                root = next((dst.split(f"/{d}/")[0] for d in arrtool.QUARANTINE_DIRS if f"/{d}/" in dst), None)
+                if root and root not in roots:
+                    roots[root] = bool(os.listdir(root))
+                if root and not roots[root]:
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
+    journals_days (journal_still_needed: not one with a file still in the quarantine), and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
     those an Apply or a Restore took first, are counted apart, so a row of backups never pushes out an Apply's). Never
     a library's newest backup, nor its newest and its oldest one saved before an Apply (the way back from the last
     Apply, and to how the library was: docs/install.md, Uninstall).
@@ -2706,27 +2950,17 @@ def retention_plan(state_dir, ret, now):
     keep = set(taken[:n] + first[:n]) | {p for d in (newest_of, newest_pre, oldest_of) for p in d.values()}
     out += [p for _, p in backups if p not in keep]
     jd = os.path.join(state_dir, "journals")
+    halfway = {o["journal"] for o in arrtool.legacy_open_titles(state_dir)}      # the only record of a title left between label and name
     try:
         for f in os.listdir(jd):
             ts = _journal_time(f[:-6]) if f.endswith(".jsonl") else None
             # never under 30 days, whatever the setting: an Undo reads its journal that long
-            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]):
+            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]) and \
+                    f not in halfway and not journal_still_needed(os.path.join(jd, f)):
                 out.append(os.path.join(jd, f))
     except OSError:
         pass
     return sorted(out)
-
-
-def forget_journal_rows(state_dir, path, now):
-    """after retention removed a journal (or a backup folder with its journal): its rows in the state database go
-    too, but only once no Undo can read them (statedb.forget_file keeps any under UNDO_KEEP_DAYS days)"""
-    rel = os.path.relpath(path, state_dir).replace(os.sep, "/")
-    if rel.startswith("journals/") and rel.endswith(".jsonl"):
-        return statedb.forget_file(state_dir, rel, _journal_time(os.path.basename(rel)[:-6]), now)
-    st = _stamp(os.path.basename(path))
-    if st and st[2] is None and "/" not in rel:
-        return statedb.forget_file(state_dir, f"{rel}/journal.jsonl", st[1], now)
-    return False
 
 
 def tree_size(path):
@@ -2762,10 +2996,11 @@ FIX_AREAS = collections.OrderedDict([
     ("effrefuse", "Efficient would refuse its own file"),
     ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
-    ("group", "Release group stored wrong"), ("size", "Files far smaller than usual"),
+    ("group", "Release group stored wrong"), ("legacy-group", "Legacy files with a known group"),
+    ("legacy-risk", "Legacy files that score lower after a fix"), ("size", "Files far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
-    ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
+    ("loops", LOOPS_NAME), ("worse", "Had a better copy before"), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing better came in"),
     ("held", "Held by the upgrade search's guards"),
@@ -2776,7 +3011,7 @@ FIX_AREAS = collections.OrderedDict([
     ("subscore", "Subtitle scores and Bazarr language profiles"),
     ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
     ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
-    ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
+    ("watch", "Storage ideas from watch history"), ("idle", "Shows still downloading that nobody watches"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play · integrity scan"),
     ("notify", "Notifications that don't arrive"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
@@ -2793,19 +3028,27 @@ FIX_TABS = collections.OrderedDict([
                                "import",
                                "language", "loops",
                                "usenet", "decode", "safety", "notify"))),
-    ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
+    ("suggestions", ("Suggestions", ("hdr", "group", "legacy-group", "legacy-risk", "size", "fileonly", "unmonitored", "at-quality", "worse", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
-                                     "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
+                                     "keep", "idle", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
                                      "config"))),
     ("storage", ("Storage ideas", ("storage", "unmanaged", "watch", "torrents", "lists"))),
 ])
+# 1.3.0 (M3-5): a Managed library's files under 4K whose name leaves out what the video is (arrtool picture_notes)
+PICTURE_NOTES = (
+    ("bits10", "with 10-bit x264 video", "Nothing is wrong, and no score changes: Radarr and Sonarr score names, and these names don't "
+     "say it. Many TVs and phones can't play 10-bit x264 directly, so your media server converts it. Replace one only if it "
+     "plays badly."),
+    ("hdr", "under 4K with HDR that their names don't say", "Nothing is wrong, and no score changes: Radarr and Sonarr score names, and "
+     "these names leave HDR out. On a TV without HDR the colors can look pale. Put the HDR kind in the app's naming format, "
+     "then rename these files, and the formats see it."))
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # 1.1.3 (the owner, 2026-12-22): lists of things that are true of the library and need nothing from the owner. They
 # stay on To fix with their buttons, last on their tab, but no number counts them: the menu badge, the tabs, Status,
 # the weekly report, a new-row alert, a title page's "needs you". The one place that says which: fix_row_fact reads it
 # (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
-FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
+FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly", "legacy-group", "legacy-risk"})
 # 1.1.3 (J-02): a path a media server has and no app does, by what the disk says of it
 # 1.1.3 (FIX-7): the action first, one a library of the server ({lib}), then what the row's button does ({btn})
 MS_STALE_GONE = {True: "In {s}, scan {lib} (⋯ → Scan Library Files), then empty its trash (⋯ → Manage Library → Empty "
@@ -2847,6 +3090,29 @@ def bazarr_idle_words(cfg):
 FIX_FACT_LABEL = "Good to know, not counted"
 
 
+def _date_or_none(day):
+    """"2027-01-31" as it is, None for anything else (an entry from before 1.3.0 has no day: never a guess)"""
+    try:
+        return day if isinstance(day, str) and datetime.date.fromisoformat(day).isoformat() == day else None
+    except ValueError:
+        return None
+
+
+def style_looks(app, style, came, entry, plays):
+    """1.3.0 (M2-6): why a title's Keep or Efficient choice is worth a second look, in words, [] when it isn't. came: the day
+    its newest file came in; entry: its overlay.json entry (its day since 1.3.0); plays: watch-audit's word on it
+    (quiet_titles' looks: only titles whose plays are known). A show's new episodes replace nothing, so only a movie's
+    newer file says that the kept one is gone"""
+    out, day, p = [], _date_or_none((entry or {}).get("since")), plays if isinstance(plays, dict) else {}
+    if style == "Keep" and app == "radarr" and day and came and came > day:
+        out.append(f"another file came in after you chose this ({came})")
+    if style == "Keep" and p.get("quiet"):
+        out.append("never played" if p["quiet"] == "never" else "no play in the known watch history")
+    if style == "Efficient" and "quiet" not in p and _int(p.get("plays")) > 0:
+        out.append(f"played {_int(p['plays'])} times, and small on purpose")
+    return out
+
+
 def tab_counts(counts):
     """{area: n} -> {tab: n}, every tab present"""
     out = {t: 0 for t in FIX_TABS}
@@ -2859,14 +3125,16 @@ def tab_counts(counts):
 # (held: the upgrade search's own preview, read-only; the owner looks when it suits, so the hub never alerts for it)
 # (config: the config review only says what the owner's own config could change; never an alert)
 # (notify, 1.2.7: a target that takes no message; another alert is no way to say it)
-FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config", "notify"}
+# (worse, idle, 1.3.0: ideas to look at when it suits; never an alert)
+FIX_ALERTED = {"problem", "drift", "health", "loops", "worse", "idle", "newgroups", "trash", "dict", "held", "config", "notify"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
+               "legacy-groups": ("legacy-group", "legacy-risk"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
                "search-report": ("search",),
                "scorecard": ("lqcand",), "plex-check": ("plex", "unmanaged"), "sub-audit": ("subs", "dubbed", "subscore"),
                "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),
-               "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex", "unmanaged"),
+               "storage-audit": ("storage",), "watch-audit": ("watch", "keep", "idle"), "upgrade-report": ("worse",), "media-check": ("plex", "unmanaged"),
                "torrent-audit": ("torrents",), "integrity-scan": ("decode",)}
 LANG_RX = re.compile(r"^(audio is |first audio track is |default audio track is )")   # language_problem() wording
 FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": "/settings/indexers",
@@ -3288,6 +3556,39 @@ STORAGE_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)[a-z-]*:[0-9a
 FOLDER_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)-dir:[0-9a-f]{16})\Z", re.S)
 
 
+# a media server's address from Settings → Integrations, the whole value: scheme://host[:port] and an optional path
+MS_BASE_RX = re.compile(r"https?://[^/\s'\"<>]+(?:/[^\s'\"<>?#]*)?\Z")
+
+
+def ms_search_links(title, bases):
+    """[(media server, its own search page for a title)], for each one set up under Settings → Integrations (bases:
+    ms_search_bases). The address is the one Optimizearr uses, which may not open from the owner's browser"""
+    q, out = urllib.parse.quote(str(title or "")[:200]), []
+    for name, url in bases or []:
+        url = str(url or "")
+        if MS_BASE_RX.match(url):
+            out.append((name, f"{url}/web/index.html#!/search?query={q}" if name == "Plex" else
+                        f"{re.sub(r'/emby$', '', url, flags=re.I)}/web/index.html#!/search.html?query={q}"
+                        if name == "Emby" else f"{url}/web/#/search.html?query={q}"))
+    return out
+
+
+def queue_app(r, libs=None):
+    """1.3.0 (opt-1018): the app a queued download is in, by its own name (the queue report's, the config's, or the
+    library name's); "Radarr/Sonarr" when none says it"""
+    n = str(r.get("instance") or "").lower()
+    a = str(r.get("app") or ((libs or {}).get(r.get("instance")) or {}).get("app") or
+            next((x for x in ("radarr", "sonarr", "lidarr") if n.startswith(x)), ""))
+    return a.capitalize() if a in ("radarr", "sonarr", "lidarr") else "Radarr/Sonarr"
+
+
+def queue_fix_words(app, can):
+    """a download waiting for a person on To fix: what to do, in its own app's words. can: the row has Import…"""
+    end = f" It finished downloading, but {app} didn't import it."
+    return (("Press Import…: it shows what it would import and asks first." if can else
+             f"Do the import by hand in {app}: Activity → Queue → Manual Import.") + end)
+
+
 def path_id(path):
     """a folder or file as part of a row's id"""
     return hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest()[:16]
@@ -3323,8 +3624,8 @@ UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-tit
 def hdr_fix_groups(hd):
     """the 4K HDR check's report as To fix rows: [(library, row id part, season, problems text, [its files' rows])].
     A title's (or season's) files with the same problems are one row; one id per row: a season's files can share a
-    range with different problems (a 1920x1080 and a 1920x1040 file labeled 2160p); the first keeps the plain id, so
-    a row hidden before stays hidden"""
+    range with different problems (a 1920x1080 and a 1920x1040 file labeled 2160p). 1.3.0 (F2-3): a title is the app's
+    own id, so two movies of one name are two rows; a report without ids keeps the name (hdr_fix_was: the ids before)"""
     out = []
     insts = (hd or {}).get("instances") if isinstance(hd, dict) else None
     for n, v in sorted(insts.items() if isinstance(insts, dict) else []):
@@ -3332,8 +3633,8 @@ def hdr_fix_groups(hd):
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
-            k = (_key(r.get("title")), r.get("season") if isinstance(r.get("season"), int) else None,
-                 "; ".join(_strs(r.get("problems"))))
+            k = (f"i{_int(r['item_id'])}" if _int(r.get("item_id")) > 0 else _key(r.get("title")),
+                 r.get("season") if isinstance(r.get("season"), int) else None, "; ".join(_strs(r.get("problems"))))
             seen.setdefault(k, []).append(r)
         ids = set()
         for (t, sn, pr), rs in seen.items():
@@ -3342,6 +3643,24 @@ def hdr_fix_groups(hd):
                 hid += "|" + hashlib.sha1(pr.encode("utf-8", "replace")).hexdigest()[:8]
             ids.add(hid)
             out.append((n, hid, sn, pr, rs))
+    return out
+
+
+def hdr_fix_was(groups):
+    """{(library, row id part): the part that row had before 1.3.0}, for hdr_fix_groups' rows: the name in place of the
+    app's id, one row for every title of that name with the same problems. A Hide of that row carries over to each"""
+    out, one, ids = {}, {}, set()
+    for n, hid, sn, pr, rs in groups:
+        t = _key(rs[0].get("title"))
+        old = one.get((n, t, sn, pr))
+        if old is None:
+            old = f"{t}|{sn}|{rs[0].get('range')}"
+            if (n, old) in ids:
+                old += "|" + hashlib.sha1(pr.encode("utf-8", "replace")).hexdigest()[:8]
+            ids.add((n, old))
+            one[(n, t, sn, pr)] = old
+        if old != hid:
+            out[(n, hid)] = old
     return out
 
 
@@ -3573,7 +3892,7 @@ def tail(path, n=30, size=64 * 1024):
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
                   "TIMED OUT:", "PLEX CHECK:", "PLEX SNAPSHOT:", "PLEX ADDEDAT:", "SUB AUDIT:", "REQUESTS AUDIT:",
                   "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:",
-                  "INDEXER TEST:")
+                  "INDEXER TEST:", "EARLY FAKES:")
 
 
 def summary_of(lines):
@@ -3658,13 +3977,13 @@ def verify_away(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "a move waits": "move", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|a move waits|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for setup": "setup", "waits for Apply": "update", "a move waits": "move", "a move to Keep is held": "keep", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for setup|waits for Apply|a move waits|a move to Keep is held|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|update|move|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|setup|update|move|keep|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every
@@ -3734,6 +4053,14 @@ def end_child(p, wait):
             continue
 
 
+PROC_READ_END = 60                  # seconds an ended child's output may still be read before its exit counts anyway
+
+
+def proc_ended(p):
+    """a Proc's exit code without waiting for it (Proc.ended), or None while it runs"""
+    return p.ended() if hasattr(p, "ended") else p.poll()
+
+
 class Proc:
     """a running arrtool subprocess whose output goes to a RotatingLog (and to on_line)"""
 
@@ -3801,6 +4128,15 @@ class Proc:
             self.t.join(5)
         return rc
 
+    def ended(self):
+        """1.3.0 (C10-3): poll() for a caller that holds a lock: never waits. The exit counts once the reader has the
+        last lines (it may need that lock for them), or PROC_READ_END seconds later if something keeps the pipe open"""
+        rc = self.p.poll()
+        if rc is None or not self.t.is_alive():
+            return rc
+        self.exit_at = getattr(self, "exit_at", None) or time.monotonic()
+        return rc if time.monotonic() - self.exit_at > PROC_READ_END else None
+
 
 # how often Runner.run asks should_abort while an arrtool run is going (the wait itself ends when the child exits)
 RUN_ABORT_EVERY = 0.5
@@ -3861,11 +4197,11 @@ LOOKUP_WORKER_LOG_MAX = 500       # characters of one worker stderr line kept in
 
 def lookup_worker_files(config_path, overlay_path, moves_path, data_path):
     """the files whose change starts a new worker: the config, the overlay, secrets.json (a key saved on Settings), the
-    rank moves, the tier data, and arrtool's code (arrtool.py, its launcher, statedb.py and every part)"""
+    rank moves, the tier data, and arrtool's code (arrtool.py, its launcher and every part)"""
     cdir = os.path.dirname(os.path.abspath(config_path))
     return [config_path, overlay_path, os.path.join(cdir, arrtool.SECRETS_FILE), moves_path,
-            data_path or os.path.join(HERE, "data", "tiers.json"), ARRTOOL, ARRTOOL_MAIN,
-            os.path.join(HERE, "statedb.py")] + list(arrtool.PART_FILES)
+            data_path or os.path.join(HERE, "data", "tiers.json"), ARRTOOL, ARRTOOL_MAIN] + \
+        list(arrtool.PART_FILES)
 
 
 def lookup_worker_stamp(flags, files):
@@ -4147,10 +4483,15 @@ def safe_mode_html():
                  "and leaves safe mode. Restarting the container does the same.</p>")
     words = safe_mode_why_words(why)
     exact = f"{info.get('path')}: {why}" if info.get("path") else why
+    easy = ("Easiest fix: <a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last "
+            "working settings back.")
+    if info.get("backups") is False:
+        # 1.3.0 (S9-4): a first start cut off halfway: there is nothing to roll back to
+        easy = ("There is no backup of the settings to go back to. Is this a new install? Then delete the file and restart "
+                "the container: the setup starts again. If you have set it up before, fix the file by hand instead: "
+                "deleting it loses what you set.")
     return (f"<section class=bad id=safe-mode role=alert><h2>Safe mode: the settings file can't be read</h2>"
-            "<p><span class=errp>Everything is paused, and nothing is lost. Easiest fix: "
-            "<a href='/settings?tab=general#config-backups'>Settings → General → Roll back…</a> puts the last working "
-            f"settings back.</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
+            f"<p><span class=errp>Everything is paused, and nothing is lost. {easy}</span></p><p><b>What is wrong:</b> {_e(words)}</p>{error_detail_html(exact)}{state}"
             "<p class=mut>Until it loads, nothing runs: every scheduled job, the upgrade search, webhooks, Run now and "
             "every button that changes something are off, and nothing is changed in Radarr or Sonarr. The Cloudflare cache is not "
             "started. Pages show a stand-in config with no libraries.</p></section>")
@@ -4630,7 +4971,11 @@ PAGE_BUILD_WAIT = 10              # seconds a request waits for another one that
 PAGE_CACHE_MAX_AGE = 30           # seconds a cached value is trusted at most, even when nothing it reads changed
 PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value reads (the poster cache changes often)
 # limits and names the service's own jobs and lookups use (kept in this part, so no part needs a later one for them)
-WEBHOOK_RATE = (30, 60)              # at most 30 calls per source per 60 s; more get 429 and queue nothing
+WEBHOOK_RATE = (200, 60)             # at most 200 calls per source per 60 s (a season's import is one an episode, often two);
+                                     # more get 429 and queue nothing. However many come, WEBHOOK_JOB_EVERY holds the jobs
+WEEKLY_KEPT_MAX = 2_000_000           # bytes read of a kept week's file (state/reports/<week>.json)
+TITLE_BUSY_AGAIN = 5                 # seconds until a title page refused by another lookup tries again by itself
+LOGIN_WRONG_MAX = 50                 # addresses the service log names for wrong passwords; more are "other addresses"
 WEBHOOK_SETTLE = 30                  # seconds a queued job waits, so a burst of events queues it once
 WEBHOOK_JOB_EVERY = 300              # at least this long between two webhook runs of one job
 RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)

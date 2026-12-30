@@ -23,8 +23,8 @@ while the config can't be read. The page's other writes are "Stop sweep after th
 
 Standard library only, like arrtool.py.
 """
-import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
-import base64, concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
+import argparse, ast, collections, contextlib, copy, csv, datetime, errno, gc, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
+import base64, concurrent.futures, gzip, hmac, inspect, io, itertools, posixpath, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
 if __name__ == "__main__" and sys.version_info < (3, 14):    # arrtool.MIN_PYTHON; an import gets arrtool's own refusal
     print("STOP: Optimizearr can't start: it needs Python 3.14 or newer, and this is Python %d.%d.%d"
@@ -37,7 +37,7 @@ if __name__ == "__main__" and hasattr(signal, "pthread_sigmask"):    # a stop wh
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arrtool  # noqa: E402
-import statedb  # noqa: E402  the state database (1.1.0); every call falls back to the files
+import statedb  # noqa: E402  the state database (1.1.0): Find's title index; every call falls back to the files
 import importlib.machinery  # noqa: E402  _load_part: each part's compiled .pyc, as an import uses its own
 
 

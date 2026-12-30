@@ -45,9 +45,9 @@ class TickedBarOnAPhone(unittest.TestCase):
         self.assertIn("form.bulk.bmbar>button.bfirst{flex:0 0 auto;max-width:none;overflow:visible}", tail)
         self.assertIn("form.bulk.bmbar>span.qk-sel:not(:empty){flex:1 1 0;min-width:min-content;", tail)
         self.assertIn("-webkit-line-clamp:2", tail)
-        self.assertIn("@media (max-width:480px){form.bulk.bmbar>label.bmtl span.bmw{display:none}}", tail)
+        self.assertIn("@media (max-width:30em){form.bulk.bmbar>label.bmtl span.bmw{display:none}}", tail)
         # the bar's no-wrap guard of the layout check stays (the first button starts from no width there)
-        self.assertIn("@media (max-width:760px){form.bulk.bmbar>button.bfirst{flex:1 1 0;max-width:max-content}}", css)
+        self.assertIn("@media (max-width:47.5em){form.bulk.bmbar>button.bfirst{flex:1 1 0;max-width:max-content}}", css)
 
 
 class WhatToDoFold(unittest.TestCase):
@@ -79,10 +79,10 @@ class TabletLadder(unittest.TestCase):
         """1.1.5's Ladder: a rank is one line (place, name, score, the fold's arrow) on a tablet too, its text
         may grow, and a finger gets 2.75rem (44px) for each control in the fold"""
         css = read("ui", "css", "95-ladder.css")
-        part = css[css.index("@container lmain (max-width:720px){"):]
+        part = css[css.index("@container lmain (max-width:45rem){"):]
         self.assertIn("grid-template-columns:1.15rem minmax(0,1fr) auto 1rem;", part)
         self.assertIn("details.lfold>summary{height:3.4rem;", part)
-        touch = part[part.index("@media (pointer:coarse),(max-width:760px){"):]
+        touch = part[part.index("@media (pointer:coarse),(max-width:47.5em){"):]
         self.assertIn("input:not([type=checkbox])),details.lsd li button{min-height:2.75rem}", touch)
 
 

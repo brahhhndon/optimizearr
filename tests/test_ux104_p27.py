@@ -328,14 +328,15 @@ class Layout(unittest.TestCase):
     def test_pace_fields_are_one_width_and_no_limit_fits(self):
         h = sched({}, sweep={})
         names = re.findall(r"<input (?:type=number )?name=(sw_\w+)[^>]*class=pace", h)
-        self.assertEqual(names, ["sw_quiet", "sw_batch", "sw_pause_min", "sw_max_searches_per_day", "sw_root_free_margin_gb"])
+        self.assertEqual(names, ["sw_quiet", "sw_batch", "sw_pause_min", "sw_max_searches_per_day", "sw_extra_searches_per_day", "sw_max_gb_per_week",
+                                 "sw_root_free_margin_gb"])
         # 1.0.5 (owner's call, reversing 6.2): each default is the field's gray placeholder, said once
         self.assertIn("placeholder='no limit (default)'", h)
         self.assertNotIn("no daily limit", h)
         w = [d["width"][0] for sels, d, _o in _rules(S.CSS) if "input.pace" in sels]
         self.assertEqual(w, ["11em"])          # 1.0.5: room for the gray "no limit (default)"
         # on a phone the pace fields keep one width (the cards' number-field cap and auto width don't win)
-        m = "(max-width:760px)"
+        m = "(max-width:47.5em)"
         self.assertEqual(css_winner("table.cards td.when label input.pace",
                                     "table.cards td.when label :is(input[type=time],input[type=number],select)",
                                     "width", media=m), "table.cards td.when label input.pace")
@@ -354,7 +355,8 @@ class NoWriterGainsAField(unittest.TestCase):
         # order of the libraries only (no cap, lane share or guard, never a writer switch). 1.2.9: the two holds, which only
         # keep files from being searched for; nothing else joins
         self.assertEqual(S.form_config_paths(h), ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause",
-                                                  "sweep.max_searches_per_day", "sweep.skip_file_only",
+                                                  "sweep.max_searches_per_day", "sweep.extra_searches_per_day", "sweep.max_gb_per_week",
+                                                  "sweep.skip_file_only", "sweep.wait_while_watching",
                                                   "sweep.library_priority", "sweep.hold_hdr", "sweep.hold_lossless"])
 
 
@@ -505,7 +507,7 @@ class EveryRowSaysWhatItDoes(unittest.TestCase):
         self.assertEqual(r.count("whose buttons are on"), 0)
         self.assertIn("Not set up: does nothing yet.", r)
         h = sched({"qbit-category": {}}, blocks=TORRENT_BLOCKS, writer_setup={"qbit-category": True})
-        self.assertIn("by the rules set in the config file", words(row(h, "qbit-category")))
+        self.assertIn("by the rules on their own card", words(row(h, "qbit-category")))
 
     def test_results_link_not_doubled(self):
         h = self.page()

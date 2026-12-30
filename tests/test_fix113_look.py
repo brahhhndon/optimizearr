@@ -340,7 +340,11 @@ class SpaceHogs(unittest.TestCase):
         self.assertRegex(line, r"<a href='/storage\?[^']*per=100[^']*sort=score[^']*'>100</a>")
         self.assertIn("q=film", line)
         self.assertNotIn("perpg", self.page(3))
-        self.assertIn(">Hours</a></th>", h)
+        self.assertNotIn(">Hours</a></th>", h)                          # 1.3.0: the CSV and File details have it
+        self.assertNotIn("sort=hours", h)
+        self.assertIn(("hours", "hours"), S.HOG_EXPORT_COLS)
+        head, row = re.findall(r"<tr.*?</tr>", h[h.index("<table class=hogs"):], re.S)[:2]
+        self.assertEqual(len(re.findall("<th", head)), len(re.findall("<td", row)))
         self.assertNotIn("un time (h)", h)
 
 

@@ -173,7 +173,7 @@ class SeriesRing(unittest.TestCase):
         self.assertIn(">1 of 2</text>", g)
         self.assertIn(">at target</text>", g)
         self.assertIn("1 of 2 episodes are at their target", S.title_verdict_html(res))
-        self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p · score target 2,200 · 1 of 2 episodes there")
+        self.assertEqual(S.title_goal_words(res), "upgrade until WEB 1080p · until score 2,200 · 1 of 2 episodes there")
         # no file score known: the quality cutoff alone; the ring says "at target" as the verdict beside it does
         self.assertIn(">at target</text>", S.title_ladder_gauge(series([ep(1), ep(2)])))
         self.assertNotIn("quality at cutoff", S.title_ladder_gauge(series([ep(1), ep(2)])))
@@ -232,7 +232,7 @@ class TitleHero(unittest.TestCase):
         h = S.overlay_buttons(ov, "radarr", 7, "Oak Tree", 2020, back=back, staged=["Efficient"])
         self.assertIn("<a class='pill p-find' href='/changes'>Efficient: waiting on Changes →</a>", h)
         self.assertNotIn("Stage: Efficient", h)
-        self.assertIn("Keep this copy: the file you have stops being replaced.", h)
+        self.assertIn("Keep this copy: after you Apply it on Changes, this copy is no longer replaced.", h)
         # 1.1.1: a title held in both lists is offered only the way back to Standard
         h = S.overlay_buttons(ov, "radarr", 7, back=back, current={"Keep", "Efficient"})
         self.assertNotIn("Stage: Keep this copy", h)

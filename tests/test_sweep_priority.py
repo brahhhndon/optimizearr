@@ -44,6 +44,31 @@ class Order(unittest.TestCase):
         self.assertEqual([r["k"] for r in pv["first"]], [r["k"] for r in T.interleave(PLAN, {"bravo": 2})])
         self.assertEqual(pv["eligible"], 7)
 
+    def test_a_run_starts_with_the_kind_searched_longest_ago(self):
+        """1.3.0 (F6-4)"""
+        t = 1_800_000_000
+        meta = {"radarr:1:": {"lane": "x264", "last": t - 10, "earlier": [[t - 500, "missing", False]]},
+                "radarr:2:": {"lane": "x264", "last": t - 9000}, "radarr:3:": {"lane": "cutoff", "last": t - 900},
+                "radarr:4:": {"manual": True, "next": t + 9}, "odd": None}
+        self.assertEqual(list(T.lane_turns(PLAN, {}, t)), ["x264", "cutoff", "missing"])
+        self.assertEqual(list(T.lane_turns(PLAN, meta, t)), ["cutoff", "missing", "x264"])
+        self.assertEqual([r["k"] for r in T.interleave(T.lane_turns(PLAN, meta, t))], [5, 8, 1, 6, 2, 7, 3])
+        self.assertEqual(T.lane_turns(PLAN, dict(meta, x={"lane": "cutoff", "last": t + 9e6}), t).popitem()[0], "cutoff")
+
+    def test_a_small_daily_limit_reaches_every_kind(self):
+        """two searches a day over four kinds: each kind gets its share of the days"""
+        t, meta, got = 1_800_000_000, {}, {}
+        plan = {lane: [{"instance": "radarr", "skip": "", "lane": lane, "k": f"{lane}{i}"} for i in range(40)]
+                for lane in ("x264", "cf_score", "cutoff", "missing")}
+        for day in range(20):
+            for r in T.interleave(T.lane_turns(plan, meta, t))[:2]:
+                t += 60
+                plan[r["lane"]].remove(r)
+                T.note_turn(meta.setdefault(r["k"], {}), r["lane"], t)
+                got[r["lane"]] = got.get(r["lane"], 0) + 1
+            t += 86400
+        self.assertEqual(got, dict.fromkeys(plan, 10))
+
     def test_sweep_priority_reads_only_the_shape(self):
         self.assertEqual(T.sweep_priority({}), {})
         self.assertEqual(T.sweep_priority(None), {})

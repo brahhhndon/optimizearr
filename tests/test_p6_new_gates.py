@@ -32,7 +32,7 @@ class ProxyApp(AB.FakeApp):
     """the fake Prowlarr also answers /indexerproxy/test: a Host in self.reach passes"""
     reach = ("http://optimizearr:8191/",)
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         if method == "GET" and path == "/indexerproxy":
             return [copy.deepcopy(v) for k, v in sorted(self.records.items()) if k.startswith("/indexerproxy/")]
         if method == "POST" and path == "/indexerproxy/test":
@@ -127,7 +127,7 @@ class Cutoff(Base):
         n = len(self.tv.sent)
         with self.assertRaises(T.Abort) as cm:                             # Managed: the plan sets it
             self.run_act(do="cutoff-score", instance="tv", target="2")
-        self.assertIn("the plan sets its cutoff scores", str(cm.exception))
+        self.assertIn("the plan sets its upgrade until scores", str(cm.exception))
         self.assertEqual(len(self.tv.sent), n)
         self.rad.records["/qualityprofile/2"]["upgradeAllowed"] = False
         with self.assertRaises(T.Abort):
@@ -276,6 +276,23 @@ class Page(unittest.TestCase):
                                                "label": "Put the old host back…"})
         self.assertEqual(undos["cutoff-score"], {"do": "cutoff-score", "target": "2", "value": "10000",
                                                  "label": "Undo…", "instance": "rad"})
+
+    def test_every_way_back_of_a_button_is_taken(self):
+        """1.3.0 (X8-5): Point Prowlarr's proxy here… named a way back act_back refuses, and ended on To fix"""
+        import ast, glob
+        backs = set()
+        for p in glob.glob(os.path.join(os.path.dirname(os.path.abspath(S.__file__)), "service_parts", "*.py")):
+            with open(p, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            for c in ast.walk(tree):
+                if isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("act_form", "proxy_point_html") and len(c.args) > 1:
+                    # a string alone, or either side of "a if b else c"
+                    backs |= {x.value for x in ast.walk(c.args[1]) if isinstance(x, ast.Constant) and
+                              isinstance(x.value, str) and x.value.startswith("/") and x.value[-1:] not in "#="}
+        self.assertLessEqual({"/indexers#health", "/apps#other-apps", "/queue#q-grab-loops"}, backs)
+        self.assertEqual([b for b in sorted(backs) if S.act_back(b) != b], [])
+        for b in ("/indexers#health\n", "/indexers#x", "//evil#other-apps"):
+            self.assertEqual(S.act_back(b), "/fix")
 
     def test_proxy_point_html(self):
         fleet = {"prowlarr": {"findings": [T.finding("info", "prowlarr-proxy", "Prowlarr's FlareSolverr proxy X sends "

@@ -4,12 +4,12 @@
 /** PHONE-1: a confirm's footer on a phone, or in a window too low for it: Cancel and the button are at the card's end
     and scroll with it. Stuck to the window (50-r112-h.css) they sat under the bottom bar with Cancel hidden, and three
     buttons over a tick box covered a third of the text they ask about */
-@media (max-width:767px),(max-height:560px){.dlg>.dlg-f{position:static;box-shadow:none}}
+@media (max-width:47.9375em),(max-height:35em){.dlg>.dlg-f{position:static;box-shadow:none}}
 html[data-in-dialog] body{padding-bottom:0}
 
 /** PHONE-2: Replaced with worse on a tablet: the text on the left, the buttons in one column on the right, both from the
     same edge on every row. As a table its button column was cut at the card's edge */
-@media (min-width:761px) and (max-width:1023px){
+@media (min-width:47.5625em) and (max-width:63.9375em){
   table.uneeds,table.uneeds tbody{display:block;width:100%}
   table.uneeds tr:first-child:has(>th){display:none}
   table.uneeds tr.urow{display:grid;grid-template-columns:minmax(0,1fr) 13.5em;column-gap:12px;align-items:start;
@@ -25,12 +25,12 @@ html[data-in-dialog] body{padding-bottom:0}
 
 /** PHONE-3: a button in a phone card wraps its words inside the card (Dictionarry's "Stage: no rank (0 points) on the
     Ladder →" ran off the screen) */
-@media (max-width:760px){table.cards td a.btn:not(.ib){white-space:normal;max-width:100%;height:auto;min-height:44px;
+@media (max-width:47.5em){table.cards td a.btn:not(.ib){white-space:normal;max-width:100%;height:auto;min-height:44px;
   padding-top:6px;padding-bottom:6px;  box-sizing:border-box;line-height:1.3;text-align:left}}
 
 /** PHONE-4: Snapshot's counts are at the left beside their label on a phone, as in every card, and a row whose
     counts differ has no tint (its label sat on the tint's edge; the +N pill says it) */
-@media (max-width:760px){table.snapt.cards td.num{text-align:left}
+@media (max-width:47.5em){table.snapt.cards td.num{text-align:left}
   table.snapt.cards tr.snapdiff td{background:none}
   /** Titles by style: the profile under a title that has a tick box starts under the title, not under the box */
   table.styl.cards td:first-child:has(input) div:not(.v){padding-left:36px}}
@@ -38,9 +38,9 @@ html[data-in-dialog] body{padding-bottom:0}
 /** PHONE-9: a library's name (lib_names_html) goes to the next line whole; it breaks after a dash only when it is wider
     than its place. An inline block doesn't take its parent's underline by itself */
 .libn{display:inline-block;max-width:100%;text-indent:0;text-decoration:inherit;overflow-wrap:break-word}
-@media (max-width:760px){table.cards td.lib .libn{white-space:normal}}
+@media (max-width:47.5em){table.cards td.lib .libn{white-space:normal}}
 /** Apps' settings matrix scrolls in its own box: a name stays whole there (56-r2-f.css wraps its cells) */
-@media (min-width:761px){section#matrix table.matrix td.lib .libn{white-space:nowrap;max-width:none}}
+@media (min-width:47.5625em){section#matrix table.matrix td.lib .libn{white-space:nowrap;max-width:none}}
 
 /** PHONE-10: Settings → Libraries: Per-title copies' label, switches and link on one center line, a clear gap between
     one switch's word and the next switch */
@@ -49,9 +49,9 @@ div.vkrow>label{margin:0}
 
 /** PHONE-11: a dot between two parts of a line that may wrap is only a gap below 1024 px, so no line starts or ends with
     a lone dot (the word joiner keeps the gap at the end of a line, never at the start of the next); a fold's title that wraps starts its next line under its words (31-review4-phone.css, C1) */
-@media (max-width:1023px){span.dsep{font-size:0;white-space:nowrap}span.dsep::before{content:'\2060'}span.dsep::after{content:'\2003';font-size:14px}
+@media (max-width:63.9375em){span.dsep{font-size:0;white-space:nowrap}span.dsep::before{content:'\2060'}span.dsep::after{content:'\2003';font-size:14px}
   span.dsep+span{display:inline-block;max-width:100%;text-indent:0}
   p.sc-actions.undoap>span.dsep{display:none}.sc p.sc-actions.undoap>span.mut{margin:0}}
 :is(td details.hmore,details.libfolds,details.fleetlib,details.refplan)>summary:not(#_){padding-left:17px;text-indent:-17px}
 :is(td details.hmore,details.libfolds,details.fleetlib,details.refplan)>summary>*{text-indent:0}
-@media (max-width:760px){.toolbar .tb:has(button>.wt) :is(a,form.tba>button){min-height:44px}}
+@media (max-width:47.5em){.toolbar .tb:has(button>.wt) :is(a,form.tba>button){min-height:44px}}

@@ -98,6 +98,18 @@ def build(src, commit, date):
     return out
 
 
+def checkout_commit(src):
+    """(commit, date) of a TRaSH Guides checkout; stops when it is none, or has changes under docs/json"""
+    if not os.path.isdir(os.path.join(src, "docs", "json", "radarr")):
+        sys.exit(f"{src} is not a TRaSH Guides checkout (no docs/json/radarr)")
+    try:
+        if _git(src, "status", "--porcelain", "--", "docs/json"):
+            sys.exit("the checkout has changes under docs/json: vendor a clean, reviewed commit")
+        return _git(src, "rev-parse", "HEAD"), _git(src, "log", "-1", "--format=%cs")
+    except (OSError, subprocess.SubprocessError) as e:
+        sys.exit(f"can't read the checkout's commit with git: {e}")
+
+
 def dumps(doc):
     return json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 
@@ -108,14 +120,7 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="compare only: exit 1 when data/trash-formats.json differs")
     a = ap.parse_args(argv)
     src = os.path.abspath(a.checkout)
-    if not os.path.isdir(os.path.join(src, "docs", "json", "radarr")):
-        sys.exit(f"{src} is not a TRaSH Guides checkout (no docs/json/radarr)")
-    try:
-        if _git(src, "status", "--porcelain", "--", "docs/json"):
-            sys.exit("the checkout has changes under docs/json: vendor a clean, reviewed commit")
-        commit, date = _git(src, "rev-parse", "HEAD"), _git(src, "log", "-1", "--format=%cs")
-    except (OSError, subprocess.SubprocessError) as e:
-        sys.exit(f"can't read the checkout's commit with git: {e}")
+    commit, date = checkout_commit(src)
     text = dumps(build(src, commit, date))
     if a.check:
         try:

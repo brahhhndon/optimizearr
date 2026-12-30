@@ -329,7 +329,7 @@ class VerifyDown(unittest.TestCase):
         self.assertIn("a fresh plan finds nothing left to change", S.apply_words(plain))
         self.assertIn("has two parts", S.apply_words("APPLY OK (part 1 of 2: radarr): invariants hold."))
         said = S.apply_words(self.KEPT)
-        self.assertIn("the app didn't delete 'Old one' (radarr). Until you take it off", said)
+        self.assertIn("the app didn't delete 'Old one' (radarr). Until you take it off the library's delete_profiles in the config file", said)
         self.assertNotIn("nothing left to change", said)
         for summary, words, never in ((plain, "Every change was made and read back.", "nothing left to change"),
                                       (self.KEPT, "didn&#x27;t delete", "nothing left to change")):

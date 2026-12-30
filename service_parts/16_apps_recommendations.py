@@ -777,7 +777,7 @@ def render_integration_forms(v, rules=False):
                   "library its media server (Plex, Jellyfin or Emby), its library there and the rules that put a "
                   "title in. Exclusions and the other rules are set in the config file: "
                   "<a href='/leaving-soon'>Leaving Soon</a> lists them per library once a library has rules."),
-             "Files and checks: the Quarantine buttons' limits, and the limits of the integrity scan, the deleted "
+             "Files and checks: quarantine's switch and limits, and the limits of the integrity scan, the deleted "
              "file check, the Apps check, the watch audit and the subtitle check."],
             ["Queue removals and Leaving Soon's deleting each have their own button and danger confirm.",
              # the steps (and their #ls-steps anchor) are on Leaving Soon only while it is off
@@ -801,6 +801,10 @@ def render_integration_forms(v, rules=False):
                                       public=v.get("public_indexers") if name == "queue_clean" else None,
                                       switches=v.get("switches"), rule_on=(v.get("rules_on") or {}).get(name),
                                       typed=(v.get("typed") or {}).get(name),
+                                      # 1.3.0 (F17-8): both halves of queue cleaning, and quarantine's own switch
+                                      split=split_state_line((v.get("rules_on") or {}).get(name) is True, "queue-clean",
+                                                             v.get("jobs"), "Removals") if name == "queue_clean" else "",
+                                      switch=render_quarantine_switch(v, True) if name == "quarantine" else "",
                                       after=ls_libraries_html(v) if name == "leaving_soon" else "")
                     for name in names) + "</div>"
                 for gi, (gname, names) in enumerate(groups))

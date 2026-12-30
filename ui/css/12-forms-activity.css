@@ -7,22 +7,22 @@
     tab row is left out; below that the tab row is the nav, and it wraps onto a second line instead of scrolling
     off the edge (the shared rail rule scrolls other tab rows) */
 
-@media (min-width:1024px){div.hub[aria-label='Settings pages']{display:none}}
-@media (max-width:1023px){div.hub[aria-label='Settings pages']{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;padding-right:0}div.hub[aria-label='Settings pages']>a{flex:0 0 auto;order:0}}
+@media (min-width:64em){div.hub[aria-label='Settings pages']{display:none}}
+@media (max-width:63.9375em){div.hub[aria-label='Settings pages']{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;padding-right:0}div.hub[aria-label='Settings pages']>a{flex:0 0 auto;order:0}}
 /** C5: the save row's "Saved at 14:05" and "Saves this card only" */
-form .saverow .cardsaved{font-weight:600;font-size:13px}form .saverow .cardonly{font-size:12.5px}
+form .saverow .cardsaved{font-weight:600;font-size:13px}form .saverow .cardonly{font-size:13px}
 /** C4: Libraries' Save… stays in view on a phone too (the card is long), at the foot of the card's form
     (the card is no scroll box of its own, or the row would stick to the card and never to the window) */
 :is(section#libraries-card,section#schedule-card){overflow:visible}
-@media (max-width:760px){:is(section#libraries-card,section#schedule-card) form .saverow{position:sticky;bottom:0;z-index:3}}
+@media (max-width:47.5em){:is(section#libraries-card,section#schedule-card) form .saverow{position:sticky;bottom:0;z-index:3}}
 /** a field the keyboard reaches scrolls clear of the sticky Save row (WCAG 2.4.11), and of the phone's page bar under it */
 html:has(form .saverow){scroll-padding-bottom:150px}
 /** Latest imports' Explain: room for a finger, the row no taller */
-@media (max-width:760px){a.uexp{display:inline-block;padding:8px;margin:-8px}}
+@media (max-width:47.5em){a.uexp{display:inline-block;padding:8px;margin:-8px}}
 /** the count in a Type pill keeps its space on a phone, where the pill is a flex row */
 div.undotype>a{gap:4px}
 /** C24, F17: the type select as wide as its words; Other profiles' label over its field, its hint under it */
-section#libraries-card table.libs select[name^=mode_]{width:250px;max-width:100%}table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13.5px}
+section#libraries-card table.libs select[name^=mode_]{width:250px;max-width:100%}table.libs label.othsp>.othl{display:block;font-size:13px;color:var(--hi)}table.libs label.othsp>.othh{margin:3px 0 0}table.libs .roprof{font-size:13px}
 /** C19: Report only's state in its heading */
 section.rocard>h2 .pill{margin-left:8px;vertical-align:middle;font-size:12px}
 /** C30: a backup's file name small under what replaced it */
@@ -35,16 +35,16 @@ details.sched>summary>b{color:var(--hi)}
 #int-torrent_jobs form.stackform>label{display:grid;grid-template-columns:minmax(0,560px);text-align:left;row-gap:4px}#int-torrent_jobs form.stackform>label>*{grid-column:1}
 table.swlist td{vertical-align:middle}table.swlist td.act{white-space:nowrap}
 /** C27: Help's words under a heading per letter, lines kept readable, a way back to the letters */
-section#words h3.glet{margin:18px 0 0;padding-top:6px;border-top:1px solid var(--line)}section#words dl.gloss dd{max-width:min(100%,96ch)}section#words p.gtop{margin:8px 0 0;font-size:12.5px}div.chips.gaz .chipoff{opacity:.4;cursor:default}
+section#words h3.glet{margin:18px 0 0;padding-top:6px;border-top:1px solid var(--line)}section#words dl.gloss dd{max-width:min(100%,96ch)}section#words p.gtop{margin:8px 0 0;font-size:13px}div.chips.gaz .chipoff{opacity:.4;cursor:default}
 /** C1/C2 (1.0.8): the Activity log's own rows: what changed under a row's words, a run's folded list, the runs at the top */
 section.hist .hchg{font-size:13px;margin-top:2px}section.hist ul.hrows{margin:6px 0 2px;padding-left:18px}section.hist ul.hrows>li{margin:3px 0;overflow-wrap:anywhere}section.hist details.hrun>summary{cursor:pointer}details.jruns{margin:0 0 12px}details.jruns>summary{font-weight:600}
 /** C31 (1.0.8): Indexers' and Apps' sort headings look like links: link color, underlined, a quiet ↕ on the ones not
     sorted by (the sorted one keeps its ▲/▼); a turned-off indexers' divider row (C23) */
-:is(div.ixsort,div.applibs) th a.srt{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}:is(div.ixsort,div.applibs) th a.srt:not(.asc):not(.desc)::after{content:' \2195';font-size:11px;color:var(--mut)}:is(div.ixsort,div.applibs) th a.srt:hover{text-decoration-thickness:2px}/** F18: the severity pill fits its column ("warning" is wider than the old word) */
+:is(div.ixsort,div.applibs) th a.srt{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}:is(div.ixsort,div.applibs) th a.srt:not(.asc):not(.desc)::after{content:' \2195';font-size:12px;color:var(--mut)}:is(div.ixsort,div.applibs) th a.srt:hover{text-decoration-thickness:2px}/** F18: the severity pill fits its column ("warning" is wider than the old word) */
 div.ftab col.c-sev{width:100px}tr.ixoff td{color:var(--mut);font-size:13px;padding-top:12px}div.appsf{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 8px}
 /** H14: the Templates views sit 12 px above what they show, each the same height on a phone and a wide screen
     Round 26 check, Library pages on a phone (and the rename confirm's note at every width) */
-.dlg-b p.rnote{max-width:none}@media (max-width:760px){/** A5: Wanted's four list tabs as a 2 x 2 grid: the current tab is never cut off at the edge */
+.dlg-b p.rnote{max-width:none}@media (max-width:47.5em){/** A5: Wanted's four list tabs as a 2 x 2 grid: the current tab is never cut off at the edge */
 div.qf.sub[aria-label='Wanted lists']:has(>a:nth-child(4)){display:grid;grid-template-columns:1fr 1fr;overflow:visible;margin-right:0;background:var(--surf2)}div.qf.sub[aria-label='Wanted lists']:has(>a:nth-child(4))>a{justify-content:center;min-width:0}/** A13: Space hogs' filter: the text box across, the four selects two to a row, Filter (and clear) last */
 form.filters.hogf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}form.filters.hogf>input[type=search]{grid-column:1/-1}form.filters.hogf>label{display:flex;flex-direction:column;gap:2px;min-width:0}form.filters.hogf>label>select{width:100%;min-width:0}form.filters.hogf>button:last-child{grid-column:1/-1}form.filters.hogf>:is(button,a){width:100%;justify-content:center}/** upgrades-tiles-phone: the per-library stat tiles two to a row, a lone last tile across */
 div.strip.ustats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}div.strip.ustats>.ust{min-width:0}div.strip.ustats>:last-child:nth-child(odd){grid-column:1/-1}/** title-hero-phone: the poster and the gauge on one row, the rest of the card across the full width */

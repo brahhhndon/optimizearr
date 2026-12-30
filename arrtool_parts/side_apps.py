@@ -161,6 +161,116 @@ def act_force_import(model, args, cli, app, label, jpath, out):
                                 f"stays as it is; command {res.get('id') if isinstance(res, dict) else '?'})")
 
 
+# Queue: Import this edition… (1.3.0, opt-1019; the owner's yes of 2026-12-29, question 6). The first write to an album in Lidarr, tried
+# on Lidarr 3.1.6. One finished download whose tracks are exactly those of one other edition: PUT /album/{id} with that edition
+# monitored, then one ManualImport in copy mode. Lidarr says "successful" also when it brought nothing in, so the album is read again
+LIDARR_EDITION_ACTIONS = ("lidarr-edition",)
+LIDARR_EDITION_UNDERSTOOD = "I understand nothing on this page changes the edition back"
+LIDARR_EDITION_STEPS = ("By hand in Lidarr: open the album → Edit, pick the edition under Release and save. Then Activity → Queue → Manual "
+                        "Import. With Automatically Switch Release ticked in that same Edit window, Lidarr picks the best-fitting edition "
+                        "of the album by itself.")
+LIDARR_EDITION_WAIT = 60               # seconds the import may take before the button answers
+
+
+def lidarr_edition_plan(cli, rec):
+    """-> (entries, fit): the import of this download as the one edition that fits. Refused for everything else"""
+    fit = lidarr_edition_fit(cli, rec)
+    if not fit["fit"]:
+        die((fit["words"] or "the edition Lidarr expects has exactly these tracks, so something else stops the import")
+            + ". Pick the edition in Lidarr. Nothing was changed")
+    had = (fit["album"].get("statistics") or {}).get("trackFileCount")
+    if had != 0 or isinstance(had, bool):
+        die("Lidarr has files for this album already, or doesn't say: with another edition they would no longer count. Do it in Lidarr. "
+            "Nothing was changed")
+    return lidarr_import_entries(rec, fit, True), fit
+
+
+def lidarr_import_entries(rec, fit, before):
+    """the ManualImport entries, from Lidarr's own answer. before: while the old edition is still the one it asks for"""
+    out, new = [], fit["fit"]["id"]
+    for x in fit["items"]:
+        name = os.path.basename(str(x.get("path") or "?"))[:120]
+        why = [str(r.get("reason") or "?")[:120] for r in x.get("rejections") or [] if isinstance(r, dict)]
+        other = [w for w in why if not (before and w == "Album release not requested")]
+        if x.get("albumReleaseId") != new or (x.get("album") or {}).get("id") != rec["albumId"] or len(x.get("tracks") or []) != 1:
+            die(f"Lidarr itself doesn't match {name} to that edition: pick it in Lidarr. Nothing was imported")
+        if other:
+            die(f"Lidarr also refuses {name}: {'; '.join(other)}. Nothing was imported")
+        out.append({"path": x.get("path"), "artistId": (x.get("artist") or {}).get("id"), "albumId": rec["albumId"], "albumReleaseId": new,
+                    "trackIds": [x["tracks"][0].get("id")], "quality": x.get("quality"), "indexerFlags": x.get("indexerFlags") or 0,
+                    "downloadId": rec["downloadId"], "disableReleaseSwitching": True})
+    if not lidarr_import_body_ok({"name": "ManualImport", "importMode": "copy", "files": out}, rec["albumId"], new):
+        die(f"Lidarr's list of this download can't be used ({plural_n(len(out), 'file')}): import it in Lidarr. Nothing was imported")
+    return out
+
+
+def act_lidarr_edition(model, args, jpath, out):
+    """Import this edition…: --preview only reads; the change needs --understood and --key, the preview's fingerprint"""
+    n, preview = args.instance, bool(getattr(args, "preview", False))
+    if not _plain_int(args.item) or not _plain_int(args.queue):
+        die("--item and --queue: Lidarr's ids for the album and the download")
+    if not preview and not getattr(args, "understood", False):
+        die(f"tick \"{LIDARR_EDITION_UNDERSTOOD}\" first: nothing was changed")
+    found = connect_lidarr(model, only=[n]) if n else {}
+    if n not in found:
+        die(f"{n}: no Lidarr of that name could be read. Nothing was changed")
+    cli = found[n][0]
+    rec = queue_record(cli, args.queue) or {}
+    if rec.get("albumId") != args.item or not rec.get("downloadId"):
+        die("that download is not in Lidarr's queue for this album any more: check the queue again. Nothing was changed")
+    if str(rec.get("trackedDownloadState") or "").lower() not in ("importblocked", "importfailed", "importpending"):
+        die("this download isn't one Lidarr finished and couldn't import (any more). Nothing was changed")
+    why = force_import_usenet_refusal(cli, dict(rec, protocol=plain_protocol_word(rec.get("protocol"))))
+    if why:
+        die(why.replace("Radarr/Sonarr", "Lidarr"))
+    entries, fit = lidarr_edition_plan(cli, rec)
+    new, old = fit["fit"], fit["now"]
+    key = hashlib.sha1(json.dumps([entries, [x.get("size") for x in fit["items"]], old["id"]], sort_keys=True).encode()).hexdigest()[:16]
+    names = {"new": lidarr_edition_name(new), "old": lidarr_edition_name(old)}
+    if preview:
+        return out(ok=True, preview=dict(names, key=key, release=str(rec.get("title") or "")[:300], files=[
+            {"file": os.path.basename(e["path"])[:200], "track": str(x["tracks"][0].get("title") or "")[:200], "size": x.get("size")}
+            for e, x in zip(entries, fit["items"])]))
+    if getattr(args, "key", None) != key:
+        die("the download, the album or its editions changed since you looked: look again. Nothing was changed")
+    label = (args.title or f"#{args.item}")[:120]
+    body = {"name": "ManualImport", "importMode": "copy", "files": entries}
+    cli.safe_actions = True
+    cli.lidarr_edition = {"album": rec["albumId"], "from": old["id"], "to": new["id"], "import": body, "step": 0}
+    cli.journal = _ActJournal(jpath, f"Import this edition: {label}: {names['new']}, before it {names['old']}",
+                              {"downloadId": str(rec["downloadId"]), "old_edition": {"id": old["id"], "name": names["old"]}})
+    cli.put(f"/album/{rec['albumId']}", dict(fit["album"], releases=[dict(r, monitored=r["id"] == new["id"]) for r in fit["album"]["releases"]]))
+    did = f"{n}: {label} is set to {names['new']} (it was {names['old']})"
+    _ActJournal.part = did
+    try:
+        again = lidarr_edition_fit(cli, rec)              # Lidarr answers for the new edition now: it must accept every file
+        same = lidarr_import_entries(rec, dict(again, fit=new), False) == entries and (again["now"] or {}).get("id") == new["id"]
+    except (Abort, RuntimeError, OSError, http.client.HTTPException) as e:
+        return out(ok=False, message=f"{did}, but nothing was imported: {redact(str(e))[:200]}")
+    if not same:
+        return out(ok=False, message=f"{did}, but nothing was imported: Lidarr now matches the files in another way. Import it in Lidarr")
+    cmd, state = cli.post("/command", body), ""
+    for _ in range(LIDARR_EDITION_WAIT // 2):
+        cli._sleep(2)
+        try:
+            state = str((lidarr_read(cli, f"/command/{int(cmd['id'])}") or {}).get("status") or "").lower()
+        except (RuntimeError, OSError, http.client.HTTPException, KeyError, TypeError, ValueError, Abort):
+            break
+        if state in ("completed", "failed", "aborted", "cancelled", "orphaned"):
+            break
+    try:
+        got = (lidarr_read(cli, f"/album/{rec['albumId']}").get("statistics") or {}).get("trackFileCount")
+    except (RuntimeError, OSError, http.client.HTTPException, AttributeError):
+        got = None
+    if got == len(entries):
+        return out(ok=True, message=f"{did}, and {plural_n(got, 'track')} were imported. The download stays as it is")
+    if state != "completed":
+        return out(ok=not state or state in ("queued", "started"), message=f"{did}. Lidarr is importing the download: look there in a few minutes"
+                   if not state or state in ("queued", "started") else f"{did}, but Lidarr's import failed. Look at Lidarr's log")
+    return out(ok=False, message=f"{did}, but Lidarr brought in {got if _plain_int(got) or got == 0 else 'an unknown number'} of "
+                                 f"{plural_n(len(entries), 'track')}. Its log (System → Events) says why")
+
+
 _ACT_WHO_RX = re.compile(r"(Plex|Jellyfin|Emby|qBittorrent|Transmission|Deluge|rTorrent|NZBGet|SABnzbd|Seerr|Bazarr|"
                          r"Prowlarr|Tautulli)\b")
 
@@ -340,6 +450,10 @@ def cmd_act_send(model, args):
             return act_replace_corrupt(model, args, jpath, out)
         with delete_lock(model):
             return act_replace_corrupt(model, args, jpath, out)
+    if do in LIDARR_EDITION_ACTIONS:
+        return act_lidarr_edition(model, args, jpath, out)
+    if do in REMOVE_FAKE_ACTIONS:
+        return act_remove_fake(model, args, out)                 # it takes the delete lock itself
     if do in ("sab-resume", "nzbget-resume"):
         blk = "sab" if do == "sab-resume" else "nzbget"
         conf, lb = resume_target(model, blk, getattr(args, "client", None))
@@ -510,12 +624,15 @@ def cmd_act_send(model, args):
         if getattr(args, "preview", False):
             if len(prev) > SAFE_RENAME_MAX:
                 die(f"{len(prev)} files to rename: more than {SAFE_RENAME_MAX} at once; rename one season at a time")
-            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX]})
+            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX], "key": rename_key(prev)})
         want = [int(x) for x in str(getattr(args, "files", None) or "").split(",") if re.match(r"^\d{1,9}\Z", x)]
         if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
                 len(set(want)) != len(want):
             die("--files: the file ids the rename preview listed, comma-separated")
-        if sorted(want) != sorted(r["file"] for r in prev):
+        if len(want) > RENAME_TICK_FILES and not getattr(args, "understood", False):
+            die(RENAME_UNTICKED)
+        key = getattr(args, "key", None)                   # 1.3.0: the page's: the new names must be the ones it showed too
+        if sorted(want) != sorted(r["file"] for r in prev) or key is not None and key != rename_key(prev):
             die("Radarr/Sonarr's rename preview changed since you looked; look again")
         body = {"name": "RenameFiles", ("movieId" if app == "radarr" else "seriesId"): args.item, "files": want}
         cli.rename_ok = bool(model.rename_ok(n))           # the gate checks it again
@@ -540,7 +657,7 @@ def cmd_act_send(model, args):
         cli.journal = _ActJournal(jpath, f"{do.capitalize()}: {label}" +
                                   (f" season {args.season}" if args.season is not None else ""))
         cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
-        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label))
+        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label, model))
     if do == "force-import":
         return act_force_import(model, args, cli, app, label, jpath, out)
     if do == "queue-remove":
@@ -589,7 +706,8 @@ def cmd_act_send(model, args):
         return out(ok=True, kept_in_client=keep or None,
                    message=f"{n}: removed {no_addresses(str(q.get('title') or 'the download'))} from the queue" + (
                        ", blocklisted it and searched again" if bl else "" if torrent else
-                       " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
+                       f" (the Usenet download stays in {no_addresses(str(q.get('downloadClient') or 'the download client'))[:100]}: "
+                       "remove it there if you want the space back)") + kept)
     if do == "queue-keep":
         return act_queue_keep(args, cli, app, n, label, jpath, out)
     if do == "delete-file":
@@ -1010,7 +1128,9 @@ def side_sub_reader(model):
                 continue
             if {"forced", "foreign"} & set(tags):
                 continue            # only signs and foreign lines: not a subtitle for the whole film
-            out |= set([t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:])
+            said = [t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:]
+            # 1.3.0: "hi" is "hearing impaired" beside a language, and Hindi when no other tag names one
+            out |= set(said or (["hi"] if "hi" in tags else []))
         return out
     return langs
 

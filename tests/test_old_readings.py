@@ -106,7 +106,7 @@ class StatusAndTheSummary(C.ServiceBase):
             d = svc.summary()
             self.assertEqual((d["cutoff_unmet"], [r["name"] for r in d["libraries"]]), (200, ["radarr", "sonarr"]))
             seen = []
-            with unittest.mock.patch.object(S, "disk_rows", lambda g, libs, pool: seen.append(libs)), \
+            with unittest.mock.patch.object(S, "disk_rows", lambda g, libs, pool, sizes: seen.append(libs)), \
                     unittest.mock.patch.object(S, "disk_left", lambda libs: seen.append(libs)):
                 svc._nav_disk = None
                 svc.disk_left_cached()
@@ -210,6 +210,26 @@ class Footer(C.ServiceBase):
         self.assertRegex(on, r"on now : Upgrade search, .*Queue cleaning")
         held = self.footer({"sweep": {"enabled": True}, "queue-clean": {"enabled": True, "apply": True}}, report_only={"enabled": True})
         self.assertNotIn("on now", held)
+
+    def test_the_report_only_card_lists_them(self):
+        """1.3.0 (X4-4): what acts without a press, each a link to its row; a switch that only allows a button is left out"""
+        self.addCleanup(setattr, S, "WRITERS_ON_FN", S.WRITERS_ON_FN)
+        jobs = {"sweep": {"enabled": True}, "queue-clean": {"enabled": True, "apply": True}, "qbit-tag": {"apply": True}}
+        def card(**cfg):
+            self.cfg.update(cfg)
+            svc = self.service(jobs=jobs)
+            svc.job_waits_setup = lambda n: n == "qbit-tag"            # its app isn't set up: it does nothing
+            return S.render_report_only_switch(S.settings_view(svc), True)
+        h = card(qbit_writes={"enabled": True})
+        self.assertIn("<b>On now, without a press:</b> <a href='/settings?tab=schedule&amp;open=sweep#job-sweep'>Upgrade search</a>", h)
+        self.assertIn("open=queue-clean#job-queue-clean'>Queue cleaning</a>", h)
+        self.assertNotIn("qBittorrent", h)
+        self.assertNotIn("open=qbit-tag", h)
+        held = card(report_only={"enabled": True})
+        self.assertIn("<b>Held now, on again when the pause ends:</b> <a", held)
+        jobs = {"sweep": {"enabled": False}, "queue-clean": {"apply": False}}
+        self.assertIn("no job that changes things on its own", card(report_only={"enabled": False}))
+        self.assertNotIn("On now", S.render_report_only_switch({"report_only": False}, True))         # not known
 
 
 if __name__ == "__main__":

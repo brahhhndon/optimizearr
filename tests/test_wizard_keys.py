@@ -2,7 +2,7 @@
 lists every key still missing, a missing key is named as a Settings → Keys slot (never "export"), and fixing a key
 lets the checks run again at once. Offline: every arrtool the page would start is stubbed.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, datetime, http.server, io, json, os, re, subprocess, sys, tempfile, threading, types, unittest
+import contextlib, datetime, http.server, io, json, os, re, subprocess, sys, tempfile, threading, time, types, unittest
 import urllib.parse
 from unittest import mock
 
@@ -329,6 +329,50 @@ class UrlBaseLeftOut(KeysBase):
             self.assertEqual(b, {"radarr": {"from": TYPED, "to": TYPED + "/radarr"}} if kept else None, to)
 
 
+class SideBySide(KeysBase):
+    """1.3.0 (F14-7): one app that hangs doesn't hold up the others, and never more than four at once"""
+    def test_keys_and_pings(self):
+        for i in range(6):
+            self.go(go="addhand", new_name=f"lib-{i}", new_app="radarr", new_url=f"http://10.0.0.9:{7900 + i}")
+        now_, most, lock, four = [0], [0], threading.Lock(), threading.Barrier(4)
+
+        def busy():
+            with lock:
+                now_[0] += 1
+                most[0] = max(most[0], now_[0])
+            if sum(calls) < 4:
+                calls.append(1)
+                four.wait(20)                                   # passes only when four are out at the same time
+            time.sleep(.02)
+            with lock:
+                now_[0] -= 1
+        calls = []
+
+        def key(args, *a, **k):
+            busy()
+            bad = "LIB_3_API_KEY" in args
+            return subprocess.CompletedProcess(args, int(bad), "FAILED Radarr: refused\n" if bad else "OK Radarr\n", "")
+        self.svc.key_runner = key
+        _, _, h = self.go(go="next", **{f"key~lib-{i}": f"{i}" * 32 for i in range(6)})
+        self.assertIn("step=2&error=", h["Location"])
+        self.assertEqual(most[0], 4)
+        self.assertEqual({n: v["ok"] for n, v in self.svc.wizard_current()[0]["keytest"].items()},
+                         {f"lib-{i}": i != 3 for i in range(6) if i != 3})
+        kept = self.store()["keys"]                             # each key under its own library, the refused one not kept
+        self.assertEqual({e: v["value"][:1] for e, v in kept.items()}, {f"LIB_{i}_API_KEY": str(i) for i in range(6) if i != 3})
+        self.assertFalse(self.svc.key_test_lock.locked())
+        calls.clear()
+        most[0] = 0
+
+        def ping(u):
+            busy()
+            return 200
+        self.svc.url_ping = ping
+        _, _, h = self.go(go="next")
+        self.assertIn("step=3", h["Location"])
+        self.assertEqual(most[0], 4)
+
+
 class HandAddedKey(KeysBase):
     """step 2's Add one by hand: the new library's row is in the table above at once, with the same key field, and
     its key goes through the same Save and test (saved for its own address, tested there in a run-only config)"""
@@ -338,6 +382,20 @@ class HandAddedKey(KeysBase):
     def add(self):
         code, _, h = self.go(go="addhand", new_name="radarr_4k", new_app="radarr", new_url=self.HAND)
         self.assertEqual(code, 303, h)
+
+    def test_the_eleventh_stays_and_one_too_many_is_refused(self):
+        """1.3.0 (F14-4): the 11th was dropped while the page said it was in the draft"""
+        n = 30 - len(self.svc.cfg["instances"])
+        self.assertGreater(n, 10)
+        for i in range(n):
+            _, _, h = self.go(go="addhand", new_name=f"lib-{i}", new_app="radarr", new_url=f"http://10.0.0.9:{7900 + i}")
+            self.assertIn("msg=", h["Location"], i)
+        names = [m["name"] for m in self.svc.wizard_current()[1]["manual"]]
+        self.assertEqual(names, [f"lib-{i}" for i in range(n)])
+        _, _, h = self.go(go="addhand", new_name="one-more", new_app="radarr", new_url="http://10.0.0.9:7999")
+        page = self.req("GET", h["Location"], self.ck)[1].decode()
+        self.assertIn("at most 30 libraries", page)
+        self.assertEqual(len(self.svc.wizard_current()[1]["manual"]), n)
 
     def test_its_row_has_a_key_field_at_once(self):
         self.add()
@@ -474,7 +532,7 @@ class StatusWords(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_plan_moves_name_the_titles(self):
         rows = S.plan_rows({"moves": [{"title": f"CleanTree {i}", "from": "HD-1080p", "to": "HD-1080p · Lossless"}
-                                      for i in range(7)]})
+                                      for i in range(12)]})             # 10 are named (1.3.0)
         line = [r for r in rows if "move from" in r[1]][0][1]
         self.assertIn("CleanTree 0", line)
         self.assertIn("and 2 more", line)

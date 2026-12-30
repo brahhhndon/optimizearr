@@ -21,7 +21,7 @@ SRC = _testenv.service_source()
 
 class Look(unittest.TestCase):
     def test_keys_names_and_state_never_break(self):
-        wide = media(CSS, "min-width:761px")
+        wide = media(CSS, "min-width:47.5625em")
         self.assertIn("table.keyst .kmore code,table.keyst td.kaddr code{white-space:nowrap}", wide)
         self.assertEqual(S.KEY_STATE["saved"][1], "saved")
         when = (datetime.datetime.now() - datetime.timedelta(days=41)).isoformat()
@@ -29,7 +29,7 @@ class Look(unittest.TestCase):
         self.assertIn(">41 days ago</time>", S.when_text(when))
 
     def test_phone_anchor_lands_below_the_sticky_bar(self):
-        self.assertIn("html{scroll-padding-top:64px}", media(CSS, "max-width:760px"))
+        self.assertIn("html{scroll-padding-top:64px}", media(CSS, "max-width:47.5em"))
         self.assertNotIn("html{scroll-padding-top:12px}", CSS)
 
     def test_queue_actions_have_a_column_wide_enough(self):
@@ -45,12 +45,11 @@ class Look(unittest.TestCase):
         self.assertIn("Needs you <span class=mut>(1)</span>", h)
         self.assertIn("Waiting on a delay profile <span class=mut>(1)</span>", h)
         self.assertNotRegex(h, r"<h2>[^<]* · \d")
-        # the jump chip starts with the same words as its section
-        self.assertIn(">Waiting on a delay profile <b>1</b></a>", h)
+        # 1.3.0: the button that shows it counts it under the group's name
+        self.assertIn(">Just added <b>1</b></a>", h)
 
     def test_to_fix_actions_header_over_the_buttons(self):
         self.assertIn("table:has(td.act.fx) th.act{text-align:right}", CSS)
-        self.assertIn("td.act.fx div.mrow.inl button.small{min-height:32px", CSS)
 
     def test_one_width_for_confirm_and_result_cards(self):
         self.assertIn(".dlg{max-width:760px;", CSS)
@@ -79,12 +78,12 @@ class TitleToolbar(unittest.TestCase):
         self.assertIn("unmonitor", S.UI_ICONS)
 
     def test_narrow_phone_keeps_the_toolbar_words(self):
-        narrow = media(CSS, "max-width:400px")
+        narrow = media(CSS, "max-width:25em")
         self.assertNotIn("font-size:0", narrow)
-        self.assertIn(".toolbar .tb a,.toolbar .tb form.tba>button{font-size:11px", narrow)
+        self.assertIn(".toolbar .tb a,.toolbar .tb form.tba>button{font-size:12px", narrow)
 
     def test_phone_forms_stack_label_over_field(self):
-        phone = media(CSS, "max-width:760px")
+        phone = media(CSS, "max-width:47.5em")
         self.assertIn("form:not(.inline):not(.find):not(.filters){--lw:-16px}", phone)
         self.assertIn("{grid-template-columns:minmax(0,1fr);row-gap:4px}", phone)
 

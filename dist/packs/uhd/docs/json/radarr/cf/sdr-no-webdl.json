@@ -21,7 +21,7 @@
       "negate": true,
       "required": false,
       "fields": {
-        "value": "\\bHDR(\\b|\\d)|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\b(PQ)\\b|\\bHLG(\\b|\\d)"
+        "value": "\\bHDR(\\b|\\d|Vivid)|\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b|\\b(FraMeSToR|HQMUX|SICFoI)\\b|\\bPQ(10)?\\b|\\bHLG(\\b|\\d)"
       }
     },
     {

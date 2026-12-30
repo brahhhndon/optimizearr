@@ -1,6 +1,6 @@
 # Integrations
 
-Each app you connect makes another part of Optimizearr better. Tautulli, Jellyfin or Emby watch history puts
+Each app you connect makes another part of Optimizearr better. Tautulli, Plex, Jellyfin or Emby watch history puts
 recently watched titles first in the [upgrade search](upgrade-search.md). Plex, Jellyfin and Emby keep an upgraded
 file's original date added (so old movies don't jump into Recently Added), show what is playing now (the delete,
 rename and date confirm pages warn when that title is playing), and host [Leaving Soon](leaving-soon.md). Seerr gives
@@ -68,7 +68,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 | **Tautulli** | Watch history for every Plex user: the upgrade search searches recently watched titles first, `watch-audit` storage ideas, Leaving Soon's play rules | None |
 | **Seerr** (Overseerr, Jellyseerr) | `requests-audit` (why each open request isn't there yet), `sweep.seerr_first`, Leaving Soon's request rules | Only Leaving Soon's **Clear in Seerr…** (a confirm page) |
 | **Bazarr** | `sub-audit` (titles with no subtitle in your language, Bazarr's health), **Search subtitles** | Only Search subtitles (one title) |
-| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Set priority to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
+| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest** (one press), **Sync now…**, **Disable…**, **Set priority to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), all but Retest behind a confirm page |
 
 ### Plex
 
@@ -121,7 +121,8 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   Emby too, so a play there keeps a title. Turn it off when Plex is mostly off: Leaving Soon no longer waits for it, and a title
   watched only on Plex can be deleted. Plays that Tautulli has still count when the title has the same name there, but not
   those from before Tautulli was set up. A title playing on Plex right then is still not deleted, if Plex answers. A Leaving Soon library on Plex, the libraries check and
-  the date fix still read Plex. `watch-audit` then calls no title unwatched. Version 1.2.7 and older refuse a config with this key: turn it on again before you go back.
+  the date fix still read Plex. Without Tautulli, the upgrade search also puts what Plex says was played in the last 90 days
+  first (1.3.0; read every 6 hours, for the order only, and only the plays of the account the token belongs to). `watch-audit` then calls no title unwatched. Version 1.2.7 and older refuse a config with this key: turn it on again before you go back.
 - `plex-check` runs weekly and only reads. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See
   [commands.md](commands.md#media-servers-and-leaving-soon).
@@ -197,7 +198,8 @@ Bazarr's settings endpoint is never read (it holds provider passwords).
 it is set, they refuse any address not on it, an IP address too: put the host Optimizearr uses for the app (the one in
 its address here) on the list. SABnzbd may refuse a host name such as a container's (HTTP 403, "Hostname verification
 failed"): use its IP address, or add the name to `host_whitelist` in SABnzbd (Config → Specials). While SABnzbd refuses,
-the upgrade search waits.
+the upgrade search waits. From 5.2, SABnzbd also refuses calls that come through a proxy it doesn't trust: add the proxy's
+address to `xff_trusted_hosts` there, with `verify_xff_header` on.
 
 Bazarr, SABnzbd and NZBGet may each be several servers: their card on Settings → Integrations has **Add another
 Bazarr…** (SABnzbd…, NZBGet…). Its confirm page is a config save like any card's (the old file is kept under Config
@@ -299,7 +301,8 @@ names get a 421.
 |---|---|
 | `/healthz` | 200 while the scheduler is alive and the config reads; 503 with the reason otherwise (safe mode included: [diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)) |
 | `/healthz?live=1` | liveness only: 200 while the scheduler ticks, even if a config edit can't be read (the reason is in the body); Kubernetes' liveness probe uses it, so a bad edit doesn't restart the pod |
-| `/api/summary` | flat JSON: `ok`, `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems` (ids) and `open_problems_text` (the same in words), `to_fix`, `to_fix_old`, `to_fix_by_area`, `failing_jobs` and `failing_jobs_text`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
+| `/version` | only the version, `{"version": "1.3.0"}`, with no login, also before one is chosen. It answers only a direct request from your own network (another container on the server counts). A public or Tailscale address, a proxy or a tunnel gets the same answer as for an unknown address |
+| `/api/summary` | flat JSON: `ok`, `say` (the numbers in a sentence), `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems` (ids) and `open_problems_text` (the same in words), `to_fix`, `to_fix_old`, `to_fix_by_area`, `failing_jobs` and `failing_jobs_text`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
 | `/metrics` | Prometheus text format, `optimizearr_` prefix |
 | `/api/metrics` | the audit history as JSON lines (one line per library per audit) |
 | `/api/status` | everything the status page shows |
@@ -384,6 +387,8 @@ Metrics:
 - per job (the label is `job`; Prometheus stores it as `exported_job`, because the scrape job's own `job` label wins):
   `job_last_rc`, `job_fails` (1 when its last run failed, as the page counts it), `job_last_run_timestamp_seconds`;
 - `optimizearr_info{version}`: always 1, the version in its label.
+- A number whose check has never run has no line (since 1.3.0; it was 0 before). `optimizearr_job_last_run_timestamp_seconds{job}`
+  says how old a number is.
 
 Labels never carry titles or group names.
 
@@ -437,7 +442,8 @@ It is shown once, when it is made; `secrets.json` keeps only its hash. Send it t
 <viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page except Settings, and it reads `/api/*`
 and `/metrics`; every POST it sends gets 403, except `/ui/width` and `/ui/theme`, which change only that browser's own cookie. **Rotate…** makes a new one and the old one
 stops at once (an amber confirm: the new one is there at once); **Remove…** ends it (the red confirm). Both stop
-every dashboard using the old token.
+every dashboard using the old token. Beside the token, Settings shows the day it was made and the day it was last
+used (noted from 1.3.0 on, the day only), so you can see whether anything still reads with it before you remove it.
 
 For people, **Set a password…** there adds a viewer password: logging in with it at `/login` shows every page except
 Settings with the buttons hidden, and the page refuses any write from that login. A viewer's **Log out** clears only
@@ -483,6 +489,7 @@ What each event queues (after 30 s, so a burst queues each job once; Plex jobs w
 | Radarr, Sonarr | Download (import, upgrade), ImportComplete | import-check, upgrade-report, integrity-scan‡, repair-imports\*, plex-addedat\*, media-addedat\*† |
 | Radarr, Sonarr | Rename | plex-check, media-check† |
 | Radarr, Sonarr | Grab, ManualInteractionRequired | queue-clean (removes only if `service.jobs.queue-clean.apply` is true) |
+| Sonarr | Grab | early-fakes too, 40 and 100 seconds after the grab ([Fake episodes](queue-cleaning.md#fake-episodes)) |
 | Radarr, Sonarr | Health, HealthRestored, ApplicationUpdate | fleet |
 | Tautulli | created (Recently Added) | plex-addedat\*, plex-check |
 | Seerr | MEDIA_\* (pending, approved, auto-approved, auto-requested, available, declined, failed) | requests-audit |
@@ -499,7 +506,7 @@ What each event queues (after 30 s, so a burst queues each job once; Plex jobs w
 ‡ It only reads, but only once its schedule is on (`service.jobs.integrity-scan.enabled`); it waits 2 minutes so the
 import has finished moving the file.
 
-Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 30 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
+Rules the service keeps: a webhook only queues jobs (never `--apply` of its own, never Apply, never anything the schedule couldn't run); one webhook run per job per 5 minutes (15 for import-check and fleet, 30 for integrity-scan, an hour for plex-check, media-check and watch-audit; Jellyfin and Emby jobs wait 5 minutes for the server to finish its scan); at most 200 calls per source per minute (more get 429); bodies up to 64 KiB of JSON, never logged or stored (only the event name and numeric ids are kept); a wrong or unknown secret gets 404 and costs the same one-second wait as a wrong password.
 
 ## Downloads: CSV and JSON
 
@@ -521,8 +528,8 @@ The page normally lives at the root of its own host name or port. To serve it un
 - The proxy passes the path on unchanged (nginx `proxy_pass http://optimizearr:8484;` with no path after the port;
   Traefik without a strip-prefix middleware).
 - The page adds the base to every link, form, redirect and its login cookie. A request outside the base gets 404,
-  except `/`, which redirects to the base, and `/healthz`, which stays at the root for the image's health check and
-  Kubernetes probes.
+  except `/`, which redirects to the base, `/version`, which answers at both (Status URLs, above), and `/healthz`,
+  which stays at the root for the image's health check and Kubernetes probes.
 - The Homepage, Uptime Kuma and Prometheus addresses get the base too:
   `https://home.example/optimizearr/api/summary`.
 - Webhook URLs get the base in their path too, but the arrs and media servers must still call the page directly on

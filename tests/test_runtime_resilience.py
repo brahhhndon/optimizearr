@@ -1,6 +1,6 @@
 """The service and sweep survive clock jumps, signals, a second container, a full disk and killed writes.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import datetime, json, os, signal, socket, subprocess, sys, tempfile, threading, types, unittest
+import datetime, json, os, signal, socket, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,7 +38,7 @@ class SideTasks(C.ServiceBase):
         self.assertEqual(self.runner.calls, ["drift"])                         # the job still ran
         self.assertIn("weekly report", svc.side_retry)
         tries = []
-        svc.weekly_report = lambda now: tries.append(now)
+        svc.weekly_report = lambda now, due: tries.append(now)
         self.clock.advance(minutes=30)
         svc.tick()
         self.assertEqual(tries, [])                                            # waits out its retry time
@@ -79,6 +79,52 @@ class ClockJumps(C.ServiceBase):
         self.assertEqual(self.runner.calls, ["drift", "drift"])                # runs again on the corrected clock
         with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
             self.assertIn("the clock went back", fh.read())
+
+    def test_a_button_waits_no_longer_than_its_own_limit(self):
+        """1.3.0 (S9-2): pressed by the wrong clock, it was refused until that time came round"""
+        svc = self.service({})
+        svc.tick()
+        f = {"do": "search", "instance": "radarr", "item": "7"}
+        svc.act_runner = lambda args, limit, **kw: types.SimpleNamespace(returncode=0, stdout='{"ok": true, "message": "ok"}', stderr="")
+        svc.act(dict(f))
+        svc.act_times.extend([self.clock.t] * S.ACT_BURST[0])
+        self.clock.advance(hours=-3)
+        svc.tick()
+        self.clock.advance(seconds=S.ACT_BURST[1] + S.ACT_EVERY + 1)
+        svc.act(dict(f))                                                         # not refused
+
+    def test_the_hour_that_comes_twice_runs_a_job_once(self):
+        """1.3.0 (C12-4): clocks go back at 02:00 on 2026-11-01 in New York"""
+        was = os.environ.get("TZ")
+
+        def back():
+            os.environ.pop("TZ", None) if was is None else os.environ.__setitem__("TZ", was)
+            time.tzset()
+        self.addCleanup(back)
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+        d = datetime.datetime
+        self.clock.t = d(2026, 11, 1, 1, 20)
+        svc = self.service({"drift": {"at": "01:30"}, "audit": {"cron": "35 1 * * *"}, "verify": {"at": "03:30"}, "fleet": {"every_hours": 1}})
+        svc.jobs["fleet"]["last"] = S.iso(self.clock.t)
+        svc.next["fleet"] = d(2026, 11, 1, 2, 20)
+        svc.tick()
+        self.clock.t = d(2026, 11, 1, 1, 58)
+        svc.tick()
+        svc.tick()
+        self.assertEqual(sorted(self.runner.calls), ["audit", "drift"])
+        self.clock.t = d(2026, 11, 1, 1, 3, fold=1)
+        svc.tick()
+        self.assertEqual((svc.next["drift"], svc.next["audit"]), (d(2026, 11, 2, 1, 30), d(2026, 11, 2, 1, 35)))
+        self.assertEqual(svc.next["verify"], d(2026, 11, 1, 3, 30))
+        self.assertLessEqual(svc.next["fleet"], d(2026, 11, 1, 2, 3))               # every hour: from now, not an hour longer
+        self.clock.t = d(2026, 11, 1, 1, 50, fold=1)
+        svc.tick()
+        self.assertEqual(sorted(self.runner.calls), ["audit", "drift"])
+        with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
+            self.assertNotIn("the clock went back", fh.read())
+        self.assertFalse(S.clocks_changed_back(d(2026, 11, 1, 5, 0), d(2026, 11, 1, 1, 3, fold=1)))      # more than the change
+        self.assertFalse(S.clocks_changed_back(d(2026, 11, 1, 1, 58), d(2026, 11, 1, 1, 3)))             # someone set it
 
     def housekeeping(self):
         """a service with old and new state files and a Hide that has 20 days left"""
@@ -212,6 +258,17 @@ class ClockJumps(C.ServiceBase):
         self.assertEqual(svc.jobs["queue-clean"]["duration"], 0)
 
 
+class DailyNews(C.ServiceBase):
+    def test_a_daily_check_that_ends_earlier_still_pushes(self):
+        """1.3.0 (C12-5): the same news went to the digest on days the check was quicker"""
+        svc = self.service({})
+        self.assertTrue(svc.alert("new groups", "one"))
+        self.clock.advance(hours=6)
+        self.assertFalse(svc.alert("new groups", "two"))
+        self.clock.advance(hours=17, minutes=55)
+        self.assertTrue(svc.alert("new groups", "three"))
+
+
 class Signals(C.ServiceBase):
     def test_the_handler_only_sets_a_flag_and_the_loop_shuts_down(self):
         svc = self.service({"drift": {"every_hours": 6}})
@@ -285,7 +342,7 @@ class StopWhileStarting(C.ServiceBase):
 
     def test_at_each_step_of_the_start(self):
         for at in ("config_state_dir", "take_service_lock", "Service.queue_after_update", "Service._recheck_init",
-                   "statedb.drop_old_snapshots", "make_server", "Service.login_choice", "start_cfcache"):
+                   "statedb.at_start", "make_server", "Service.login_choice", "start_cfcache"):
             with self.subTest(at=at):
                 out, _ = self.start(["-c", EARLY.format(root=os.path.dirname(HERE), at=at, config=self.cpath)]).communicate(timeout=60)
                 self.assertEqual(out.strip().splitlines()[-1:], ["stopped"], out)
@@ -523,6 +580,60 @@ class Retention(unittest.TestCase):
         lines = S.tail_lines(p, 3, max_bytes=200)
         self.assertEqual([json.loads(x)["i"] for x in lines], [4997, 4998, 4999])
         self.assertTrue(all(x.endswith("\n") for x in lines))
+
+    def journals(self, n, rows, size):
+        """a state folder with n journals of so many rows of about size bytes"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d, True)
+        os.makedirs(os.path.join(d, "journals"))
+        text = "".join(json.dumps({"at": f"2026-12-05T{i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}", "phase": "ok", "pad": "x" * size})
+                       + "\n" for i in range(rows))
+        for i in range(n):
+            with open(os.path.join(d, "journals", f"res-label-202612{i // 24 + 1:02d}-{i % 24:02d}0000.jsonl"), "w") as fh:
+                fh.write(text)
+        return d
+
+    def test_long_rows_dont_hide_the_newest_thousand(self):
+        """1.3.0: only the last 1 MB was read, about 165 of these rows"""
+        rows, files = S.journal_rows(self.journals(1, 1270, 6000), 1000)
+        self.assertEqual((len(rows), files[0]["writes"], files[0]["more"], files[0]["from"]), (1000, 1000, True, "2026-12-05T00:04:30"))
+        rows, files = S.journal_rows(self.journals(1, 1000, 100), 1000)
+        self.assertEqual((len(rows), files[0]["more"], files[0]["from"]), (1000, False, "2026-12-05T00:00:00"))
+
+    def test_a_page_reads_so_much_and_no_more(self):
+        d, mb, real, used = self.journals(12, 260, 40000), 1 << 20, S.tail_read, []
+
+        def count(*a):
+            got = real(*a)
+            used.append(got[2])
+            return got
+        with mock.patch.object(S, "tail_read", count):
+            _rows, files = S.journal_rows(d, 1000)
+        self.assertEqual(used, [8 * mb] * 4 + [mb] * 8)              # the newest get the room, each of the others 1 MB
+        self.assertTrue(all(f["more"] and f["writes"] for f in files))
+
+    def test_tail_read_at_its_edges(self):
+        p = os.path.join(self.journals(0, 0, 0), "x.jsonl")
+        for data, limit, want, more in ((b"", 3, [], False), (b"a\nb\nc\n", 3, ["a\n", "b\n", "c\n"], False),
+                                        (b"a\nb\nc\n", 2, ["b\n", "c\n"], True), (b"a\nb\nc", 2, ["b\n", "c"], True),
+                                        (b"a" * 9 + b"\nb\n", 2, ["a" * 9 + "\n", "b\n"], False), (b"a" * 99, 2, [], True),
+                                        ("a\u2028b\nc\n".encode(), 2, ["a\u2028b\n", "c\n"], False)):
+            with open(p, "wb") as fh:
+                fh.write(data)
+            for step in (1, 4, 100):
+                got = S.tail_read(p, limit, 40, step)
+                self.assertEqual(got[:2], (want, more), (data, step))
+                self.assertLessEqual(got[2], 40)
+
+    def test_a_damaged_last_line_hides_none_before_it(self):
+        d = self.journals(1, 3, 10)
+        p = os.path.join(d, "journals", os.listdir(os.path.join(d, "journals"))[0])
+        for bad in (b'{"at": "2026-12-05T01:0', b"\x00" * 5000, b"\xff\xfe{"):
+            with open(p, "rb") as fh:
+                good = b"".join(fh.readlines()[:3])
+            with open(p, "wb") as fh:
+                fh.write(good + bad)
+            self.assertEqual(len(S.journal_rows(d, 1000)[0]), 3, bad[:9])
 
 
 class WritesThatSurviveKills(C.ServiceBase):

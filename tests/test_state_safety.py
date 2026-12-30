@@ -418,9 +418,46 @@ class CatchUp(unittest.TestCase):
         week = datetime.timedelta(days=8)
         self.assertEqual(S.next_run(sun, now, None, True, now - week), now)
         self.assertEqual(S.next_run(sun, now, None, True, now), datetime.datetime(2026, 12, 13, 6, 45))
-        self.assertEqual(S.next_run({"cron": "45 6 * * 0"}, now, None, True, now - week),
-                         datetime.datetime(2026, 12, 13, 6, 45))          # a cron line isn't caught up
+        self.assertEqual(S.next_run({"cron": "45 6 * * 0"}, now, None, True, now - week), now)      # 1.3.0: a cron line too
+        self.assertEqual(S.next_run({"cron": "45 6 * * 0"}, now, None, True, now), datetime.datetime(2026, 12, 13, 6, 45))
         self.assertEqual(S.next_run({"every_hours": 6}, now, None, True, now), now)      # never ran: now, as before
+
+    def test_a_cron_line_missed_while_down_runs_once(self):
+        """1.3.0 (C12-3): as an "at" time does"""
+        four, now = {"cron": "0 4 * * *"}, datetime.datetime(2027, 1, 5, 5, 0)
+        old, nxt = datetime.datetime(2027, 1, 1, 4, 0, 9), datetime.datetime(2027, 1, 6, 4, 0)
+        self.assertEqual(S.next_run(four, now, old, True), now)
+        self.assertEqual(S.next_run(four, now, old), nxt)                 # not at the start: it keeps its times
+        self.assertEqual(S.next_run(four, now, datetime.datetime(2027, 1, 5, 4, 0, 9), True), nxt)
+        self.assertEqual(S.next_run(four, now, None, True), nxt)
+        self.assertIsNone(S.next_run({"cron": "0 4 * *"}, now, old, True))
+
+    def test_the_last_due_time_of_a_cron_line(self):
+        """the quicker way back finds what a look at every minute finds"""
+        def slow(f, at, days):
+            t = at.replace(second=0, microsecond=0)
+            for _ in range(days * 1440):
+                if T._cron_match(f, t):
+                    return t
+                t -= datetime.timedelta(minutes=1)
+        at = datetime.datetime(2027, 3, 2, 1, 7, 30)
+        for line in ("0 4 * * *", "*/15 * * * *", "30 1,13 * * 1-5", "5 0 1 * *", "0 0 31 * *", "10 3 1 * 0", "59 23 28 2 *",
+                     "7 1 * * *", "8 1 * * *", "0 5 */2 * 3"):
+            f = T.cron_fields(line)
+            for days in (1, 8, 32):
+                self.assertEqual(T.cron_prev(f, at, days), slow(f, at, days), (line, days))
+
+    def test_a_cron_line_can_be_overdue(self):
+        """on work days at 4: Friday's run is the last one until Monday; a missed Monday shows on Tuesday"""
+        def late(last, now):
+            before = S.iso(S.cron_missed_before("0 4 * * 1-5", now))
+            return S.job_overdue("audit", {"enabled": True, "last": S.iso(last), "every_h": None, "due_before": before}, now)
+        d = datetime.datetime
+        fri = d(2027, 1, 8, 4, 0, 5)
+        self.assertFalse(late(fri, d(2027, 1, 10, 23, 0)))
+        self.assertFalse(late(fri, d(2027, 1, 11, 12, 0)))
+        self.assertTrue(late(fri, d(2027, 1, 12, 12, 0)))
+        self.assertFalse(S.job_overdue("audit", {"enabled": True, "last": None, "due_before": S.iso(fri)}, fri))
 
     def test_writers_never_catch_up(self):
         for n in ("queue-clean", "leaving-soon", "plex-addedat", "repair-imports", "detect-deletions", "backup", "posters"):

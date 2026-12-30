@@ -143,26 +143,18 @@ class Arrows(Served):
                     if r.kind == kind and r.move(do):
                         yield lib, r.key, do
 
-    def passes_a_row(self, kind, bad=()):
+    def passes_a_row_and_comes_back(self, kind):
+        """every press of this kind of row once, and the way back: both are looked at in the same walk (1.3.0: it was made twice)"""
         n = 0
         for lib, key, do in self.moves(kind):
-            if (key, do) in bad:
-                continue
             with self.subTest(lib=lib, row=key, press=do):
-                a, b, _ = self.there_and_back(lib, key, do)
+                a, b, c = self.there_and_back(lib, key, do)
+                left = self.staged()
                 i, j = a.keys().index(key), b.keys().index(key)
                 self.assertTrue(j < i if do == "up" else j > i, f"row {i} -> {j}, {b.row(key).now} -> {b.row(key).score}")
                 self.assertTrue(b.row(key).staged)
-                n += 1
-        self.assertTrue(n)
-
-    def comes_back(self, kind):
-        n = 0
-        for lib, key, do in self.moves(kind):
-            with self.subTest(lib=lib, row=key, press=do):
-                a, _, c = self.there_and_back(lib, key, do)
                 self.assertIsNotNone(c, "no way back")
-                self.assertEqual((c.row(key).score, c.keys(), c.staged_keys()), (a.row(key).score, a.keys(), []))
+                self.assertEqual((c.row(key).score, c.keys(), c.staged_keys(), left), (a.row(key).score, a.keys(), [], []))
                 n += 1
         self.assertTrue(n)
 
@@ -179,15 +171,10 @@ class Arrows(Served):
                 self.assertEqual(len(b.staged_list), 1)                       # one change, one Unstage
 
     def test_an_x265_rank_passes_a_row_and_comes_back_to_nothing_staged(self):
-        self.passes_a_row("rank")
-        for lib, key, do in self.moves("rank"):
-            with self.subTest(lib=lib, row=key, press=do):
-                a, _, c = self.there_and_back(lib, key, do)
-                self.assertEqual((c.keys(), self.staged()), (a.keys(), []))
+        self.passes_a_row_and_comes_back("rank")
 
     def test_your_own_rank_passes_a_row_and_comes_back_to_its_score(self):
-        self.passes_a_row("own")
-        self.comes_back("own")
+        self.passes_a_row_and_comes_back("own")
 
     def test_your_own_rank_back_at_its_score_leaves_nothing_staged(self):
         for do in ("up", "down"):
@@ -290,12 +277,8 @@ class Arrows(Served):
             ("radarr", "legacy264", "down"): (1990, 1700), ("radarr", "legacy264lo", "up"): (1050, 2100),
             ("radarr", "legacy264lo", "down"): (1050, 500)})
 
-    def test_a_legacy_label_passes_a_row(self):
-        self.passes_a_row("legacy")
-
-    def test_a_legacy_label_comes_back(self):
-        self.comes_back("legacy")
-        self.assertEqual(self.staged(), [])
+    def test_a_legacy_label_passes_a_row_and_comes_back(self):
+        self.passes_a_row_and_comes_back("legacy")
 
 
 class Places(Served):

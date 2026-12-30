@@ -255,11 +255,45 @@ class Weekly(C.ServiceBase):
         self.assertRegex(h, r"<li>Titles searched [^<]*: <a href='/search'>")     # 3.F35: only the count a link
         self.assertIn("<h2>What the jobs did</h2>", h)
 
+    def test_the_old_share_is_weighed_by_the_files_of_then(self):
+        """F1-8: 100 of 200 files were x265; a library of x264 then grew by a thousand files"""
+        libs = {"a": {"x265_now": 100.0, "x265_4w": 100.0, "files": 100, "files_4w": 100},
+                "b": {"x265_now": 0.0, "x265_4w": 0.0, "files": 1100, "files_4w": 100}}
+        self.assertEqual(S.x265_share_change(libs), (50.0, -41.7))
+        del libs["b"]["files_4w"]
+        self.assertEqual(S.x265_share_change(libs), (8.3, 0.0))              # not known then: by today's, as before
+        svc = self.service(jobs={})
+        self.write_history(svc.clock(), [("radarr", 28, 40, 200, 5e12), ("radarr", 0, 70, 148, 5e12)])
+        self.assertGreater(svc.weekly_data()["libraries"]["radarr"]["files_4w"], 0)
+
+    def test_the_weeks_own_upgrades(self):
+        """F1-5: the headline, the tile and the jobs line count 7 days, with 30 days beside them"""
+        svc = self.service(jobs={})
+        self.write_history(svc.clock(), [("radarr", 0, 70, 148, 5e12)])
+
+        def report(**week):
+            with open(os.path.join(self.state, "upgrades.json"), "w") as fh:
+                json.dump({"days": 30, "instances": {"radarr": {"counts": {"up": 2870, "new": 40}, **week},
+                                                     "sonarr": {"counts": {"up": 8}, "counts_7d": {"up": 2}}}}, fh)
+            return svc.weekly_data()
+        w = report(counts_7d={"up": 61, "new": 5})
+        self.assertIn(" · 63 upgrades in 7 days · ", w["headline"])
+        self.assertIn("upgrades imported in 7 days: 63 better, 5 new (in 30 days 2,878 better, 40 new)", w["robots"])
+        h = S.render_weekly(w)
+        self.assertIn("<span>Upgrades, 7 days</span><b>63</b><small>better copies imported; 2,878 in 30 days</small>", h)
+        self.assertIn("<b>0</b>", S.render_weekly(report(counts_7d={}) | {"upgrades_7d": {"up": 0}}))
+        w = report()                                              # one library's report is from before the week's count
+        self.assertIn("2,878 upgrades in 30 days", w["headline"])
+        self.assertIn("<span>Upgrades, 30 days</span><b>2,878</b>", S.render_weekly(w))
+
     def test_one_share_forecast_once_and_why_none(self):
         lv = {n: {"x265_now": 50.0, "x265_4w": None, "cutoff_now": 5, "cutoff_7d": None, "days_left": None,
                   "free": 5e12, "files": 10, "history_ok": False} for n in ("a", "b")}
         h = S.render_weekly({"week": "2026-W50", "headline": "", "libraries": lv, "needs_you": [], "robots": []})
         self.assertEqual(h.count("not enough history yet</b>"), 1)
+        self.assertIn(">Disk: <b>not enough history yet</b>", h)               # F1-8: never "Disk full in not enough"
+        timed = {n: dict(v, days_left=40.0, pace="recent") for n, v in lv.items()}
+        self.assertIn(">Disk full in <b>about", S.render_weekly({"week": "2026-W50", "libraries": timed, "needs_you": [], "robots": []}))
         self.assertNotIn("<th>Disk full in</th>", h)
         self.assertIn(S.FORECAST_WAIT_DISK, h)
         lv["b"] = dict(lv["b"], free=4e12, history_ok=True)
@@ -446,7 +480,7 @@ class Activity(unittest.TestCase):
     def test_overnight_says_it_counts_job_runs(self):
         start, end = datetime.datetime(2026, 12, 13, 20), datetime.datetime(2026, 12, 14, 8)
         h = S.render_history([], "overnight", overnight=([], start, end))
-        self.assertIn("All entries holds these rows too", h)                 # 1.1.2 (R19-10)
+        self.assertIn("All entries holds these rows too, and the runs that failed at other hours", h)                 # 1.1.2 (R19-10)
         self.assertIn("Nothing last night", h)
 
 

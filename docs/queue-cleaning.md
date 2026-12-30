@@ -22,10 +22,18 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
 | worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
-| needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…** or **Force import…** on the Queue page |
+| needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…**, **Force import…** or, for an album in Lidarr, **Import this edition…** (1.3.0) on the Queue page |
 | early | an episode grabbed over two days before it airs, with no second sign of a fake; or a movie that claims a WEB or Blu-ray source more than a week before it has one | always listed | never |
-| torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
+| torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that, then press **Recheck…** (1.3.0, where that client's buttons are on) or start it again there | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
+
+One file is no malware: `RARBG_DO_NOT_MIRROR.exe` (99 bytes), which RARBG put into its own releases. It counts for nothing only
+with exactly that name, under 1 KB, next to the video that makes up at least 90% of the torrent. Any other program beside it
+is still malware.
+
+A release whose own name ends like a program's (*The.Bell.Jar*) isn't malware by that name: without a file inside or a warning
+that says the same, it is listed as needs you. Only qBittorrent says how much of a torrent its peers have, so low availability
+never fires for one in Transmission, Deluge or rTorrent.
 
 ### Early episodes
 
@@ -42,7 +50,8 @@ list that can't be read. Such a download is listed as early and stays, also afte
 without seeders then waits until you press **Remove…**. The names are checked only while `queue_clean.content_blocker` is on.
 
 An episode already imported more than two days before it airs isn't in the queue any more. When the file's name fits
-neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed.
+neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed
+for its name alone. [Fake episodes](#fake-episodes) says what is.
 
 "After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6). For a stalled
 download, progress starts the count again: any progress, unless **Progress to reset strikes (%)**
@@ -66,7 +75,8 @@ When the other torrents have a peer only now and then, a dead one can stay liste
 
 ## Slow downloads
 
-Off by default. Turn **slow** on and set at least one of these; a download goes only when it is slow by one of them:
+Off by default. Turn **slow** on and set at least one of these (Settings → Rules → Queue cleaning has a field for each); a
+download goes only when it is slow by one of them:
 
 - `slow_min_kbps`: its average speed is under this many KB/s, and what is left would take over 2 hours more.
 - `slow_max_hours`: it is still downloading this long after the grab, and at its speed it needs as long again.
@@ -108,12 +118,15 @@ slow rules on, look at **Queue** once after updating: they work now.
   ([download-clients.md](download-clients.md#cross-seeds)).
   Two exceptions, for qBittorrent and only when queue cleaning removes:
   - A torrent that never got a byte, when both qBittorrent and the disk say so, is removed and blocklisted. Another
-    finished torrent of the same folder must be found here first, which shows that `path_map` is right. One limit: when no
+    torrent of the same folders must be found here first, which shows that `path_map` is right: a finished one, or since
+    1.3.0 an unfinished one with all the data qBittorrent says it has. One limit: when no
     other torrent is in qBittorrent's folder for incomplete torrents, a missing mount there looks like an empty folder, and
     only qBittorrent's own word is left (0 bytes over the torrent's whole life, and no check running or waiting).
   - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
     (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
     such a torrent stays, a season's folder too.
+- **A stalled torrent past your Leave alone past limit**, for the first days. Since 1.3.0 it goes after all when not one new
+  byte came in for `give_up_days` (3). See [Nearly finished, and stopped](#nearly-finished-and-stopped).
 - **A stuck upgrade whose torrent has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
   finishes", so Radarr or Sonarr still imports it when it does. It gets no more strikes than it needs, and once the reason
   is gone it is removed. The upgrade search doesn't wait for it. A title with no file yet (or a pack with one such episode)
@@ -127,7 +140,11 @@ slow rules on, look at **Queue** once after updating: they work now.
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
   libraries, behind a red confirm; then only its queued downloads may go). Their rows say "only reports here".
   A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
-  A stall that only the torrent client knows of isn't listed for Lidarr.
+  So is one that Lidarr links to no title, in every Lidarr. A stall that only the torrent client knows of isn't listed for
+  Lidarr.
+- **A title in a profile you are deleting.** While the library's `delete_profiles` names the title's profile, nothing scores the
+  title and no search runs for it, so its downloads stay, marked held with the reason. The same when the profile can't
+  be read. Give the title another profile first. Malware still goes, without a new search.
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert). "Not an upgrade" downloads that are held only because the
   last config check left their library out count too; those another hold keeps don't.
@@ -207,6 +224,8 @@ no restart):
   new download or upgrade.
 - `min_progress_reset_pct` (0): how much of the size, in percent, must move before the strikes start again. For a slow
   download 0 means only a good speed starts them again.
+- `never_above_percent` (0) and `give_up_days` (3): [Nearly finished, and stopped](#nearly-finished-and-stopped).
+- `remove_left_behind` (false): [Left behind in qBittorrent](#left-behind-in-qbittorrent).
 - `keep_in_client_indexers`: private trackers whose torrents keep seeding.
 - `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
   are off by default).
@@ -215,6 +234,65 @@ no restart):
 - `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count). Your own buttons still work.
 - `extra_malware_patterns`: your own file-name patterns. A download already checked and found clean isn't read again for a
   new pattern; one flagged as malware is, when the patterns change.
+
+## Nearly finished, and stopped
+
+**Leave alone past (% done)** keeps a stuck torrent that is nearly done. Many of those never finish. So since 1.3.0 a stalled
+one past the limit is removed after 3 days without one new byte: with its data, blocklisted, and searched again. Queue shows
+the day.
+
+- **Give up on those after (days)** (`give_up_days`, Settings → Rules → Queue cleaning rules) sets the days. 0 keeps them for ever,
+  as before 1.3.0. Without a Leave alone past limit it does nothing.
+- Any new byte starts the days again. Time in which qBittorrent couldn't be read or wasn't connected doesn't count. The days
+  start at the first check after the update.
+- A private or cross-seeded torrent, and any other that has to stay in its client, stays in the queue too.
+
+## Left behind in qBittorrent
+
+A stalled torrent that has to stay in qBittorrent (because Prowlarr didn't answer, or its files couldn't be checked) only leaves
+the queue. Radarr or Sonarr no longer waits for it, and it sits in qBittorrent. Queue lists it under **Left behind**.
+
+**Settings → Rules → Queue cleaning rules → Turn removing leftovers on…** (`remove_left_behind`, off by default) lets queue cleaning
+look at them again. Once nothing keeps such a torrent there any more, and it is still stalled with all its strikes and hours
+again, it is deleted with its data. Then its release is blocklisted and searched again.
+
+- It needs queue cleaning's removals, **Removing torrents from the client** and a **Leave alone past** limit. qBittorrent only.
+- It never touches a torrent you removed from a queue yourself, a finished one, or one taken off as malware or a fake.
+- It never touches one taken off by a version before 1.3.0 either: that version didn't note whether you had confirmed the removal
+  on the page. Queue says so on its row. Remove those in qBittorrent.
+- Nothing is searched when the title isn't monitored any more, has too many failed grabs, or its grab can't be found.
+- What it already downloaded is lost. The exact rules: [write-gates.md](write-gates.md).
+
+## Fake episodes
+
+A fake is often imported two or three minutes after its grab, long before three strikes. So since 1.3.0 there is one proof
+that needs no strikes. All of this must be true:
+
+- One episode in Sonarr that airs over a day from now, from one torrent whose grab is in Sonarr's history.
+- And one of two size signs. Either its file is under 85% of the size the indexer said (48% to 52% doesn't count: a file at
+  half its size can be real). Or it has exactly the same number of bytes as an episode from another download of the last 90 days.
+
+Movies, season packs, Usenet downloads and anything that can't be read are never proven this way.
+
+**Before the import.** While queue cleaning removes downloads, a proven fake leaves the queue at the first look, is blocklisted
+and isn't searched again. The **Fake episode check** (`early-fakes`) looks every half hour. To make it look 40 and 100 seconds
+after each grab, add [Sonarr's webhook](integrations.md) with **On Grab** ticked. One job runs at a time, so a look can wait for
+a long report, and a fake can still get in.
+
+**After the import, by hand.** To fix lists each one with both sizes and what is in the file. **Remove this fake…** shows the
+file and asks (a red confirm). Sonarr deletes that one file, into its Recycle Bin when it has one, and blocklists its release.
+
+**After the import, by itself.** This is off. **Settings → Rules → Queue cleaning rules → Turn removing imported fakes on…**
+turns it on (`queue_clean.remove_imported_fakes`). Then the check removes a proven one by itself:
+
+- after two looks at least 25 minutes apart that say the same;
+- at most one a library a run, and two in 24 hours over all libraries, with a notification each time;
+- never without a Recycle Bin in Sonarr, during queue cleaning's quiet hours, on a Read only library, or for a file another
+  library has;
+- nothing at all when more than two look like fakes at once. You get a notification instead.
+
+With **Redownload Failed** on in Sonarr, blocklisting makes Sonarr search again at once, and it may grab another early copy. With
+it off, Optimizearr searches once for the episode, 3 hours to 7 days after it airs, when it is monitored and still has no file.
 
 ## Grab loops
 

@@ -7,15 +7,15 @@ nav .pbar{display:none}
 /** 1.1.5: the sidebar (210 px) and the rail (76 px) are as wide as before, and wider with the browser's text size, so a
     larger name never pushes its count or arrow out */
 :root{--railw:4.75rem}
-@media (min-width:1024px){:root{--sidew:clamp(210px,13.125rem,30vw)}nav .links>a,nav summary.gp{white-space:normal}}
+@media (min-width:64em){:root{--sidew:clamp(210px,13.125rem,30vw)}nav .links>a,nav summary.gp{white-space:normal}}
 nav .pbar .pi-status{--ic:url(/ui/status.svg)}nav .pbar .pi-fix{--ic:url(/ui/fix.svg)}
 nav .pbar .pi-queue{--ic:url(/ui/queue.svg)}nav .pbar .pi-changes{--ic:url(/ui/changes.svg)}
 nav .pbar .pi-more{--ic:url(/ui/more.svg)}
-@media (max-width:1023px){
+@media (max-width:63.9375em){
 nav label.mbtn,nav a.mfix{display:none}
 nav .pbar{display:flex}
 nav .pbar .pb{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-min-width:0;min-height:52px;padding:6px 4px;color:var(--sidetext);font-size:11.5px;font-weight:600;line-height:1.15;
+min-width:0;min-height:52px;padding:6px 4px;color:var(--sidetext);font-size:12px;font-weight:600;line-height:1.15;
 text-align:center;text-decoration:none;cursor:pointer;user-select:none;border-radius:10px}
 /** More is a label: without this it keeps every label's 6px margin and makes the bar 73px, taller than the 64px the page
     leaves free under it */
@@ -36,21 +36,21 @@ nav input.mtog{top:auto;right:auto;left:0;bottom:0}
 nav input.mtog:checked~.links{display:block;position:fixed;z-index:40;overflow-y:auto;overscroll-behavior:contain;
 background:var(--side);border:0;box-shadow:0 0 24px var(--sh2)}
 }
-@media (max-width:767px){
-body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+@media (max-width:47.9375em){
+body{padding-bottom:calc(4rem + env(safe-area-inset-bottom,0px))}
 nav .pbar{position:fixed;z-index:40;left:0;right:0;bottom:0;justify-content:space-around;gap:2px;
 padding:4px 6px calc(4px + env(safe-area-inset-bottom,0px));background:var(--side);border-top:1px solid var(--sideline);
 box-shadow:0 -2px 10px var(--sh2)}
 nav .pbar .pb{flex:1 1 0}
 form.bulk.stick,form .saverow,:is(section#libraries-card,section#schedule-card) form .saverow{
-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+bottom:calc(4rem + env(safe-area-inset-bottom,0px))}
 html.js .toasts,html.js:has(section input.bsel:checked) .toasts{bottom:calc(var(--oa-bmh,0px) + 80px)}
-html{scroll-padding-bottom:72px}html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,64px) + 72px)}
-nav input.mtog:checked~.links{left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));top:auto;
+html{scroll-padding-bottom:72px}html:has(form.bulk.stick.bmbar){scroll-padding-bottom:calc(var(--oa-bmh,4rem) + 72px)}
+nav input.mtog:checked~.links{left:0;right:0;bottom:calc(4rem + env(safe-area-inset-bottom,0px));top:auto;
 max-height:calc(100vh - 140px);max-height:calc(100dvh - 140px);border-top:1px solid var(--sideline2);
 border-radius:14px 14px 0 0;padding:6px 0}
 }
-@media (min-width:768px) and (max-width:1023px){
+@media (min-width:48em) and (max-width:63.9375em){
 body{padding-left:var(--railw)}
 nav{position:fixed;z-index:30;top:0;left:0;bottom:0;width:var(--railw);flex-direction:column;flex-wrap:nowrap;align-items:stretch;
 overflow:visible;border-right:1px solid var(--sideline)}
@@ -67,7 +67,7 @@ it, no script), sits flush on the bar, and opening it never moves the page (the 
 scrolls nothing). More lights on a page that isn't one of the bar's four, and its badge is a dot: the number it adds
 up is on the section inside (System 11), not a bare "More 11". Chevrons line up in one column, a badge or not. */
 nav label.mback{display:none}
-@media (max-width:1023px){
+@media (max-width:63.9375em){
 nav .links>a{display:none}
 nav input.mtog:checked~label.mback{display:block;position:fixed;inset:0;z-index:39;margin:0;cursor:default;
 background:var(--sh3)}
@@ -78,11 +78,11 @@ nav summary.gp>:is(.n,.nsp){min-width:24px;box-sizing:border-box;text-align:cent
 nav summary.gp:not(:has(>.n,>.nsp))::after{margin-right:26px}
 nav .grp[open]>summary.gp::after{margin-right:26px}
 }
-@media (max-width:767px){
+@media (max-width:47.9375em){
 nav input.mtog{position:fixed;pointer-events:none}
-nav .pbar{box-sizing:border-box;height:calc(64px + env(safe-area-inset-bottom,0px))}
+nav .pbar{box-sizing:border-box;height:calc(4rem + env(safe-area-inset-bottom,0px))}
 }
-@media (min-width:768px) and (max-width:1023px){
+@media (min-width:48em) and (max-width:63.9375em){
 nav input.mtog:checked~label.mback{left:var(--railw)}
 }
 /** decision 6: Status' verdict is its one line of counts, each a link to its place on To fix */

@@ -537,7 +537,7 @@ class Render(unittest.TestCase):
         self.assertEqual(S.FIX_AREAS["usenet"], "Usenet · SABnzbd, NZBGet")
         self.assertEqual(S.FIX_AREAS["requests"], "Requests not in your media server yet")
         words = " ".join(k for k, _ in S.GLOSSARY)
-        for w in ("Leaving Soon", "Skip in upgrade search", "Variants", "Cutoff", "Stage", "Read only and Managed", "Cross-seed",
+        for w in ("Leaving Soon", "Skip in upgrade search", "Styles", "Cutoff", "Stage", "Read only and Managed", "Cross-seed",
                   "Strike", "Quarantine", "Low quality", "Overlay", "TRaSH", "Mover and parity", "x265 and x264"):
             self.assertIn(w, words)
         help_page = S.render_help()

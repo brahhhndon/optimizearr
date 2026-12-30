@@ -199,6 +199,19 @@ class Alert(F.OneForecastEverywhere):
         self.assertRegex([m for _n, _k, lv, m in got if lv == "resolved"][-1], r"^No disk is nearly full\. " + two + r"\. Your clean-ups keep the space steady; it had been open")
         self.assertRegex([m for _n, k, _l, m in got if k == S.DISK_STEADY_ALERT][-1], "^" + two + r"\. If a clean-up is missed")
 
+    def test_a_forecast_that_swings_around_the_limit_is_one_alert(self):
+        """1001d: over the limit, but not clearly, the alert stays open and says nothing; clearly over, it ends once"""
+        real, days = S.trends, [13.5, 14.5, 13.6, 15, 13.7, 17, 13.5, 17.4, 18, 18, 14.5, 13.5]
+
+        def swing(*a, **kw):
+            libs, shared = real(*a, **kw)
+            libs["radarr"].update(early=None, steady=None, judged=True, low=False, pace="recent", days_left=float(days[self.night]))
+            return libs, shared
+        with F.mock.patch.object(S, "trends", swing):
+            got = self.pushes([1500] * len(days))
+        self.assertEqual([(n, lv) for n, lv in self.levels(got) if n not in (2, 4)],       # 2 and 4: the reminders
+                         [(0, "high"), (8, "resolved"), (11, "high")])
+
     def test_mutes(self):
         self.mute(S.DISK_STEADY_ALERT)
         got = self.pushes(saw(60))

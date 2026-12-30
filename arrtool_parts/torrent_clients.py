@@ -959,15 +959,6 @@ class RTorrentClient(_TorrentReader):
         """whether the Undo of this journaled move may write the label though no torrent has it (RTorrentLabelUndo)"""
         return rt_label_undo_want(move)[0] is not None and move["category_before"] == label
 
-    def label_raws(self):
-        """{label: custom1 as most torrents with that label store it} (the arrs write it as is, ruTorrent encoded)"""
-        n = collections.Counter((str(t.get("category")), str(t.get("category_raw") or ""))
-                                for t in self.torrents() if t.get("category") and t.get("category_raw"))
-        out = {}
-        for (lb, raw), _c in n.most_common():
-            out.setdefault(lb, raw)
-        return out
-
     def trackers(self, h):
         if h not in self._msg:
             self.torrents()                     # d.message (the tracker's answer) comes with the list
@@ -1580,7 +1571,7 @@ class RTorrentWriter(_DlWriterMixin, RTorrentClient):
                                     if t.get("category") and t.get("category_raw"))          # label only
             raws = {}
             for (lab, r), _c in n.most_common():
-                raws.setdefault(lab, r)                    # {label: its most common stored form}, as label_raws()
+                raws.setdefault(lab, r)                    # {label: its most common stored form}
             if lb in {r for _lab, r in n}:
                 raw = lb                                   # a form some torrent stores now, as is (Undo puts back
                 #                                            exactly what was there, even a label's rarer form)
@@ -2159,6 +2150,9 @@ def library_place_reason(t, snap, save=False):
 
 
 NOT_HERE_WORDS = "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
+# 1.3.0: a torrent with 0 bytes has no file yet, so nothing is unreadable about it
+EMPTY_UNPROVEN_WORDS = "nothing is downloaded yet, and no other torrent here shows that the folder setting (path_map) is right"
+EMPTY_WORDS = "nothing is downloaded yet, but it can't be told that its folder here is empty"
 NOT_TORRENT_FOLDER_WORDS = "its unfinished file isn't in a known torrent download folder"
 UNFINISHED_WORDS = "it is unfinished, with data in its client's folder for incomplete torrents"
 # not checking or waiting for a check, moving, in error or stopped halfway
@@ -2216,11 +2210,49 @@ def _map_entry(p, pm):
     return next((s for s in sorted(pm, key=len, reverse=True) if p == s.rstrip("/") or p.startswith(s.rstrip("/") + "/")), None)
 
 
+# a torrent that isn't finished and doesn't wait for a check either: what its client says it has must be on the disk
+DATA_STATES = (*EMPTY_STATES, "stoppedDL", "pausedDL")
+
+
+def _map_proven_by_data(t, snap, folders, pm):
+    """1.3.0 (the owner's yes of 2026-12-29): the proof without a finished torrent, as the apps clear those away after the
+    import. An unfinished torrent of the same client, with data, that lies in one of these folders and is here through
+    path_map with all the bytes its client says it has, really on the disk; and every folder can be listed and is on the
+    same file system as that data. The entry of path_map is the same for all of them (_map_proven asked). Any torrent of
+    the client with data in one of these folders that isn't found here says no: something is missing. One limit: a mount
+    of its own under the save path that is gone, with no torrent there to miss, looks like an empty folder"""
+    here = [os.path.normpath(_map_path(p, pm)) for p in folders]
+    try:
+        devs = set()
+        for p in here:
+            os.listdir(p)
+            devs.add(os.stat(p).st_dev)
+    except OSError:
+        return False
+    if len(devs) != 1:
+        return False
+    h, proven = str(t.get("hash") or "").lower(), False
+    for o, x in torrent_rows_all(snap):
+        at = os.path.normpath(str(x.get("content_path") or ""))
+        if o == h or tid(x) != tid(t) or x.get("completed") == 0 or not any(_path_under(at, p) and at != p for p in folders):
+            continue
+        lp = _local_payload(x, pm)
+        lp = next((p for p in (lp, f"{lp}{PARTIAL_EXT}") if lp and os.path.lexists(p)), None)
+        if lp is None:
+            return False
+        got, files = x.get("completed"), _payload_files(lp)
+        if x.get("state") in DATA_STATES and _byte_count(got) and files and sum(s.st_size for _, s in files) >= got and \
+                sum(s.st_blocks for _, s in files) > 0 and {s.st_dev for _, s in files} == devs:
+            proven = True
+    return proven
+
+
 def _map_proven(t, snap, folders):
     """1.2.6: is path_map known to be right for this torrent's folders (the client's own paths, its save path first)? An empty
     folder says nothing when it is the wrong one. The proof is another finished torrent of the same client, with the very
     same save path, that is found through path_map with all its bytes; each other folder must be mapped by that entry, and
-    not lack what the client has there: the bare folder under a mount that is gone looks empty too"""
+    not lack what the client has there: the bare folder under a mount that is gone looks empty too. Without such a
+    torrent, an unfinished one with data may prove it (_map_proven_by_data)"""
     pm = (snap.get("path_maps") or {}).get(tid(t)) or {}
     norm = lambda p: os.path.normpath(str(p or ""))  # noqa: E731
     save, h = norm(folders[0]), str(t.get("hash") or "").lower()
@@ -2243,7 +2275,7 @@ def _map_proven(t, snap, folders):
         if lp and _path_under(lp, os.path.normpath(_map_path(save, pm))) and \
                 sum(s.st_size for _, s in _payload_files(lp) or ()) >= size:
             return True
-    return False
+    return _map_proven_by_data(t, snap, [norm(p) for p in folders], pm)
 
 
 def never_downloaded(t, snap):
@@ -2252,7 +2284,7 @@ def never_downloaded(t, snap):
     count over its whole life, so one whose files were moved away or imported never passes. A number that is missing or
     odd: not known. One added on top of files that are there already (a cross-seed that waits for its check) says 0 too, so
     its state may not be a check's, and path_map must be proven right (_map_proven). The disk: nothing by its name, nor
-    with .!qB, in every folder it could be in, each of them mapped and readable here; a broken symlink is something"""
+    with .!qB or .part, in every folder it could be in, each of them mapped and readable here; a broken symlink is something"""
     state, size = t.get("state"), t.get("size")
     skipped = state in SKIPPED_STATES and not isinstance(size, bool) and size == 0
     if id_kind(tid(t)) != "qbit" or not (state in EMPTY_STATES or skipped) or t.get("has_metadata") is False:
@@ -2278,10 +2310,21 @@ def never_downloaded(t, snap):
     if any("/" in x or x in (".", "..") for x in names) or not _map_proven(t, snap, (save, *temp)):
         return False
     try:
-        return not any({x, x + PARTIAL_EXT} & set(os.listdir(b)) or os.path.lexists(f"{b}/{x}") or
-                       os.path.lexists(f"{b}/{x}{PARTIAL_EXT}") for b in bases for x in names)
+        return not any({x + e for e in ("", *UNFINISHED_EXTS)} & set(os.listdir(b)) or
+                       any(os.path.lexists(f"{b}/{x}{e}") for e in ("", *UNFINISHED_EXTS)) for b in bases for x in names)
     except OSError:
         return False
+
+
+def _not_here_words(t, snap):
+    """NOT_HERE_WORDS, or what is true of a torrent that has 0 bytes by its client's own word (words only: it stays)"""
+    if any(isinstance(t.get(k), bool) or not isinstance(t.get(k), (int, float)) or t[k] != 0 for k in ("completed", "downloaded")):
+        return NOT_HERE_WORDS
+    temp, save = _unfinished_folders(t, snap), t.get("save_path")
+    if (snap.get("path_maps") or {}).get(tid(t)) and temp is not None and isinstance(save, str) and save and \
+            not _map_proven(t, snap, (save, *temp)):
+        return EMPTY_UNPROVEN_WORDS
+    return EMPTY_WORDS
 
 
 def queue_clean_shared_reason(t, snap, limit=0, used=None):
@@ -2298,7 +2341,7 @@ def queue_clean_shared_reason(t, snap, limit=0, used=None):
         return why
     if why == NOT_HERE_WORDS:
         if not never_downloaded(t, snap):
-            return why
+            return _not_here_words(t, snap)
         out = shared_payload_reason(t, _with_unfinished(t, snap)[0] or snap, empty=True) or \
             library_place_reason(t, snap, save=True)
         if not out and used is not None:
@@ -2415,10 +2458,17 @@ def _untold_client_reason(snap, st):
 AWAY_SECONDS = 20                     # reading file lists of torrents whose files are missing here, a snapshot
 
 
-def _payload_gone(lp):
+def _unfinished_exts(x):
+    """the endings this torrent's client gives a file it hasn't finished: Transmission's .part counts for its own torrents
+    only (1.3.0, the owner's yes of 2026-12-29)"""
+    return UNFINISHED_EXTS if id_kind(tid(x)) == "transmission" else (PARTIAL_EXT,)
+
+
+def _payload_gone(lp, exts=(PARTIAL_EXT,)):
     """1.2.7: is nothing of this torrent here? Its file or folder isn't there or can't be looked at, or the folder holds no
-    file (a hidden one, such as .DS_Store, is none). That is what it looks like when its mount is gone"""
-    for p in (lp, lp + PARTIAL_EXT):
+    file (a hidden one, such as .DS_Store, is none). That is what it looks like when its mount is gone. exts:
+    _unfinished_exts, for a single file its client is still writing"""
+    for p in (lp, *(lp + e for e in exts)):
         try:
             if not stat.S_ISDIR(os.stat(p).st_mode):
                 return False
@@ -2450,14 +2500,14 @@ def _payload_short(x, lp, dirs):
     return not _byte_count(size) or not _byte_count(left) or here < size - left
 
 
-def _listed_gone(files, at, sizes):
+def _listed_gone(files, at, sizes, exts=(PARTIAL_EXT,)):
     """is a file of one of these sizes, of a torrent's [(name, size)], at none of the places it could be? at: (its folders
-    here, its own path here)"""
+    here, its own path here). exts: _unfinished_exts"""
     for name, size in files:
         if size not in sizes:
             continue
         ps = [f"{d}/{name}" for d in at[0]] + [f"{at[1]}/{name.split('/', 1)[-1]}"]
-        if not any(os.path.exists(p) or os.path.exists(p + PARTIAL_EXT) for p in ps):
+        if not any(os.path.exists(p + e) for p in ps for e in ("", *exts)):
             return True
     return False
 
@@ -2536,7 +2586,7 @@ def _away_rows(snap):
             continue
         dirs = [os.path.normpath(p) for p in (_map_path(x[k], pm) for k in ("save_path", "download_path")
                                               if isinstance(x.get(k), str) and x[k]) if p]
-        gone = _payload_gone(lp) or _started_over(x)          # no name or size here speaks for one that started over
+        gone = _payload_gone(lp, _unfinished_exts(x)) or _started_over(x)          # no name or size here speaks for one that started over
         if not gone and not _payload_short(x, lp, dirs):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None
@@ -2583,7 +2633,7 @@ def _away_reason(t, snap, st, files):
         sizes |= more - {0}
     for row in sorted(rows, key=lambda r: r[2] is None):           # what is known first
         o, x, got, at = row
-        if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes):
+        if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes, _unfinished_exts(x)):
             got = None                          # a kept list may be old (a file renamed or no longer wanted): ask first
         if got is None and st["away_left"] <= 0:
             late += 1
@@ -2601,7 +2651,7 @@ def _away_reason(t, snap, st, files):
             row[2], news = got, news or bool(got)
         if got == "":
             unread = unread or o                # one that keeps failing doesn't stop the others from being read
-        elif got is False or (_listed_gone(got, at, sizes) if at else got & sizes):
+        elif got is False or (_listed_gone(got, at, sizes, _unfinished_exts(x)) if at else got & sizes):
             why = f"cross-seed check incomplete (the files of {_xs_names({o}, snap)} are missing here)"
             break
     if news and snap.get("away_sizes"):
@@ -2850,7 +2900,8 @@ def content_rules(model):
 
 def content_rules_print(rules):
     """a short fingerprint of content_rules' answer (saved with the verdicts it made)"""
-    return hashlib.sha1(json.dumps(rules, sort_keys=True, default=lambda x: x.pattern).encode()).hexdigest()[:16]
+    say = json.dumps([rules, RARBG_MARKER], sort_keys=True, default=lambda x: x.pattern)
+    return hashlib.sha1(say.encode()).hexdigest()[:16]
 
 
 def extra_malware_errors(pats):
@@ -2906,6 +2957,30 @@ def malware_pattern_hit(name, globs):
     return ""
 
 
+# RARBG put this file (99 bytes) into its own releases, so that a site copying them gave itself away. The name is fixed here:
+# never a setting, never a pattern
+RARBG_MARKER = "RARBG_DO_NOT_MIRROR.exe"
+RARBG_MARKER_UNDER = 1024
+
+
+def rarbg_marker(files, rules):
+    """1.3.0 (the owner's yes of 2026-12-29): the name of RARBG's marker file when this torrent may have it, else None. Exactly
+    that name, in the torrent's own folder or beside its files, of 1 to 1,023 bytes, and next to it one video that is
+    wanted, no sample and 90% or more of the whole torrent. A size that isn't known is no size"""
+    size = lambda f: f.get("size") if _byte_count(f.get("size")) else 0  # noqa: E731
+    rows = [f for f in files or [] if isinstance(f, dict)]
+    mine = [f for f in rows if str(f.get("name") or "").rsplit("/", 1)[-1] == RARBG_MARKER]
+    if len(mine) != 1 or str(mine[0]["name"]).count("/") > 1 or not 0 < size(mine[0]) < RARBG_MARKER_UNDER:
+        return None
+    video = tuple("." + x.lower() for x in rules["video"])
+    for f in rows:
+        base = str(f.get("name") or "").rsplit("/", 1)[-1]
+        if base.lower().endswith(video) and f.get("priority") != 0 and not re.search(r"\bsample\b", base, re.I) and \
+                size(f) >= max(rules["sample_mb"] * 1048576, 0.9 * sum(size(x) for x in rows)):
+            return mine[0]["name"]
+    return None
+
+
 def classify_files(files, rules, app=None):
     """torrents/files -> (verdict, detail, junk names). verdict: "malware" (an executable or other blocked file),
     "junk" (no video, or junk next to the video: report only) or None. Disc structures (BDMV, VIDEO_TS, .iso, .m2ts) are video."""
@@ -2914,8 +2989,11 @@ def classify_files(files, rules, app=None):
     ok_ext = video | {x.lower() for x in rules["subtitle"]} | {x.lower() for x in rules["extra"]}
     bait = re.compile(rules["readme_bait"], re.I)
     bad, junk, vids = [], [], []
+    marker = rarbg_marker(files, rules)
     for f in files or []:
         name = str(f.get("name") or "")
+        if marker and name == marker:
+            continue                                  # left out; another blocked file beside it still makes it malware
         base = name.rsplit("/", 1)[-1]
         ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
         size = f.get("size") or 0
@@ -3064,17 +3142,6 @@ GRAB_LOOP_BY_HAND = ("Each grab that failed was picked by hand in an interactive
                      "release from another group or indexer.")
 GRAB_LOOP_OTHER_TOOL = ("Something besides Optimizearr marks these failed in {App}: if another queue cleaner runs, let "
                         "one tool clean the queue.")
-
-
-def queue_block_message(rs):
-    """the arr's first status message on a download's queue rows (why it waits or won't import), <= 200 chars, or
-    "" """
-    for r in rs or []:
-        for sm in (r.get("statusMessages") or []) if isinstance(r, dict) else []:
-            for m in (sm.get("messages") or []) if isinstance(sm, dict) else []:
-                if isinstance(m, str) and m.strip():
-                    return app_words(m.strip())[:200]
-    return ""
 
 
 def grab_loop_why(app, dl, fail_msg, ours):
@@ -3349,7 +3416,8 @@ def loop_our_removals(model, days):
 
 def torrents_we_left(model, torrents):
     """1.1.3 (OPS-4): {hash (upper): {"at", "by" ("queue-clean" or "page"), "left" (the removal kept it in the client),
-    "why", and for queue cleaning's own the "instance" and the "category" it had}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
+    "why", and for queue cleaning's own the "instance" and the "category" it had, its "detail", and whether it was "blocked"
+    and "searched" again}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
     first in line. From the journals only: a torrent not in it was taken off by something else, or never was in a queue.
     Reads only."""
     have = {str(h).upper(): t for h, t in (torrents or {}).items()}
@@ -3361,7 +3429,12 @@ def torrents_we_left(model, torrents):
                 (h not in out or str(e["at"]) > out[h]["at"]):
             out[h] = {"at": str(e["at"])[:19], "by": by, "left": bool(left), "why": str(why or "")[:200]}
             if by == "queue-clean":
-                out[h].update(instance=e.get("instance"), category=e.get("category"))
+                out[h].update(instance=e.get("instance"), category=e.get("category"), detail=str(e.get("detail") or "")[:200],
+                              blocked=bool(e.get("blocklisted")), searched=bool(e.get("searched")))
+                # what its removal from the client asks (left_behind): where it came from, and for what
+                out[h].update({k: e.get(k) for k in ("downloadId", "movieId", "seriesId", "indexer", "client", "title", "release")})
+                if e.get("by_hand") is not None:     # True: the page's list that somebody confirmed. Not there: before 1.3.0
+                    out[h]["by_hand"] = e["by_hand"] is not False
     for r in queue_clean_removals(model):
         add(r, "queue-clean", r.get("left_in_client"), r.get("kept_why"))
     for e in page_queue_removals(model):
@@ -3396,17 +3469,6 @@ def page_queue_removals(model):
 QUEUE_MESSAGES_MAX = 2000
 
 
-def queue_messages_load(path, days, t_now=None):
-    """queue-messages.json: {instance: {downloadId: {msg, at}}}, the arr's last queue status message per download,
-    kept grab_loop_days and at most QUEUE_MESSAGES_MAX per library"""
-    try:
-        with open(path) as fh:
-            d = json.load(fh)
-    except (OSError, ValueError):
-        d = {}
-    return queue_messages_prune(d if isinstance(d, dict) else {}, days, t_now)
-
-
 def queue_messages_prune(d, days, t_now=None):
     cut = utc_from_ts((t_now or time.time()) - days * 86400).isoformat(timespec="seconds")
     out = {}
@@ -3419,14 +3481,6 @@ def queue_messages_prune(d, days, t_now=None):
         if keep:
             out[str(n)] = dict(keep)
     return out
-
-
-def row_loop_key(app, rs):
-    r = rs[0]
-    if app == "radarr":
-        return f"{r.get('movieId')}" if r.get("movieId") is not None else None
-    eps = queue_episode_ids(rs)
-    return f"{r.get('seriesId')}:{','.join(str(x) for x in eps)}" if r.get("seriesId") is not None else None
 
 
 # ---------------------------------------------------------------- tracker errors

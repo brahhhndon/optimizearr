@@ -160,7 +160,7 @@ class Truthful(unittest.TestCase):
 
     def test_the_goal_names_quality_and_score_apart(self):
         res = dict(TP.TITLE, cutoff="Bluray-1080p", cutoff_score=3700)
-        self.assertIn("upgrade until Bluray-1080p · score target 3,700", S.title_goal_words(res))
+        self.assertIn("upgrade until Bluray-1080p · until score 3,700", S.title_goal_words(res))
 
 
 class FlashFresh(B.HttpTitle):

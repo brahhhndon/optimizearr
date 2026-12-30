@@ -54,7 +54,13 @@ def main(argv=None):
     ap.add_argument("--port", type=int)
     a = ap.parse_args(argv)
     if not os.path.exists(a.config):
+        no = config_dir_refused(os.path.dirname(os.path.abspath(a.config)))
+        if no:
+            print(f"STOP: {no}", file=sys.stderr, flush=True)
+            return 2
         seed_config(a.config)          # then carry on: the page shows what fails until the config is edited
+    if config_volume_unnamed(os.path.dirname(os.path.abspath(a.config))):
+        print(f"WARNING: {CONFIG_UNNAMED} {CONFIG_UNNAMED_DO}", file=sys.stderr, flush=True)
     # the lock first: building a Service changes state (it removes a sweep.stop left over), and a second
     # container must not do that to the first one's running sweep before it finds out it can't run
     one, sd = None, config_state_dir(a.config)
@@ -79,9 +85,13 @@ def main(argv=None):
     stop.watch(svc)
     if isinstance(svc.safe_mode, str):
         print(f"SAFE MODE: the config was refused at start: {svc.safe_mode}. The page is up with every job, webhook "
-              "and button that changes something off: put a good config back on Settings → General → Roll back… "
-              f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
-              "restarts on it once it loads.", file=sys.stderr, flush=True)
+              "and button that changes something off: " + (
+                  "put a good config back on Settings → General → Roll back… "
+                  f"(backups in {os.path.join(svc.state_dir, 'config-backups')}) or fix {svc.config_path}; the service "
+                  "restarts on it once it loads." if svc.config_backups() else
+                  f"there is no backup to roll back to. On a new install, delete {svc.config_path} and restart the container: "
+                  "the setup starts again. Else fix the file; the service restarts on it once it loads."),
+              file=sys.stderr, flush=True)
     if not isinstance(svc.safe_mode, str):
         svc.page_cache = True          # To fix, the sidebar and early ETags once per change (PAGE_CACHE_MAX_AGE)
     if sd != svc.state_dir:            # the file changed in between: lock the folder it names now
@@ -91,11 +101,17 @@ def main(argv=None):
             return _no_file_locks(svc.state_dir, e)
         if one is None:
             return _second_service(svc.state_dir)
-    # an earlier 1.1.0 build's snapshots table: emptied (with its one VACUUM) before the page and the scheduler start,
-    # so the VACUUM's write lock never holds up a journal write; a database without old snapshot rows skips it
     if stop.hit:
         return end_service(svc)
-    statedb.drop_old_snapshots(svc.state_dir)
+    # 1.3.0: the second copy of the logs an earlier version kept in the state database goes, before the page and the scheduler
+    # start; the log files are the record and aren't touched. What fails (a full disk, a lock) waits for the next start. A
+    # damaged database is set aside
+    aside = statedb.at_start(svc.state_dir)
+    if aside:
+        svc.log("service").write(f"{svc.clock():%m-%d %H:%M} the state database was damaged: kept as {aside}, and Find builds its "
+                                 "title index again. No log, setting or Undo was in it\n")
+    elif aside == "":
+        svc.log("service").write(f"{svc.clock():%m-%d %H:%M} {(statedb.status(svc.state_dir) or {}).get('why')}\n")
     port = a.port or svc.svc["port"]
     try:
         srv = make_server(svc, port, svc.svc.get("bind") or "0.0.0.0")
@@ -112,9 +128,6 @@ def main(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
     svc.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} started, version {arrtool.VERSION}\n")
-    # 1.1.0: copy the journals and Trends history into the state database once (the files are kept); in the
-    # background, so the page is up meanwhile (readers catch a file up on their own)
-    threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()
     global ANNOUNCE_SETUP_CODE
     ANNOUNCE_SETUP_CODE = True
     if svc.login_choice() is None:

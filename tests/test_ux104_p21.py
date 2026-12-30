@@ -430,8 +430,8 @@ class QuarantinePage(unittest.TestCase):
     def test_off_leads_and_folds(self):
         h = S._storage_quarantine(self.data(on=False), {})
         w = S.html.unescape(words(h))
-        self.assertTrue(w.strip().startswith("Quarantine is off: turn it on on Settings → General"))
-        self.assertIn("href='/settings?tab=general#quarantine'", h)
+        self.assertTrue(w.strip().startswith("Quarantine is off: turn it on on Settings → Rules"))
+        self.assertIn("href='/settings?tab=rules&amp;open=quarantine#int-quarantine'", h)
         self.assertIn("<details class=hfold><summary>About the quarantine</summary>", h)
         self.assertIn("a holding folder for files no Radarr or Sonarr title uses", w)
         self.assertIn("off while quarantine is off", w)
@@ -502,7 +502,7 @@ class QuarantinePage(unittest.TestCase):
     def test_big_demo_off(self):
         st, h = get(DEMO.port, "/storage?view=quarantine")
         w = text(h)
-        self.assertIn("Quarantine is off: turn it on on Settings → General", w)
+        self.assertIn("Quarantine is off: turn it on on Settings → Rules", w)
         self.assertIn("<summary>About the quarantine</summary>", h)
 
 

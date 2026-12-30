@@ -29,16 +29,17 @@ The [README](../README.md#install) has the short version. This page has the deta
 6. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
    for the terminal), then turn on **Require x264 in the name** (the **Setup** page's x264 step opens Changes to apply
    with it picked) and apply again.
-7. Check that **Safety checks working** on **Setup** is done (the same checks are on **Upgrade search**; or run
-   `doctor`). They show cache and parity working. For the mover, open **Settings → General → Safety
-   checks** and either pick **This server has none** on the mover row, or fill in the template's empty **Host
-   /var/run** path and pick **Check it, reading:** `/host/run/mover.pid`
-   ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
-   Then answer Setup's **Private trackers?** step.
-8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)), once the naming
-   and x264 steps are done (Setup shows its **Turn on…** button only then; Schedule warns but lets you). From then on, check
-   **Status** and **To fix** once a day. Next: [connect Plex or Jellyfin](integrations.md#media-servers-and-request-apps)
-   and [turn on queue cleaning](queue-cleaning.md).
+7. Answer Setup's **Private trackers?** step.
+8. Turn on the upgrade search, once the naming and x264 steps are done.
+   - First check that **Safety checks working** on **Setup** is done (the same checks are on **Upgrade search**; or run
+     `doctor`). They show cache and parity working.
+   - For the mover, open **Settings → General → Safety checks** and either pick **This server has none** on the mover row, or
+     fill in the template's empty **Host /var/run** path and pick **Check it, reading:** `/host/run/mover.pid`
+     ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
+   - Then turn it on on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)). Setup shows its **Turn on…** button
+     only once the steps before it are done; Schedule warns but lets you.
+9. From then on, check **Status** and **To fix** once a day. Next: [connect Plex or
+   Jellyfin](integrations.md#media-servers-and-request-apps) and [turn on queue cleaning](queue-cleaning.md).
 
 ### What the Unraid template mounts
 
@@ -134,8 +135,17 @@ libraries start Read only. Then:
    or Sonarr has no profile with format scores yet, and `doctor` lists its profiles when this is missing.
 4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
    jobs** (the banner on **Settings → Libraries**) when you're done.
-5. Then follow the [Unraid steps](#unraid) from step 5: plan and Apply on **Changes to apply**, the naming fix,
-   **Require x264 in the name**, and only then the upgrade search.
+5. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. The first Apply has two parts: when the page
+   says "Part 1 of 2 done", plan and press **Apply…** once more. Wait for **Applied and checked**. Apply deletes, moves and
+   downloads no media file, but from then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades
+   Allowed** is on for the profiles you picked), so do the next step soon.
+6. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps), then turn on **Require x264 in the name**
+   (the **Setup** page's x264 step) and apply again.
+7. Answer Setup's **Private trackers?** step.
+8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)). There is no mover, parity
+   or cache check here, so set a free-space floor first (`sweep.disk_guards`, below).
+9. From then on, check **Status** and **To fix** once a day. Next: [connect Plex or
+   Jellyfin](integrations.md#media-servers-and-request-apps) and [turn on queue cleaning](queue-cleaning.md).
 
 The page picks up a hand edit of `instances.json` within a minute, with no restart (a change to `.env` needs
 `docker compose up -d`, which recreates the container). With `"connection": {"method": "static"}` the cache, mover and
@@ -169,7 +179,9 @@ A Helm chart (`deploy/helm/optimizearr`) and plain manifests (`deploy/kubernetes
 
 ## Command line only
 
-No container: run `arrtool.py` on any machine with Python 3.14 or newer that can reach Radarr and Sonarr (v4+).
+No container: run `arrtool.py` on any Linux machine or Mac with Python 3.14 or newer that can reach Radarr and Sonarr (v4+).
+**On Windows, use Docker Desktop** and the [Docker steps](#one-radarr--one-sonarr-any-docker-host): without it, `audit` and the
+upgrade search don't run there.
 
 ```bash
 git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
@@ -199,7 +211,7 @@ to change.
   fails with "no plain library title to test with". Add one movie or series with a plain English title (unmonitored is
   fine) and run it again.
 - **A `note` line saying "no file labeled LEGACY264 over N GiB to test the size guard on"** is fine: that check needs
-  one big file labeled `LEGACY264` (`label-imports` makes these), and verify still passes without it.
+  one big file labeled `LEGACY264` (`label-files no-group` makes these), and verify still passes without it.
 
 Then work in this order:
 
@@ -269,12 +281,12 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 | `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay Read only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
 | `"naming": {"radarr_movie": "…"}` (or `sonarr_episode` / `sonarr_daily` / `sonarr_anime`) | Overrides the shared naming format for one library, e.g. adding `{[MediaInfo VideoDynamicRangeType]}` for 4K |
 | `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). A profile that already carries scores is scored without being listed; on a Managed library a 4K one is left alone unless listed. It scores that profile's Keep, Efficient and Lossless copies too. The plan turns Upgrades Allowed on for the profile and its Efficient and Lossless copies, and leaves Keep copies off. `plan` says so when no profile would use the formats |
-| `features.variants`: `["Lossless", "Keep", "Efficient"]` | The per-title copies of each scored profile (`1080p · Keep` and so on, made when a title first moves into one). **Keep** turns upgrades off; **Efficient** settles for a compact x265 (until score 2200); **Lossless** (Radarr) moves a movie whose file is x264 with a lossless audio track. Keep and Efficient move only titles you name in `overlay.json` (Sonarr by `tvdbId`, Radarr by `tmdbId`, from 1.1.1) or stage on the page; the example config lists them for Sonarr, and Radarr adds them by hand or on Settings → Libraries. See [profiles.md](profiles.md#keep-efficient-and-lossless-per-title-copies) |
+| `features.variants`: `["Lossless", "Keep", "Efficient"]` | The styles a title can have, each a copy of a scored profile (`1080p · Keep` and so on, made when a title first moves into one). **Keep** turns upgrades off; **Efficient** settles for a compact x265 (until score 2200); **Lossless** (Radarr) moves a movie whose file is x264 with a lossless audio track. Keep and Efficient move only titles you name in `overlay.json` (Sonarr by `tvdbId`, Radarr by `tmdbId`, from 1.1.1) or stage on the page; the example config lists them for Sonarr, and Radarr adds them by hand or on Settings → Libraries. See [profiles.md](profiles.md#keep-efficient-and-lossless-styles) |
 | `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |
 | `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
 | `features.file_marker: false` (default on) | Keeps 1.0.9's re-scored x264 tiers but builds no `File on disk` marker and no size rules: the plan's way out if the round-2 check of the marker refuses. Without it, a file you own and a release from the same group can't be told apart, so big unknown x264 releases are not lowered and listed Bluray releases get no sweet-spot bonus. See [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109) |
-| `features.lo_label` + `relabel-lo`, `"lo_label_cap": 50` | `relabel-lo` labels `LEGACY264` files under `lo_gbh` GB/h `LEGACY264LO`, and (1.1.0) x264 files the arr scores Large x264 by size but under `lo_gbh`, at most `lo_label_cap` of those a run (default 50, 1 to 500); the dry run and the run say how many more wait past the cap |
-| `features.hq_label` + `relabel-hq` | x264 files at or above `hq_gbh` GB/h, at any size (1.1.0), get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
+| `features.lo_label` + `label-files small`, `"lo_label_cap": 50` | `label-files small` labels `LEGACY264` files under `lo_gbh` GB/h `LEGACY264LO`, and (1.1.0) x264 files the arr scores Large x264 by size but under `lo_gbh`, at most `lo_label_cap` of those a run (default 50, 1 to 500); the dry run and the run say how many more wait past the cap |
+| `features.hq_label` + `label-files high-bitrate` | x264 files at or above `hq_gbh` GB/h, at any size (1.1.0), get `LEGACY264HQ`, scored like a Large x264 file: no x264 release replaces them, x265 Tier 6 and up still do |
 | `"group_relabel": {"E": "RealGroup"}` + `relabel-groups` | Stores a group under its real name when it tags releases with something else, so renamed files carry it. Allowed on rename-only libraries too, but refused wherever any format would score the file differently after the change |
 | `"mode": "addon"` (+ `features.language_blocks`) | A library whose own formats and profiles stay as they are (e.g. 4K TV): the tool only adds the 1080p language guards (dual-language, language-code tags, non-original language, RU/UA dubs, and with `language_blocks` Polish voice-over and AI dubs in any language) and sets only their scores. It never deletes or rewrites a format it didn't build there. Coming from Managed, the plan sets Optimizearr's scores to 0 and gives back the ones of yours it had set to 0 |
 | `"claim_formats": ["<format>"]` | Says a format is Optimizearr's when the plan can't tell and stops for that library (**These are Optimizearr's** on Changes writes it) |
@@ -284,7 +296,10 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.12`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.3.0`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+
+**Memory.** It grows with the number of files. With 44,500 made-up files the largest job, a first upgrade search, took 470 MB at its
+peak, a plan about 300 MB and the audit about 360 MB, on top of the page itself. A server with 2 GB can run it, but not beside much else.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -304,6 +319,9 @@ Pull the new image (pin `:v<VERSION>` to update on purpose), restart the contain
 `plan` and read the plan before applying it. Nothing is written until you apply. From 1.2.10 on, each
 version's part of the [changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
 
+- **To 1.3.0 from any older version:** run the plan and Apply. Every Managed library has format changes, also when you changed
+  nothing. If a file's score falls, the plan lists it under `FILES DEMOTED` and Apply asks for a tick. The upgrade search waits
+  until you Apply.
 - **To 1.2.12 from 1.2.11, or 1.2.11 from 1.2.10:** nothing to apply.
 - **To 1.2.10 or later from an older version:** run the plan and Apply. Movies then stop upgrading at 4,100 instead of
   3,700 (unless the library sets its own number), and releases named NOGRP or NoGroup are no longer blocked. The plan
@@ -323,12 +341,15 @@ version's part of the [changelog](../CHANGELOG.md) says under "After the update"
 4. Before 1.2.3, **Empty expired…** doesn't look whether the kept copy of a file still exists. Turn it off
    (`quarantine.cleanup_enabled`) before you go back to 1.2.2 or older.
 
-Settings an older version refuses if they are in your `instances.json`, also when they are turned off there:
+Settings an older version refuses if they are in your `instances.json`, also when they are turned off there. A config that 1.3.0 made
+for a new install has some of them from the start:
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.8 | `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
-| 1.2.7 to 1.2.5 | both, and `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
+| 1.2.12 to 1.2.9 | from the Schedule: `sweep.extra_searches_per_day`, `sweep.max_gb_per_week`, `sweep.wait_while_watching`, and `service.jobs.early-fakes` and `service.jobs.legacy-groups`, which a change to that job sets. `integrity_scan.recheck_per_run` (**Old files read again, a run**) and `report_only.until` (the day of the Report only reminder). In `watch_audit.variant_rules`, the conditions `ended`, `codec` and `added_before` |
+| 1.2.12 to 1.2.9 | only when its queue cleaning runs, which then stops: `queue_clean.remove_imported_fakes`, which **Turn removing imported fakes on…** sets, `queue_clean.remove_left_behind` (**Turn removing leftovers on…**) and `queue_clean.give_up_days`, which a save of the Queue cleaning rules sets |
+| 1.2.8 | all of those, `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
+| 1.2.7 to 1.2.5 | all of those, and `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
 | 1.2.4 to 1.2.2 | all of those, and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
 | 1.2.1, 1.2.0 | all of those, and `service.jobs.indexer-retest` (testing indexers again) |
 | 1.1.10 | all of those, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
@@ -339,7 +360,12 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.
 
-## Moving to another server
+## Moving, or starting again
+
+Everything Optimizearr knows is in its `/config` folder, its own backups too: lose the folder and they are gone with it. So back
+the folder up somewhere else, and keep the copy private, because it holds your saved keys.
+
+### To another server
 
 Never run two containers with a copy of the same `/config`, also not to try the new one: both would search, remove and
 pause, and neither knows of the other.
@@ -348,7 +374,29 @@ pause, and neither knows of the other.
    only their jobs on Schedule. Wait until **To fix** lists no torrent they hold (mover pause: after the mover is done).
 2. Stop the old container, and leave it stopped.
 3. Copy the whole `/config` folder now, not before.
-4. Start the new container with that copy.
+4. Start the new container with that copy. If the addresses or folder paths differ there, change them on **Settings**, then run
+   a plan and read it.
+
+### Back from last week's folder
+
+1. Stop the container, put the whole old `/config` folder back, and start it. Don't mix files of two copies.
+2. Turn on **Pause all changes** (**Settings → General**) while you look around, so no job writes.
+3. What you chose since that copy is gone: titles marked Keep, skips, hidden rows, settings, and the Undo of anything done
+   since. Mark those titles again.
+4. Look at the **Leaving Soon** list before you press Delete: a title you kept since that copy may be on it.
+5. Look in your torrent client for torrents that are stopped: if a mover or space pause stopped them after that copy was made,
+   Optimizearr doesn't know of it. Start those yourself.
+6. Run a plan and read it. It shows where Radarr and Sonarr differ from the old settings: change the settings that are no longer
+   right and plan again. Then **Turn writers back on** there and press **Apply…**.
+
+### A rebuilt Radarr or Sonarr
+
+A new, empty app numbers its titles, profiles and formats anew, so what was saved from the old one doesn't fit.
+
+1. **Don't use Restore… or an Undo from before the rebuild.**
+2. Wait until all titles are back in the app, with their files.
+3. Save the app's new key on **Settings → Keys** if it changed, and pick its quality profiles again on **Settings → Libraries**.
+4. Run the plan, read it and press **Apply…**: it writes the formats and scores again.
 
 ## Undoing and uninstalling
 

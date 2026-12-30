@@ -10,7 +10,7 @@
 
 import { pickTyped, sizeProblem } from "./dialog-rules.mjs";
 import { setText } from "./dom.mjs";
-import { getJSON } from "./net.mjs";
+import { getJSON, LOGIN_WORDS, loginEnded } from "./net.mjs";
 
 const PREVIEW_PATH = "/ui/api/schedule-preview";
 const FIELDS = ["kind", "at", "wd", "every", "unit", "cron"];
@@ -100,8 +100,12 @@ function schedulePreview(box, job) {
     let a;
     try {
       a = /** @type {typeof a} */ (await getJSON(PREVIEW_PATH, read()));
-    } catch {
-      return; // no preview: the save still checks it
+    } catch (e) {
+      if (mine === asked) {
+        note.classList.add("bad");
+        setText(note, loginEnded(e) ? LOGIN_WORDS : "Can't check this now. Save checks it.");
+      }
+      return;
     }
     if (mine !== asked) {
       return; // a newer edit asked again
@@ -118,6 +122,9 @@ function schedulePreview(box, job) {
   };
   const later = () => {
     clearTimeout(timer);
+    asked += 1; // C11-3: an answer on its way is about the time before this edit, and so is the one on show
+    note.classList.remove("bad");
+    setText(note, "");
     timer = setTimeout(() => void ask(), WAIT_MS);
   };
   box.addEventListener("input", later);

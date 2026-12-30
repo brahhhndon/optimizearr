@@ -169,7 +169,7 @@ class Wanted(unittest.TestCase):
         out = S.wanted_series_together(items)
         self.assertEqual([x[2]["title"] for x in out], ["Show One", "Show One", "Show Two", "Show Two", "A Film"])
         h = S._wanted_rows_html(items, "/wanted?lib=sonarr", {"sonarr": {"app": "sonarr"}})
-        self.assertEqual(h.count("Show One"), 1)                   # one heading row for the series
+        self.assertEqual(h.count(">Show One<"), 1)                 # one heading row for the series (a tick names it too)
         self.assertEqual(h.count("Search season 4"), 1)
 
 

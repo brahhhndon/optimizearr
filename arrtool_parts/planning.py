@@ -1606,6 +1606,7 @@ def hold_for_rollout(ops, stage, checked=False, update=False):
     ops["cf_create"], ops["cf_update"], ops["cf_delete"] = keep_c, keep_u, []
     ops["profile_create"], ops["profile_update"], ops["profile_delete"] = [], [], []
     ops["qdef_update"], ops["mm_update"], ops["moves"] = None, None, []
+    ops.pop("mm_was", None)
     for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update", "qsize_profile_update"):
         if k in ops:
             ops[k] = []
@@ -2190,10 +2191,13 @@ def plan_instance(model, name, app, live, rollout_check=None):
             nb = dict(existing, **body)
             # 1.2.8: the owner's own tick in the app stays, unless the config asks for the switch
             nb[RENAME_SWITCH] = bool(existing.get(RENAME_SWITCH) or body.get(RENAME_SWITCH))
-            if norm(nb) != norm(existing):
+            # 1.3.0 (opt-1000 d): the switch alone is a change too, when the config asks for it and the app has it off
+            switch = nb[RENAME_SWITCH] and not existing.get(RENAME_SWITCH)
+            if norm(nb) != norm(existing) or switch:
                 # diff: what changes, by group, for the plan's text and Changes (part of what apply works out again)
                 ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb,
-                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases"))})
+                                         "diff": cf_change_lines(existing, nb, b.d.get("group_aliases")) + (
+                                             ["Include Custom Format when Renaming: off -> on"] if switch else [])})
             if existing["name"] != target:
                 renames[existing["name"]] = target
     for n in sorted(own["claimed"] & set(beside)):
@@ -2419,6 +2423,15 @@ def plan_instance(model, name, app, live, rollout_check=None):
                     row["x265"] = off
                     ops["notes"].append("!! " + x265_blocked_words(row, app))
         ops["foreign_scored"].append(row)
+        # 1.3.0 (S5-5): the record's number of a format of ours whose name is gone, with our conditions still in it
+        was = next((o for o, r in ((own["block"] or {}).get("formats") or {}).items() if by_name.get(n) and o not in by_name and o in R["cfs"]
+                    and isinstance(r, dict) and r.get("id") == by_name[n]["id"]
+                    and norm(dict(by_name[n], specifications=R["cfs"][o]["specifications"])) == norm(by_name[n])), None)
+        if was:
+            row["renamed_from"] = was
+            ops["notes"].append(f"!! You renamed ours: '{n}' was Optimizearr's '{was}'. This plan makes a new '{was}', and a file both match "
+                                f"gets the points twice. Give '{n}' its old name back in {APP_LABEL.get(app, app)} and plan again, or stop "
+                                "scoring it on Changes")
     # 1.1.0 (backlog 29): the room left for the owner's own formats and which of them use it (read-only, for the page)
     if R["mode"] == "tiered":
         ops["own_room"] = own_format_room(model, name, ops["foreign_scored"])
@@ -2483,8 +2496,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
             ops["qdef_update"] = ch
     if R["mediamanagement"] and live.get("mm") is not None:
         diff = {k: v for k, v in R["mediamanagement"].items() if live["mm"].get(k) != v}
-        if diff:
-            ops["mm_update"] = diff
+        if diff:                              # mm_was: the values now, for the plan's words (1.3.0, U1-6)
+            ops["mm_update"], ops["mm_was"] = diff, {k: live["mm"].get(k) for k in diff}
     # ---- delay and release profiles: only for a library whose config declares them (the keys stay out otherwise)
     for key, fn in (("delay_profiles", plan_delay_profiles), ("release_profiles", plan_release_profiles)):
         if R.get(key) is not None:
@@ -2926,12 +2939,23 @@ def lossless_waiting_words(counts):
     return f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy: plan, then Apply"
 
 
-def lossless_waiting_ids(model, name, cli, app, items=None):
+def built_once(model, name, built=None):
+    """a library's Builder(…).build(), worked out once in a run (1.3.0, opt-168). built: the run's own {library: it}; None: no
+    memory. It comes from this tool's files and the config, which a run is checked against before every batch. What the app says
+    (the title, its profile, the profile list) and the overlay lists are never kept: they are read each time"""
+    if built is None:
+        return Builder(model, name).build()
+    if name not in built:
+        built[name] = Builder(model, name).build()
+    return built[name]
+
+
+def lossless_waiting_ids(model, name, cli, app, items=None, built=None):
     """{movie id: why it isn't searched} of the movies whose Lossless copy is where they belong now: the upgrade search
     leaves them alone until Apply has moved them. items: only these (default: the whole library)"""
     if app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
         return {}
-    R = Builder(model, name).build()
+    R = built_once(model, name, built)
     if "Lossless" not in R["variants"]:
         return {}
     gone, items = set(R.get("delete_profiles") or ()), cli.get("/movie") if items is None else items
@@ -2951,12 +2975,12 @@ def keep_held_words(n):
     return f"{plural_n(n, 'title')} can't move to Keep: run plan"
 
 
-def keep_held_ids(model, name, cli, app, items=None):
+def keep_held_ids(model, name, cli, app, items=None, built=None):
     """1.2.8: {title id: why it isn't searched} of the titles on the Keep list whose move there is held (hold_unsafe_moves). Their
     file could be replaced where they are. Only the profiles are read while no Keep copy is of that kind. items: only these"""
     if model.protected(name) or model.inst(name).get("mode") != "tiered":
         return {}
-    R = Builder(model, name).build()
+    R = built_once(model, name, built)
     if "Keep" not in R["variants"] or not any(v == "Keep" and lst for v, lst in overlay_lists(model, name, OVERLAY_ID_KEY.get(app, "tvdbId"))):
         return {}
     gone, profiles = set(R.get("delete_profiles") or ()), cli.get("/qualityprofile")
@@ -2991,6 +3015,19 @@ def efficient_refuse_notes(model, name, app, moves):
             "overlay.json's Keep list), then plan again."]
 
 
+# fields of a movie or series no reader of these lists uses
+TITLE_LIST_DROP = frozenset(("images", "alternateTitles", "overview", "remotePoster", "keywords", "website", "youTubeTrailerId",
+                             "popularity", "certification", "studio"))
+
+
+def title_list(cli, app):
+    """every movie or series of a library without TITLE_LIST_DROP, for a job that only looks at them (a client without get_slim,
+    as the simulated one, gives them whole, and so does an app that is neither Radarr nor Sonarr)"""
+    p = "/movie" if app == "radarr" else "/series"
+    slim = getattr(cli, "get_slim", None) if app in ("radarr", "sonarr") else None
+    return slim(p, TITLE_LIST_DROP) if slim else cli.get(p)
+
+
 def read_live(cli, app, with_items=True):
     live = {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile"),
             "qdefs": cli.get("/qualitydefinition"), "mm": cli.get("/config/mediamanagement")}
@@ -3011,7 +3048,7 @@ def read_live(cli, app, with_items=True):
         live["releaseprofiles"] = cli.get("/releaseprofile")
         live["indexers"] = [{"id": i.get("id"), "name": i.get("name")} for i in cli.get("/indexer") or []]
     if with_items:
-        live["items"] = cli.get("/movie" if app == "radarr" else "/series")
+        live["items"] = title_list(cli, app)
     shapes = {"cfs": list, "profiles": list, "qdefs": list, "mm": dict, "delayprofiles": list, "items": list,
               "releaseprofiles": list}
     bad = sorted(k for k, t in shapes.items() if k in live and not isinstance(live[k], t))

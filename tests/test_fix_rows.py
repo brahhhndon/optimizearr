@@ -348,14 +348,15 @@ class BulkBar(Base):
         self.assertIn("<button name=days value=30 class=bfirst title='At most 200 rows a press'>Hide<span class=bxl> "
                       "selected for</span> 30 days</button>", h)
         self.assertIn("<button name=days value=forever ", h)
-        self.assertIn("Hide selected for good</button>", h)
+        self.assertIn("Hide selected until something new</button>", h)       # 1.3.0 (F2-4): it was "for good"
+        self.assertIn("Hide selected for good</button>", S.hide_form("/fix", "/fix?area=hdr#hdr", False, area="hdr"))
         svc = self.service(jobs={})
         wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": [lrow(501, 50, "Made Up One", HIN)]}}})
         svc.ignore_fix_bulk(["language:radarr:t:50:first"], "forever")
         items = svc.fix_items()
         self.assertIn("Hidden (1)", S.render_fix(items, area="language"))
         h = S.render_fix(items, area="language", show_ignored=True)
-        self.assertIn("hidden for good", h)
+        self.assertIn("hidden until something new", h)
         self.assertIn(">Show again</button>", h)
 
     def test_select_all_in_one_advice_band(self):
@@ -652,6 +653,20 @@ class HideTiedToWhatItLists(Base):
             for i, r in hygiene(rs).items():
                 self.assertEqual(r["ignored"], hidden, (i, len(rs)))
 
+    def test_the_seed_value_row_names_the_last_seeds(self):
+        low = [{"hash": "a" * 40, "name": "One", "size": 9e9, "per_gb_month": 0, "idle_days": 40, "seeds": 250},
+               {"hash": "b" * 40, "name": "Two", "size": 9e9, "per_gb_month": 0, "idle_days": 40, "seeds": 0},
+               {"hash": "c" * 40, "name": "Three", "size": 9e9, "per_gb_month": 0, "idle_days": 40}]
+        svc = self.service(jobs={})
+
+        def row(rs):
+            wj(self.state, "torrent-audit.json", {"at": "x", "seed_value": {"low": rs}})
+            return next(i for i in svc.fix_items() if "seed-value" in i["id"])
+        it = row(low)
+        self.assertEqual([f.split("idle 40 days")[1] for f in it["files"]], [" · 250 seeds in the swarm", " · no other seed seen", ""])
+        self.assertIn("without yours the release may be gone", it["fix"])
+        self.assertNotIn("without yours", row(low[:1])["fix"])
+
     def test_the_reports_store_marks_for_what_they_cut(self):
         class Cli:
             def __init__(self, top):
@@ -695,6 +710,35 @@ class HideTiedToWhatItLists(Base):
         for area in ("misscored", "group", "tags", "seasons"):
             for i in [i for i in rows if i["area"] == area]:
                 self.assertTrue(str(i.get("hide_for")).startswith(S.HIDE_SET), i["id"])
+
+    def test_a_language_hide_is_for_the_files_it_was_pressed_for(self):
+        """1.3.0 (F2-4): "for good" also covered another copy, with another language, that came later"""
+        def rows(svc, *files):
+            wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": [
+                lrow(f, 50, "Made Up One", HIN) for f in files]}}})
+            return [i["ignored"] for i in svc.fix_items() if i["area"] == "language" and not i.get("members")]
+        rid = "language:radarr:t:50:first"
+        svc = self.service(jobs={})
+        svc.ignored[rid] = "forever"                          # hidden before the update: it stays hidden after it
+        self.assertEqual(rows(svc, 501), [True])
+        self.assertEqual(rows(svc, 501), [True])
+        self.assertEqual(rows(svc, 502), [False])             # another file
+        self.assertNotIn(rid, svc.ignored)
+        svc.ignore_fix(rid, "forever")
+        self.assertEqual(svc.hide_tied([rid]), "set")
+        self.assertEqual(rows(svc, 502), [True])
+
+    def test_a_hidden_folder_shows_again_with_another_file(self):
+        def rows(svc, *names):
+            wj(self.state, "storage-audit.json", {"at": "x", "fs": {"untracked": [
+                {"path": f"/m/Made Up One (2001)/{x}.mkv", "gb": 2, "why": "no-title"} for x in names]}})
+            return [i for i in svc.fix_items() if "untracked" in i["id"]]
+        svc = self.service(jobs={})
+        r = rows(svc, "a")
+        self.assertEqual(len(r), 1, r)
+        svc.ignored[r[0]["id"]] = "forever"
+        self.assertEqual([i["ignored"] for i in rows(svc, "a")], [True])
+        self.assertEqual([i["ignored"] for i in rows(svc, "a", "b")], [False])
 
     def test_the_words_say_when_it_comes_back(self):
         h = S.fix_hide_row("drift:-:live", "/fix", "Edits", tied="set")
@@ -833,7 +877,7 @@ class CheckAgain(Base):
 
     def test_the_route_is_a_same_origin_post(self):
         src = _testenv.service_source()
-        allow = re.search(r"if path not in \(\"/api/stop-sweep\".*?\):", src, re.S).group(0)
+        allow = re.search(r"unknown = path not in \(\"/api/stop-sweep\".*?\) \+", src, re.S).group(0)
         self.assertIn("PROBLEM_RECHECK_POST", allow)
         bearer = re.search(r"if not self\._same_origin\(\) and not \(path not in \((.*?)\) \+", src, re.S).group(1)
         self.assertIn("PROBLEM_RECHECK_POST", bearer)            # 1.2.10: named among those a bearer token never opens
@@ -1076,7 +1120,7 @@ class SeasonRow(Base):
              "median": 1.4, "n": 9, "res": 1080, "codec": "x265"}]}}})
         size = self.items(svc, "size")
         g = next(i for i in size if i.get("members"))
-        self.assertIn("Replace file… is on each episode", g["fix"])
+        self.assertIn("the buttons for one file are on each episode", g["fix"])
         h = text(S.render_fix(svc.fix_items(), area="size"))
         self.assertEqual(h.count("If it looks bad, Replace file…"), 1, h)            # not again under each episode
         film = next(i for i in size if i["what"].startswith("Made Up Film"))
@@ -1960,6 +2004,150 @@ class OddFileNames(Base):
             code, body = get(demo.port, path)
             self.assertEqual(code, 200, path)
         self.assertIn("Made Up", get(demo.port, "/fix?area=storage&q=Made")[1])
+
+
+class AnswersOnTheRow(Base):
+    """1.3.0 (X2-2, X2-3, X2-5, F2-6, F2-7, F2-8): a row's own answers beside each other, where to play the file, what looks
+    broken counted apart, and a review in the page's order"""
+    def imports(self, svc, *problems):
+        wj(self.state, "import-check.json", {"at": "x", "instances": {"radarr": {"app": "radarr", "rows": [
+            lrow(500 + k, 50 + k, f"Made Up {k}", p) for k, p in enumerate(problems)]}}})
+        return self.items(svc, "import")
+
+    def test_looks_fine_is_on_the_row_that_asks(self):
+        svc = self.service(jobs={})
+        with mock.patch.object(svc, "ms_search_bases", return_value=[("Plex", "http://plex.example:32400")]):
+            rows = self.imports(svc, "runs 20 min, expected about 45 (cut short, or a sample)")
+        self.assertEqual(len(rows), 1, rows)
+        r = rows[0]
+        self.assertTrue(r["judge"])
+        self.assertIn("press Looks fine", r["fix"])
+        S.PAGE_AUTH_FN = lambda: True
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        h = S.render_fix([r], area="import")
+        self.assertIn(">Looks fine</button>", h)
+        self.assertLess(h.index(">Looks fine</button>"), h.index("Replace file…</button>"))
+        self.assertNotIn("rmr", h[h.index(">Looks fine</button>"):h.index("Replace file…</button>")])      # side by side, not under More
+        self.assertIn("href='http://plex.example:32400/web/index.html#!/search?query=Made%20Up%200'", h)
+        self.assertIn("Find it in Plex ↗", h)
+        form = next(f for f in re.findall(r"<form\b.*?</form>", h, re.S) if "Looks fine" in f)
+        self.assertIn("action='/fix/ignore'", form)
+        self.assertIn("value='forever'", form)
+        card = S.render_fix_review([r], "import", 0)
+        self.assertIn(">Looks fine</button>", card)
+        self.assertIn("Find it in Plex", card)
+        self.assertNotIn("Hide for good</button>", card)                 # Looks fine is that answer
+        svc.ignore_fix(r["id"], "forever")
+        self.assertNotIn(">Looks fine</button>", S.render_fix(self.items(svc, "import"), area="import", show_ignored=True))
+
+    def test_a_file_that_is_empty_is_never_called_fine(self):
+        rows = self.imports(self.service(jobs={}), "only 1 MB: the file is empty or a stub")
+        for r in rows:
+            if r["igroup"] == "Empty or far too small":
+                self.assertFalse(r.get("judge"))
+        self.assertEqual(S.looks_fine_form({"id": "import:x", "what": "x"}, {}), "")
+
+    def test_the_count_says_what_may_be_fine(self):
+        one = [{"igroup": "Unreadable"}, {"igroup": "Low bitrate"}, {"igroup": "Low bitrate"}]
+        t = text(S.fix_kinds_line("import", one, 0, 1, None))
+        self.assertIn("1 looks broken, 2 may be fine: play one to know. 2 kinds here, worst first", t)
+        self.assertNotIn("may be fine", S.fix_kinds_line("import", [{"igroup": "Unreadable"}, {"igroup": "Damaged"}], 0, 1, None))
+
+    def test_a_worse_copy_shows_its_two_answers(self):
+        S.PAGE_AUTH_FN = lambda: True
+        self.addCleanup(lambda: setattr(S, "PAGE_AUTH_FN", lambda: None))
+        act = lambda do, label: {"do": do, "instance": "radarr", "item": "5", "title": "Made Up", "label": label}  # noqa: E731
+        row = {"id": "loops:radarr:5", "area": "loops", "what": "Made Up", "acts": [
+            act("search", "Search now"), act("releases", "Interactive Search")],
+            "overlay": {"instance": "radarr", "item": 5, "title": "Made Up", "year": 2001}}
+        main, more = S.fix_actions(row, {"radarr": ["Keep", "Efficient"]}, None, "/fix", flat="bar")
+        beside, more = more.split("<details class=rvother>")
+        main += beside
+        self.assertIn("Search now", main)
+        self.assertIn("Stage: Keep this copy", main)
+        self.assertNotIn("Efficient", main)
+        self.assertNotIn("Interactive Search", main)
+        self.assertIn("Efficient", more)
+        self.assertIn("Interactive Search", more)
+
+    def test_a_review_goes_in_the_pages_order(self):
+        def it(area, k):
+            return {"id": f"{area}:{k}", "area": area, "what": f"Made Up {k}", "library": "radarr", "detail": "", "fix": "",
+                    "ignored": False, "new": False}
+        tab = "problems"
+        areas = [a for a in S.FIX_TABS[tab][1] if a not in S.FIX_BROKEN_AREAS][:6]
+        items = [it(a, k) for n, a in enumerate(areas) for k in range(n + 1)]
+        counts = S.collections.Counter(i["area"] for i in items)
+        want = sorted(areas, key=lambda a: S.fix_area_rank(tab, a, counts, set()))
+        key = next(k for k, v in S.FIX_REVIEW_TABS.items() if v == tab)
+        with mock.patch.object(S, "old_fix_areas", return_value=set()):
+            got = list(dict.fromkeys(i["area"] for i in S.fix_review_rows(items, key)))
+        self.assertEqual(got, want)
+
+    def test_too_many_to_review_starts_with_one_list(self):
+        def it(area, k):
+            return {"id": f"{area}:{k}", "area": area, "what": f"Made Up {k}", "library": "radarr", "detail": "", "fix": "",
+                    "ignored": False, "new": False}
+        items = [it("import", k) for k in range(S.FIX_REVIEW_ALL_MAX + 5)]
+        self.assertIn("href='/fix/review?area=import'>Review the first list one by one", S.render_fix(items, tab="problems"))
+
+
+class BulkHideAndBack(Base):
+    """1.3.0 (F2-5): Hide selected has an Undo, the Hidden view shows several rows again, and a filtered list is kept"""
+    def three(self):
+        svc = self.service(jobs={})
+        wj(self.state, "import-check.json", {"at": "x", "instances": {"radarr": {"app": "radarr", "rows": [
+            lrow(500 + k, 50 + k, f"Made Up {k}", "runs 20 min, expected about 45 (cut short, or a sample)")
+            for k in range(3)]}}})
+        return svc, [i["id"] for i in self.items(svc, "import")]
+
+    def test_the_undo_puts_back_what_was(self):
+        svc, ids = self.three()
+        svc.ignore_fix(ids[0], "forever")                     # hidden before the press: it stays hidden after the Undo
+        svc.ignore_fix_bulk(ids, "30")
+        tok = svc.bulk_undo_last
+        self.assertRegex(tok, S.BULK_UNDO_RX)
+        svc.ignore_fix(ids[1], "forever")                     # hidden again since, its own way: kept
+        self.assertEqual(svc.undo_fix_bulk(tok), 3)
+        self.assertEqual({k: v for k, v in svc.ignored.items() if k in ids}, {ids[0]: "forever", ids[1]: "forever"})
+        with self.assertRaises(ValueError):
+            svc.undo_fix_bulk(tok)                            # once
+
+    def test_the_undo_after_a_rebuilt_library_shows_the_row(self):
+        """its old Hide was for the title that had the number before: the row was shown, so Undo shows it again"""
+        svc, ids = self.three()
+        svc.ignore_fix(ids[0], "forever")
+        svc.rebuilt_hides = {"radarr": {"ids": [ids[0]]}}
+        svc.ignore_fix_bulk(ids, "forever")
+        self.assertTrue(all(i["ignored"] for i in self.items(svc, "import")))
+        svc.undo_fix_bulk(svc.bulk_undo_last)
+        self.assertEqual([i["ignored"] for i in self.items(svc, "import")], [False] * 3)
+
+    def test_show_the_ticked_again(self):
+        svc, ids = self.three()
+        svc.ignore_fix_bulk(ids, "forever")
+        rows = svc.fix_items()
+        h = S.render_fix(rows, area="import", show_ignored=True)
+        self.assertIn("(3 hidden)", h)
+        self.assertIn("<button name=days value=show", h)
+        self.assertNotIn("value=forever title=", h)
+        self.assertEqual(len(re.findall(r"name=id value='import:[^']*' class=bsel", h)), 3)
+        self.assertEqual(svc.show_fix_bulk(ids[:2]), 2)
+        self.assertEqual([i["ignored"] for i in self.items(svc, "import")].count(True), 1)
+        self.assertIn("(2 to do", S.render_fix(svc.fix_items(), area="import", show_ignored=True).replace("(2, 1 hidden)", "(2 to do"))
+        for bad in ([], ["problem:x"], ["x" * 401], [f"import:{k}" for k in range(S.BULK_HIDE_MAX + 1)]):
+            with self.assertRaises(ValueError):
+                svc.show_fix_bulk(bad)
+
+    def test_the_way_back_of_a_filtered_list(self):
+        ok = "/fix?lib=radarr&q=made%20up&area=import"
+        self.assertEqual(S.fix_list_back(ok), ok)
+        self.assertEqual(S.fix_list_back("/fix?tab=problems"), "/fix?tab=problems")
+        self.assertEqual(S.fix_bulk_at("/fix?lib=radarr&tab=problems", ["import:x"]), "/fix?lib=radarr&tab=problems&at=import")
+        self.assertEqual(S.fix_bulk_at(ok, ["import:x"]), ok)
+        for bad in ("//evil.example/fix?area=import", "https://evil.example/", "/fix?lib=a&area=nosuch", "/fix?q=<x>&tab=problems",
+                    "/fix?q=" + "a" * 1201 + "&tab=problems", "/fix?lib=radarr&tab=problems\n", "/settings", None):
+            self.assertEqual(S.fix_list_back(bad), "", bad)
 
 
 if __name__ == "__main__":

@@ -296,14 +296,14 @@ def card_reach_pill(keys, now=None):
 
 def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None, rule_on=None, typed=None,
                       local=False, known=None, after="", check=None, public=None, arr_libs=None, checks=None,
-                      libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None):
+                      libs=None, datefix=None, ls_used=None, folders=None, arr_roots=None, split="", switch=""):
     """typed: {field: text} a refused Save… sent back, shown in the fields again (never a key: only what
     typed_card_values kept). local: the connection reads apps from appdata (Prowlarr's address and key come from
     there). known: media_known_sections (the Libraries field's suggestions). after: more of the card under its form
     (Leaving Soon's libraries). public: the indexers Prowlarr marks public (left out of the private-trackers ticks).
     A media server card (1.0.5): libs is media_known_libraries (each library the server has and what feeds it; with
     none, the names the last check read come from known), datefix ms_datefix_state (its checklist), ls_used the
-    libraries Leaving Soon uses there"""
+    libraries Leaving Soon uses there. split: split_state_line's line; switch: a switch of the card's own (quarantine's)"""
     title, fields = INTEGRATION_EDITORS[name]
     typed = typed if isinstance(typed, dict) else {}
     what = INTEGRATION_WHAT.get(name, "")
@@ -467,7 +467,10 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
                 label.startswith("Variable with its ") else label
             out_rows.append(f"<label id='{_e(fid)}'>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                         f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
-                        + field_help(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
+                        + field_help(integration_field_help(name, key, kind, dv, local=local))
+                        # 1.3.0 (X4-2): the placeholder names the default only while the field is empty
+                        + (f"<span class='mut dfl'>Default: {dv:,}</span>" if kind == "int" and is_number(dv) and
+                           val is not None and str(val) != str(dv) else "") + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:
         # a long card's fields in groups, each under its own heading (every field lands in exactly one group)
         off = len(rows) - len(fields)
@@ -487,9 +490,12 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
     elif rule and cur:
         # live review (system-21): two pill families on Rules: on / off first for a card that acts (queue cleaning's
         # removals, Leaving Soon, Keep it fixed), Default / Custom for a card of limits
-        pill = ("<span class='pill p-ok'>Removals on · custom rules</span>" if rule_on else
-                "<span class='pill p-mut'>Removals off · custom rules</span>") if rule_on is not None else \
-            "<span class='pill p-ok'>Custom</span>"
+        # 1.3.0 (X4-2): custom only when a value differs from its default, with how many
+        n_ = len(rule_changes(name, cur))
+        own = f"{plural(n_, 'rule')} changed" if n_ else "default rules"
+        pill = (f"<span class='pill p-ok'>Removals on · {own}</span>" if rule_on else
+                f"<span class='pill p-mut'>Removals off · {own}</span>") if rule_on is not None else \
+            f"<span class='pill p-ok'>Custom · {n_} changed</span>" if n_ else "<span class='pill p-mut'>Default</span>"
     elif on and name in MS_SECTION_CARDS and not arrtool.plex_sections_conf(cur):
         # an address and no library picked: its date fix and snapshot save nothing yet (amber: a step to do)
         # "Connected" only when the last Apps check didn't fail (the address alone is no connection)
@@ -609,10 +615,10 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             f"<span class='btn small iact'>{'Edit' if on or name in RULE_DEFAULT_CARDS else 'Details' if appdata else 'Set up'}"
             f"</span>{ICARD_CLOSE}"
             f"<span class=iwhat>{_e(what)}</span>"
-            f"{found}</summary>{ferr}" + body +
+            f"{found}</summary>{ferr}" + (f"<p>{split}</p>" if split else "") + body +
             _client_test_form(name, cur) +
             (_many_add_form(name, arrtool.block_confs({name: cur}, name), arr_libs)
-             if name in MANY_BLOCKS and cur.get("url") else "") +
+             if name in MANY_BLOCKS and cur.get("url") else "") + switch +
             "".join(render_writer_switch(sw, bool((switches or {}).get(sw)),
                                          removals_on=rule_on if name == "queue_clean" else None)
                     for sw, (card, *_r) in PAGE_SWITCHES.items() if card == name and switches is not None
@@ -802,8 +808,8 @@ def kinds_help(intro="", pick=True):
 
 
 KIND_DOES = {
-    "protect": "nothing. Its formats and profiles are never changed. Reports still read it, and the page's Search "
-               "buttons still work.",
+    "protect": "no formats or profiles. Reports still read it. The page's Search buttons still work, and a search can "
+               "bring a better copy that replaces a file.",
     "addon": "adds up to seven language guard formats and scores them in the profiles you name and in every profile "
              "that already has format scores. A dub or a release not in the original language is refused. Dual "
              "audio is ranked lower. Its own formats and scores stay as they are.",
@@ -907,7 +913,7 @@ def ladders_for(app, ladders):
 
 
 FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps). It is never "
-                         "a library here and is only read",
+                         "a library here and is only read, except Import this edition… on Queue",
                "readarr": "only read, for the cross-seed and Remove Completed checks. Never changed",
                "whisparr": "shown on Apps, only read",
                "prowlarr": "never a library here. Its indexers show on Indexers, and its own card is on Settings → "
@@ -1281,7 +1287,7 @@ CONFIG_REF_WHERE = {
     "quality_repair": ("the quality label fix's Read only libraries (Settings → Libraries → Read only libraries)",
                        RO_EXCEPTIONS_URL),
     "leaving_soon": ("Leaving Soon's libraries (Settings → Rules)", "/settings?tab=rules&open=leaving_soon#ls-libraries"),
-    "watch_audit": ("watch-audit's Keep / Efficient rules (watch_audit.variant_rules in the config file)",
+    "watch_audit": ("watch-audit's rules for the Keep and Efficient styles (watch_audit.variant_rules in the config file)",
                     schedule_url("watch-audit")),
     "bazarr": ("the libraries Bazarr serves (Settings → Integrations)", "/settings?tab=integrations&open=bazarr#int-bazarr"),
     "sub_audit": ("sub-audit's libraries (sub_audit in the config file)",
@@ -1720,8 +1726,11 @@ SCHEDULE_WRITER_DOES = {
     "qbit_tag_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_signals_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_category_apply": "changes finished torrents' categories in the torrent clients whose buttons are on (with "
-                           "category moves on in the config file), every run",
+                           "category moves on (Settings → Rules → Torrent jobs)), every run",
 }
+EARLY_FAKES_DOES = (f"deletes an imported episode that is proven a fake into Sonarr's Recycle Bin, at most {arrtool.EARLY_FAKES_DAY_MAX} a "
+                    "day, and blocklists its release")
+SCHEDULE_WRITER_DOES["early-fakes"] = EARLY_FAKES_DOES       # its turn-on line, when its switch is on
 SCHEDULE_UNDERSTOOD = "I understand these run on their own and change things without asking each time"
 # Schedule's write tick for qbit-tag, qbit-signals and qbit-category (service.jobs.<job>.apply): (label, what else it
 # needs). Ticking one is a writer turned on: the Schedule's danger confirm
@@ -1747,8 +1756,8 @@ APPLY_TICK = {
 }
 # what qbit-category's tick also needs, said under it only once its checklist (writer_parts_html) isn't showing
 APPLY_TICK_NEEDS = {"qbit-category": "It moves torrents only in a torrent client whose buttons are on ([[integ|Settings "
-                                     "→ Integrations]], on its card), by the rules set in the config file ([[g:category|"
-                                     "Category moves ↗]])."}
+                                     "→ Integrations]], on its card), by the rules on their own card ([[catmoves|"
+                                     "Settings → Rules → Category moves]])."}
 # mover-pause and space-pause have no page switch of their own: what else they need, said on their Schedule row
 PAUSE_JOB_NEEDS = {
     "mover-pause": "It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
@@ -1769,7 +1778,7 @@ WRITER_SETUP_GUIDE = {
     "mover-pause": (PAUSE_JOB_NEEDS["mover-pause"], "mover-pause-unraid"),
     "space-pause": (PAUSE_JOB_NEEDS["space-pause"], "pause-torrents-when-space-is-low-space-pause"),
     "qbit-category": ("It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "
-                      "(2) category moves set up in the config file.", "category-moves-qbit-category"),
+                      "(2) a rule for category moves, and category moves turned on (Settings → Rules → Torrent jobs).", "category-moves-qbit-category"),
 }
 DL_CLIENTS_GUIDE_URL = REPO_URL + "/blob/main/docs/download-clients.md"
 
@@ -1786,7 +1795,7 @@ def writer_setup_state(cfg):
                           ("qbit-category", arrtool.category_moves_conf, "rules")):
         try:
             c = conf(cfg)
-            out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need))) and \
+            out[n] = bool(c.get("enabled")) and bool(torrent_job_clients(cfg, n)) and (need is None or bool(c.get(need))) and \
                 not (n == "space-pause" and arrtool.space_pause_blind(cfg)) and \
                 not (n == "qbit-category" and category_circle_words(cfg))
         except (TypeError, ValueError, AttributeError):
@@ -1798,7 +1807,7 @@ WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it ne
     "mover-pause": ("Mover pause (Settings → Rules → Torrent jobs)", "cache_map",
                     "no cache map (the folders on the cache) yet"),
     "space-pause": ("Space pause (Settings → Rules → Torrent jobs)", None, ""),
-    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs, its rules in the config file)", "rules",
+    "qbit-category": ("Category moves (Settings → Rules → Torrent jobs)", "rules",
                       "no rules"),
 }
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
@@ -1808,15 +1817,15 @@ def writer_setup_parts(cfg):
     """1.0.5: each of a torrent writer's two requirements, met or not, from the config: {job: [(ok, html), ...]}.
     (1) a torrent client with its buttons on, named; (2) its qbit_writes block turned on and complete"""
     cfg = cfg if isinstance(cfg, dict) else {}
-    try:
-        kinds = arrtool.qbit_writes_conf(cfg)["kinds"]
-    except (TypeError, ValueError, AttributeError):
-        kinds = ()
-    names = [INTEGRATION_EDITORS[k][0] if k in INTEGRATION_EDITORS else k for k in kinds]
     integ = "<a href='/settings?tab=integrations'>Settings → Integrations</a>"
-    client = ((True, "A torrent client with its buttons on: " + _e(", ".join(names)) + ".") if names else
-              (False, f"A torrent client with its buttons on: none yet. Turn them on in {integ}, on the client's "
-                      "card."))
+
+    def client(n):
+        # 1.3.0 (F19-6): only the clients this job can change: Transmission has no categories to move
+        names = [INTEGRATION_EDITORS[k][0] if k in INTEGRATION_EDITORS else k for k in torrent_job_clients(cfg, n)]
+        what = "A torrent client with categories (qBittorrent, Deluge or rTorrent) and" if n == "qbit-category" else \
+            "A torrent client with"
+        return ((True, "A torrent client with its buttons on: " + _e(", ".join(names)) + ".") if names else
+                (False, f"{what} its buttons on: none yet. Turn them on in {integ}, on the client's card."))
     qw = cfg.get("qbit_writes") if isinstance(cfg.get("qbit_writes"), dict) else {}
     out = {}
     for n, (label, need, need_words) in WRITER_BLOCK_WORDS.items():
@@ -1830,7 +1839,7 @@ def writer_setup_parts(cfg):
             blk = (False, f"{_e(label)}: on, but it has <span title='{_e(key)}.{_e(need)}'>{_e(need_words)}</span>.")
         else:
             blk = (True, f"{_e(label)}: on.")
-        out[n] = [client, blk]
+        out[n] = [client(n), blk]
         if n == "space-pause" and blk[0]:
             blind = space_pause_blind_words(cfg)
             out[n].append((not blind, blind or "A way to tell how much space is free."))
@@ -1869,12 +1878,6 @@ def writer_not_set_up_html(n, parts=None):
 # L10c (1.0.6): an Integrations or Rules card's summary is one control: its Edit / Set up button, which reads Close
 # while the card is open; no fold chevron beside it as well
 ICARD_CLOSE = "<span class='btn small iact iclose'>Close</span>"
-
-
-# 7.17: the torrent jobs' sentence (JOB_BLURB, also on Tasks) points to Settings → Schedule; on Schedule itself the box
-# is right below it
-APPLY_SELF_REF = "report only until its tick on Settings → Schedule is ticked"
-APPLY_BELOW = "only reports until you tick the box below"
 
 
 def schedule_next_words(when, now=None):
@@ -2010,7 +2013,15 @@ def _config_labels():
     for k in arrtool.TORRENT_WRITE_KINDS:
         labels[f"{k}.writes"] = f"{arrtool.DL_CLIENT_LABELS[k]}'s buttons"
     labels["queue_clean.remove_from_client"] = "Queue cleaning: remove torrents from the client too, with their files"
+    labels["queue_clean.remove_imported_fakes"] = "Queue cleaning: remove imported fake episodes"
+    labels["queue_clean.remove_left_behind"] = "Queue cleaning: remove torrents it had to leave behind"
     labels["queue_clean.slow_blocklist"] = "Queue cleaning: blocklist slow torrents and search again"
+    # 1.3.0 (F19-7): the torrent jobs' cards
+    labels.update({f"qbit_writes.{sub}.{k}": f"{name}: {w}" for sub, name, fields in (
+        ("mover_pause", "Mover pause", [x[1:] for x in MOVER_PAUSE_FIELDS] + [("cache_map", "Cache map"), ("schedule", "The mover's "
+                                                                                                        "schedule")]),
+        ("space_pause", "Space pause", [x[1:] for x in SPACE_PAUSE_FIELDS] + [("path", "Download folder")]),
+        ("category_moves", "Category moves", [("rules", "Rules")])) for k, w in fields})
     # L10a (1.0.6): queue cleaning's settings with no field on Rules, named as the fields beside them are (an
     # import's map showed "Slow min kbps: 100 KB/s" and "Categories metadata stuck")
     qc = INTEGRATION_EDITORS["queue_clean"][0]
@@ -2018,8 +2029,7 @@ def _config_labels():
     return labels
 
 
-QC_EXTRA_WORDS = {"slow_min_kbps": "Slow: under this speed", "slow_window_minutes": "Slow: speed measured over (minutes)",
-                  "slow_max_hours": "Slow: still downloading after (hours)",
+QC_EXTRA_WORDS = {"slow_window_minutes": "Slow: speed measured over (minutes)",
                   "categories.metadata_stuck": "Remove: stuck fetching metadata",
                   "categories.low_availability": "Remove: low availability"}
 
@@ -2059,6 +2069,77 @@ def config_key_name(k, labels=None):
     return config_area(k)
 
 
+def integration_default(key):
+    """an Integrations or Rules field's default (INTEGRATION_DEFAULTS), or None when it has none to name"""
+    blk, _, rest = str(key or "").partition(".")
+    d = _edit_get(INTEGRATION_DEFAULTS.get(blk) or {}, rest) if rest else None
+    return None if d == "" or isinstance(d, dict) else d
+
+
+def rule_changes(name, cur):
+    """1.3.0 (X4-2): the settings of an Integrations or Rules block that differ from their defaults -> their keys. A value
+    with no known default counts when it holds something; notes (_…) and the writer switches, which say their own state, don't"""
+    d = _flat_config(INTEGRATION_DEFAULTS.get(name) or {})
+    return [k for k, v in sorted(_flat_config(cur if isinstance(cur, dict) else {}).items())
+            if k and not any(p.startswith("_") for p in k.split(".")) and (name, k) not in WRITER_SWITCH_KEYS
+            and (v != d[k] if k in d else v not in (None, "", [], {}, False))]
+
+
+# the service settings that say where something is, never a default somebody changed
+DEFAULTS_SKIP = ("bind", "allowed_hosts", "trusted_proxy", "url_base", "exec_prefix")
+
+
+def changed_from_defaults(cfg):
+    """1.3.0 (X4-3): the settings that differ from their defaults -> [{"key", "live", "backup": the default}], as Diff's
+    rows, redacted the same way; None when the config can't be read. Only settings with a default: addresses, keys, folders,
+    notification targets and the libraries (each one's mode and ranks are set up, not changed) are left out"""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    rows, sc = [], Scrubber()
+
+    def add(key, live, dflt):
+        if live != dflt:
+            leaf = key.rsplit(".", 1)[-1]
+            rows.append({"key": key, "live": sc.config({leaf: live})[leaf], "backup": dflt})
+    try:
+        now, own = service_config(cfg), service_config({})
+    except ValueError:
+        return None
+    for n, spec in own["jobs"].items():
+        cur, on = now["jobs"].get(n) or {}, (lambda x: x.get("enabled") is True if n == "sweep" else x.get("enabled") is not False)  # noqa: B023
+        add(f"service.jobs.{n}.enabled", on(cur), on(spec))
+        if n != "sweep":
+            add(f"service.jobs.{n}.at", sched_when_words(cur), sched_when_words(spec))
+        for k in ("apply", "timeout_min", "per_night"):
+            add(f"service.jobs.{n}.{k}", cur.get(k) or None, spec.get(k) or None)
+    a, b = (_flat_config({k: v for k, v in x.items() if k != "jobs" and k not in DEFAULTS_SKIP}) for x in (now, own))
+    for k in sorted(set(a) | set(b)):
+        add(f"service.{k}", a.get(k), b.get(k))
+    for blk, d in INTEGRATION_DEFAULTS.items():
+        have = _flat_config(cfg[blk]) if isinstance(cfg.get(blk), dict) else {}
+        for k, dv in sorted(_flat_config(d).items()):
+            if k in have and (blk, k) not in WRITER_SWITCH_KEYS:
+                add(f"{blk}.{k}", have[k], dv)
+    for blk, k in sorted(WRITER_SWITCH_KEYS):
+        add(f"{blk}.{k}", _switch_on(cfg, blk, k), _switch_on({}, blk, k))
+    sw = cfg["sweep"] if isinstance(cfg.get("sweep"), dict) else {}
+    if sw.get("pause") is not None:                          # kept in seconds, set in minutes
+        add("sweep.pause", f"{_minutes(sw['pause'])} min", f"{SWEEP_PACE_DEFAULTS['pause_min']} min")
+    for k, dv in (("batch", SWEEP_PACE_DEFAULTS["batch"]),
+                  ("max_searches_per_day", None), ("max_gb_per_week", None), ("extra_searches_per_day", SWEEP_PACE_DEFAULTS["extra_searches_per_day"]),
+                  ("root_free_margin_gb", SWEEP_PACE_DEFAULTS["root_free_margin_gb"])):
+        add(f"sweep.{k}", dv if sw.get(k) is None else sw[k], dv)
+    for lane in SWEEP_SET_LANES:
+        add(f"sweep.lanes.{lane}", sweep_lane_now(sw, lane), 0)
+    for k in SWEEP_GUARD_OFF_WORDS:
+        add(f"sweep.{k}", sw.get(k) is not False, True)
+    nt = cfg["notify"] if isinstance(cfg.get("notify"), dict) else {}
+    add("notify.digest_at", nt.get("digest_at") or "08:00", "08:00")
+    add("notify.weekly_at", nt.get("weekly_at") or "Sun 09:00", "Sun 09:00")
+    add("notify.quiet_hours", nt.get("quiet_hours") or None, None)
+    add("report_only.enabled", arrtool.report_only_conf_on(cfg), False)
+    return rows
+
+
 def no_default(key):
     """1.F67: a config key whose blank has no default to fall back on (an address, a list of names, an Integrations
     field with no default value): "not set", never "not set (default)". A Variable field (its blank takes the name
@@ -2090,9 +2171,13 @@ def config_change_words(path, mutate, cap=8):
         if key in SCHED_LANE_KEYS and x in (None, 0):
             return "off"
         if x is None or x == "":
-            return "not set" if no_default(key) else "not set (default)"
+            d = integration_default(key)                  # 1.3.0 (F17-7): "14 (default)", not only that it is the default
+            return "not set" if no_default(key) else "not set (default)" if d is None else f"{val(d)} (default)"
         if isinstance(x, bool):
             return "on" if x else "off"
+        if key == "qbit_writes.category_moves.rules" and isinstance(x, list):
+            return ", ".join(f"{r.get('from')} to {r.get('to')}" + (f" after {r['min_hours']} h" if "min_hours" in r else "")
+                             for r in x if isinstance(r, dict))[:300] or "none"
         if isinstance(x, list):
             return ", ".join(str(i) for i in x)[:80] or "none"
         return arrtool.redact(str(x) if not isinstance(x, dict) else json.dumps(x, ensure_ascii=False))[:80]
@@ -2173,6 +2258,9 @@ def schedule_turning_on(f, cfg):
     if "keep-fixed" in cur and f.get("en_keep-fixed") == "on" and (cur["keep-fixed"] or {}).get("enabled") is False \
             and keep_fixed_any_on(cfg):
         out.append(("keep-fixed", job_label("keep-fixed")[0]))
+    if "early-fakes" in cur and f.get("en_early-fakes") == "on" and (cur["early-fakes"] or {}).get("enabled") is False \
+            and _switch_on(cfg or {}, "queue_clean", "remove_imported_fakes"):
+        out.append(("early-fakes", job_label("early-fakes")[0]))
     # 1.0.5: a fix lane given searches a day (it searches from the upgrade search's next batch, if that is on)
     sw_off = f.get("en_sweep") != "on" and (cur.get("sweep") or {}).get("enabled") is not True
     out += [(k, lbl + (" (the upgrade search is off: this takes effect when you turn it on)" if sw_off else ""))
@@ -2222,6 +2310,10 @@ ROLLBACK_SWITCH_WORDS = {
     ("queue_clean", "slow_blocklist"): ("Queue cleaning: blocklist slow torrents and search again",
                                         "blocklists the release of each slow torrent it removes and searches again (only "
                                         "while Remove: slow is on; never a Usenet download)"),
+    ("queue_clean", "remove_imported_fakes"): ("Queue cleaning: remove imported fake episodes", EARLY_FAKES_DOES),
+    ("queue_clean", "remove_left_behind"): ("Queue cleaning: remove torrents it had to leave behind",
+                                            "deletes a stalled torrent it once left in qBittorrent, with its data, blocklists the "
+                                            "release and searches again"),
     ("integrity_scan", "replace_corrupt"): ("Replace file… (integrity scan)", "offers deleting a file that fails to decode and "
                                             "searching again (each one still behind its own confirm)"),
     ("sub_audit", "low_score_real_groups"): ("Low score for dubbed and unsubtitled files (Subtitle check)",
@@ -2581,10 +2673,13 @@ def writers_turned_on(old, new):
     if (b.get("keep-fixed") or {}).get("enabled") is not False and (a.get("keep-fixed") or {}).get("enabled") is False \
             and keep_fixed_any_on(new):
         out.append(("keep-fixed", job_label("keep-fixed")[0], KEEP_FIXED_JOB_DOES))
+    if (b.get("early-fakes") or {}).get("enabled") is not False and (a.get("early-fakes") or {}).get("enabled") is False \
+            and _switch_on(new, "queue_clean", "remove_imported_fakes"):
+        out.append(("early-fakes", job_label("early-fakes")[0], EARLY_FAKES_DOES))
     # 1.0.7: Report only on before, off after: every writer that is on sends again
     if arrtool.report_only_conf_on(old if isinstance(old, dict) else {}) and \
             not arrtool.report_only_conf_on(new if isinstance(new, dict) else {}):
-        out.append(("report_only", "Report only off",
+        out.append(("report_only", "Pause all changes off",
                     "turns every writer that is on back on: jobs change things again and the page's buttons send"))
     # 1.1.1: the upgrade search's guards are on unless set to false; on -> off lets it replace what they hold
     for gk, (lbl, does) in SWEEP_GUARD_OFF_WORDS.items():
@@ -2775,7 +2870,7 @@ def sweep_cost_notes(svc, mutate=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_extra_searches_per_day|sw_max_gb_per_week|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_ww_shown|sw_wait_while_watching|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile|own_score)|os_shown|hold_shown|(?:os|hold_hdr|hold_lossless)_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
@@ -2841,6 +2936,10 @@ def schedule_timing(n, f, spec=None):
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
             cron_parse(line)
+            # 1.3.0 (F17-6): a line no day ever matches; one that is saved already stays as it is
+            if line != re.sub(r"\s+", " ", str((spec or {}).get("cron") or "").strip()) and \
+                    cron_next(line, datetime.datetime.now()) is None:
+                raise ValueError(f"cron {line} never comes: {CRON_NEVER_WORDS}")
         except ValueError as e:
             raise ScheduleFieldError(f"{job_label(n)[0]}: {e}.", n) from None
         timing = {"cron": line}
@@ -2880,6 +2979,18 @@ def schedule_timing(n, f, spec=None):
     return timing
 
 
+CRON_NEVER_WORDS = "none of its months has that day"
+
+
+def quiet_never(qh):
+    """1.3.0 (F17-6): quiet hours that start and end at the same minute are never quiet (arrtool.in_quiet_hours)"""
+    m = re.match(r"(\d{1,2}):(\d\d)-(\d{1,2}):(\d\d)\Z", str(qh or ""))
+    return bool(m) and (int(m[1]), m[2]) == (int(m[3]), m[4])
+
+
+QUIET_NEVER_WORDS = "start and end are the same, so it would never be quiet. Leave it blank for no quiet hours"
+
+
 SCHEDULE_PREVIEW_PATH = "/ui/api/schedule-preview"
 SCHEDULE_PREVIEW_FIELDS = ("kind", "at", "wd", "every", "unit", "cron")
 
@@ -2912,13 +3023,19 @@ def schedule_preview(job, q, now):
 
 # 1.2.9 (M6-1): the space to keep free goes down to the default from here, no lower: less is for the config file
 SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0),
-              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB))
+              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB),
+              ("extra_searches_per_day", 0, arrtool.EXTRA_SEARCHES, arrtool.EXTRA_SEARCHES),
+              ("max_gb_per_week", 0, arrtool.WEEK_GB_MAX, 0))
+SWEEP_PACE_ZERO = ("root_free_margin_gb", "extra_searches_per_day")      # a 0 of these is a number like any other, not "no limit"
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
                   "max_searches_per_day": "Searches a day: a whole number from 0 to 5000, or leave it blank for no "
                                           "limit.",
                   "root_free_margin_gb": f"GB to keep free: a whole number from {arrtool.ROOT_FREE_MARGIN_GB} to 50000, "
-                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}."}
+                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}.",
+                  "extra_searches_per_day": f"Extra searches a day: a whole number from 0 (none) to {arrtool.EXTRA_SEARCHES}, or "
+                                            f"leave it blank for {arrtool.EXTRA_SEARCHES}.",
+                  "max_gb_per_week": f"GB a week: a whole number from 0 to {arrtool.WEEK_GB_MAX}, or leave it blank for no limit."}
 _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -2927,7 +3044,7 @@ def sweep_pace_form(f, cfg):
     day (and 1.0.10's skip_file_only tick) -> {sweep key: new value, or None to drop it (its default)}; only the keys
     that change. Nothing for fields the form doesn't have (an older form)"""
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
-    out = _skip_file_only_form(f, sw)
+    out = dict(_skip_file_only_form(f, sw), **_wait_watching_form(f, sw))
     out.update(_sweep_first_form(f, sw, cfg))
     out.update(_own_score_form(f, sw, cfg))
     out.update(_sweep_holds_form(f, sw, cfg))
@@ -2936,20 +3053,22 @@ def sweep_pace_form(f, cfg):
     qh = f.get("sw_quiet", "").strip()
     if qh and not _QUIET_RX.match(qh):
         raise ScheduleFieldError("Quiet hours: two times like 23:00-07:00, or leave it blank.", "sweep")
+    if quiet_never(qh) and qh != sw.get("quiet_hours"):
+        raise ScheduleFieldError(f"Quiet hours: {QUIET_NEVER_WORDS}.", "sweep")
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:
-        if k == "root_free_margin_gb" and f"sw_{k}" not in f:
-            continue                            # a form drawn before 1.2.9: never read as "blank"
+        if k not in ("batch", "max_searches_per_day") and f"sw_{k}" not in f:
+            continue                            # a form drawn before 1.2.9 (1.3.0): never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            # a saved 0 (no limit) is drawn blank; for the space to keep free 0 is a number like any other
-            if sw.get(k) or k == "root_free_margin_gb" and k in sw:
+            # a saved 0 (no limit) is drawn blank, but not where 0 is a number like any other
+            if sw.get(k) or k in SWEEP_PACE_ZERO and k in sw:
                 out[k] = None
             continue
         if sent_back(raw, sw.get(k)):
             continue
-        if not re.match(r"^\d{1,5}\Z", raw) or not lo <= int(raw) <= hi:
+        if not re.match(r"^\d{1,6}\Z", raw) or not lo <= int(raw) <= hi:
             raise ScheduleFieldError(SWEEP_PACE_BAD[k], "sweep")
         if int(raw) != sw.get(k):
             out[k] = int(raw)
@@ -2976,7 +3095,8 @@ def sweep_pace_form(f, cfg):
 SWEEP_FIRST_FILE = "_file"
 SWEEP_FIRST_WORDS = ("Searched first: in each turn of the upgrade search, this library's titles go before the "
                      "others'. It changes the order only: the searches a day, each kind's share and every guard stay "
-                     "as they are. Blank: every library takes turns.")
+                     "as they are. The other libraries wait in a kind until this one has nothing left to search in it, "
+                     "so with a long list that can take weeks. Blank: every library takes turns.")
 
 
 def sweep_first_libraries(cfg):
@@ -3089,6 +3209,184 @@ def search_first_new(cfg, lib, do):
     return cur, True
 
 
+# 1.3.0 (M6-2, the owner's yes of 2026-12-29): Upgrade search's Try 10 titles, only while the upgrade search is off. The first
+# press makes the list (arrtool's dry run: it only reads), the confirm names the titles, and its button searches exactly those,
+# once: `sweep --apply --try=…`, the upgrade search itself with every check and limit. The switch stays off
+SWEEP_TRY_BACK = "/search#try"
+SWEEP_TRY_FRESH = 3600            # seconds a confirm's list may be old
+SWEEP_TRY_KEPT = 14               # days its result shows
+SWEEP_TRY_STALE = "The list changed since this page was made. Nothing was searched. Press Try 10 titles… again."
+
+
+def sweep_try_refusal(svc):
+    """why no try may start now, "" when one may"""
+    sw, busy = svc.sweep, set(svc.queue) | {svc.running}
+    if not svc.auth_on():
+        return NOPASS_TIP + ". Nothing was searched."
+    if svc.report_only_on():
+        return REPORT_ONLY_REFUSAL
+    if sw["enabled"]:
+        return "The upgrade search is on, so it searches by itself. Nothing was started."
+    if svc.shutdown_at is not None or getattr(svc, "config_error", None):
+        return "The settings can't be read now, or Optimizearr is stopping. Nothing was searched."
+    if sw["proc"] is not None:
+        return "A try is running. Nothing more was started." if sw.get("trial") else \
+            "The upgrade search is still ending its last batch. Try again in a few minutes. Nothing was searched."
+    if busy & {"verify", "apply", "page-write"}:
+        return "The config check or an Apply is running or waiting. Try again when it has finished. Nothing was searched."
+    return ""
+
+
+def sweep_try_list(svc):
+    """the titles a try would search now, in the upgrade search's own order -> {"at", "rows"}, or {"nothing": why}. Reads only"""
+    why = sweep_try_refusal(svc)
+    if why:
+        raise ValueError(why)
+    r = svc.act_runner([sys.executable, ARRTOOL] + svc.flags() + ["sweep"], 900)
+    if r.returncode != 0:
+        raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="sweep"))
+    d = read_json_or_none(os.path.join(svc.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+    rows = sweep_try_rows(d)
+    if rows is None:
+        raise RuntimeError("The list couldn't be read. Nothing was searched.")
+    return {"at": d["at"], "rows": rows} if rows else {
+        "nothing": "The upgrade search has no title to search now, so there is nothing to try."}
+
+
+def sweep_try_rows(d):
+    """the first titles of the last plan (state/sweep-preview.json), each once, or None when it says nothing"""
+    if not isinstance(d, dict) or not isinstance(d.get("first"), list) or not isinstance(d.get("at"), str):
+        return None
+    out = {}
+    for r in d["first"]:
+        if isinstance(r, dict) and all(k in r for k in ("instance", "id", "season")) and \
+                arrtool.SWEEP_TRY_RX.match(arrtool.season_key(r)):
+            out.setdefault(arrtool.season_key(r), r)
+    return list(out.values())[:arrtool.SWEEP_TRY_MAX]
+
+
+def sweep_try_name(r):
+    sn = r.get("season")
+    sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+    return title_words(r.get("title"), None if sn is not None else r.get("year"), sn)
+
+
+def sweep_try_confirm(p, libs=None):
+    """the confirm page: every title it searches, by name"""
+    n = plural(len(p["rows"]), "title")
+    trs = "".join(f"<tr><td>{_e(sweep_try_name(r))}</td><td>{_e(r['instance'])}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+                  f"<td class=mut>{semi_lines(str(r.get('reason') or '')[:300])}</td></tr>" for r in p["rows"])
+    return render_confirm(
+        "Confirm", f"<h2>Try the upgrade search on {n}?</h2><p>These are first in line. Each is searched once.</p><table><tr>"
+        f"<th>title</th><th>library</th><th>kind</th><th>why</th></tr>{trs}</table>",
+        SWEEP_TRY_POST, {"at": p["at"]}, f"Search {n}", SWEEP_TRY_BACK, tone="info",
+        inputs="".join(f"<input type=hidden name=key value='{_e(arrtool.season_key(r))}'>" for r in p["rows"]),
+        does="Radarr/Sonarr searches your indexers for each title, as the upgrade search does: with its safety checks, its pauses and "
+             "your daily limits. A better release it finds is downloaded and replaces the file you have. It ends as soon as a check "
+             "or a limit says wait.",
+        keeps="The upgrade search stays off. Your settings and profiles stay as they are.",
+        undo="Undo this search run… on the Undo page takes its downloads out of the queue while they are still on their way. A file "
+             "that was already replaced stays replaced.",
+        detail="<p class=mut>It runs <code>sweep --apply --try=…</code> with the titles above and nothing else. The searches go "
+               "into the upgrade search's log and count toward its limits.</p>")
+
+
+def sweep_try_start(svc, at, keys):
+    """the confirmed press: exactly the titles the confirm named, all still first in line, once. -> the message"""
+    d = read_json_or_none(os.path.join(svc.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+    rows, made = {arrtool.season_key(r): r for r in sweep_try_rows(d) or ()}, local_dt(at) if at else None
+    if not keys or len(keys) != len(set(keys)) or len(keys) > arrtool.SWEEP_TRY_MAX or not set(keys) <= set(rows) or \
+            d.get("at") != at or not made or not 0 <= (svc.clock() - made).total_seconds() + 60 <= SWEEP_TRY_FRESH + 60:
+        raise ValueError(SWEEP_TRY_STALE)
+    with svc.lock:
+        why = sweep_try_refusal(svc)
+        if why:
+            raise ValueError(why)
+        now, sw = svc.clock(), svc.sweep
+        if os.path.exists(svc.stop_file):
+            os.remove(svc.stop_file)
+        arrtool.write_json_atomic(os.path.join(svc.state_dir, SWEEP_TRY_FILE), {"at": iso(now), "rows": [
+            {k: rows[key].get(k) for k in ("instance", "id", "season", "title", "year", "lane")} for key in keys]})
+        sw["trial"] = True
+        try:
+            sw["proc"] = svc.runner.spawn(svc.flags() + ["sweep", "--apply"] + [f"--try={k}" for k in keys], svc.log("sweep"),
+                                          svc.on_sweep_line)
+        except OSError:
+            sw["trial"] = False
+            sweep_try_end(svc.state_dir, now, 1, ())
+            raise
+        sw["started"], sw["state"], sw["reason"] = now, "running", ""
+    svc.log("service").write(f"{now:%m-%d %H:%M} a try of the upgrade search was started from the page: {plural(len(keys), 'title')}\n")
+    return f"Searching {plural(len(keys), 'title')}, once. The upgrade search stays off. The result shows here."
+
+
+def sweep_try_state(svc):
+    """the last try -> {"at", "rows": [the title's row, with "search": its search of the history or None], "running", "why"}, or None"""
+    d = read_json_or_none(os.path.join(svc.state_dir, SWEEP_TRY_FILE))
+    at = local_dt(d["at"]) if isinstance(d, dict) and isinstance(d.get("at"), str) else None
+    if not at or not isinstance(d.get("rows"), list) or (svc.clock() - at).days >= SWEEP_TRY_KEPT:
+        return None
+    running = bool(svc.sweep.get("trial") and svc.sweep["proc"] is not None)
+    end = local_dt(d["done"]) if isinstance(d.get("done"), str) else None
+    got = {}
+    for r in recent_searches(svc.state_dir, 5000, 524288, ended=True, since=at.replace(microsecond=0)):       # newest first: its own is the oldest
+        t = local_dt(r["at"])
+        if running or end is None or (t and t <= end + datetime.timedelta(seconds=60)):
+            got[(r["instance"], r["item"], r["season"])] = r
+    rows = [dict(r, search=got.get((r["instance"], r.get("id"), str(r.get("season") if r.get("season") is not None else ""))))
+            for r in d["rows"] if isinstance(r, dict) and isinstance(r.get("instance"), str)]
+    return {"at": d["at"], "rows": rows, "running": running, "why": str(d.get("why") or "")[:300],
+            "rc": d.get("rc"), "cut": not running and end is None}
+
+
+def sweep_try_button(svc, label):
+    if not svc.auth_on():
+        return f"<button class=small disabled title='{_e(NOPASS_TIP)}'>{_e(label)}</button>"
+    if svc.report_only_on():
+        return f"<button class=small disabled title='All changes are paused: nothing is searched'>{_e(label)}</button>"
+    return post_form(SWEEP_TRY_POST, {}, label, "small")
+
+
+def sweep_try_html(svc):
+    """Upgrade search's Try 10 titles section: the offer while it is off, the run, then what each search brought"""
+    st, on, n = sweep_try_state(svc), svc.sweep["enabled"], arrtool.SWEEP_TRY_MAX
+    if on and not st:
+        return ""
+    out = [f"<section id=try><h2>Try {n} titles</h2>"]
+    if not st:
+        return Html("".join(out) + f"<p>Not sure about the upgrade search? Try it on {n} titles. You see their names first. It searches them "
+                    "once, with every check and limit, and stays off.</p><p>" + sweep_try_button(svc, f"Try {n} titles…") + "</p></section>")
+    done = sum(1 for r in st["rows"] if r["search"])
+    if st["running"]:
+        out.append(f"<p><span class='pill p-run'>running</span> {done} of {plural(len(st['rows']), 'title')} searched so far. It pauses "
+                   "between groups of searches, as the upgrade search does.</p><p>" + post_form("/api/stop-sweep", {}, "Stop the try", "small") + "</p>")
+    else:
+        left = len(st["rows"]) - done
+        out.append(f"<p>{when_text(st['at'])}: {done} of {plural(len(st['rows']), 'title')} searched."
+                   + (f" It ended early: {_e(sweep_try_why(st['why'], st['rc']))}." if st["why"] else " Optimizearr was restarted while it ran."
+                      if st["cut"] else "") + "</p>"
+                   + ("<p class=mut>A title that wasn't searched was downloading already, or changed or was skipped since. The "
+                      "<a href='/system/logs?job=sweep'>upgrade search log</a> says which.</p>" if left and not st["why"] and not st["cut"] else ""))
+    trs = "".join(f"<tr><td>{title_link(sweep_try_name(r), r['instance'], r.get('id'), svc.libs())}<div class=mut>{_e(r['instance'])}</div></td>"
+                  f"<td>{search_result_html(r['search']) if r['search'] else '<span class=mut>not searched</span>'}</td></tr>" for r in st["rows"])
+    out.append(f"<table><tr><th>title</th><th>result</th></tr>{trs}</table>")
+    if not st["running"]:
+        out.append("<p class=mut>A download can take a while. The daily Upgrades report looks again how each one ended.</p>")
+        if not on:
+            out.append(f"<p><a class='btn small' href='{_e(schedule_url('sweep'))}'>Turn it on in Settings →</a> "
+                       + sweep_try_button(svc, f"Try {n} more…") + "</p><p class=mut>To leave it off, do nothing.</p>")
+    return Html("".join(out) + "</section>")
+
+
+def sweep_try_why(why, rc=0):
+    """why a try ended early, in words: a wait as every page says it, an error as a run's error"""
+    if why in ("stopped", "it stopped on an error"):
+        return {"stopped": "it was stopped"}.get(why, why)
+    if rc:
+        return split_said(plain_error(why))[0].rstrip(".")
+    return sweep_reason_words("waiting", why)[1].rstrip(".") or why
+
+
 def search_first_order_words(prio):
     """the searched-first order in words: "radarr-4k, then sonarr" or "every library takes turns" """
     p = arrtool.sweep_priority({"library_priority": prio}) if isinstance(prio, dict) else {}
@@ -3124,7 +3422,8 @@ def search_first_html(cfg):
     left_p = (f"<p class=mut>Read only libraries aren't searched by the upgrade search, so they aren't listed: "
               f"{_e(', '.join(left))}.</p>" if left else "")
     return ("<section id=searched-first><h2>Searched first</h2><p class=mut>A library searched first goes before "
-            "the others in each turn. Only the order changes: the limits and safety checks stay.</p><p>Now: "
+            "the others in each turn. Only the order changes: the limits and safety checks stay.</p><p class=mut>In each kind of search "
+            "the others wait until it has nothing left there, so with a long list that can take weeks.</p><p>Now: "
             f"{_e(search_first_order_words(sw.get('library_priority')))}.</p><table><tr><th>library</th>"
             f"<th>order</th><th></th></tr>{''.join(rows)}</table>{left_p}</section>")
 
@@ -3235,6 +3534,12 @@ def _skip_file_only_form(f, sw):
     return {}
 
 
+def _wait_watching_form(f, sw):
+    """1.3.0 (I5-7): the sweep.wait_while_watching tick, read as _skip_file_only_form reads its own"""
+    want, cur = f.get("sw_wait_while_watching") == "on", sw.get("wait_while_watching") is True
+    return {} if f.get("sw_ww_shown") != "1" or want == cur else {"wait_while_watching": True if want else None}
+
+
 # Schedule's queue-cleaning tick, for someone who hasn't read the docs: what the box changes, what it removes and
 # never removes, and where to look first (1.0.5)
 QC_APPLY_WORDS = (
@@ -3248,13 +3553,6 @@ QC_APPLY_WORDS = (
 # 1.0.5 (D105): a job's time limit on its Schedule row (service.jobs.<job>.timeout_min, whole minutes). Not a writer
 # switch: it only stops a run that takes longer. Blank puts the built-in limit back
 JOB_LIMIT_MAX = 1440
-
-
-def job_limit_now(n, spec):
-    """the time limit a job runs with now, in minutes: its timeout_min, else the built-in one"""
-    t = (spec or {}).get("timeout_min") if isinstance(spec, dict) else None
-    return t if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0 else \
-        JOB_TIMEOUT_MIN.get(n, JOB_TIMEOUT_DEFAULT)
 
 
 def job_limit_field(n, spec, typed=None):
@@ -3524,10 +3822,9 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
     return "".join(out)
 
 
-SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
 SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
-                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB}
+                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB, "extra_searches_per_day": arrtool.EXTRA_SEARCHES}
 
 
 def _minutes(sec):
@@ -3535,11 +3832,12 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=(), going=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
-    up on a phone too (6.F12)"""
+    up on a phone too (6.F12). going: Service.sweep_progress' counts, for how long the daily numbers take"""
     sw = sw if isinstance(sw, dict) else {}
+    going = going if isinstance(going, dict) else {}
     typed = typed if isinstance(typed, dict) else None
 
     pause_m = sw["pause"] / 60 if is_number(sw.get("pause")) else None
@@ -3566,6 +3864,21 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div>"
+            f"<label><input type=number name=sw_extra_searches_per_day"
+            f"{number_limits(0, arrtool.EXTRA_SEARCHES, sw.get('extra_searches_per_day'))} class=pace "
+            f"value='{_e(tv('sw_extra_searches_per_day', '' if sw.get('extra_searches_per_day') is None else sw['extra_searches_per_day']))}'"
+            f"{default_placeholder(arrtool.EXTRA_SEARCHES)} aria-label='extra searches a day'> extra searches a day</label>"
+            "<div class='mut fhelp'>Missing and Cutoff unmet search 2 titles a day each. When both are done and no other kind has a "
+            "title left, they share up to this many searches more. 0: none. A daily number of your own (the config file) stays "
+            "their limit, and quiet hours, the limits above and every pause hold for these searches too."
+            + (f"<br>{sweep_extra_words(going['extra'])}" if going.get("extra") else "")
+            + (f"<br>Without extra searches: {'.<br>'.join(sweep_finish_words(going))}." if going.get("kinds") else "") + "</div>"
+            f"<label><input type=number name=sw_max_gb_per_week{number_limits(0, arrtool.WEEK_GB_MAX, sw.get('max_gb_per_week'))} "
+            f"class=pace value='{_e(tv('sw_max_gb_per_week', sw.get('max_gb_per_week') or ''))}'{default_placeholder('no limit')} "
+            "aria-label='GB a week'> GB a week</label>"
+            "<div class='mut fhelp'>The search waits while searches grabbed this much or more in the last 7 days, your own searches "
+            "too. New releases Radarr and Sonarr grab by themselves (RSS) don't count. A size is known only after a grab, so one batch "
+            "can go over it.</div>"
             f"<label><input type=number name=sw_root_free_margin_gb"
             f"{number_limits(*SWEEP_PACE[2][1:3], sw.get('root_free_margin_gb'))} class=pace "
             f"value='{_e(tv('sw_root_free_margin_gb', sw.get('root_free_margin_gb', '')))}'"
@@ -3575,7 +3888,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
                                          "Radarr's or Sonarr's own minimum." if sw.get("root_free_guard", True) else
                                          "Not used now: the config file turns this check off "
                                          "(<code>sweep.root_free_guard</code>).") + "</div>"
-            + sweep_skip_file_only_field(sw, typed)
+            + sweep_skip_file_only_field(sw, typed) + sweep_wait_watching_field(sw, typed)
             + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed, strays) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
@@ -3597,6 +3910,16 @@ def sweep_skip_file_only_field(sw, typed=None):
     return ("<input type=hidden name=sw_fo_shown value=1><label><input type=checkbox class=sw name=sw_skip_file_only"
             f"{' checked' if on else ''}> <span>skip titles a search can't fix (scored down by a file-only format)</span></label>"
             + field_help(SKIP_FILE_ONLY_WORDS, block=True))
+
+
+def sweep_wait_watching_field(sw, typed=None):
+    """the tick for sweep.wait_while_watching (off unless set), with what it does"""
+    on = ("sw_wait_while_watching" in typed) if typed else (sw if isinstance(sw, dict) else {}).get("wait_while_watching") is True
+    return ("<input type=hidden name=sw_ww_shown value=1><label><input type=checkbox class=sw name=sw_wait_while_watching"
+            f"{' checked' if on else ''}> <span>wait while people are watching</span></label>"
+            + field_help("Ticked, the upgrade search and the integrity scan wait while Plex, Jellyfin or Emby plays a movie or an "
+                         "episode. Paused and music don't count. After 4 hours the search goes on anyway, and the scan waits for "
+                         "at most half of its time. A media server that doesn't answer holds nothing.", block=True))
 
 
 def sweep_day_ceiling(sw):
@@ -3641,6 +3964,8 @@ def set_library_mode(c, n, mode, lad, pack=None):
     i = c["instances"][n]
     was, prev_pack = i.get("mode"), i.get("pack")
     i["mode"] = mode
+    if mode == "protect" and was != "protect":
+        i.pop("rename", None)              # 1.3.0: joined on the Naming fix; as Read only, Renames is its own red confirm
     if lad:
         i["ladder"] = lad
     elif i.get("mode") in ("protect", "addon"):
@@ -3679,15 +4004,15 @@ def variants_settable(n, i):
     # 1.F20: a 4K library first, whatever its mode: Managed (4K) never gets copies either, so "for a Managed library
     # only" would promise what switching can't give
     if i.get("is_4k") if "is_4k" in i else library_is_4k(n, i):
-        return "Per-title copies (Keep, Efficient): none on a 4K library."
+        return "Styles (Keep, Efficient): none on a 4K library."
     if i.get("mode") == "protect":
-        return "Per-title copies (Keep, Efficient): for a Managed library only."
+        return "Styles (Keep, Efficient): for a Managed library only."
     if i.get("mode") == "addon":
-        return "Per-title copies (Keep, Efficient): none here. This type builds no copy of a profile."
+        return "Styles (Keep, Efficient): none here. This type builds no copy of a profile."
     if i.get("mode") != "tiered":
-        return "Per-title copies (Keep, Efficient): set in the config file for this type."
+        return "Styles (Keep, Efficient): set in the config file for this type."
     if not i.get("features_ok", isinstance(i.get("features", {}), dict)):
-        return "Per-title copies: its features block is changed in the file only."
+        return "Styles: its features block is changed in the file only."
     return ""
 
 
@@ -3725,12 +4050,12 @@ def variant_boxes(n, m):
                     f"{' checked' if v in have else ''}> {_e(v)}</label> " for k, v in enumerate(VARIANT_BOXES))
     # 5.15: Lossless has no tick box here (the setup wizard's What you want step sets it); said when it is on, so its copy in
     # the profiles list has a choice it belongs to
-    ll = ("<span class='mut fhelp'>Lossless copy: on (set in the setup wizard's What you want step).</span>"
+    ll = ("<span class='mut fhelp'>Lossless style: on (set in the setup wizard's What you want step).</span>"
           if "Lossless" in have else "")
     # 1.1.2 (backlog 45): which titles sit in each copy, and moving them, is on Titles by style
     which = (f" <a class=nw href='{_e(page_url(STYLES_PATH, lib=n))}'>Which titles are in each</a>"
              if have else "")
-    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Per-title copies:</span> {boxes}{ll}{which}</div>"
+    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Styles:</span> {boxes}{ll}{which}</div>"
             + small_files_select(n, m))
 
 

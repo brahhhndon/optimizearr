@@ -162,6 +162,20 @@ class Alerts(C.ServiceBase):
         self.assertEqual(len(self.got), n)
         self.assertEqual(svc.digest, [])
 
+    def test_with_the_digest_off_nothing_piles_up_and_a_removed_fake_is_still_said(self):
+        """1.3.0: a file Optimizearr deleted by itself has its own notification, also in quiet hours with no digest to wait for"""
+        svc = self.svc_with({"quiet_hours": "00:00-23:59", "digest_at": "off"})
+        svc.alert("new release groups", "Foo")
+        svc.alert("fake removed", "Film A S01E01")
+        svc.alert("fake removed", "Film B S01E01")
+        self.assertEqual(len(self.got), 2)
+        self.assertEqual({d["key"] for d in svc.digest}, {"new release groups"})
+        svc._maybe_digest(self.clock())
+        self.assertEqual((svc.digest, len(self.got)), ([], 2))
+        svc.cfg["notify"]["digest_at"] = "08:00"                          # with a digest it waits, as any low alert does
+        svc.alert("fake removed", "Film C S01E01")
+        self.assertEqual((len(self.got), [d["key"] for d in svc.digest]), (2, ["fake removed"]))
+
     def test_a_digest_due_in_quiet_hours_goes_out_as_they_end(self):
         """1.1.6: with 22:00-07:00 and a digest at 23:00 it was never sent: at 07:00 today's 23:00 is still to come"""
         svc = self.svc_with({"quiet_hours": "22:00-07:00", "digest_at": "23:00"})
@@ -297,6 +311,34 @@ class Retention(unittest.TestCase):
         self.assertNotIn(os.path.dirname(b_kids), plan)
         self.assertNotIn(os.path.dirname(b_first), plan)
 
+    def test_a_journal_stays_while_its_file_is_in_the_quarantine(self):
+        """1.3.0 (C1-3): without the record of its move Empty expired… never deletes a file"""
+        media = os.path.join(self.d, "media")
+        dst = os.path.join(media, S.arrtool.QUARANTINE_DIR, "2020-01-01", "m", "a.mkv")
+        os.makedirs(os.path.dirname(dst))
+        j = self.touch("journals", f"actions-{self.ts(self.now, 200)[:8]}.jsonl")
+        with open(j, "w") as fh:
+            fh.write("not json\n" + json.dumps({"phase": "ok", "quarantine": {"batch": "b", "src": media + "/m/a.mkv", "dst": dst}}) + "\n")
+
+        def gone():
+            return j in S.retention_plan(self.d, dict(S.RETENTION_DEFAULT), self.now)
+        with open(dst, "w"):
+            pass
+        self.assertFalse(gone())
+        os.remove(dst)
+        self.assertTrue(gone())                                         # emptied or moved back: nothing needs it
+        os.rename(media, media + "-away")
+        self.assertFalse(gone())                                        # the disk isn't there: not known
+        os.makedirs(media)
+        self.assertFalse(gone())                                        # an empty mount point
+        os.rmdir(media)
+        os.rename(media + "-away", media)
+        self.assertTrue(gone())
+        if os.geteuid():
+            os.chmod(j, 0)
+            self.assertFalse(gone())
+            os.chmod(j, 0o600)
+
     def test_a_row_of_backups_never_pushes_out_the_last_applys(self):
         t = lambda d: self.ts(self.now, d)
         for d in (5, 1):
@@ -395,9 +437,30 @@ class Weekly(C.ServiceBase):
         svc.notifier = lambda t, m, level=None, key=None: got.append((t, m, level))
         svc.cfg["notify"] = {"base_url": "http://tower:8484/"}
         svc.weekly_report(now)
-        self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.html")))
+        self.assertTrue(os.path.exists(os.path.join(self.state, "reports", f"{w['week']}.json")))
         self.assertEqual(got[0][2], "low")
-        self.assertIn("http://tower:8484/report/weekly", got[0][1])
+        self.assertIn(f"http://tower:8484/report/weekly?week={w['week']}", got[0][1])
+        self.kept(svc, w)
+
+    def kept(self, svc, w):
+        """F1-6: once the week is past, its page still says what needed the owner and what the jobs did, as it was then"""
+        os.remove(os.path.join(self.state, "queue-clean.json"))
+        self.clock.advance(days=7)
+        past = svc.weekly_past(1)
+        self.assertEqual((past["week"], past["needs_you"], past["robots"]), (w["week"], w["needs_you"], w["robots"]))
+        html = S.render_weekly(past, 1)
+        self.assertIn("<h2>Needed you</h2><ul>", html)
+        self.assertIn("<li>Downloads that need you: 2</li>", html)            # no link: it leads to today's list
+        self.assertIn("The rest is what this week&#x27;s report said".replace("&#x27;", "'"), html)
+        self.assertNotIn("Downloads that need you", S.render_weekly(svc.weekly_data()))
+        path = os.path.join(self.state, "reports", f"{w['week']}.json")
+        for bad in ("", "[" * 100000, "[]", '{"week": "2026-W01"}', json.dumps(dict(w, needs_you="x")), json.dumps(dict(w, at=5))):
+            with open(path, "w") as fh:
+                fh.write(bad)
+            self.assertIn("are kept for the current week", S.render_weekly(svc.weekly_past(1), 1), bad[:40])
+        with open(path, "w") as fh:
+            json.dump(dict(w, needs_you=["<b>x", 5], to_fix={"a": "b"}, needs_split=[], upgrades=3, saved_7d="x"), fh)
+        self.assertIn("&lt;b&gt;x", S.render_weekly(svc.weekly_past(1), 1))
 
     def write(self, now, rows):
         """rows: (library, days ago, x265 files, x264 files, free bytes)"""
@@ -407,6 +470,34 @@ class Weekly(C.ServiceBase):
             at = now - datetime.timedelta(days=back)
             with open(os.path.join(d, f"{at:%Y-%m}.jsonl"), "a") as fh:
                 fh.write(json.dumps(hist_line(n, at.isoformat(timespec="seconds"), x265, x264, 4, 1, free)) + "\n")
+
+    def test_a_report_sent_on_monday_is_about_the_week_that_ended(self):
+        """1.3.0 (C12-2): it compared one night with the week just ended, under the new week's name"""
+        self.clock.t = datetime.datetime(2026, 12, 7, 8, 30)                        # a Monday
+        svc = self.service(jobs={})
+        d = os.path.join(self.state, "history")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "2026-12.jsonl"), "w") as fh:
+            for day, cut in ((29, 590), (6, 520), (7, 510)):
+                at = f"2026-{'11' if day == 29 else '12'}-{day:02d}T05:00:00"
+                fh.write(json.dumps(hist_line("radarr", at, 50, 50, 0, cut, 5e12)) + "\n")
+        got = []
+        svc.notifier = lambda t, m, level=None, key=None: got.append(m)
+        for due, now, week, cuts in (("Mon 08:30", (7, 8, 30), "2026-W49", (520, 590)), ("Sun 09:00", (7, 8, 30), "2026-W49", (520, 590)),
+                                     ("Sun 09:00", (6, 9, 0), "2026-W49", (520, 590)), ("Thu 09:00", (10, 9, 0), "2026-W50", (510, 520))):
+            with self.subTest(due=due, now=now):
+                self.clock.t = datetime.datetime(2026, 12, *now)
+                svc.cfg["notify"] = {"base_url": "http://tower:8484", "weekly_at": due}
+                svc.last_weekly = "2026-11-30T09:00:00"
+                svc._maybe_weekly(self.clock.t)
+                with open(os.path.join(self.state, "reports", f"{week}.json")) as fh:
+                    v = json.load(fh)["libraries"]["radarr"]
+                os.remove(fh.name)
+                self.assertEqual((v["cutoff_now"], v["cutoff_7d"]), cuts)
+                self.assertIn(f"/report/weekly?week={week}", got[-1])
+        now = datetime.datetime(2026, 12, 7, 8, 30)
+        self.assertEqual([S.weeks_since(w, now) for w in ("2026-W49", "2026-W50", "2026-W51", "2026-W48", "2025-W01", "2026-W99", "x", None)],
+                         [1, 0, 0, 2, 0, 0, 0, 0])
 
     def test_a_library_added_since_is_no_drop(self):
         svc = self.service(jobs={})
@@ -441,7 +532,7 @@ class Weekly(C.ServiceBase):
     def test_schedule_fires_once_a_week(self):
         svc = self.service(jobs={})
         calls = []
-        svc.weekly_report = lambda now: calls.append(now)
+        svc.weekly_report = lambda now, due: calls.append(now)
         sun = datetime.datetime(2026, 12, 6, 8, 0)               # a Sunday
         svc.last_weekly = None
         svc._maybe_weekly(sun)                                     # fresh install: no report at once

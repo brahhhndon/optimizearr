@@ -2,6 +2,7 @@
 To fix's resolved rows and New tab, Storage, Tasks history, the Activity log, Queue, Logs and Explain. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -110,6 +111,20 @@ class UpgradeTitles(unittest.TestCase):
         self.assertTrue(body.startswith("library,title,imported_local,change,release"))
         self.assertIn("text/csv", ctype)
 
+    def test_a_lost_lossless_sound_is_said(self):
+        """1.3.0 (M3-2): the row named what went only when the rank stayed the same"""
+        rep = upgrades_report(rows=[
+            {"title": t, "item": i, "date": "2026-12-04T08:00:00Z", "change": "up", "score": 3700, "old_score": 1800,
+             "tier": "x265 Tier 2", "old_tier": "x264 Tier 1", "lost": lost, "gained": gained}
+            for i, (t, lost, gained) in enumerate((("Alpha", ["Audio lossless", "x264"], ["Audio surround"]), ("Bravo", ["x264"], []),
+                                                   ("Charlie", ["Audio lossless"], ["Audio lossless"]), ("Delta", None, "x")), 1)])
+        self.assertEqual([r["title"] for r in S.upgrade_title_rows(rep, {"show": "sound"}, self.NOW)[0]], ["Alpha"])
+        h = S.render_upgrade_titles(rep, {}, LIBS, self.NOW)
+        self.assertEqual(h.count("<div class=mut>was lossless sound</div>"), 1)
+        self.assertIn("show=sound#titles'>Lost lossless sound</a>", h)
+        self.assertIn("<a href='/styles/about'>Styles</a>", S.render_upgrade_titles(rep, {"show": "sound"}, LIBS, self.NOW))
+        self.assertTrue(S.UPGRADES_BACK_RX.match("/upgrades?show=sound&sort=title"))
+
     def test_a_row_with_no_number_is_last_either_way(self):
         gb = {"Alpha": 3, "Bravo": -9, "Charlie": None, "Delta": 1}
         rep = upgrades_report(rows=[{"title": t, "item": i, "date": "2026-12-04T08:00:00Z", "change": "up",
@@ -120,6 +135,11 @@ class UpgradeTitles(unittest.TestCase):
             for way, want in (("desc", ["Alpha", "Delta", "Bravo", "Charlie"]), ("asc", ["Bravo", "Delta", "Alpha", "Charlie"])):
                 rows = S.upgrade_title_rows(rep, {"sort": key, "dir": way}, self.NOW)[0]
                 self.assertEqual([r["title"] for r in rows], want, (key, way))
+
+    def test_the_first_press_on_when_shows_the_newest(self):
+        h = S.render_upgrade_titles(upgrades_report(), {"sort": "size", "dir": "desc"}, LIBS, self.NOW)
+        self.assertIn("sort=date&amp;dir=desc#titles'", h)
+        self.assertIn("sort=score&amp;dir=asc#titles'", h)
 
     def test_a_table_with_rows_missing_is_marked_so_its_sort_is_the_servers(self):
         def rows(n):
@@ -152,6 +172,30 @@ class Find(C.ServiceBase):
         try:
             code, _ = srv.req("GET", "/find?q=Heat.1995.1080p.BluRay.x265-QxR")
             self.assertEqual(code, 303)
+        finally:
+            srv.close()
+
+    def test_a_title_without_a_file_and_a_pasted_address(self):
+        """M1-5: from the storage report and the whole Wanted lists; an address by its last part or its number"""
+        svc = self.service(jobs={})
+        wj(os.path.join(svc.state_dir, "storage-audit.json"), {"at": "2026-12-28T03:00:00", "duplicates": [], "copies_4k": [
+            {"app": "radarr", "id": 5, "title": "Quiet Orchard", "copies": [{"instance": "radarr", "item": 41, "title": "Quiet Orchard"}, "odd"]}]})
+        svc._wanted_whole_cache = {("sonarr", "missing"): (0, {"instance": "sonarr", "list": "missing", "rows": [
+            {"item": 9, "title": "Made Up Harbor S01E02"}]})}
+        self.assertEqual([(t["title"], t["item"], t["where"]) for t in svc.find_other_titles("quiet")], [("Quiet Orchard", 41, ["Storage"])])
+        self.assertEqual([(t["title"], t["item"], t["where"]) for t in svc.find_other_titles("harbor")], [("Made Up Harbor", 9, ["Wanted"])])
+        with mock.patch.object(svc, "find_index", lambda: [{"lib": "radarr", "item": 3, "title": "Heat", "year": 1995, "app": "radarr", "tmdbId": 949}]):
+            for typed, text in (("http://192.0.2.1:7878/movie/949", "Heat"), ("https://www.themoviedb.org/movie/949-heat?x=1", "Heat"),
+                                ("http://arr.example/radarr/movie/heat-1995", "heat 1995"), ("arr.example:8989/series/24", "24"),
+                                ("http://arr.example/series/made-up-harbor#top", "made up harbor"),
+                                ("https://www.themoviedb.org/tv/77-made-up-harbor", "made up harbor"), ("http://arr.example/movie/1917", "1917"),
+                                ("AC/DC", "AC/DC"), ("Heat", "Heat"), ("http://arr.example/movie/", "http://arr.example/movie/")):
+                self.assertEqual(S.find_typed(svc, typed), text, typed)
+        srv = Server(svc)
+        try:
+            code, h = srv.req("GET", "/find?q=http%3A%2F%2Farr.example%3A8989%2Fseries%2Fmade-up-harbor")
+            self.assertEqual(code, 200)
+            self.assertIn("Made Up Harbor", h if isinstance(h, str) else h.decode())
         finally:
             srv.close()
 
@@ -321,7 +365,8 @@ class TasksAndLogs(unittest.TestCase):
         jobs = {"a": {"enabled": True, "rc": 0}, "b": {"enabled": True}, "c": {"enabled": True, "rc": 0,
                                                                               "summary": "HELD: x"}}
         h = S.render_jobs(jobs, None)
-        self.assertIn("<p class=mut data-count-on='3'>3 jobs on</p><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
+        self.assertIn("<p class=mut data-count-on='3'>3 jobs on</p>"
+                      "<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
                       "<li>1 not run yet</li></ul>", sentence(h))
 
     def test_sweep_top_row(self):
@@ -390,9 +435,8 @@ class QueueAndExplain(C.ServiceBase):
              "size": 10e9, "left": 2.5e9, "timeleft": "01:30:00"}]}
         h = S.render_queue(rep, "off", "cmd", libs=LIBS)
         self.assertIn("Downloading normally <span class=mut>(1)</span>", h)
-        self.assertIn("<div class=v>75%<span class=pbar style='--p:75'", h)
-        for v in ("10.0\xa0GB", "1.5 h"):
-            self.assertIn(f"<div class=v>{v}</div>", h)
+        self.assertIn("<span class=pbar style='--p:75'", h)
+        self.assertIn("75% · 10.0\xa0GB · about 1.5 h left", h)
         self.assertNotIn("Downloading normally", S.render_queue(rep, "off", "cmd", libs=LIBS, q={"lib": "sonarr"}))
         h = S.render_queue(dict(rep, qbit={"configured": True}), "off", "cmd", libs=LIBS, setup="<pre>x</pre>")
         self.assertIn("still read one", h)

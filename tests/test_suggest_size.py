@@ -7,6 +7,7 @@ Run from the tool folder:  python3 -m unittest tests.test_suggest_size -v"""
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -85,6 +86,19 @@ class ProfilesHint(unittest.TestCase):
             self.assertEqual(h, "", kw)
         h = S.render_profiles({"libraries": [lib(protected=True, mode="protect")], "suggest_size": "radarr"})
         self.assertNotIn("qs-radarr", h)
+
+    def test_not_in_a_smallest_files_library(self):
+        """1.3.0 (I2-1): there the smaller file wins, so a size to lean toward is wrong advice"""
+        self.assertEqual(S.suggest_size_html(lib(small_files=True)), "")
+        for app in ("radarr", "sonarr"):
+            block = {"app": app, "mode": "tiered", "large264": False, "score_overrides": dict(S.small_files_scores(app))}
+            self.assertEqual(S.wiz_size_suggestion(app, app, "tiered", block), "")
+            self.assertNotEqual(S.wiz_size_suggestion(app, app, "tiered", dict(block, score_overrides={})), "")
+        with mock.patch.object(S, "wiz_small_libs", lambda d, c: ["radarr"]):              # picked in step 3, not saved yet
+            page = S._wiz_profiles({"libs": {n: {"mode": "tiered"} for n in ("radarr", "sonarr")}},
+                                   {"cfg": {"instances": {n: {"app": n} for n in ("radarr", "sonarr")}}})
+        self.assertNotIn("suggest_size=radarr", page)
+        self.assertIn("suggest_size=sonarr", page)
 
     def test_the_handler_passes_only_the_name(self):
         src = _testenv.service_source()

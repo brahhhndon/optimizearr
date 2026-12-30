@@ -19,16 +19,16 @@ import arrtool  # noqa: E402
 import service as S  # noqa: E402
 from _csscheck import css_has_rule  # noqa: E402
 
-PHONE = "(max-width:760px)"
+PHONE = "(max-width:47.5em)"
 
 
 class HubIntros(unittest.TestCase):
     def test_h2_dictionarry_has_about_and_toolbar(self):
-        self.assertIn("Dictionarry lists", S.PAGE_INTRO)
-        self.assertIn(("/changes", "Changes", "changes"), S.PAGE_TOOLS["Dictionarry lists"])
-        h = S.render_dict(None)
+        self.assertIn("Other guides", S.PAGE_INTRO)
+        self.assertIn(("/changes", "Changes", "changes"), S.PAGE_TOOLS["Other guides"])
+        h = S.render_guides(None, None)
         self.assertIn("<details class=intro>", h)
-        self.assertIn("Where Dictionarry&#x27;s release-group lists differ", h)
+        self.assertIn("Where TRaSH&#x27;s and Dictionarry&#x27;s release-group lists differ", h)
 
     def test_h2_every_ranks_profiles_media_tab_has_an_intro(self):
         for hub, _name, tabs in S.HUB_TABS:
@@ -96,8 +96,8 @@ class Profiles(unittest.TestCase):
 
     def test_h7_headers_keep_their_words_together(self):
         # 1.0.7: from 1400 px, so a 1280 px window with the side menu open keeps the auto layout (no 6 px column)
-        self.assertTrue(css_has_rule("table.pft tr:first-child>th.num", "white-space", media="(min-width:1400px)"))
-        self.assertTrue(css_has_rule("table.pft th.pfa", "width", media="(min-width:1400px)"))
+        self.assertTrue(css_has_rule("table.pft tr:first-child>th.num", "white-space", media="(min-width:87.5em)"))
+        self.assertTrue(css_has_rule("table.pft th.pfa", "width", media="(min-width:87.5em)"))
 
     def test_h8_upgrades_already_on(self):
         lb = prof_lib(lang_any=True)
@@ -239,7 +239,7 @@ class Round26Check(unittest.TestCase):
     def test_h6_big_check_note_link_in_link_style(self):
         h = self.plex_nosec()
         # the warning words amber, the link outside them: p.warn would turn the link amber and underlined
-        self.assertIn("so they were not checked (–):</span> set Folders on <a href=", h)
+        self.assertIn("none compared. No Plex library covers these libraries&#x27; folders:</span> set Folders on <a href=", h)
         self.assertNotIn("<p class=warn>No Plex library covers", h)
 
     def test_pstage_phone_fields_full_width(self):

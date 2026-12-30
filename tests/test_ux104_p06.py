@@ -493,7 +493,7 @@ class Dictionarry(unittest.TestCase):
         {"kind": "dict_banned_ranked", "group": "Yew", "note": "Banned", "ours": ["qxr"]}]}
 
     def test_button_says_what_it_stages_and_links_what_if(self):
-        h = S.render_dict(self.REP)
+        h = S.render_guides(None, self.REP)
         self.assertIn(">Stage: no rank (0 points) on the Ladder →</a>", h)      # 1.1.2: staged on the Ladder
         self.assertIn(">Stage: block this group on the Ladder →</a>", h)
         self.assertIn("href='/what-if?group=Zed&amp;tier=none'>Open What if →</a>", h)

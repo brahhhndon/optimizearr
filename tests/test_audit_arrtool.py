@@ -1,6 +1,7 @@
 """External audit, arrtool.py functional items 1-16: each test fails without its fix. Offline.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, json, os, sys, tempfile, time, unittest
+import copy, io, json, os, sys, tempfile, time, unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,9 +133,54 @@ class CutOffJournal(RV.Base):
         with open(path) as fh:
             lines = fh.read().splitlines()
         with open(path, "w") as fh:
-            fh.write("\n".join([lines[0], lines[1][:20], lines[0]]) + "\n")
+            fh.write("\n".join([lines[0], lines[1][20:], lines[0]]) + "\n")
         with self.assertRaisesRegex(T.Abort, "line 2 is damaged, so nothing was undone"):
             T.undo_journal(path)
+
+    def test_a_cut_line_with_rows_after_it_is_left_out_and_said(self):
+        """1.3.0 (S9-5): cut at any place, the rest is undone; damage of another kind still stops it"""
+        path = self.journal()
+        with open(path) as fh:
+            first, second = fh.read().splitlines()
+        row = json.dumps(dict(json.loads(second), old={"t": "caf\u00e9", "on": True, "off": False, "none": None, "n": -4.5}))
+
+        def lines(mid):
+            with open(path, "w") as fh:
+                fh.write("\n".join([first, mid, first]) + "\n")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rows = T.undo_journal(path)
+            return rows, buf.getvalue()
+        for at in range(9, len(row)):
+            if row[at - 1] != "}":
+                try:
+                    rows, out = lines(row[:at])
+                except T.Abort:
+                    self.fail(f"cut here: {row[:at]}")
+                self.assertEqual(rows, [json.loads(first)] * 2, row[:at])
+                self.assertIn("the journal's line 2 is cut off", out)
+        self.assertIn("line 2 is cut off (sonarr PUT /episodefile/22): left out. If that write was made, this undo "
+                      "doesn't put it back", out)
+        for bad in ("[1]", "\0" * 40, row[:30] + "\0" * 9 + row[45:], row.replace(": ", " ", 3), row + "}", row + row, row[5:]):
+            with self.assertRaisesRegex(T.Abort, "line 2 is damaged, so nothing was undone", msg=bad):
+                lines(bad)
+        lines(row[:60])
+        next(f for f in self.sonarr.files if f["id"] == 21)["releaseGroup"] = None
+        rc, out = self.run_cmd(T.cmd_undo_labels, journal=path, apply=True)
+        self.assertEqual((rc, next(f for f in self.sonarr.files if f["id"] == 21)["releaseGroup"]), (0, "Stabilized"), out)
+
+    def test_the_pages_undo_says_what_the_journal_does_not_tell(self):
+        """its summary is the last lines: these come first in the output and were lost there"""
+        def run():
+            print("  the journal's line 2 is cut off: left out.")
+            print("  may have been applied: tv PUT /x was started and the journal has no outcome for it.")
+            print("  a\n  b\n  c\n  d\n  e")
+            return 0
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            T.undo_page(type("A", (), {"page": True, "apply": False})(), run)
+        got = json.loads(buf.getvalue().splitlines()[-1])["summary"]
+        self.assertEqual([x[:12] for x in got], ["the journal'", "may have bee", "b", "c", "d", "e"])
 
 
 # 5 -------------------------------------------------------------- overlay-pin

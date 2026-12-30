@@ -94,7 +94,7 @@ class TasksBadge(unittest.TestCase):
         self.assertEqual(S.job_write_state("queue-clean", off), (False, "its switch for changes is off"))
         self.assertEqual(S.job_write_state("queue-clean", on), (True, ""))
         self.assertEqual(S.job_write_state("queue-clean", dict(on, report_only={"enabled": True})),
-                         (False, "Report only is on"))
+                         (False, "all changes are paused"))
         self.assertEqual(S.job_write_state("keep-fixed", {})[0], False)
         self.assertEqual(S.job_write_state("sweep", {}), (True, ""))
         self.assertEqual(S.job_write_state("mover-pause", {}), (False, "not set up yet"))

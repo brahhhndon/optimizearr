@@ -70,7 +70,7 @@ class QueueWords(unittest.TestCase):
                                     "qb": {"state": "metaDL"}}]}
         page = S.render_queue(rep, "report only", "cmd")
         self.assertIn("removed from the queue only", page)
-        self.assertIn("still in qBittorrent: private flag unknown", page)
+        self.assertIn("but stays in qBittorrent: private flag unknown", page)
         self.assertNotIn("(kept in the client)", page)
 
 

@@ -316,6 +316,10 @@ class Tables(unittest.TestCase):
                              "dir=desc' title='Sort by Grabs'>Grabs</a></th>")
         th = S.sort_th("ok", "ok", "grabs", "asc", lambda k, d: S.page_url("/indexers", sort=k, dir=d))
         self.assertIn("href='/indexers?sort=ok&amp;dir=asc'", th)
+        # 1.3.0: a size, a count or a date starts with its big or new end; the second press turns it around
+        for cur, d, want in (("grabs", "asc", "desc"), ("size", "desc", "asc"), ("size", "asc", "desc"), ("size", "", "desc")):
+            t2 = S.sort_th("size", "size", cur, d, lambda k, x: S.page_url("/storage", sort=k, dir=x), "num", "desc")
+            self.assertIn(f"href='/storage?sort=size&amp;dir={want}'", t2, (cur, d))
         self.assertNotIn("aria-sort", th)
         self.assertEqual(S.page_url("/q", a="", b="x y&z", c=None), "/q?b=x%20y%26z")
 
@@ -493,6 +497,35 @@ class DiskSpace(C.ServiceBase):
         self.assertIn("<span class=d-warn style='--w:85'>", html)
         self.assertIn("<td class=num>4.0 TB</td>", html)
         self.assertEqual(S.render_disk([]), "")
+
+    def test_a_librarys_disk_gets_its_bar_from_the_audits_size(self):
+        """1.3.0 (X7-4): amber by "nearly full", never red for its percentage alone"""
+        free = {"radarr": 4e12, "sonarr": 4e12, "kids": 1e11}
+        rows = S.disk_rows([], free, "", {"radarr": (100e12, False), "sonarr": (100e12, False), "kids": (None, True)})
+        kids, big = sorted(rows, key=lambda r: r["free"])
+        self.assertEqual((big["total"], big["pct"], big["low"]), (100e12, 96, False))
+        self.assertEqual((kids["total"], kids["pct"]), (None, None))
+        html = S.render_disk(rows)
+        self.assertIn("<span class=d-ok style='--w:96'>", html)
+        self.assertIn("<td class=num>100.0 TB</td>", html.replace("\xa0", " "))
+        self.assertEqual(html.count("total unknown"), 1)
+        self.assertNotIn("red above 90%", html)
+        self.assertIn("diskstrip' id=disk><summary>", S.storage_disk_strip([big]))
+        rows = S.disk_rows([], {"kids": 1e11}, "", {"kids": (10e12, True)})
+        self.assertIn("<span class=d-warn style='--w:99'></span></span>99% <span class=warn>nearly full</span>", S.render_disk(rows))
+        self.assertIn("diskstrip' id=disk open>", S.storage_disk_strip(rows))
+        # a size smaller than the free space is no size
+        self.assertIsNone(S.disk_rows([], {"kids": 2e12}, "", {"kids": (1e12, False)})[0]["total"])
+
+    def test_the_service_hands_the_size_over(self):
+        svc = self.service(jobs={})
+        os.makedirs(os.path.join(svc.state_dir, "history"), exist_ok=True)
+        at = datetime.datetime.now() - datetime.timedelta(days=1)
+        with open(os.path.join(svc.state_dir, "history", f"{at:%Y-%m}.jsonl"), "w") as fh:
+            fh.write(json.dumps({"at": at.isoformat(timespec="seconds"), "instance": "radarr", "files": 1,
+                                 "free_bytes": 2e12, "total_bytes": 8e12}) + "\n")
+        row = next(r for r in svc.disk_space() if r["location"] == "radarr root folder")
+        self.assertEqual((row["total"], row["pct"], row["low"]), (8e12, 75, False))
 
     def test_on_status_and_apps(self):
         svc = self.service(jobs={})

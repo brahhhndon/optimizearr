@@ -37,6 +37,35 @@ class Checks(unittest.TestCase):
     def test_a_config_that_fits_says_nothing(self):
         self.assertEqual(T.config_review(base_cfg()), [])
 
+    def test_two_libraries_with_one_address(self):
+        """1.3.0 (S5-6)"""
+        def found(url, mode, live=None):
+            c = base_cfg()
+            c["instances"]["radarr"]["url"] = "http://arr.example:7878/"
+            c["instances"]["radarr-b"] = dict(copy.deepcopy(c["instances"]["radarr"]), url=url, mode=mode)
+            return [f for f in T.config_review(c, live=live) if f["id"].startswith("one-address")]
+        same = found("http://ARR.example:7878", "tiered")
+        self.assertEqual([(f["severity"], f["id"]) for f in same], [("problem", "one-address:radarr,radarr-b")])
+        self.assertIn("radarr and radarr-b have one address", same[0]["what"])
+        self.assertIn("the first Apply can stop halfway", same[0]["why"])
+        self.assertNotIn("arr.example", json.dumps(same))
+        self.assertIn("also where that one is Read only", found("http://arr.example:7878", "protect")[0]["why"])
+        for other in ("http://arr.example:7879", "http://arr.example:7878/b", ""):
+            self.assertEqual(found(other, "tiered"), [], other)
+        # found by what the check reached (no address in the config), said once; a name no longer in the config is left out
+        self.assertEqual(len(found("", "tiered", {"same": [["radarr", "radarr-b"]]})), 1)
+        self.assertEqual(len(found("http://arr.example:7878", "tiered", {"same": [["radarr", "radarr-b"]]})), 1)
+        self.assertEqual(found("", "tiered", {"same": [["radarr", "gone"], 3]}), [])
+
+    def test_the_live_facts_hold_names_never_an_address(self):
+        m = mock.Mock(c={}, connect_urls={"a": "http://arr.example:7878", "b": "http://arr.example:7878/", "c": "http://arr.example:1"})
+        m.protected.return_value = True
+        cli = mock.Mock()
+        cli.get.return_value = []
+        facts = T.review_live_facts(m, {n: (cli, "radarr", "6") for n in "abc"})
+        self.assertEqual(facts["same"], [["a", "b"]])
+        self.assertNotIn("arr.example", json.dumps(facts))
+
     def test_no_efficient_tip_for_a_smallest_files_library(self):
         """1.2.5: such a library's own order is already smaller than Efficient's"""
         with open(os.path.join(os.path.dirname(HERE), "config", "examples", "smallest-files.json")) as fh:
@@ -213,7 +242,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(sorted(f), ["new:decisions.require_x264_text", "new:sweep.lanes.fix", "new:sweep.repair_quality",
                                      "new:sweep.skip_file_only", "new:variants"])
         self.assertTrue(all(x["severity"] == "new" for x in f.values()))
-        self.assertEqual(f["new:variants"]["what"], "Per-title Keep and Efficient copies in radarr")
+        self.assertEqual(f["new:variants"]["what"], "The Keep and Efficient styles in radarr")
         self.assertEqual(f["new:variants"]["link"], "/settings?tab=libraries#lib-radarr")
         c2 = copy.deepcopy(c)
         c2["instances"]["sonarr"] = {"app": "sonarr", "mode": "tiered"}
@@ -264,12 +293,12 @@ class Checks(unittest.TestCase):
         self.assertEqual(T.config_review("garbage"), [])          # never an error
 
     def test_every_check_is_in_the_table(self):
-        self.assertEqual(list(T.CONFIG_REVIEW_CHECKS), ["variants", "examples", "old-keys", "integrations", "notify",
+        self.assertEqual(list(T.CONFIG_REVIEW_CHECKS), ["one-address", "variants", "examples", "old-keys", "integrations", "notify",
                                                         "pacing", "new-options", "guards-off", "profiles",
                                                         "protect-variants"])
         with open(os.path.join(os.path.dirname(HERE), "docs", "diagnostics.md"), encoding="utf-8") as fh:
             doc = fh.read()
-        for f in ("variant-unlisted", "overlay-variant-unlisted", "example-blocks", "old-key", "integration",
+        for f in ("one-address", "variant-unlisted", "overlay-variant-unlisted", "example-blocks", "old-key", "integration",
                   "notify-nowhere", "search-pace", "guard-off", "profile-uncovered", "protect-variants"):
             self.assertTrue(f"`{f}" in doc, f)
 

@@ -507,7 +507,7 @@ class Css(unittest.TestCase):
         """2.F14"""
         sel = "table.keyst td.act .acts>form.keyform input[type=password]"
         self.assertEqual(css_winner(sel, "td.act .acts>form.keyform input[type=password]", "flex",
-                                    media="(min-width:1401px)"), sel)
+                                    media="(min-width:87.5625em)"), sel)
 
 
 class BigDemo(unittest.TestCase):

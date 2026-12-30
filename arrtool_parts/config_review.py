@@ -20,8 +20,8 @@ REVIEW_MANY_TITLES = 10              # a profile no score_profiles entry covers 
 REVIEW_MANY_SHARE = 0.05             # ... and this share of the library
 REVIEW_VARIANTS = ("Keep", "Efficient", "Lossless")
 # what a variant is, in one line (the findings' words)
-REVIEW_VARIANT_WORDS = {"Keep": "a per-title copy with upgrades off (the file you have stays)",
-                        "Efficient": "a per-title copy that stops at a compact x265 encode (smaller files)",
+REVIEW_VARIANT_WORDS = {"Keep": "a style with upgrades off (the file you have stays)",
+                        "Efficient": "a style that stops at a compact x265 encode (smaller files)",
                         "Lossless": "a copy that keeps big files with lossless audio (x265 Tiers 5-8 score 0)"}
 # keys an older version read and this one doesn't: {(section, key): what to use instead}
 REVIEW_OLD_KEYS = {("decisions", "survivor_pack_fix"): "listing a format in the library's drop_release_type_specs is "
@@ -81,7 +81,7 @@ def _rv_copy_place(n, i, vs):
     Efficient on a Managed library that isn't 4K, and for nothing else (1.1.3, FIX-3 and FIX-6)"""
     if i.get("mode") == "tiered" and not is_4k_conf(n, i) and isinstance(i.get("features", {}), dict) and \
             not [v for v in vs if v not in ("Keep", "Efficient")]:
-        return f"Settings → Libraries → {n} (Per-title copies), or instances.{n}.features.variants", _rv_lib_link(n)
+        return f"Settings → Libraries → {n} (Styles), or instances.{n}.features.variants", _rv_lib_link(n)
     return _rv_file_where(f"instances.{n}.features.variants"), None
 
 
@@ -145,10 +145,10 @@ def review_variants(ctx):
             out.append(review_finding(
                 f"variant-unlisted:{n}:{v}", "look",
                 f"{n}: {_rv_and(repr(x) for x in ps)} {'is a' if len(ps) == 1 else 'are'} {v} cop"
-                f"{'y' if len(ps) == 1 else 'ies'}, but {v} isn't in this library's variants",
+                f"{'y' if len(ps) == 1 else 'ies'}, but {v} isn't one of this library's styles",
                 f"The plan scores a {v} copy as {v} by its name, but with {v} not listed it never moves a title into "
                 f"or out of it, the page doesn't offer {v} for this library's titles, and overlay.json's {v} list "
-                f"for it is skipped. If you use it, add {v} to the variants. If not, nothing breaks.",
+                f"for it is skipped. If you use it, add {v} to the styles. If not, nothing breaks.",
                 where, key=f"instances.{n}.features.variants", link=link, library=n))
         # per-title choices in overlay.json for a variant the library doesn't list: the plan skips every one
         ovv = (ov.get(n) or {}).get("variants") if isinstance(ov.get(n), dict) else None
@@ -157,10 +157,10 @@ def review_variants(ctx):
                 where, link = _rv_copy_place(n, i, [v])
                 out.append(review_finding(
                     f"overlay-variant-unlisted:{n}:{v}", "problem",
-                    f"{n}: overlay.json lists {_rv_n(len(rows), 'title')} under {v}, which this library's variants "
-                    "leave out",
+                    f"{n}: overlay.json lists {_rv_n(len(rows), 'title')} under {v}, which isn't one of this "
+                    "library's styles",
                     f"The plan skips every one of them, so they stay in whatever profile Radarr/Sonarr has them in: "
-                    f"your {v} choices for these titles are not used. Add {v} to the variants (then plan and Apply), "
+                    f"your {v} choices for these titles are not used. Add {v} to the styles (then plan and Apply), "
                     "or take the list out of overlay.json.",
                     where, key=f"instances.{n}.features.variants", link=link, library=n))
         # a listed variant with no copy in the arr yet: said, not a problem (the plan makes one when a title moves in)
@@ -187,7 +187,7 @@ def review_protect_variants(ctx):
         feats = i.get("features") if isinstance(i.get("features"), dict) else {}
         if i.get("mode") == "protect" and _rv_list(feats.get("variants")):
             out.append(review_finding(
-                f"protect-variants:{n}", "look", f"{n} is Read only but lists variants",
+                f"protect-variants:{n}", "look", f"{n} is Read only but lists styles",
                 "This tool writes no profile to a Read only library, so features.variants does nothing there. "
                 "Leave it if you plan to make the library Managed. Otherwise it can go.",
                 _rv_file_where(f"instances.{n}.features.variants"), key=f"instances.{n}.features.variants",
@@ -374,6 +374,33 @@ def review_pacing(ctx):
         "Settings → Schedule → Upgrade search (Pace)", key="sweep.max_searches_per_day", link=REVIEW_SCHEDULE_PACE)]
 
 
+def review_one_address(ctx):
+    """1.3.0 (S5-6): two libraries of the config that are one Radarr or Sonarr, by their addresses in the config or by what
+    the last check reached (live "same": groups of names, never an address)"""
+    by, groups = collections.OrderedDict(), []
+    insts = dict(_rv_insts(ctx["c"]))
+    for n, i in insts.items():
+        if isinstance(i.get("url"), str) and i["url"].strip():
+            by.setdefault(_url_key(i["url"].strip()), []).append(n)
+    live = ctx["live"].get("same") if isinstance(ctx["live"].get("same"), list) else []
+    for g in [*by.values(), *live]:
+        g = sorted({n for n in _rv_list(g) if n in insts})
+        if len(g) > 1 and not any(set(g) <= set(x) for x in groups):
+            groups.append(g)
+    out = []
+    for g in groups:
+        writes = any(_rv_managed(insts[n]) for n in g)
+        out.append(review_finding(
+            f"one-address:{','.join(g)}", "problem" if writes else "look",
+            f"{_rv_and(g)} have one address: they are the same {arr_word_of(insts[g[0]].get('app'))}",
+            ("Both write to it: the first Apply can stop halfway, and with different settings each undoes the other. "
+             if len([n for n in g if _rv_managed(insts[n])]) > 1 else
+             "A change made for one of them is made in the other too, also where that one is Read only. " if writes else
+             "Every report counts its titles more than once. ") + "Correct one address, or remove one of the two.",
+            f"Settings → Libraries → {g[-1]}", key=f"instances.{g[-1]}.url", link=_rv_lib_link(g[-1]), library=g[-1]))
+    return out
+
+
 def review_guards_off(ctx):
     """7b. a guard of the upgrade search that is on unless set to false, set to false"""
     sw = ctx["c"].get("sweep") if isinstance(ctx["c"].get("sweep"), dict) else {}
@@ -409,11 +436,12 @@ def _rv_opt_variants(ctx):
         return []
     offer = ("Keep",) if len(small) == len(libs) else ("Keep", "Efficient")
     f = review_finding(
-        "new:variants", "new", f"Per-title {' and '.join(offer)} copies" + (f" in {libs[0]}" if len(libs) == 1 else ""),
+        "new:variants", "new", f"The {' and '.join(offer)} style{'s' if len(offer) > 1 else ''}" +
+        (f" in {libs[0]}" if len(libs) == 1 else ""),
         " ".join(f"{v}: {REVIEW_VARIANT_WORDS[v]}." for v in offer) + (
             f" Only Keep makes sense in {', '.join(small)} (Smallest files)." if small and len(offer) > 1 else "") + " Listed in a library's "
-        "variants, the page offers them on each of its titles, and the plan moves only the titles you pick.",
-        "Settings → Libraries (each library's Per-title copies)", key="instances.<library>.features.variants",
+        "styles, the page offers them on each of its titles, and the plan moves only the titles you pick.",
+        "Settings → Libraries (each library's Styles)", key="instances.<library>.features.variants",
         link=_rv_lib_link(libs[0]) if len(libs) == 1 else "/settings?tab=libraries",
         library=libs[0] if len(libs) == 1 else None)
     if len(libs) > 1:
@@ -521,6 +549,7 @@ def review_uncovered_profiles(ctx):
 
 # the checks, in the order they run: a later version adds one here (and a test, and a line in docs/diagnostics.md)
 CONFIG_REVIEW_CHECKS = collections.OrderedDict([
+    ("one-address", review_one_address),
     ("variants", review_variants),
     ("examples", review_examples),
     ("old-keys", review_old_keys),
@@ -568,7 +597,12 @@ def review_live_facts(model, clients, lives=None):
     carries a format score; Managed libraries only), and the apps the arrs' own download clients, notifications and
     indexers name (by implementation or a Prowlarr-synced indexer's name: never a field, an address or a key), or a
     folder in the appdata share is named like (names only). lives: {library: read_live()'s answer} already read"""
-    facts = {"instances": {}, "found": {}}
+    facts, same = {"instances": {}, "found": {}}, collections.defaultdict(list)
+    for n, u in (getattr(model, "connect_urls", None) or {}).items():
+        if n in (clients or {}):
+            same[_url_key(u)].append(n)
+    if any(len(g) > 1 for g in same.values()):
+        facts["same"] = [sorted(g) for g in same.values() if len(g) > 1]
     for n, (cli, app, _ver) in (clients or {}).items():
         if app not in ("radarr", "sonarr"):
             continue

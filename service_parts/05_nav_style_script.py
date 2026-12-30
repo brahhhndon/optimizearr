@@ -23,15 +23,15 @@ NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mi
 NAV_END = (("/settings", "Settings"),)
 # the hubs: (sidebar path, its name, its tabs). A tab that isn't in the sidebar marks its hub's link there. A hub's own
 # page's tab has the hub's name (1.1.2: one name in the sidebar, the tab, the heading and the browser tab)
-HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"),
-                                                  ("/undo", "All undos"))),
+HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/undo", "All undos"),
+                                                  ("/backups", "Undo an apply"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
             ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"),
                                                   ("/language", "Not in your language"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
             # 1.1.5: the Ladder's own tabs (LADDER_TABS, 24_ladder_editor.py) and the pages beside it, one row
             ("/ladder", "Ladder", (("/ladder", "Ladder"), ("/ladder?tab=groups", "Groups"),
-                                   ("/ladder?tab=own", "Your ranks and formats"), ("/what-if", "What if"),
+                                   ("/ladder?tab=own", "Your ranks and formats"),
                                    ("/explain", "Explain a release"), ("/trash", "Other guides"))),
             # Titles by style keeps its address (/styles), so the bookmarks and links to a list still land on it
             ("/styles/about", "Styles", (("/styles/about", "Styles"), ("/styles", "Titles by style"))),
@@ -44,15 +44,20 @@ HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), 
                                                  ("/system/about", "About and support"))),
             ("/queue", "Queue", (("/queue", "Queue"), ("/queue/strikes", "Strikes"))))
 # 1.1.5: a hub's tab that is several pages: its address (its first page's) -> the pages, a second row under the tabs
-SUB_TABS = {"/trash": ("Other guides", (("/trash", "TRaSH compare"), ("/dict", "Dictionarry"), ("/templates", "Templates")))}
+SUB_TABS = {"/trash": ("Other guides", (("/trash", "TRaSH and Dictionarry"), ("/templates", "Templates")))}
 SUB_OF = {u: top for top, (_, row) in SUB_TABS.items() for u, _ in row}
+# 1.3.0 (I6-4): a hub's page with no tab of its own: (its address, its name, the tab it goes with, marked on it). What if is
+# a button on the Ladder's Groups tab; its page keeps the answers and the links that fill it in
+HUB_MORE = {"/ladder": (("/what-if", "What if", "/ladder?tab=groups"),)}
+MORE_OF = {u: tab for row in HUB_MORE.values() for u, _, tab in row}
 
 
 def hub_pages(hub=None):
     """[(address, name, the hub's or second row's name)]: every page the hubs' tabs hold, or one hub's; a tab that is
-    several pages (SUB_TABS) as each of them"""
-    return [x for h, name, tabs in HUB_TABS if hub in (None, h) for u, t in tabs for x in (
+    several pages (SUB_TABS) as each of them, and the pages with no tab (HUB_MORE)"""
+    return [x for h, name, tabs in HUB_TABS if hub in (None, h) for x in [y for u, t in tabs for y in (
         [(p, n, SUB_TABS[u][0]) for p, n in SUB_TABS[u][1]] if u in SUB_TABS else [(u, t, name)])]
+        + [(u, t, name) for u, t, _ in HUB_MORE.get(h, ())]]
 
 
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
@@ -61,7 +66,7 @@ HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/
                   "Not in your language": "/language", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Ladder": "/ladder",
                   "Styles": "/styles/about", "Titles by style": "/styles",
-                  "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
+                  "Other guides": "/trash", "What if": "/what-if",
                   "Explain a release": "/explain", "Explain": "/explain", "Trends": "/trends",
                   "Weekly report": "/report/weekly", "Setup": "/setup", "Setup wizard": "/wizard",
                   "Recommended setup": "/setup/recommended",
@@ -94,7 +99,7 @@ POST_ONLY_HOME = {"/changes/apply": "/changes#apply", "/backups/restore": "/back
                   "/relabel/run": "/fix", "/leaving-soon/delete": "/leaving-soon", "/naming/act": "/naming",
                   "/mismatches/rename-bulk": "/mismatches", "/apps/apply-all": "/apps", "/apps/undo-all": "/apps",
                   "/apps/recommendation": "/apps", "/problem/check-again": "/", "/status/hide-setup": "/",
-                  "/search/first": "/search", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
+                  "/search/first": "/search", SWEEP_TRY_POST: "/search", LS_PREVIEW_POST: "/leaving-soon", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
 
 
 def post_only_home(path):
@@ -106,7 +111,7 @@ def post_only_home(path):
     if path in SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + (WEBHOOK_POST, BUNDLE_POST):
         return "/settings"
     return "/fix" if path in ("/fix/ignore", BULK_HIDE_POST, FIX_BULK_ACT_POST, RESLABEL_POST, REPLABEL_POST,
-                              REMUX_POST, REALLOW_POST) else None
+                              REMUX_POST, REALLOW_POST, LEGACYGROUP_POST) else None
 
 
 def not_found_hint(path):
@@ -223,6 +228,7 @@ NAV = NAV_MAIN + tuple(x for _, links in NAV_MORE for x in links) + NAV_END
 # a hub's tab -> the sidebar link it lights up (only the tabs that aren't in the sidebar themselves)
 NAV_HUB = {u: hub for hub, _, tabs in HUB_TABS for u, *_ in tabs + tuple(hub_pages(hub)) if u not in {x for x, _ in NAV}}
 # every page the sidebar reaches, its hubs' tabs included: the fixed list a Run now / toolbar back may name
+NAV_HUB["/dict"] = NAV_HUB["/trash"]      # Dictionarry's rows are on /trash since 1.3.0: its old address stays a page
 NAV_PAGES = frozenset({u.split("?", 1)[0] for u, _ in NAV} | {u.split("?", 1)[0] for u in NAV_HUB})
 def _theme_scope(rules, theme):
     """the light rules for one data-theme: :root becomes html[data-theme=X]; every other selector is wrapped in
@@ -535,25 +541,49 @@ def value_bar(v, top):
 
 # the favicon, touch icon and logo (1.1.2, R15-9): a day in the browser's cache, like the /ui/*.svg icons
 ICON_CACHE = "public, max-age=86400"
-FONT_FILE = os.path.join(HERE, "fonts", "font.woff2")    # optional: one open-licensed font, added by a reviewed commit
+# the bundled font (optional: added by a reviewed commit), cut in two by tools/split_font.py (1.3.0): the letters and signs
+# nearly every page needs, and the rest, which a browser fetches only when a page shows one of those characters
+FONT_FILE = os.path.join(HERE, "fonts", "font-latin.woff2")
+FONT_REST_FILE = os.path.join(HERE, "fonts", "font-rest.woff2")
+FONT_RANGES = {
+    "font-rest": ("U+180-52F,U+E3F,U+1D00-1D65,U+1D9C-217F,U+2183-2186,U+2189,U+21A9-21AA,U+21B0-21B1,U+21B3-21B5,"
+                  "U+21BA-21BB,U+21D0,U+21D2,U+21D4,U+21DE-21DF,U+21E4-21E5,U+21E7,U+21EA,U+2202,U+2205-2206,"
+                  "U+220F,U+2211,U+221A,U+221E,U+222B,U+2236,U+2260,U+2295-2298,U+2303-2305,U+2318,U+2325-2327,"
+                  "U+232B,U+2380,U+2387,U+238B,U+23CE-23CF,U+2423,U+2460-2468,U+24B6-24CF,U+24EA,U+25A0-25A2,"
+                  "U+25AA,U+25B3,U+25B6-25B7,U+25BA-25BB,U+25BD,U+25C0-25C1,U+25C4-25C7,U+25CA,U+25E6,U+25EF,"
+                  "U+2600,U+2605-2606,U+263C,U+2661,U+2665,U+266A-266B,U+2756,U+2764,U+2780-2788,U+27EF,"
+                  "U+27F5-27FA,U+2913,U+2A38,U+2B06,U+2B12-2B13,U+2B1C,U+2B24,U+2C7C-2C7F,U+2DFF-2E18,U+A69F,"
+                  "U+A7FF,U+A92E,U+E000-E163,U+E1C3-E2DC,U+EE01-EEE1,U+F6C3,U+FEFF,U+1F12F-1F16B,U+1F850-1F852"),
+    # after the rest: where both name a character, the later rule is used
+    "font-latin": ("U+0-17F,U+2000-200D,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+202F-2030,U+2039-203A,U+2044,"
+                   "U+20AC,U+2122,U+2190-2199,U+2212,U+2248,U+2264-2265,U+25B2,U+25BC,U+25CB,U+25CF,U+26A0,U+2713,"
+                   "U+2717")}
+FONT_PATHS = {"/ui/font-latin.woff2": "FONT_FILE", "/ui/font-rest.woff2": "FONT_REST_FILE"}
 _FONT_CACHE = {}
 
 
-def font_bytes():
-    """the bundled font's bytes (/ui/font.woff2, CSP font-src 'self'), or None when the image has none: the page then
+def font_bytes(path="/ui/font-latin.woff2"):
+    """a bundled font file's bytes (FONT_PATHS, CSP font-src 'self'), or None when the image has none: the page then
     uses the system-ui stack"""
-    if "data" not in _FONT_CACHE:
+    file = globals()[FONT_PATHS[path]]
+    if path not in _FONT_CACHE:
         try:
-            with open(FONT_FILE, "rb") as fh:
-                _FONT_CACHE["data"] = fh.read()
+            with open(file, "rb") as fh:
+                _FONT_CACHE[path] = fh.read()
         except OSError:
-            _FONT_CACHE["data"] = None
-    return _FONT_CACHE["data"]
+            _FONT_CACHE[path] = None
+    return _FONT_CACHE[path]
 
 
-if os.path.isfile(FONT_FILE):
-    CSS = ("@font-face{font-family:'Optimizearr Sans';src:url(/ui/font.woff2) format('woff2');font-weight:100 900;"
-           "font-style:normal;font-display:swap}\n" + CSS)
+def font_css():
+    """the @font-face rules, "" unless both files are there"""
+    if not (os.path.isfile(FONT_FILE) and os.path.isfile(FONT_REST_FILE)):
+        return ""
+    return "".join(f"@font-face{{font-family:'Optimizearr Sans';src:url(/ui/{n}.woff2) format('woff2');font-weight:100 900;"
+                   f"font-style:normal;font-display:swap;unicode-range:{r}}}\n" for n, r in FONT_RANGES.items())
+
+
+CSS = font_css() + CSS
 THEME_FN =lambda: "dark"         # noqa: E731  the running Service's ui_theme()
 TOOLBAR_STATE_FN = lambda: {}     # noqa: E731  the running Service's toolbar_state(): Stop sweep / Discard shown or not
 _NAV_RX = re.compile(r"<nav aria-label=Main>.*?</nav>", re.S)
@@ -925,7 +955,7 @@ def nav_foot_rows(foot):
     if "report_only" in foot:
         on = bool(foot["report_only"])
         rows.append({"h": "/settings?tab=general#report-only", "d": "warn" if on else "",
-                     "t": f"Report only: {'on' if on else 'off'}", "ron": on})
+                     "t": f"Pause all changes: {'on' if on else 'off'}", "ron": on})
     dl = foot.get("disk")
     if isinstance(dl, dict) and isinstance(dl.get("free"), (int, float)):
         days = dl.get("days")
@@ -989,7 +1019,7 @@ def hub_tabs(title, current=None):
             f"<a href='{_e(lib_href(u, path))}'{' aria-current=page' if u == on else ''}>{_e(lbl)}</a>"
             for u, lbl in links) + "</div>")
     top = SUB_OF.get(path)
-    return row("hub", name, tabs, top or path) + (row("'qf subtabs'", *SUB_TABS[top], path) if top else "")
+    return row("hub", name, tabs, top or MORE_OF.get(path) or path) + (row("'qf subtabs'", *SUB_TABS[top], path) if top else "")
 
 
 # 1.1.2 (R07-08, R13-F4): the pages that show one library's ranks, preferences or ladder (each reads ?lib=). On one of
@@ -1239,8 +1269,8 @@ def stick_scrollers(body):
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
 # (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
-# (1.1.1) Styles' lists (prefc)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Styles' lists (prefc); (1.3.0) Config backups (cfgbk: its Roll back… was cut off on a phone) and Setup's format map (wmap)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl|cfgbk|wmap))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -1354,13 +1384,14 @@ def page_url(path, **params):
     return path + ("?" + qs if qs else "")
 
 
-def sort_th(label, key, sort, d, href, cls=""):
+def sort_th(label, key, sort, d, href, cls="", first="asc"):
     """a clickable column heading (?sort=key&dir=asc|desc). The current one shows its arrow (CSS ::after, so a phone
-    card's label stays the word) and links to the other direction. href(key, dir) -> the URL"""
+    card's label stays the word) and links to the other direction. href(key, dir) -> the URL. first: the direction of its
+    first press, "desc" where the big or new end is the useful one (1.3.0, X3-3)"""
     # a codec name keeps its lower case ("x265", not "X265")
     label = str(label) if re.match(r"^(x26[45]|h26[45])\b", str(label)) else str(label)[:1].upper() + str(label)[1:]
     cur = key == sort
-    nd = "desc" if cur and d != "desc" else "asc"
+    nd = ("asc" if d == "desc" else "desc") if cur else first
     srt = f" {'desc' if d == 'desc' else 'asc'}" if cur else ""
     aria = f" aria-sort={'descending' if d == 'desc' else 'ascending'}" if cur else ""
     return (f"<th{' class=' + cls if cls else ''}{aria}><a class='srt{srt}' href='{_e(href(key, nd))}' "
@@ -1416,10 +1447,11 @@ def icon_btn_html(label, icon, hint="", what=None):
             f"title='{_e(t)}'><span class=sr>{_e(name)}</span>")
 
 
-def disk_rows(guards, lib_free, pool=""):
+def disk_rows(guards, lib_free, pool="", sizes=None):
     """the Disk Space panel's rows from readings already taken: guard details that say "NN% full" (the cache pool,
     sweep.disk_guards; free space where the guard keeps it) and each library's root-folder free space (libraries
-    reporting the same number share a disk: one row). -> [{location, free, total, pct}], numbers in bytes or None"""
+    reporting the same number share a disk: one row). sizes: {library: (its disk's total or None, is it nearly full)}, from
+    trends(). -> [{location, free, total, pct}], numbers in bytes or None; a libraries' row has "low" too (nearly full)"""
     rows = []
     for g in guards or []:
         if not isinstance(g, dict):
@@ -1441,10 +1473,14 @@ def disk_rows(guards, lib_free, pool=""):
     # same_disk_groups' tolerance are one disk, one row (exact equality made one Unraid share six rows)
     for f, ns in same_disk_groups(lib_free):
         # a few libraries named in the cell; more are counted, their names in a fold (disk_location_html)
+        # 1.3.0 (X7-4): the audit saves the disk's size every night
+        of = [sizes[n] for n in ns if n in (sizes or {})]
+        total = next((t for t, _low in of if isinstance(t, (int, float)) and not isinstance(t, bool) and t >= f > 0), None)
         rows.append({"location": (", ".join(ns) + " root folder" + ("s" if len(ns) > 1 else "")) if len(ns) <= 3
                      # R2-E (S07-08): the words Trends and Weekly use for one disk under many libraries
                      else f"one share for {len(ns)} libraries", "libs": ns if len(ns) > 3 else [], "free": f,
-                     "total": None, "pct": None, "names": list(ns)})
+                     "total": total, "pct": round(100 * (total - f) / total) if total else None, "low": any(low for _t, low in of),
+                     "names": list(ns)})
     return rows
 
 
@@ -1491,7 +1527,8 @@ def _gb(b):
 
 
 def render_disk(rows, libs=None):
-    """Disk Space: Location | Free | Total | a usage bar (green under 80%, amber to 90%, red above). When no row knows
+    """Disk Space: Location | Free | Total | a usage bar (the cache pool: green under 80%, amber to 90%, red above; a
+    libraries' disk: amber when it is nearly full, as Trends and Status say it, whatever its percentage). When no row knows
     its total there is no bar to draw: one line with the free space per location. libs: the config's libraries (a
     library with no reading is named under the table)"""
     if not rows:
@@ -1507,16 +1544,19 @@ def render_disk(rows, libs=None):
     for r in rows:
         pct = r.get("pct")
         if isinstance(pct, int):
-            c = "d-bad" if pct > 90 else "d-warn" if pct >= 80 else "d-ok"
-            bar = (f"<span class=dbar role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
-                   f"</span>{pct}%")
+            c = (("d-warn" if r["low"] else "d-ok") if "low" in r else
+                 "d-bad" if pct > 90 else "d-warn" if pct >= 80 else "d-ok")
+            bar = (f"<span class='dbar{' plain' if 'low' in r else ''}' role=img aria-label='{pct}% used'><span class={c} style='--w:{pct}'></span>"
+                   f"</span>{pct}%" + (" <span class=warn>nearly full</span>" if r.get("low") else ""))
         else:
             bar = "<span class=mut>total unknown (Radarr/Sonarr reports free space only)</span>"
-        approx = "≈ " if r.get("total") is not None else ""
+        approx = "≈ " if r.get("total") is not None and "low" not in r else ""
         out.append(f"<tr><td>{disk_location_html(r)}</td><td class=num>{_gb(r.get('free'))}</td>"
                    f"<td class=num>{approx}{_gb(r.get('total'))}</td><td>{bar}</td></tr>")
-    out.append("</table><p class=mut>Green under 80% used, amber from 80%, red above 90%. A total marked ≈ is "
-               "worked out from the free space and the percentage.</p>"
+    ours, pool = any(isinstance(r.get("pct"), int) and "low" in r for r in rows), any("low" not in r for r in rows)
+    out.append("</table><p class=mut>" + ("Green under 80% used, amber from 80%, red above 90%. " if pool else "")
+               + (f"{'A disk with libraries' if pool else 'A disk'} is amber only when it is nearly full, as on Trends. " if ours else "")
+               + ("A total marked ≈ is worked out from the free space and the percentage." if pool else "") + "</p>"
                # 1.1.2 layout check: the note on where the numbers come from is its own line
                + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</section>")
     return "".join(out)
@@ -1631,7 +1671,7 @@ def filter_queue(rep, q):
     """-> (report with only the matching rows, filter bar)"""
     rows = [r for r in rep.get("rows") or [] if isinstance(r, dict)]
     delayed = [r for r in rep.get("delayed") or [] if isinstance(r, dict)] if isinstance(rep.get("delayed"), list) else []
-    if not rows and not delayed and not (rep.get("normal") or []) and not any(q.get(k) for k in ("q", "lib", "kind",
+    if not rows and not delayed and not (rep.get("normal") or rep.get("idle")) and not any(q.get(k) for k in ("q", "lib", "kind",
                                                                                                     "proto")):
         return rep, ""                   # nothing in the queue: one card, no filters (queue_empty_card)
     libs = {str(r.get("instance")) for r in rows + delayed if r.get("instance")}
@@ -1667,8 +1707,8 @@ def filter_queue(rep, q):
         return [r for r in v if isinstance(r, dict) and _match(q.get("q"), *[
             " ".join(_strs(r.get(f))) if isinstance(r.get(f), list) else r.get(f) for f in fields])] if ok else []
     more = {
-        "normal": [r for r in some("normal", not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
-                   and (not prot or r.get("protocol") == prot)],
+        **{k: [r for r in some(k, not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
+               and (not prot or r.get("protocol") == prot)] for k in ("normal", "idle")},
         "grab_loops": [r for r in some("grab_loops", not kind and not prot, "title", "releases") or []
                        if not lib or r.get("instance") == lib],
         "arr_only": [r for r in some("arr_only", not kind and prot != "usenet", "name", "title", "downloadId") or []
@@ -1740,7 +1780,7 @@ def filter_upgrades(rep, q):
 
 # Upgrades' per-title table: every import the report kept ("recent", newest 50 per library), filtered and sorted
 UPGRADE_WITHIN = {"24h": 1, "7d": 7}
-UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew"}
+UPGRADE_SHOWS = {"down": "Replaced with worse", "grew": "File grew", "sound": "Lost lossless sound"}
 UPGRADE_SORTS = {"date": lambda r: r["date"], "title": lambda r: r["title"].lower(),
                  "score": lambda r: r["score_delta"] or 0, "size": lambda r: r["size_delta_gb"] or 0}
 UPGRADE_SORT_BLANK = {"score": "score_delta", "size": "size_delta_gb"}     # a row without it is last either way
@@ -1752,6 +1792,12 @@ UPGRADE_EXPORT_COLS = (("library", "instance"), ("title", "title"), ("imported_l
 # an import's change as the download says it (the report's own values are up / down / same / ? / new)
 UPGRADE_CHANGE_WORDS = {"up": "upgrade", "down": "downgrade", "same": "same score", "?": "unknown",
                         "new": "first copy"}
+
+
+def lost_lossless(r):
+    """1.3.0 (M3-2): the file that was replaced had lossless sound and the new one hasn't, by the app's own formats (a
+    recent_upgrades_feed row). A fact beside the row, never a To fix row: an x265 file often comes without it"""
+    return "Audio lossless" in (r.get("lost") or ()) and "Audio lossless" not in (r.get("gained") or ())
 
 
 def upgrade_export_rows(rows, rep):
@@ -1793,6 +1839,8 @@ def upgrade_title_rows(rep, q, now=None):
         rows = [r for r in rows if r.get("change") == "down" or (r.get("score_delta") or 0) < 0]
     elif show == "grew":
         rows = [r for r in rows if (r.get("size_delta_gb") or 0) > 0]
+    elif show == "sound":
+        rows = [r for r in rows if lost_lossless(r)]
     rows = [r for r in rows if (not q.get("lib") or r["instance"] == q["lib"]) and
             _match(q.get("q"), r["title"], r["release"])]
     rows.sort(key=UPGRADE_SORTS[sort], reverse=dd == "desc")
@@ -1834,14 +1882,16 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
     pills = ("<div class='qf sub' role=navigation aria-label='When'>" + "".join(
         [link("Any time", within=None), link("Last 24 h", within="24h"), link("Last 7 days", within="7d")]) +
         "</div><div class='qf sub' role=navigation aria-label='Kind'>" + "".join(
-        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew")]) + "</div>")
+        [link("Every import", show=None), link("Replaced with worse", show="down"), link("File grew", show="grew"),
+         link("Lost lossless sound", show="sound")]) + "</div>")
 
     def href(key, d):
         return page_url("/upgrades", **dict(keep, within=within or None, show=show or None, sort=key, dir=d)) + "#titles"
-    head = {"down": "Replaced with worse", "grew": "Files that grew"}.get(show, "Imports")
+    head = {"down": "Replaced with worse", "grew": "Files that grew", "sound": "Replaced a file with lossless sound"}.get(show, "Imports")
     days = _int(rep.get("days")) if isinstance(rep, dict) else 0
     insts_ = rep.get("instances") if isinstance(rep, dict) and isinstance(rep.get("instances"), dict) else {}
     total = sum(_int(r.get("imports")) for r in insts_.values() if isinstance(r, dict))
+    n_held = len(upgrade_title_rows(rep, {"lib": q.get("lib")}, now)[0])
     kept = ""
     # with a library picked, the report is that library's alone (filter_upgrades), so total is its imports
     if head == "Imports" and not (within or q.get("q")) and total > len(rows):
@@ -1851,7 +1901,20 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
                 "import is in Radarr or Sonarr, under Activity → History.</p>")
     else:
         h2 = f"<h2>{head} <span class=mut>({len(rows):,})</span></h2>"
+        if total > n_held:
+            # 1.3.0 (F5-3): a filter looks only through the imports kept, so its count is no total
+            n_down = sum(_int((r.get("counts") or {}).get("down")) for r in insts_.values()
+                         if isinstance(r, dict) and isinstance(r.get("counts"), dict))
+            kept = (f"<p class=mut>Found in the newest {n_held:,} of {total:,} imports in {days or 30} days: "
+                    f"Optimizearr keeps each library's newest {arrtool.UPGRADE_RECENT_KEEP}."
+                    + (f" In all {total:,}, {n_down:,} scored lower."
+                       + (f" The titles to look at are under <a href='#needs'>{_e(UPGRADE_LOOP_HEAD)} ↑</a>."
+                          if any(upgrade_flagged(r) for r in insts_.values()) else "")
+                       if show == "down" and n_down > len(rows) else "") + "</p>")
     out = [f"<section id=titles>{h2}{kept}{pills}"]
+    if show == "sound" and rows:
+        out.append("<p class=mut>The old file had lossless sound (TrueHD, DTS-HD MA, FLAC), the new one hasn't. A Radarr library "
+                   "can keep such movies on a Lossless copy: see <a href='/styles/about'>Styles</a>.</p>")
     if not rows:
         out.append("<p class=mut>No import matches these filters.</p></section>")
         return "".join(out)
@@ -1885,14 +1948,15 @@ def render_upgrade_titles(rep, q, libs=None, now=None):
             # R2-E (S07-09): "no rank", as Replaced with worse and To fix say it, never "(no rank)"
             # live review (library-1): the rank cell keeps its chips whole (urank, 71-live-library.css)
             f"<td class=urank>{tier_move(rank_words(r.get('old_tier')), rank_words(r.get('tier'))) or '-'}"
-            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "") + "</td>"
+            + (f"<div class=mut>{_e(why_same)}</div>" if why_same else "")
+            + ("<div class=mut>was lossless sound</div>" if lost_lossless(r) else "") + "</td>"
             "<td class=num>" + (f"<span class={'bad' if down else 'ok' if scd else 'mut'}>{_e(signed(scd))}</span>"
                                  if scd is not None else "<span class=mut>new</span>" if r.get("change") == "new"
                                  else "-") + "</td>"
             "<td class=num>" + (f"<span class={sdc}>{_e(gb_signed(sd))}</span>{size_bar(sd)}" if sd is not None
                                  else "-")
             + "</td></tr>")
-    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href) +
+    head_tr = ("<tr>" + sort_th("Title", "title", sort, dd, href) + sort_th("When", "date", sort, dd, href, first="desc") +
                "<th>rank</th>" + sort_th("Score change (points)", "score", sort, dd, href, "num") +
                sort_th("Size change", "size", sort, dd, href, "num") + "</tr>")
     # Show all opens every row it holds (no second Show N more)
@@ -1982,8 +2046,9 @@ def footer_changes_html():
     names = ", ".join(on[:4]) + (f" and {len(on) - 4} more" if len(on) > 4 else "")
     return ("Jobs that change things are off until you turn them on"
             + (f" (<a href='/system/tasks'>on now</a>: {_e(names)})" if on else "")
-            + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
-            "its own. An upgrade replaces the old file.")
+            + ". <a href='/help#buttons'>A button ending in … asks first</a>. "
+            + ("By itself Optimizearr deletes only imported fake episodes, as you turned on" if "Removing imported fakes" in on else
+               "Optimizearr never deletes from your library on its own") + ". An upgrade replaces the old file.")
 
 
 def access_note():
@@ -2029,7 +2094,8 @@ PAGE_INTRO = {
                "Skip the ticked for 30 days… and others.\0Each lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",
               "Only rows marked 'Needs you' need a hand: press Import… (it shows what it would import and asks "
-              "first), or import them in Radarr/Sonarr. Remove… takes a stuck download out, after a confirm page."),
+              "first). A row without that button is imported by hand in its own app, Lidarr's too: Activity → Queue → "
+              "Manual Import. Remove… takes a stuck download out, after a confirm page."),
     "Upgrades": ("Every file Radarr/Sonarr replaced or added in the last 30 days, how much better it scored, and "
                  "titles that were replaced with worse or went back and forth. Use it to check last night's "
                  "upgrades. It only reads, apart from the buttons. Scores are the ones Radarr/Sonarr recorded when each "
@@ -2037,10 +2103,8 @@ PAGE_INTRO = {
                  "formats score the names.",
                  "Look at Replaced with worse, or back and forth. Fix them on To fix has each title's buttons (pick "
                  "a release, keep the copy you have, or press Skip in upgrade search). A downgraded movie in "
-                 "Imports has its own Interactive Search. A Probably fine card needs nothing: the file it replaced "
-                 "scored only from a legacy label, or the file on disk now is another copy that scores at least what "
-                 "the replaced one scores, both by this tool's rules today (Radarr/Sonarr's score from the time is "
-                 "never compared with this tool's). Hide it on To fix."),
+                 "Imports has its own Interactive Search. Probably fine needs nothing: the drop is only on "
+                 "paper, or you already have an equally good copy again. Hide it on To fix."),
     "Search": ("What the upgrade search looked for, and what it keeps not finding. It only reads, apart from the "
                "buttons.",
                "For a title searched again and again: keep the copy you have (where its library has a Keep "
@@ -2054,10 +2118,10 @@ PAGE_INTRO = {
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
                  "When the Apps check flags an indexer (failing, slow, nothing grabbed or backed off), its health "
-                 "row gets Retest…, Set priority to 50 (lowest)… (Prowlarr then uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
+                 "row gets Retest, Set priority to 50 (lowest)… (it is still searched, and only loses a tie) or Disable…, whichever fit (the last two ask first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
-                "Stage a change below (or from What if, the Ladder, TRaSH compare or To fix), run the plan, read it, then "
+                "Stage a change below (or from What if, the Ladder, Other guides or To fix), run the plan, read it, then "
                 "press Apply. "
                 "Nothing reaches Radarr and Sonarr before Apply."),
     "Ladder": ("One library's ranks, scores and profiles on one page, with every staged change beside it: the rank "
@@ -2070,14 +2134,12 @@ PAGE_INTRO = {
     "Explain a release": ("How a release name scores, as Radarr/Sonarr parses it. Use it when Radarr/Sonarr grabbed something "
                           "you didn't expect. It only reads.",
                           "Paste a release name to see each format it matches and why."),
-    "TRaSH lists": ("Where this tool's release-group ranks differ from the TRaSH Guides. It only reads, apart from "
-                    "Stage.",
-                    "Stage the ones you agree with. Acknowledge the ones you disagree with on purpose."),
-    "Dictionarry lists": ("Where Dictionarry's release-group lists differ from this tool's ranks. It only reads, apart "
-                          "from Stage.",
-                          "Open What if to see what a move does to your files, then stage the ones you agree with."),
+    "Other guides": ("Where TRaSH's and Dictionarry's release-group lists differ from this tool's ranks. It only reads, "
+                     "apart from Stage.",
+                     "Open What if to see what a move does to your files, then stage the ones you agree with. Acknowledge "
+                     "the TRaSH ones you disagree with on purpose."),
     "Plex": ("Where Plex, Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
-             "Most clear with a library scan in Plex. Each row says which. Buttons that change Plex ask first."),
+             "A library scan in Plex clears most rows. Each row says which. Buttons that change Plex ask first."),
     "Leaving Soon": ("Titles your Leaving Soon rules put in the media server's Leaving Soon collection, which "
                      "everyone on that server can see. After the grace period, plan offers to unmonitor them. "
                      "Nothing is deleted unless you turn Delete on and then delete each title yourself, behind a "
@@ -2120,7 +2182,7 @@ PAGE_INTRO = {
                    "Preview the renames, set the naming, rename one pilot title and check it in your media server, then "
                    "rename the rest in batches."),
     "Lidarr": ("Each Lidarr's quality profiles, size limits and Wanted totals, as the Lidarr profiles report last read "
-               "them. It only reads: Optimizearr never changes Lidarr.",
+               "them. This page only reads.",
                "Read them. Change a profile in Lidarr itself. The Lidarr profiles report reads them again once it is "
                "on (Settings → Schedule). While it is on, a Check again button shows at the top right and reads "
                "them now."),
@@ -2131,8 +2193,8 @@ PAGE_INTRO = {
     "Setup": ("The first-run steps, in order.", "Press each step's button. The next one opens when it's done."),
     "Setup wizard": ("Seven short steps from a fresh install to a first plan: your libraries, what you want, "
                      "profiles, apps and reports.",
-                     "Answer each step and press Next. Nothing in the config changes until Save on the last step, "
-                     "and Radarr and Sonarr only when you press Apply on Changes after that."),
+                     "Answer each step and press Next. Settings are saved at the last step. An API key is saved as soon as you "
+                     "test or enter it. Radarr and Sonarr change only when you press Apply on Changes after that."),
     "Jellyfin / Emby": ("Where Jellyfin or Emby, Radarr and Sonarr disagree, the date-added fix, and Leaving Soon's "
                         "collection there.",
                         "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "
@@ -2171,9 +2233,9 @@ PAGE_GLOSS = {
     "What if": (("rank", "release-group-rank"), ("ladder", "ladder"), ("Organize", "organize")),
     "Ladder": (("rank", "release-group-rank"), ("level", "level"), ("stop line", "stop-line"), ("zone", "zone"),
                ("your own rank", "your-own-rank"), ("stage", "stage")),
-    "Dictionarry lists": (("rank", "release-group-rank"), ("low quality", "low-quality")),
+    "Other guides": (("rank", "release-group-rank"), ("low quality", "low-quality")),
     "Profiles": (("custom format and score", "custom-format-and-score"), ("cutoff", "cutoff"),
-                 ("variants", "variants")),
+                 ("styles", "styles")),
     "Leaving Soon": (("grace period", "grace-period"), ("Keep this copy and Hold out", "keep-this-copy-and-hold-out")),
     "Storage": (("quarantine", "quarantine"), ("x265 and x264", "x265-and-x264"), ("ladder", "ladder"),
                 ("upgrade until score", "min-score"), ("Keep and Efficient", "keep-this-copy-and-efficient")),
@@ -2197,7 +2259,7 @@ PAGE_GLOSS = {
     "Plex": (("Radarr and Sonarr", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
     "Jellyfin / Emby": (("Radarr and Sonarr", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
     "Settings": (("connection", "connection"), ("Read only and Managed", "read-only-and-managed"),
-                 ("safety checks", "safety-checks"), ("report only", "report-only"), ("decision", "decision")),
+                 ("safety checks", "safety-checks"), ("pause all changes", "pause-all-changes"), ("decision", "decision")),
     "Find": (("monitored", "monitored"), ("Read only and Managed", "read-only-and-managed")),
     "Title": (("buttons", "buttons"), ("monitored", "monitored"), ("Interactive Search", "interactive-search"),
               ("grab and import", "grab-and-import"), ("skip in upgrade search", "skip-in-upgrade-search"),
@@ -2238,28 +2300,32 @@ SETTINGS_LANDING_HREF = f"/settings?tab={SETTINGS_LANDING}"
 # Settings tab, the Settings places pages already link to, each job's Schedule row, and the release groups and ranks
 # of the ladder (each opens the Ladder's Groups tab with it typed in). The words after a page are what an owner may type for it
 JUMP_WORDS = {
-    "/": "home overview dashboard", "/fix": "problems broken issues errors duplicates files hidden rows wrong language", "/queue": "downloads stuck stalled manual interactive import failed",
-    "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
-    "/undo": "undo revert put back every undo run torrent quarantine",
-    "/upgrades": "imports grabbed worse downgraded better replaced", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked",
+    "/": "home overview dashboard is everything ok all well", "/fix": "problems broken issues errors warnings duplicates files hide hidden rows wrong language",
+    "/queue": "downloads stuck stalled slow torrents manual interactive import failed remove blocklist",
+    # 1.3.0 (U3-1): the words the pages' own headings and tabs use
+    "/wanted": "missing episodes movies calendar upcoming below unmet monitored search now",
+    "/changes": "apply plan staged review pending waiting", "/backups": "undo revert roll back restore apply",
+    "/undo": "undo revert put back last every undo run torrent quarantine",
+    "/upgrades": "imports grabbed worse downgraded better replaced how much space saved", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked near misses titles not upgrading",
     "/language": "audio dub dubbed german french spanish missing my language",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
-    "/storage": "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
+    "/storage": "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big biggest large largest files size x264 codec hardlinks "
+                "untracked orphans not in any app", "/trends": "disk forecast graph chart stats statistics",
     "/report/weekly": "week summary",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",
-    "/ladder?tab=groups": "ranks tiers release groups move a group suggested ranks in use",
+    "/ladder?tab=groups": "ranks tiers release groups move block ban avoid a group suggested ranks in use",
     "/ladder?tab=own": "own rank custom formats legacy labels prefer legacy files",
-    "/styles/about": "preferences prefer taste keep efficient lossless style lists guards",
+    "/styles/about": "preferences prefer taste per-title copies variants keep efficient lossless style lists guards",
     "/styles": "titles by style keep efficient",
-    "/profiles": "quality profiles cutoff delay release", "/templates": "templates custom formats",
+    "/profiles": "quality profiles upgrade until score cutoff score delay release", "/templates": "templates custom formats",
     "/profiles/lidarr": "music lidarr", "/media?server=plex": "plex", "/media?server=jellyfin": "jellyfin",
     "/media?server=emby": "emby", "/leaving-soon": "delete collection grace",
     "/setup": "steps checklist", "/wizard": "first run guided", "/setup/recommended": "recommended settings",
-    "/apps": "radarr sonarr prowlarr health fleet", "/indexers": "indexers scorecard fakes",
-    "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output errors",
+    "/apps": "radarr sonarr prowlarr health fleet", "/indexers": "indexers scorecard fakes failing",
+    "/system/tasks": "jobs run now tasks failed reports backup time", "/system/logs": "logs log output errors",
     "/system/about": "about support bundle version updates changelog release notes new", "/queue/strikes": "strikes stalled",
-    "/activity": "history activity log what changed", "/help": "help keys docs",
+    "/activity": "history activity log what changed yesterday today imported new files", "/help": "help keys docs",
     "/settings?tab=schedule": "time limit minutes between runs", "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
@@ -2267,9 +2333,9 @@ JUMP_SETTINGS = (
     ("Upgrade search: searches a day", schedule_url("sweep") + "-pace",                 # its pace row's anchor
      "pace cap limit daily batch quiet hours"),
     ("Hold files with HDR or lossless sound", schedule_url("sweep").split("#")[0] + "#hold-files",
-     "keep protect dolby vision dv truehd dts-hd flac audio replace better quality cutoff unmet"),
-    ("Report only", "/settings?tab=general#report-only",
-     "dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
+     "keep protect dolby vision dv atmos truehd dts-hd flac audio replace better quality cutoff unmet"),
+    ("Pause all changes", "/settings?tab=general#report-only",
+     "report only dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
     ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),
     ("Mover check", "/settings?tab=general#guard-mover", "mover guard unraid"),
     ("Cache check", "/settings?tab=general#guard-cache", "cache pool guard"),
@@ -2277,11 +2343,11 @@ JUMP_SETTINGS = (
     ("Config backups", "/settings?tab=general#config-backups", "backup restore"),
     ("Connection", "/settings?tab=general#connection", "unraid static local"),
     ("Folders", "/settings?tab=general#folders", "path map"),
-    ("Quarantine", "/settings?tab=general#quarantine", "expire days"),
+    ("Quarantine", "/settings?tab=rules&open=quarantine#int-quarantine", "expire days rules"),
     ("Page width", "/settings?tab=general#page-width", "full width wide"),
     ("Keep it fixed", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "fixed"),
     ("Notification targets", "/settings?tab=notifications#notify-targets",
-     "add a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
+     "add test a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
     ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
     ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Password for me, home can look", "/settings?tab=login#home-look", "family look without a password no login at home"),
@@ -2312,6 +2378,8 @@ JUMP_SETTINGS = (
     ("Leaving Soon libraries", "/settings?tab=rules&open=leaving_soon#ls-libraries", "collection server"),
     ("Torrent jobs", "/settings?tab=rules#int-torrent_jobs", "tag space pause category moves on or off"),
     ("Mover pause", "/settings?tab=rules&open=mover_pause#mover-pause", "unraid torrents stop"),
+    ("Space pause", "/settings?tab=rules&open=space_pause#space-pause", "disk full low free space stop downloads torrents"),
+    ("Category moves", "/settings?tab=rules&open=category_moves#category-moves", "torrent label seeding finished rules"),
     ("Ignored downloads", "/settings?tab=rules&open=ignored_downloads#ignored-downloads", "skip leave alone"),
     ("Saved keys nothing uses", "/settings?tab=keys#unused-keys", "unused old key delete"),
 )
@@ -2326,9 +2394,9 @@ JUMP_CARD_WORDS = {
     "qbit": "torrent", "transmission": "torrent", "deluge": "torrent", "rtorrent": "torrent rutorrent",
     "sab": "usenet sab", "nzbget": "usenet", "plex": "token recently added dates", "jellyfin": "api key",
     "emby": "api key", "tautulli": "watch history", "seerr": "requests", "bazarr": "subtitles",
-    "prowlarr": "indexers", "queue_clean": "strikes stalled remove stuck", "leaving_soon": "grace delete collection",
-    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe", "detect_deletions": "missing refresh",
-    "fleet": "drop in files", "watch_audit": "unwatched rewatched", "sub_audit": "languages",
+    "prowlarr": "indexers", "queue_clean": "strikes stalled slow speed limit remove stuck", "leaving_soon": "grace delete collection",
+    "quarantine": "files cap", "integrity_scan": "corrupt ffprobe wont play", "detect_deletions": "missing refresh",
+    "fleet": "drop in files", "watch_audit": "unwatched never watched rewatched", "sub_audit": "languages",
 }
 
 
@@ -2336,7 +2404,8 @@ JUMP_CARD_WORDS = {
 # address in JUMP_SETTINGS, or a Schedule row's: labels}. The other cards' come from the lists they are drawn from (jump_fields). A test reads
 # every tab, so a label that changes there fails until it changes here
 JUMP_FIELDS = {
-    schedule_url("sweep") + "-pace": ("titles a batch", "min between batches", "GB to keep free", "searched first",
+    schedule_url("sweep") + "-pace": ("titles a batch", "min between batches", "GB to keep free", "GB a week", "searched first",
+                                      "wait while people are watching",
                                       "skip titles a search can't fix", "Wrong audio language", "4K HDR fix", "Broken files"),
     schedule_url("queue-clean"): ("let it remove what it flags",), schedule_url("posters"): ("new posters a night",),
     schedule_url("qbit-tag"): ("add the tags",), schedule_url("qbit-signals"): ("add the tags",),
@@ -2346,10 +2415,13 @@ JUMP_FIELDS = {
     "/settings?tab=notifications#notify-targets": ("Chat id", "Include titles and details", "Leaving Soon only, for the household",
                                                    "For one requester only", "Discord: as an embed colored by severity", "Send"),
     "/settings?tab=general#general-card": ("Look for a new release once a day", "Other host names"),
+    "/settings?tab=general#report-only": ("Remind me on",),
     "/settings?tab=general#connection": ("Method", "Your Unraid server's IP", "Appdata folder"),
     "/settings?tab=general#folders": ("Folder paths",),
     "/settings?tab=rules&open=mover_pause#mover-pause": (
         "Cache map: the torrent client's path = the same folder on the cache pool", "The mover's schedule"),
+    "/settings?tab=rules&open=space_pause#space-pause": (
+        "Stop downloads below this much free space (GB)", "Start them again above (GB)", "Download folder, as this container sees it"),
     "/settings?tab=rules&open=ignored_downloads#ignored-downloads": ("Downloads to leave alone, one a line",),
     "/settings?tab=integrations#cloudflare": ("The solver's address, as this container reaches it",),
 }
@@ -2415,6 +2487,7 @@ def jump_index():
         add(f"Settings › {t}", u, w)
     # 1.2.10: after the settings, so "stop" alone still opens Report only first
     add("Ladder › Upgrade until score", LADDER_PATH + "?th=1#lband", "when upgrades stop upgrading cutoff minimum step profiles threshold")
+    add("Settings › Upgrade search on or off", schedule_url("sweep"), "pause stop stopped turn off searching")
     d = tiers_data()
     ranks = []
     for blk in ("x265_tiers", "streaming_tiers"):
@@ -2438,11 +2511,18 @@ def jump_words(s):
     return re.findall(r"[^\W_]+", t)
 
 
+# 1.3.0 (U3-1): small words an owner types around the ones that count; dropped when no page has every word (the page
+# script's SMALL_WORDS, power-jump.mjs: a test compares them)
+JUMP_SMALL = frozenset("a an the my is are was were to of in for it this that what where how do does did i me s and on any not".split())
+
+
 def jump_match(q, most=6):
     """APPS-4: the pages, Settings places and Schedule rows that match what was typed, best first -> [(name, href)].
     Find lists them as the jump box does (matchEntries): the name starts with it, then each typed word starts one of
     the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word. 1.2.10 (X4-1): last
-    a card with a setting of that name, and it opens there. One row a card, and a card found by its own name stays as it is"""
+    a card with a setting of that name, and it opens there. One row a card, and a card found by its own name stays as it is.
+    1.3.0 (U3-1): when nothing has every word, the same without the small ones (JUMP_SMALL), then the places that have
+    the most of the words left, and more than half of them ("the big short" isn't Storage's "big files")"""
     w = jump_words(q)
     if not w or len(str(q)) > 60:
         return []
@@ -2452,10 +2532,18 @@ def jump_match(q, most=6):
         return []
     rows = [tuple(x) for x in ix["p"]] + [(f"Settings › Schedule › {t}", schedule_url(j), f"{j} job when runs")
                                           for j, t in ix["j"]]
+    big = [x for x in w if x not in JUMP_SMALL]
+    return (_jump_full(w, rows) or (_jump_full(big, rows) if big and big != w else []) or _jump_most(big, rows))[:most]
 
-    def hit(x, names):
-        return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
-    joined, got, fields, seen = " ".join(w), [], dict(jump_fields()), set()
+
+def _jump_hit(x, names):
+    """a typed word starts one of these words (under 3 letters: is one of them)"""
+    return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
+
+
+def _jump_full(w, rows):
+    """jump_match: the rows with every word of w, best first"""
+    joined, got, fields, seen, hit = " ".join(w), [], dict(jump_fields()), set(), _jump_hit
     for i, (label, href, more) in enumerate(rows):
         name, tail = jump_words(label), " ".join(jump_words(label.split("›")[-1]))
         starts = " ".join(name).startswith(joined) or tail.startswith(joined)
@@ -2468,7 +2556,14 @@ def jump_match(q, most=6):
                 break
         if rank is not None:
             got.append((rank, i, label, href))
-    return [(label, href) for _r, _i, label, href in sorted(got) if not (href in seen or seen.add(href))][:most]
+    return [(label, href) for _r, _i, label, href in sorted(got) if not (href in seen or seen.add(href))]
+
+
+def _jump_most(w, rows):
+    """jump_match: the rows whose name and keywords have the most words of w, when that is more than half of them"""
+    n = [sum(_jump_hit(x, names) for x in w) for names in (jump_words(f"{label} {more}") for label, _h, more in rows)]
+    top = max(n, default=0)
+    return list(dict.fromkeys((r[0], r[1]) for r, k in zip(rows, n) if k == top)) if top * 2 > len(w) else []
 
 
 JUMP_PATH = "/ui/api/jump"
@@ -2531,8 +2626,7 @@ PAGE_TOOLS = {
     # core-19: the Undo an apply page (/backups) said as what it is, so it reads as another page
     "Undo": (("/backups", "Radarr/Sonarr backups", "changes"), ("/activity", "Activity log", "activity")),
     "What if": (("/changes", "Changes", "changes"),),
-    "TRaSH lists": (("/changes", "Changes", "changes"),),
-    "Dictionarry lists": (("/changes", "Changes", "changes"),),
+    "Other guides": (("/changes", "Changes", "changes"),),
     "Templates": (("/profiles", "Profiles", "profiles"), ("/changes", "Changes", "changes")),
     "Upgrades": (("/fix?area=loops", "To fix", "fix"), ("/trends", "Trends", "trends")),
     "Search": ((schedule_url("sweep"), "Schedule", "clock"), ("/system/logs?job=sweep", "Log", "logs")),
@@ -2719,7 +2813,7 @@ def auto_fold(body):
 
 # a page's heading and browser tab when they differ from the title it is filed under (the title keys PAGE_INTRO,
 # PAGE_TOOLS and the hub tabs): each the same words as its sidebar link or tab
-PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files", "TRaSH lists": "TRaSH compare",
+PAGE_H1 = {"Changes": "Changes to apply", "Undo": "All undos", "Mismatches": "Mis-scored files",
            "Search": "Upgrade search", "Tasks": "Tasks and logs", "Plex": "Media servers",
            "Jellyfin / Emby": "Media servers", "Why not": "Upgrade search"}
 
@@ -2916,10 +3010,10 @@ def theme_cookie_note(choice):
             "header.<br>To use the theme set here, press that switch until it shows (Settings).</span>")
 
 
-def page_prefs_html(body, cookie, report_only=False, back="/"):
+def page_prefs_html(body, cookie, report_only=False, back="/", until=""):
     """an HTML page's last touches from the request: Full width (the cookie), the theme this browser chose (its
     cookie over the config's), the header's theme switch (coming back to back), and Report only's banner at the top
-    of the content while it is on (every page, a confirm too)"""
+    of the content while it is on (every page, a confirm too). until: the day its reminder is due (1.3.0)"""
     if cookie_wide(cookie):
         body = body.replace("<body>", "<body class=wide>", 1)
     m = _HTML_THEME_RX.search(body, 0, 200)
@@ -2933,7 +3027,7 @@ def page_prefs_html(body, cookie, report_only=False, back="/"):
         body = body.replace(THEME_SLOT, width_switch_html(cookie_wide(cookie), back)
                             + theme_switch_html(want or THEME_SETTINGS, back, theme if m else None), 1)
     if report_only and "id=report-only-on" not in body:
-        body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
+        body = body.replace("<div class=content>", "<div class=content>" + report_only_banner(until), 1)
     return body
 
 
@@ -3100,12 +3194,18 @@ def css_font_rem(css):
         r"(?<![\w.])(\d*\.?\d+)px", lambda x: f"{float(x.group(1)) / 16:g}rem".lstrip("0") if float(x.group(1)) else "0", m.group(2)), css)
 
 
+def css_plain(css):
+    """the stylesheet without its comments: they are for whoever reads the files, and nothing shows before the
+    stylesheet is in. No comment sign stands in a string or an address there (tests/test_css_files.py)"""
+    return re.sub(r"[ \t]*/\*.*?\*/[ \t]*\n?", "", css, flags=re.S)
+
+
 def css_bytes():
     """(the stylesheet as bytes, its 12-hex hash): every page links /ui/site.<hash>.css, cached for a year (a new
     version is a new name). Built once: CSS is final when the module has loaded."""
     k = len(CSS)
     if _CSS_CACHE.get("len") != k:
-        data = css_font_rem(CSS).encode()
+        data = css_plain(css_font_rem(CSS)).encode()
         _CSS_CACHE.update(len=k, data=data, hash=hashlib.sha256(data).hexdigest()[:12])
     return _CSS_CACHE["data"], _CSS_CACHE["hash"]
 
@@ -3131,6 +3231,7 @@ JS_FILES = ("app.mjs", "lib/mark-js.mjs", "lib/dom.mjs", "lib/net.mjs", "lib/ui.
             "lib/dialog-slow.mjs", "lib/dialog-checks.mjs",
             # PR 6, live updates: pulse, the sidebar and Tasks kept current, the log stream
             "lib/live-pulse.mjs", "lib/live-nav.mjs", "lib/live-tasks.mjs", "lib/live-log.mjs",
+            "lib/live-wanted.mjs",
             # PR 8, power features (each starts on its own page's marks; power-calc is their pure arithmetic)
             "lib/power-calc.mjs", "lib/power-jump.mjs", "lib/power-keys.mjs",
             "lib/power-trends.mjs", "lib/power-whatif.mjs", "lib/power-virt.mjs",
@@ -3142,6 +3243,53 @@ JS_ENTRY = "app.mjs"
 JS_PATH_RX = re.compile(r"/ui/js/([0-9a-f]{12})/([a-z]+(?:-[a-z]+)*(?:/[a-z]+(?:-[a-z]+)*)?\.mjs)\Z")
 JS_TYPE = "text/javascript; charset=utf-8"
 _JS_CACHE = {}
+
+
+# the forms js_joined reads: import "./x.mjs"; import { a, b as c } from "./x.mjs"; and export before a function, a class
+# or one const, each at the start of a line
+_JS_IMPORT_RX = re.compile(r'^import\s+(?:\{([^{}]*)\}\s*from\s*)?"(\.{1,2}/[^"\n]+)";[ \t]*\n', re.M)
+_JS_EXPORT_RX = re.compile(r"^export\s+(?=(?:(?:async\s+)?function\b\*?|const|class)\s+([A-Za-z_$][\w$]*))", re.M)
+
+
+def js_plain(src):
+    """a module of ours without the comments that stand on lines of their own. A module where a `template` runs over
+    several lines is left as it is: a line in one may look like a comment"""
+    code = re.sub(r"^[ \t]*//[^\n]*\n|^[ \t]*/\*(?:(?!\*/).)*\*/[ \t]*\n", "", src, flags=re.M | re.S)
+    return src if any(ln.count("`") % 2 for ln in code.splitlines()) else code
+
+
+def js_joined(files, entry):
+    """1.3.0: the entry and every module it imports as one file, so a first visit asks once, not in three steps for 28
+    files. Each module stands in a block of its own, in the order a browser would run them, and hands its exports on by
+    name. None when a module uses a form this doesn't read, or two import each other: the entry is then served as it is"""
+    out, exports = ["const $m = {};\n"], {}
+
+    def add(name, above=()):
+        if name in exports:
+            return
+        if name in above or name not in files:
+            raise ValueError(name)
+        src, heads = js_plain(files[name].decode()), []
+        for names, path in _JS_IMPORT_RX.findall(src):
+            of = posixpath.normpath(posixpath.join(posixpath.dirname(name), path))
+            add(of, (*above, name))
+            pairs = [p.split() for p in names.split(",") if p.strip()]
+            if any(len(p) not in (1, 3) or len(p) == 3 and p[1] != "as" or p[0] not in exports[of] for p in pairs):
+                raise ValueError(name)
+            if pairs:
+                heads.append(f"const {{ {', '.join(p[0] + (': ' + p[2] if len(p) == 3 else '') for p in pairs)} }}"
+                             f" = $m[{json.dumps(of)}];\n")
+        src = _JS_IMPORT_RX.sub("", src)
+        exports[name] = _JS_EXPORT_RX.findall(src)
+        src = _JS_EXPORT_RX.sub("", src)
+        if re.search(r"^\s*(?:import|export)\b|\bimport\s*[(.]", src, re.M):
+            raise ValueError(name)
+        out.append(f"// {name}\n{{\n{''.join(heads)}{src.strip()}\n$m[{json.dumps(name)}] = {{ {', '.join(exports[name])} }};\n}}\n")
+    try:
+        add(entry)
+    except (ValueError, KeyError):
+        return None
+    return "".join(out).encode()
 
 
 def js_bundle():
@@ -3158,6 +3306,9 @@ def js_bundle():
                 pass
         if JS_ENTRY not in files or len(files) != len(JS_FILES):
             files = {}
+        joined = js_joined(files, JS_ENTRY) if files else None
+        if joined:
+            files[JS_ENTRY] = joined
         h = hashlib.sha256()
         for name in sorted(files):
             h.update(name.encode() + b"\0" + hashlib.sha256(files[name]).digest())
@@ -3918,8 +4069,10 @@ SUMMARY_PREFIXES = (
      _queue_clean_page_words),
     (re.compile(r"APPLY OK \(part 1 of 2\b.*", re.S), f"{PART1_DONE}. {PART1_NEXT}"),
     (re.compile(r"APPLY OK: invariants hold, and a re-plan only deletes (.+), which the app kept\..*", re.S),
-     lambda m: f"Applied, but the app didn't delete {m.group(1)}. Until you take it off the library's delete_profiles, or "
-               "change what uses it, the config check fails."),
+     lambda m: f"Applied, but the app didn't delete {m.group(1)}. Until you take it off the library's delete_profiles in the "
+               "config file, or change what uses it, the config check fails."),
+    (re.compile(r"APPLY OK: invariants hold and a re-plan is empty\. Left out: (.+)\. Next: .*", re.S),
+     lambda m: f"Applied: every change of the plan is in place. Left out: {m.group(1)}."),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
@@ -4331,6 +4484,12 @@ _ERR_DOWN_ONLY_RX = re.compile(r"connection refused|refused to connect|errno 111
                                r"not reachable at|^\S{1,60}: not reachable\b|not answering|no answer|"
                                r"didn't answer", re.I | re.M)
 _ERR_HTTP_RX = re.compile(r"\bHTTP (?:Error )?([1-5]\d\d)\b")
+# words before an answer's code that are the tool's own about the connection, never the app's
+_ERR_BEFORE_CODE = (_ERR_LOGIN_RX, _ERR_TIMEOUT_RX, _ERR_TLS_RX, _ERR_DOWN_ONLY_RX)
+# 1.3.0 (U8-7): what an app's own 5xx says about its side: a damaged or locked database, a full disk
+_ERR_APP_SIDE = (("appdb", re.compile(r"\bmalformed\b|not a database|database corruption|database is corrupt", re.I)),
+                 ("appdisk", re.compile(r"no space left|disk is full|not enough (?:disk )?space", re.I)),
+                 ("applocked", re.compile(r"database (?:table )?is locked", re.I)))
 _ERR_NOTJSON_RX = re.compile(r"expecting value|not (?:a )?json|isn't json|jsondecodeerror|incompleteread|"
                              r"not an xml-rpc answer|"
                              r"unterminated string|extra data: line|badstatusline|cut short", re.I)
@@ -4382,6 +4541,13 @@ ERROR_WORDS = {
     "apperror": ("answered with an error of its own",
                  ". It is running, so the address and key are right: look at its own log (System → Logs in the "
                  "app), then check again."),
+    "appdb": ("says its own database is damaged",
+              ". Restore its newest backup in the app (System → Backup), then check again. If its page doesn't open, its "
+              "backups are in its appdata folder (Backups)."),
+    "applocked": ("says its own database is locked",
+                  ". It is usually busy: wait a minute and check again. If it goes on, restart the app. Its appdata "
+                  "belongs on a disk in the server, not on a network share."),
+    "appdisk": ("says its own disk is full", ". Free space on the disk that holds its appdata, then check again."),
     "refusedreq": ("refused the request", ". Its own words are in the exact error."),
     "notjson": ("sent an answer that isn't what it normally sends",
                 ": a login page or a proxy answered, or the answer was cut short. Check again. If it repeats, point "
@@ -4389,14 +4555,14 @@ ERROR_WORDS = {
     "host": ("refused this address as a host name",
              ": add the host in its address to the app's allowed hosts (its Settings → General). An IP address needs "
              "adding too."),
+    "proxy": ("refuses calls through a proxy it doesn't trust",
+              ": add the proxy's address to xff_trusted_hosts in SABnzbd (Config → Specials), with verify_xff_header on."),
 }
-# the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
-ERROR_APP_KINDS = frozenset(ERROR_WORDS)
 
 
 class ErrorWords(collections.namedtuple("ErrorWords", "kind head tail fix detail")):
     """an error in words (error_words): kind (key, login, unset, down, timeout, dns, tls, webpage, redirect, notfound,
-    starting, apperror, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
+    starting, apperror, appdb, applocked, appdisk, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
     head + tail, the plain sentence (text, not escaped; head is what happened, said in bold where a row leads with
     it); fix, html: what to do, with links built from checked names only; detail, the exact error (text), "" when the
     plain sentence is the error itself"""
@@ -4463,12 +4629,29 @@ def _error_kind(text, app=None, clean=None):
     if _ERR_WEBPAGE_RX.search(t):
         return "redirect" if re.search(r"\bredirected (?:to|from)\b", t, re.I) and \
             not re.search(r"got a web page", t, re.I) else "webpage"
+    # a refused host name or proxy comes as a 403 too: before the key, which isn't at fault
+    if "xff_trusted_hosts" in t:
+        return "proxy"
+    if "allowed host" in t.lower():
+        return "host"
+    # 1.3.0 (U8-6): the app answered with an HTTP error: its code is the class. What it says after the code is about
+    # something else it talked to (its download client, an indexer), so no word there makes the app itself "down"
+    code = _ERR_HTTP_RX.search(t)
+    c = int(code.group(1)) if code else 0
+    if c >= 400 and not any(rx.search(t[:code.start()]) for rx in _ERR_BEFORE_CODE) and not _ERR_JOB_LIMIT_RX.search(t):
+        if c in (401, 403):
+            return "login" if app in ERROR_LOGIN_APPS or _ERR_LOGIN_RX.search(t) else "key"
+        if c == 400 and app and app != "prowlarr" and _ERR_KEY_RX.search(t):
+            return "login" if app in ERROR_LOGIN_APPS else "key"      # Tautulli and SABnzbd say a wrong key like this
+        if c in (502, 503, 504):
+            return "starting"
+        if c >= 500:
+            return next((k for k, rx in _ERR_APP_SIDE if rx.search(t)), "apperror")
+        return "notfound" if c == 404 else "timeout" if c == 408 else "refusedreq"
     if _ERR_LOGIN_RX.search(t) or (app in ERROR_LOGIN_APPS and _ERR_KEY_RX.search(t)):
         return "login"
     if _ERR_KEY_RX.search(t):
         return "key"
-    if "allowed host" in t.lower():
-        return "host"
     if _ERR_JOB_LIMIT_RX.search(t):
         return "said"
     gw = _ERR_HTTP_RX.search(t)
@@ -4599,7 +4782,8 @@ def error_words(text, app=None, lib=None):
                         "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause
                "timeout": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
-               "starting": "", "apperror": "", "refusedreq": "", "host": ""}.get(kind, f"{addr}.")
+               "starting": "", "apperror": "", "appdb": "", "applocked": "", "appdisk": "",
+               "refusedreq": "", "host": "", "proxy": ""}.get(kind, f"{addr}.")
         if kind == "notjson" and not (lib_ or app_):
             fix = ""
     elif kind == "gone":
@@ -4918,15 +5102,17 @@ IMPORT_PROBLEM_FIX = (
                                      "file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^runs \d+ min, expected"), "Play it to the end: it is shorter than its series and its season. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
-                                            "first). If it really is that short, Hide for good."),
+                                            "first). If it really is that short, press Looks fine."),
     (re.compile(r"Mbit/s overall"), "Play a minute of it: it is small for its resolution, which may be fine (a "
                                     "compact x265 encode is). If it is blocky or blurry, Replace file… deletes it and searches "
-                                    "for a new copy (asks first). If it looks fine, Hide it."),
-    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Hide it if it's fine to "
-                                        "keep. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
+                                    "for a new copy (asks first). If it is good, press Looks fine."),
+    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Looks fine to keep "
+                                        "it. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
                                         "resolution than it is."),
 )
 IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and searches for a new copy (asks first)."
+IMPORT_NOT_JUDGED = ("Empty or far too small",)     # nothing to judge there: it can't be played
+IMPORT_MAY_BE_FINE = ("Low bitrate", "Shorter than expected")        # the measure alone, never "it is broken"
 
 
 # each IMPORT_PROBLEM_FIX entry's short name and how bad it is (0 worst): the import check's groups, worst first
@@ -4948,12 +5134,8 @@ FILED_SHORT_SEASON = ("All {n} episodes of this season run {run}: Sonarr's runti
 FILED_SHORT_SERIES = ("All {n} episodes of these {s} seasons run {run}: Sonarr's runtime for this series is probably "
                       "wrong, not the files.")
 _FILED_SHORT_RX = re.compile(r"^All (\d+) episodes of this season run (?:about (\d+) min|(\d+) to (\d+) min):")
-FILED_OLD_SD = ("An SD file from before {year}, and the upgrade search has noted no better release so far. SD is common "
-                "for a title that old.")
-FILED_OLD_SD_YEAR = 2008
+FILED_OLD_SD = "An SD file from before {year}. SD is common for a title that old."
 FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as Radarr/Sonarr says it should be."
-FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
-                   "the file, just not first\" in this section says which).")
 FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
                    "yourself if you care (Interactive Search on its title page).")
 # 1.1.1: a health message several apps share (one group row): what to do, for all of them
@@ -4977,7 +5159,6 @@ def health_message(msg):
 # 1.1.1: Replaced with worse's row for a file that only lost to a legacy import label (loop_kind "legacy")
 FILED_LOOP_LEGACY = ("Probably fine: the file it replaced had no release group, so its score came only from the label "
                      "Optimizearr gave it. No real downgrade.")
-_LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
 
 
 def orig_audio_fine(grp):
@@ -5021,18 +5202,47 @@ def import_filed_rows(ic):
     return out
 
 
-def old_sd_best(n, r, problems, near=()):
-    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), from a title released
-    before FILED_OLD_SD_YEAR, that the upgrade search has seen no better release for (no near miss): common for its age"""
-    if len(problems) != 1:
-        return False
-    m = _LOW_SD_RX.search(str(problems[0]))
-    yr = r.get("year")
-    if not m or int(m.group(1)) > 576 or not isinstance(yr, int) or isinstance(yr, bool) or not 1900 < yr < \
-            FILED_OLD_SD_YEAR:
-        return False
-    sn = r.get("season")
-    return f"{n}:{r.get('item_id')}:{'' if sn is None else sn}" not in near
+def looked_words(x, app, season=False, held=""):
+    """1.3.0 (opt-BEST): what the upgrade search found since the last better copy, in one or two sentences (x:
+    arrtool.searches_since_better), "" when that isn't known. It says what Radarr or Sonarr took: a search never tells what
+    there is. season: its searches are for the whole season. held: why the search leaves the file alone, in plain words"""
+    if not isinstance(x, dict) or not isinstance(x.get("n"), int):
+        return ""
+    if x.get("unread"):
+        return "What the searches for a better copy found can't be read: the file with their results doesn't open."
+    who, of = APP_NAMES.get(app, "Radarr/Sonarr"), " for this season" if season else ""
+
+    def day(at):
+        d = local_dt(at)
+        return f"{d:%B} {d.day}, {d.year}" if d else "a day that isn't known"
+    n, out = x["n"], []
+    if x.get("lost"):
+        out.append(f"A search on {day(x['lost'])} grabbed a copy, but the download never came in.")
+    if n:
+        # the newest one's day: how old the answer is
+        out.append(f"{who} took no better copy in " + (f"{n:,} searches{of} since {day(x.get('since'))}, the last on {day(x.get('last'))}."
+                                                       if n > 1 else f"the one search{of} on {day(x.get('since'))}."))
+        if str(x.get("open") or "") > str(x.get("last") or ""):
+            out.append(f"How the search on {day(x['open'])} ended isn't known.")
+    if not out and held:
+        out.append(f"The upgrade search leaves this file alone: {held.rstrip('.')}.")
+    if not out and x.get("open"):
+        out.append(f"The upgrade search looked for a better copy on {day(x['open'])}. How that ended isn't known.")
+    # not "never searched": the results are kept RESULTS_KEEP_DAYS, and one from before they were is in none of them
+    return " ".join(out) or ("No search for a better copy is noted" + (" since this one came in." if x.get("new") else "."))
+
+
+def old_sd_filed(app, r, problems):
+    """why a row of the import check is filed as fine for its age (arrtool.old_sd_file), with what the upgrade search found;
+    None for a row that isn't. A copy that was grabbed and never came in is no reason to file it: there was one the app
+    wanted. A report from before 1.3.0 says nothing of the searches"""
+    x = r.get("looked") if isinstance(r.get("looked"), dict) else {}
+    if not arrtool.old_sd_file(problems, r.get("year")) or x.get("lost"):
+        return None
+    said = looked_words(x, app, app == "sonarr", why_words(x["held"])[0] if x.get("held") else "")
+    return FILED_OLD_SD.format(year=arrtool.OLD_SD_YEAR) + (" " + said if said else "")
+
+
 IMPORT_FOLD_MIN = 3          # a season with this many "shorter than expected" episodes is one row
 
 

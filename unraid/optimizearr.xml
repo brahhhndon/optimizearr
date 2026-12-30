@@ -10,16 +10,17 @@
   <Support>https://github.com/brahhhndon/optimizearr/issues</Support>
   <Project>https://github.com/brahhhndon/optimizearr</Project>
   <ReadMe>https://raw.githubusercontent.com/brahhhndon/optimizearr/main/README.md</ReadMe>
-  <Overview>One container beside Radarr and Sonarr (v4+). It keeps your custom formats and scores to a release-group ladder that ranks careful x265 encoders first for smaller files (your own TRaSH, Recyclarr or Profilarr formats are left alone unless you choose otherwise on the Changes page), so "upgrades" stop replacing good encodes with worse ones. Also: an upgrade search that waits for parity checks, the mover, full disks and indexer limits; queue cleaning; torrent tidying (qBittorrent, Transmission, Deluge, rTorrent); Leaving Soon (a grace period in Plex, Jellyfin or Emby before you delete anything); and an integrity scan.
+  <Overview>Fewer containers, upgrades that are really upgrades, and nothing deleted behind your back. One container beside Radarr and Sonarr (v4+) that sets their custom formats and scores, searches for better copies of what you have, clears stuck downloads, and lists unwatched titles in a Leaving Soon collection before you delete anything. Out of the box it prefers careful x265 encodes, about half the size; keep x264 or your own TRaSH formats if you like.
 
-Nothing changes until you press a button or apply a plan you have read: every library starts Read only, the setup wizard never writes to an arr, and every write has a confirm page and a journal.
+It covers most of what Recyclarr or Profilarr, Huntarr and Cleanuparr or Decluttarr do for Radarr and Sonarr, and part of qbit_manage and Maintainerr. Import settings reads their files.
 
-Open the WebUI (port 8484). The page is locked until you set its password with the one-time setup code from the container's log (or choose No login on this network). Keep it on your LAN: don't publish it, its webhooks or port 8191 through a tunnel.
+Nothing changes until you press a button or apply a plan you have read: every library starts Read only, and every write is journaled. A button that changes or removes something in your apps asks first. A search, a download you pick, a refresh, an indexer test and resuming a paused download client start at once.
 
-Before turning on the upgrade search, deal with its mover check: either pick This server has none for it (Settings → General → Safety checks), or fill in the empty Host /var/run path (under Show more settings; its description says why it is empty) and pick Check it, reading: with that path. Setup's Safety checks step shows what is still open. Optional: a Cloudflare cookie cache on port 8191 for Prowlarr (docs/cloudflare.md). Prowlarr reaches it by container name (http://optimizearr:8191), and that only works when Optimizearr is on the same custom Docker network as Prowlarr and the solver: container names don't resolve on the default bridge network this template starts on. Pick the arrs' custom network under Network Type, or use the server's IP and add a port mapping for 8191 yourself (it stays on your LAN).
+First start: open the WebUI (port 8484) and set its password with the one-time setup code from the container's log. Keep the page on your LAN: don't publish it, its webhooks or port 8191 through a tunnel.
 
-Times follow Unraid's time zone (Settings → Date and Time): Unraid passes it to the container as TZ.
-Set Settings → Docker → Docker Stop Timeout to 70: Unraid's Stop and Update use that number (10 seconds unless you changed it), and a running search or button needs up to 60 to end cleanly.</Overview>
+Before you turn on the upgrade search, answer its mover check under Settings → General → Safety checks (see Host /var/run below). For the optional Cloudflare cookie cache, put this container on the same custom Docker network as Prowlarr, which then reaches it at http://optimizearr:8191.
+
+Times follow Unraid's time zone (Settings → Date and Time). Set Settings → Docker → Docker Stop Timeout to 70, since a running search or button needs up to 60 seconds to end cleanly.</Overview>
   <Category>MediaApp:Video Tools:Utilities</Category>
   <ExtraSearchTerms>radarr sonarr arr custom formats tiers x265 hevc upgrade queue cleaner qbittorrent transmission deluge rtorrent leaving soon recyclarr huntarr cleanuparr decluttarr qbit_manage maintainerr</ExtraSearchTerms>
   <WebUI>http://[IP]:[PORT:8484]/</WebUI>

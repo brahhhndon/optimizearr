@@ -315,6 +315,15 @@ class WhyNot(unittest.TestCase):
         self.assertNotIn(">cf_score<", det)
         self.assertIn("x265 below its best rank", det)
 
+    def test_the_next_try_counts_the_overall_limit_too(self):
+        """1.3.0 (F9-6): 41st in line"""
+        for lane, both, want in ((10, None, "in about 5 days"), (10, 5, "in about 9 days"), (5, 10, "in about 9 days"), (None, 20, "in about 3 days"),
+                                 (100, 50, "today or tomorrow"), (None, None, None), (None, 0, None)):
+            h = S.why_not_sentence({"title": "X", "monitored": True, "targets": [self.target(lane_per_day=lane, all_per_day=both)]})
+            self.assertEqual("the next try is" in h, want is not None, (lane, both))
+            if want:
+                self.assertIn(f"so the next try is {want} at the earliest.", h)
+
     def test_skipped_and_unmonitored_name_their_button(self):
         t = {"title": "X", "monitored": True,
              "targets": [self.target(skip="skipped by you, until you press Stop skipping")]}
@@ -342,8 +351,59 @@ class WhyNot(unittest.TestCase):
             self.assertIn(want, h, verdict)
             v = visible(h)
             self.assertNotIn("sweep.", v, verdict)
-            self.assertNotIn("Nothing to do", h)
             self.assertNotIn("(" + verdict[:10], h)
+            self.assertIn("Nothing to do", h)                               # 1.3.0: each ends with its step
+
+    def test_near_misses_that_were_not_kept(self):
+        """1.3.0 (F5-5): not "none", which reads as nothing was refused"""
+        t = {"title": "X", "instance": "radarr", "id": 1, "monitored": True, "targets": [self.target()]}
+        self.assertIn(">not recorded</span>", S.why_not_card(t, {}, {}, "/why-not"))
+        t["targets"][0]["near_miss"] = {"at": "2026-12-05T02:05:00", "top": [{"title": "A", "score": 1}], "reasons": []}
+        h = S.why_not_card(t, {}, {}, "/why-not")
+        self.assertNotIn("not recorded", h)
+        self.assertIn("1 rejected", h)
+
+    def test_the_reason_is_said_once(self):
+        """1.3.0 (F9-8)"""
+        why, more = "its file isn't x264, and Radarr gave no score for it", "the hdr lane won't search it: x"
+        t = {"title": "X", "instance": "radarr", "id": 1, "monitored": True, "targets": [], "notes": [why, more],
+             "verdict": "not a sweep target: " + why}
+        h = visible(S.why_not_card(t, {}, {}, "/why-not"))
+        self.assertEqual((h.count("gave no score for it"), h.count("search it: x")), (1, 1))
+        self.assertNotIn("<ul>", S.why_not_card(dict(t, notes=[why]), {}, {}, "/why-not", buttons=False))
+        # several seasons with one reason stay named, and with a target the notes are the only place
+        two = ["season 1: not monitored in Sonarr", "season 2: not monitored in Sonarr"]
+        self.assertIn("seasons 1, 2: not monitored", S.why_not_card(dict(t, notes=two, verdict="not a sweep target: " + two[0]), {}, {}, "/why-not"))
+        self.assertIn(S.why_words_html(why), S.why_not_card(dict(t, targets=[self.target()], verdict="due"), {}, {}, "/why-not"))
+
+    def test_each_reason_off_the_list_ends_with_its_step(self):
+        """1.3.0 (F9-5): every reason arrtool gives, each with a step of its own"""
+        for note, step in (("season 1: it would be in the missing lane, which is off (sweep.lanes.missing is 0)", "give that kind of search a daily"),
+                           ("its file isn't x264, and the cf_score lane is off (sweep.lanes.cf_score is 0)", "#job-sweep-pace"),
+                           ("its profile 'HD' has upgrades turned off, so a search can't replace the file", "href='/profiles'"),
+                           ("it has a tag in sweep.exclude_tags", "take that tag off"),
+                           ("it has none of the tags in sweep.include_tags", "give it one of those tags"),
+                           ("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read", "Check again later"),
+                           ("its file isn't x264, and Radarr gave no score for it", "Check again later"),
+                           ("its file isn't x264, and its profile 'HD' scores no x265 tier", "tick its profile"),
+                           ("season(s) 1 hold " + T.UNSAFE_SERIES, "href='/naming'"),
+                           ("season 0 (specials): sweep.skip_specials is on", "unless you want specials"),
+                           ("2 missing special(s) left out: sweep.skip_specials is on", "unless you want specials"),
+                           ("season 2: not monitored in Sonarr", "monitor it in Sonarr"),
+                           ("released in the last 3 day(s): left to RSS (sweep.release_grace_days)", "take new releases by themselves"),
+                           ("not released yet as Radarr counts it (minimum availability: released)", "Nothing to do until it is out."),
+                           ("its file scores 5,000, at or above the best tier its profile reaches (4,860): nothing to upgrade to", "Nothing to do."),
+                           ("its file scores 4,800; the best tier its profile reaches is 4,860. The gain of 60 is under sweep.cf_score_min_gain (100)",
+                            "Nothing to do."),
+                           ("the hdr lane won't search it: x", "Its title page says")):
+            t = {"title": "X", "monitored": True, "targets": [], "notes": [note], "verdict": "not a sweep target: " + note}
+            h = S.why_not_sentence(t)
+            self.assertIn(step, h[h.rindex("<span class=ln>"):], note)
+            self.assertNotIn("sweep.", visible(h), note)
+        gone = T.leaving_profile({"mode": "tiered", "delete_profiles": ["HD"]}, "HD")
+        self.assertEqual(S.why_off_list_step({"verdict": "not a sweep target: " + gone}), "")       # it says it itself
+        h = S.why_not_sentence(dict(t, monitored=False))                    # one step: the button's
+        self.assertTrue(h.endswith("press <b>Monitor…</b> to change that.</span></p>"), h)
 
     def test_notes_keep_keys_on_hover(self):
         h = S.why_words_html("would be in the cf_score lane, which is off (sweep.lanes.cf_score is 0)")
@@ -390,7 +450,8 @@ class BigDemo(unittest.TestCase):
         st, page = get(DEMO.port, "/system/tasks")
         row = page[page.index("<section id=job-sweep>"):]
         row = row[:row.index("</section>")]
-        self.assertIn("once that check is set up", row)
+        self.assertIn("after two things: the config check passes", row)
+        self.assertIn(", and the mover check is set up", row)
         self.assertNotIn("continuously", row)
 
     def test_why_not_page(self):

@@ -45,12 +45,21 @@ from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "1.2.12"          # the same as arrtool.VERSION: one version for the whole image
+VERSION = "1.3.0"          # the same as arrtool.VERSION: one version for the whole image
 EXPIRY_HISTORY = 5  # cookie ages-at-expiry kept per site for /stats
 MAX_REQUEST_BYTES = 1 << 20    # a /v1 request body (Prowlarr's are a few hundred bytes)
 MAX_RESPONSE_BYTES = 16 << 20  # a solver answer, a fetched page, and a page after gzip/deflate
 MAX_TIMEOUT_SECONDS = 600      # maxTimeout is clamped to this
 CLIENT_TIMEOUT = 60            # seconds a client connection may sit idle (no slow-drip clients holding threads)
+HEADER_DEADLINE = 20           # seconds in all for the request line and headers (the same as the page's server)
+BODY_DEADLINE = 20             # seconds in all for the body
+# Connections at once, far under the 1,024 open files a container may have: idle ones took the page on 8484 down too.
+# Room for Prowlarr's searches: one address, many indexers at once, each waiting minutes for its solve
+MAX_CONNECTIONS = 256
+PER_ADDRESS = 128
+_BUSY_REPLY = (b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Type: application/json\r\n"
+               b"Content-Length: 68\r\nConnection: close\r\n\r\n"
+               b'{"status": "error", "message": "cf-cache: too many connections now"}')
 MAX_TRACKED_HOSTS = 256        # past this, per-site state with nothing left to say is pruned
 
 
@@ -1103,6 +1112,42 @@ def make_handler(service: Service):
         sys_version = ""          # not the Python version: no caller needs it
         timeout = CLIENT_TIMEOUT  # socket timeout while reading the request (not while solving)
 
+        def setup(self):
+            super().setup()
+            self._header_timer = threading.Timer(HEADER_DEADLINE, self._too_slow)     # CLIENT_TIMEOUT is per read
+            self._header_timer.daemon = True
+            self._header_timer.start()
+
+        def finish(self):
+            self._header_timer.cancel()
+            super().finish()
+
+        def parse_request(self):
+            ok = super().parse_request()
+            self._header_timer.cancel()             # the headers are in: a solve may take minutes
+            return ok
+
+        def _too_slow(self):
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        def _read_all(self, length: int) -> bytes:
+            """length bytes of the body, all within BODY_DEADLINE, else TimeoutError (the connection ends unanswered)"""
+            deadline, buf = time.monotonic() + BODY_DEADLINE, b""
+            while len(buf) < length:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("the body came too slowly")
+                self.connection.settimeout(min(left, self.timeout))
+                chunk = self.rfile.read1(length - len(buf))
+                if not chunk:
+                    break
+                buf += chunk
+            self.connection.settimeout(self.timeout)
+            return buf
+
         def log_message(self, fmt, *args):  # silence default access log
             log.debug("%s %s", self.address_string(), fmt % args)
 
@@ -1124,7 +1169,7 @@ def make_handler(service: Service):
                 return 400, None
             if length > MAX_REQUEST_BYTES:
                 return 413, None
-            raw = self.rfile.read(length) if length else b""
+            raw = self._read_all(length) if length else b""
             try:
                 body = json.loads(raw or b"{}")
             except (ValueError, RecursionError):      # RecursionError: nested too deep
@@ -1187,7 +1232,45 @@ def make_handler(service: Service):
 
 
 class CacheServer(ThreadingHTTPServer):
+    """1.3.0 (S8-1): at most MAX_CONNECTIONS at once, PER_ADDRESS from one address; past them a quick 503"""
     daemon_threads = True
+
+    def __init__(self, *a, **kw):
+        self.open_by, self.open_lock = {}, threading.Lock()
+        super().__init__(*a, **kw)
+
+    def process_request(self, request, client_address):
+        addr = str(client_address[0])
+        with self.open_lock:
+            ok = self.open_by.get(addr, 0) < PER_ADDRESS and sum(self.open_by.values()) < MAX_CONNECTIONS
+            if ok:
+                self.open_by[addr] = self.open_by.get(addr, 0) + 1
+        if not ok:
+            try:
+                request.settimeout(2)
+                request.sendall(_BUSY_REPLY)
+            except OSError:
+                pass
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._closed(addr)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._closed(str(client_address[0]))
+
+    def _closed(self, addr):
+        with self.open_lock:
+            left = self.open_by.get(addr, 0) - 1
+            if left > 0:
+                self.open_by[addr] = left
+            else:
+                self.open_by.pop(addr, None)
 
     def handle_error(self, request, client_address):
         """a caller that hung up or went silent is nothing to log; anything else is one line, never a traceback (anyone

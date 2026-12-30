@@ -71,7 +71,7 @@ class MoreMenu(unittest.TestCase):
         self.assertIn("nav .pbar label.pmore.here{color:var(--sideacc)", tablet)
         self.assertRegex(tablet, r"nav \.pbar label\.pmore>\.n\{[^}]*font-size:0")     # a dot, not a bare number
         self.assertIn("nav input.mtog{position:fixed;pointer-events:none}", tablet)    # opening it never scrolls
-        self.assertIn("nav .pbar{box-sizing:border-box;height:calc(64px + env(safe-area-inset-bottom,0px))}", tablet)
+        self.assertIn("nav .pbar{box-sizing:border-box;height:calc(4rem + env(safe-area-inset-bottom,0px))}", tablet)
         self.assertIn("nav input.mtog:checked~label.mback{left:var(--railw)}", tablet)         # the rail stays usable
         # the tick box still never display:none below 1024 px (test_decide_once_nav_bar)
         self.assertNotRegex(css, r"input\.mtog\{[^}]*display:none")
@@ -80,7 +80,7 @@ class MoreMenu(unittest.TestCase):
 class PhoneHeader(unittest.TestCase):
     def test_one_row_that_scrolls_away(self):
         css = css_file("79-mobile-live.css")
-        ph = css[css.index("@media (max-width:767px){"):]
+        ph = css[css.index("@media (max-width:47.9375em){"):]
         self.assertIn("nav{position:static}", ph)
         self.assertIn("header.top{min-height:48px;margin-top:-48px", ph)
         self.assertIn("header.top a.pill.runpill{display:none}", ph)

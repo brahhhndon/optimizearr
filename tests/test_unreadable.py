@@ -396,6 +396,48 @@ class GoneMount(_Callers):
             self.assertEqual(self.asked(), [])
             os.remove(os.path.join(self.where, name))
 
+    def in_transmission(self):
+        """the other torrent is in Transmission, which writes X.mkv.part until the file is done"""
+        real = self.snap
+
+        def snap():
+            s = real()
+            s["path_maps"] = dict(s["path_maps"], transmission=s["path_maps"]["qbit"])
+            s["clients"] = dict(s.get("clients") or {}, qbit=self.qb, transmission=self.qb)
+            return s
+        self.torrents["o1"].update(client_kind="transmission", progress=0.5, state="downloading", size=2, amount_left=1)
+        p = mock.patch.object(self, "snap", snap)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_transmissions_unfinished_file_is_here(self):
+        """1.3.0 (168a, the owner's yes of 2026-12-29): a .part beside it held back a finished torrent of the same size"""
+        self.gone()
+        self.in_transmission()
+        self.all_keep(self.MISSING)
+        for content, name in (("/data/other/b.mkv", "b.mkv.part"),               # its one file; a folder's; one with no folder
+                              ("/data/other/Theirs", "Theirs/b.mkv.part"), ("/data/other", "Theirs/b.mkv.part")):
+            with self.subTest(content):
+                self.forget()
+                self.lists["o1"] = [{"name": name[:-len(".part")], "size": 1}]
+                self.torrents["o1"].update(content_path=content, amount_left=0 if content.endswith("Theirs") else 1)
+                p = self.write(name, 1)
+                self.goes()
+                with mock.patch.dict(self.torrents["o1"], client_kind="qbit"):  # not that client's ending: it stays
+                    if not content.endswith("Theirs"):
+                        self.all_keep(self.MISSING)
+                os.remove(p)
+                self.all_keep(self.MISSING)
+                os.link(self.mine, p)                                            # seen now, and so are its links
+                self.all_keep("cross-seeded")
+                os.remove(p)
+                os.symlink(self.mine, p)
+                self.all_keep("cross-seeded")
+                os.remove(p)
+                os.symlink("/nowhere/at/all", p)                                 # leads nowhere: not here
+                self.all_keep(self.MISSING)
+                os.remove(p)
+
     def test_a_file_list_nobody_can_read(self):
         self.gone()
         for bad in ([], [{"name": "Theirs/b.mkv"}], [{"name": "Theirs/b.mkv", "size": "1"}], None, ["x"]):
@@ -823,6 +865,30 @@ class StorageCheck(TorrentCheck):
                 self.assertEqual((self.counts(r), r["unread"], r["unread_count"]), (left, [d], 1), (d, oct(mode)))
                 self.assertIn(f"1 folder couldn't be read: {d}", r["notes"][0])
                 back()
+
+    def test_a_bin_file_counts_once_and_a_linked_one_apart(self):
+        """1.3.0 (F8-4): two apps on one bin under two paths; a second name in the bin; a hardlink in the library"""
+        big = lambda p: (os.truncate(self.put(p), 10**9), os.path.join(self.root, p))[1]      # noqa: E731  sparse: no room taken
+        a, seed = big("bin/a.mkv"), big("m/Kept/seed.mkv")
+        os.link(a, os.path.join(self.root, "bin", "one", "a again.mkv"))
+        os.link(seed, os.path.join(self.root, "bin", "seed.mkv"))
+        os.symlink(self.root, os.path.join(self.root, "again"))
+        per = {n: {"app": "radarr", "items": [], "files": [], "roots": [], "recycle_bin": p, "error": None}
+               for n, p in (("radarr", "/bin"), ("radarr-4k", "/other"))}
+        conf = {"path_map": {"/bin": os.path.join(self.root, "bin"), "/other": os.path.join(self.root, "again", "bin")},
+                "torrent_roots": [], "video_ext": (".mkv",), "max_files": 1000}
+        r = T.storage_fs_audit(per, conf)
+        self.assertEqual([(b["gb"], b["linked_gb"], b["files"]) for b in r["recycle_bins"].values()], [(1.0, 1.0, 4)] * 2)
+        rep = {"at": "2026-12-27", "fs": dict(r, ran=True)}
+        got = T.recycle_bins_total(rep)
+        self.assertEqual((got["bytes"], got["linked"]), (10**9, 10**9))
+        self.assertEqual(T.recycle_bins_total(rep, "radarr-4k")["bytes"], 10**9)          # its own, in full
+        self.assertIn("emptying them won't free", T.recycle_bins_words(got))
+        os.symlink(os.path.join(self.root, "bin"), os.path.join(self.root, "link"))
+        conf["path_map"]["/other"] = os.path.join(self.root, "link")            # never walked, so not "0 GB"
+        self.assertIn("not measured", T.storage_fs_audit(per, conf)["recycle_bins"]["radarr-4k"]["note"])
+        old = {n: {"path": p, "gb": 1.0} for n, p in (("radarr", "/bin"), ("radarr-4k", "/bin"))}    # a report from before
+        self.assertEqual(T.recycle_bins_total({"at": "2026-12-27", "fs": {"recycle_bins": old}})["bytes"], 10**9)
 
     def test_listed_only_and_not_here(self):
         """a Recycle Bin: not measured when nothing of it was read, "at least" when a part was"""

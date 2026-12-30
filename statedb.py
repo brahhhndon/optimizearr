@@ -1,28 +1,24 @@
-"""The state database (1.1.0): one SQLite file under the state folder, shared by arrtool.py and service.py.
+"""The state database (1.1.0): one SQLite file under the state folder, opened by the service only (1.3.0).
 
-Standard library only (sqlite3). It holds:
+Standard library only (sqlite3). It holds Find's title index, with an FTS5 trigram index when this SQLite has one (a
+plain substring scan otherwise). It can be deleted at any time: Find builds it again from the last audit's list.
 
-- every line of the append-only JSONL files: the journals (journals/*.jsonl, a backup's journal.jsonl, the sweep's and
-  pack-first's rows included: they go through arrtool.Journal like every other) and the Trends history
-  (history/YYYY-MM.jsonl). A line is keyed by its file and its byte offset in that file, so the copy made at the
-  first start, a write made by both, and a catch-up from the file later are one and the same row;
-- Find's title index, with an FTS5 trigram index when this SQLite has one (a plain substring scan otherwise).
+Versions 1.1.0 to 1.2.12 also kept a second copy of the journals and the Trends history here. The files were always
+the record, and since 1.3.0 every page and every Undo reads them, so nothing is copied any more: the service's start
+empties what an earlier version copied (drop_copies). The tables and the schema's number stay, so an earlier version
+still opens the file, finds nothing copied and copies it all again from the files: going back loses nothing.
 
-During 1.1.0 the files stay the record: every writer writes the file first, as 1.0.10 does, and then the database
-(dual write), so a downgrade loses nothing. Readers prefer the database and fall back to the files. The big audit
-snapshots (snapshot-files.json.gz, snapshot-grabs.json.gz, storage-files.json.gz) stay in their files only: a copy in
-the database saved no work (the same gzip bytes, read and parsed the same way) and was copied again into every
-backup. A database an earlier 1.1.0 build filled keeps its snapshots table, emptied once at the start (migrate). Every function
-here returns None / False on any database error and never raises into the caller: with the database gone, broken
-or made by a newer version, everything behaves exactly as 1.0.10.
+Every function here returns None / False on any database error and never raises into the caller: with the database gone,
+broken or made by a newer version, Find reads the last audit's list, as 1.0.10 did.
 
-Two programs open the file at once (the threaded service and arrtool subprocesses): WAL mode, short transactions, a
-5 s busy timeout and one connection per thread. Where WAL can't be set (a network share: NFS, SMB, a Kubernetes RWX
-volume) it falls back to journal_mode=DELETE and status() says so, for the page's "local storage is recommended".
-A lock ("database is locked": another process holds it past the busy timeout) is not a network share: that connect
-fails, and the caller reads the files this time (get() tries a store again after RETRY_SECS)."""
+WAL mode, short transactions, a 5 s busy timeout and one connection per thread. Where WAL can't be set (a network
+share: NFS, SMB, a Kubernetes RWX volume) it falls back to journal_mode=DELETE and status() says so, for the page's
+"local storage is recommended". A lock ("database is locked": another process holds it past the busy timeout) is not a
+network share: that connect fails, and the caller reads the files this time (get() tries a store again after
+RETRY_SECS)."""
 import datetime
-import json
+import hashlib
+import math
 import os
 import re
 import sqlite3
@@ -30,25 +26,21 @@ import threading
 import time
 
 DB_NAME = "optimizearr.db"
-BACKUP_DIR = "db-backups"
-BACKUP_KEEP = 3
 ENV = "OPTIMIZEARR_STATE_DB"           # "0": no database at all (the tests' default; the 1.0.10 behavior)
 BUSY_MS = 5000
 SCHEMA_VERSION = 1
 RETRY_SECS = 300                       # a store that failed to open is tried again after this long
-# an Undo reads its journal for up to 60 days (arrtool.journal_rows reads the newest 60 actions journals; the
-# service's retention never removes a journal under 30 days): a journal's rows are never dropped younger than this
-UNDO_KEEP_DAYS = 60
-# the audit snapshots: files only (an earlier 1.1.0 build copied them into the snapshots table; migrate empties it)
-SNAPSHOTS = ("snapshot-files.json.gz", "snapshot-grabs.json.gz", "storage-files.json.gz")
+OLD_COPIES_DIR = "db-backups"           # the nightly copies 1.1.0 to 1.2.12 made of this file (the newest 3, and any dated ahead)
+OLD_COPIES_DAYS = 30                   # the owner's yes, 2026-12-30: each goes this many days after the date in its name
+OLD_COPIES_GAP = 8                     # days between two audits that count; a longer gap may be a jump of the clock
+_OLD_COPY_RX = re.compile(r"optimizearr-([0-9]{8})\.db\Z")
+DAMAGED_KEEP = 3                       # damaged files set aside and kept; with that many there, one more stays where it is
+SHRINK_FROM = 1 << 20                  # bytes free inside the file from which drop_copies makes it smaller
 LOCAL_STORAGE_WORDS = "Local storage is recommended for /config/state: WAL could not be set there"
 
-_STAMP_DIR_RX = re.compile(r"^[a-z][a-z-]*-\d{8}-\d{6}\Z")
-_JOURNAL_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.jsonl\Z")
-_HISTORY_RX = re.compile(r"^\d{4}-\d{2}\.jsonl\Z")
-
 _MIGRATIONS = [
-    # 1: lines of the JSONL files, how far each file is copied, snapshots, Find's titles
+    # 1: Find's titles; and lines, files and snapshots, which 1.1.0 to 1.2.12 filled. They stay, empty: an earlier
+    # version opens a file of this number without making them
     """
     CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
     CREATE TABLE IF NOT EXISTS lines(file TEXT NOT NULL, off INTEGER NOT NULL, end INTEGER NOT NULL, at TEXT,
@@ -66,10 +58,6 @@ def enabled():
     return os.environ.get(ENV, "1") != "0"
 
 
-def _now_iso():
-    return datetime.datetime.now().isoformat(timespec="seconds")
-
-
 def _locked(e):
     """an OperationalError that is a lock or busy answer (another connection holds the file), not a file system that
     can't do WAL. SQLite's error code says which (an extended code's low byte is its main one); an error without a
@@ -78,6 +66,13 @@ def _locked(e):
     if code is not None:
         return code & 0xff in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
     return bool(re.search(r"\b(?:is locked|is busy)\b", str(e)))
+
+
+def _damaged(e):
+    """SQLite's own answer that the file is damaged, or is no database. Never a lock, a full disk, a read error or a
+    schema of a newer version: those files may be whole"""
+    code = getattr(e, "sqlite_errorcode", None)
+    return code is not None and code & 0xff in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
 def _set_wal(conn):
@@ -104,6 +99,7 @@ class Store:
         self.wal = None
         self.fts = None
         self.why = ""
+        self.bad = False                 # found damaged while in use: Find reads the list until the next start
         self._local = threading.local()
         self._open()
 
@@ -132,7 +128,7 @@ class Store:
                     wal = True               # already WAL (another process set it): leave it so
                 elif got != "delete":
                     conn.execute("PRAGMA journal_mode=DELETE")
-            # FULL: a commit is on disk when it returns, so an "attempt" row is there before the write is sent
+            # FULL: a commit is on disk when it returns, also the one that empties the old copies
             conn.execute("PRAGMA synchronous=FULL")
         except BaseException:
             conn.close()
@@ -191,121 +187,35 @@ class Store:
     def tx(self):
         return _Tx(self.conn())
 
-    # -- JSONL lines
-    def append_line(self, rel, off, text):
-        """one line a writer has just appended (and synced) to state_dir/rel at byte offset off"""
-        text = text if text.endswith("\n") else text + "\n"
-        end = off + len(text.encode("utf-8"))
-        at, phase = _row_fields(text)
-        with self.tx() as c:
-            c.execute("INSERT OR IGNORE INTO lines(file, off, end, at, phase, row) VALUES(?,?,?,?,?,?)",
-                      (rel, off, end, at, phase, text.rstrip("\n")))
-            c.execute("INSERT OR IGNORE INTO files(file, synced) VALUES(?, 0)", (rel,))
-            # the file is copied without a gap up to `synced`: this line extends it only when it starts inside it
-            c.execute("UPDATE files SET synced=? WHERE file=? AND synced>=? AND synced<?", (end, rel, off, end))
-
-    def sync_file(self, rel):
-        """copy the lines of state_dir/rel the database doesn't hold yet (written by an older version, or while the
-        database was busy or down): complete lines only, each keyed by its byte offset -> the file's size, or None
-        when it can't be read"""
-        path = os.path.join(self.state_dir, rel)
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            return None
-        row = self.conn().execute("SELECT synced FROM files WHERE file=?", (rel,)).fetchone()
-        synced = row[0] if row else 0
-        if size == synced:
-            return size
-        start = 0 if size < synced else synced
-        with open(path, "rb") as fh:
-            fh.seek(start)
-            data = fh.read(size - start)
-        rows, pos = [], start
-        for raw in data.splitlines(True):
-            if not raw.endswith(b"\n"):
-                break                  # a line still being written: copied next time
-            text = raw.decode("utf-8", errors="replace")
-            at, phase = _row_fields(text)
-            rows.append((rel, pos, pos + len(raw), at, phase, text.rstrip("\r\n")))
-            pos += len(raw)
-        # one write transaction, `synced` and the file's size read again inside it: another thread's catch-up of the
-        # same file between the reads above and here is seen, so a shrunk file's old rows are dropped once and never a
-        # fresh copy. The size is read again because the one above may be stale: a file that grew and was mirrored
-        # meanwhile would otherwise look shorter than `now_synced` and lose every row.
-        with self.tx() as c:
-            row = c.execute("SELECT synced FROM files WHERE file=?", (rel,)).fetchone()
-            now_synced = row[0] if row else 0
-            try:
-                cur = os.path.getsize(path)
-            except OSError:
-                cur = size
-            if cur < now_synced:       # the file was replaced by a shorter one: its old rows are not this file's
-                c.execute("DELETE FROM lines WHERE file=?", (rel,))
-                c.execute("DELETE FROM files WHERE file=?", (rel,))
-                if start:              # read from the old copy's end: copied from the start next time, never a gap
-                    rows, pos = [], 0
-            c.executemany("INSERT OR IGNORE INTO lines(file, off, end, at, phase, row) VALUES(?,?,?,?,?,?)", rows)
-            c.execute("INSERT OR IGNORE INTO files(file, synced) VALUES(?, 0)", (rel,))
-            c.execute("UPDATE files SET synced=? WHERE file=? AND synced<?", (pos, rel, pos))
-        return size
-
-    def lines(self, rel, limit=None):
-        """the lines of state_dir/rel, oldest first (the newest `limit` only), after copying any the database is
-        missing -> [text], or None when the file isn't there"""
-        if self.sync_file(rel) is None:
-            return None
-        if limit:
-            out = [r[0] for r in self.conn().execute(
-                "SELECT row FROM lines WHERE file=? ORDER BY off DESC LIMIT ?", (rel, int(limit)))]
-            out.reverse()
-            return out
-        return [r[0] for r in self.conn().execute("SELECT row FROM lines WHERE file=? ORDER BY off", (rel,))]
-
-    def forget_gone(self, now=None):
-        """drop the rows of every mirrored file that is no longer there and whose newest row is over UNDO_KEEP_DAYS
-        old (or has no time): no reader serves them (lines() reads only a file that exists, and every Undo lists the
-        files first), and forget_file, asked once when retention removed a file, keeps a younger one -> the files
-        whose rows were dropped"""
-        now = now or datetime.datetime.now()
-        out = []
-        for (rel,) in self.conn().execute("SELECT file FROM files ORDER BY file").fetchall():
-            if os.path.exists(os.path.join(self.state_dir, rel)):
-                continue
-            row = self.conn().execute("SELECT max(at) FROM lines WHERE file=?", (rel,)).fetchone()
-            written = _parse_at(row[0] if row else None)
-            if written is not None and (now - written).total_seconds() < UNDO_KEEP_DAYS * 86400:
-                continue
-            with self.tx() as c:
-                c.execute("DELETE FROM lines WHERE file=?", (rel,))
-                c.execute("DELETE FROM files WHERE file=?", (rel,))
-            out.append(rel)
-        return out
-
-    def drop_snapshots(self):
-        """empty the snapshots table an earlier 1.1.0 build filled (the files are the snapshots), then VACUUM once so
-        the file and its backups shrink -> the rows dropped"""
+    # -- the second copy of the logs an earlier version kept here
+    def drop_copies(self):
+        """empty what 1.1.0 to 1.2.12 copied in: the rows, how far each file was copied and the note that all was copied
+        go in one transaction. With one of them left, an earlier version would take the copy for whole and show nothing.
+        Then the file is made smaller, also when much of it is free though no row went: so a try that failed (a full disk, a
+        lock) is made again at the next start -> True when rows went"""
         c = self.conn()
-        n = c.execute("SELECT count(*) FROM snapshots").fetchone()[0]
-        if not n:
-            return 0
-        with self.tx() as cc:
-            cc.execute("DELETE FROM snapshots")
-        c.execute("VACUUM")
-        return n
+        had = c.execute("SELECT EXISTS(SELECT 1 FROM lines) OR EXISTS(SELECT 1 FROM files) OR "
+                        "EXISTS(SELECT 1 FROM snapshots) OR EXISTS(SELECT 1 FROM meta WHERE k='migrated')").fetchone()[0]
+        if had:
+            with self.tx() as cc:
+                for q in ("DELETE FROM lines", "DELETE FROM files", "DELETE FROM snapshots",
+                          "DELETE FROM meta WHERE k='migrated'"):
+                    cc.execute(q)
+        free = c.execute("PRAGMA freelist_count").fetchone()[0] * c.execute("PRAGMA page_size").fetchone()[0]
+        if had or free >= SHRINK_FROM:
+            _quiet(lambda: self._shrink(c))
+        return bool(had)
 
-    def forget_file(self, rel, written, now=None):
-        """drop the rows of a JSONL file its retention removed: never one an Undo may still read (a journal whose
-        last row can be under UNDO_KEEP_DAYS old, or whose file is still there) -> True when dropped"""
-        now = now or datetime.datetime.now()
-        if written is None or (now - written).total_seconds() < UNDO_KEEP_DAYS * 86400:
-            return False
-        if os.path.exists(os.path.join(self.state_dir, rel)):
-            return False
-        with self.tx() as c:
-            c.execute("DELETE FROM lines WHERE file=?", (rel,))
-            c.execute("DELETE FROM files WHERE file=?", (rel,))
-        return True
+    def _shrink(self, c):
+        c.execute("VACUUM")
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
+    def check(self):
+        """is the file damaged? SQLite's quick check (it looks at the title search's index too)"""
+        try:
+            return self.conn().execute("PRAGMA quick_check(1)").fetchone()[0] != "ok"
+        except sqlite3.Error as e:
+            return _damaged(e)
 
     # -- Find's titles
     def put_titles(self, key, rows):
@@ -324,6 +234,10 @@ class Store:
                 if self.fts:
                     c.execute("INSERT INTO titles_fts(rowid, flat) VALUES(?, ?)", (i, t.get("flat") or ""))
             c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('titles_key', ?)", (key,))
+            c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('titles_sum', ?)", (_titles_sum(self._all_titles(c)),))
+
+    def _all_titles(self, c):
+        return c.execute(f"SELECT {self._TITLE_COLS}, t.flat FROM titles t ORDER BY t.id").fetchall()
 
     def titles_key(self):
         row = self.conn().execute("SELECT v FROM meta WHERE k='titles_key'").fetchone()
@@ -332,14 +246,16 @@ class Store:
     _TITLE_COLS = "t.lib, t.item, t.title, t.year, t.app, t.files, t.size, t.codec, t.tvdb, t.tmdb"
 
     def titles(self, key):
-        """every title of the index when it was built from the snapshot with this key, else None. The key check and
+        """every title of the index when it was built from the snapshot with this key and is still as it was saved (its
+        checksum; an earlier version saves none), else None: the caller builds it again. The key check and
         the rows are one read transaction: a put_titles committed between them can't hand back another snapshot's
         rows under this key"""
         with _Read(self.conn()) as c:
             row = c.execute("SELECT v FROM meta WHERE k='titles_key'").fetchone()
             if (row[0] if row else None) != key:
                 return None
-            return [_title_row(r) for r in c.execute(f"SELECT {self._TITLE_COLS} FROM titles t ORDER BY t.id")]
+            was, rows = c.execute("SELECT v FROM meta WHERE k='titles_sum'").fetchone(), self._all_titles(c)
+            return [_title_row(r) for r in rows] if was and was[0] == _titles_sum(rows) else None
 
     def search_titles(self, key, words):
         """titles whose flat text holds every word (folded, no punctuation) as a substring: the candidates Find then
@@ -361,29 +277,6 @@ class Store:
             if (row[0] if row else None) != key:
                 return None
             return [_title_row(r) for r in c.execute(sql, args)]
-
-    # -- backups
-    def backup_to(self, dest):
-        """a consistent point-in-time copy with Connection.backup() (never a file copy of a live WAL database),
-        written next to dest and renamed into place"""
-        tmp = f"{dest}.tmp{os.getpid()}"
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        dst = sqlite3.connect(tmp)
-        try:
-            self.conn().backup(dst)
-            dst.execute("PRAGMA journal_mode=DELETE")       # one self-contained file: no -wal or -shm beside it
-        finally:
-            dst.close()
-        for side in ("-wal", "-shm"):        # left by the copy's WAL header before the switch; unused in DELETE mode
-            try:
-                os.remove(tmp + side)
-            except OSError:
-                pass
-        os.replace(tmp, dest)
-        return dest
 
     def status(self):
         return {"ok": True, "wal": bool(self.wal), "fts": bool(self.fts), "why": self.why, "path": self.path}
@@ -432,28 +325,13 @@ def _id_or_none(v):
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
+def _titles_sum(rows):
+    return hashlib.sha256(repr(rows).encode("utf-8", "backslashreplace")).hexdigest()
+
+
 def _title_row(r):
     return {"lib": r[0], "item": r[1], "title": r[2], "year": r[3], "app": r[4], "files": r[5], "size": r[6],
             "codec": r[7], "tvdbId": r[8], "tmdbId": r[9]}
-
-
-def _parse_at(at):
-    """a row's "at" (ISO, local time as the writers make it) -> datetime, or None"""
-    try:
-        return datetime.datetime.fromisoformat(str(at)[:19]) if at else None
-    except ValueError:
-        return None
-
-
-def _row_fields(text):
-    try:
-        r = json.loads(text)
-    except ValueError:
-        return None, None
-    if not isinstance(r, dict):
-        return None, None
-    at, phase = r.get("at"), r.get("phase")
-    return (at if isinstance(at, str) else None), (phase if isinstance(phase, str) else None)
 
 
 # ---------------------------------------------------------------- one store per state folder per process
@@ -474,7 +352,7 @@ def _lookup(k):
 
 def get(state_dir):
     """the Store for this state folder, or None (turned off, or it can't be opened: then tried again after
-    RETRY_SECS; the caller reads and writes the files only, as 1.0.10). A first open can wait on another process
+    RETRY_SECS; Find reads the last audit's list, as 1.0.10). A first open can wait on another process
     (the busy timeout, twice): it holds only its own folder's lock, so a store that is already open is handed out
     meanwhile"""
     if not state_dir or not enabled() or not os.path.isdir(state_dir):
@@ -494,7 +372,7 @@ def get(state_dir):
             s = Store(state_dir)
         except (sqlite3.Error, OSError) as e:
             with _lock:
-                _failed[k] = (time.monotonic(), f"{type(e).__name__}: {e}"[:300])
+                _failed[k] = (time.monotonic(), f"{type(e).__name__}: {e}"[:300], _damaged(e))
             return None
         with _lock:
             _failed.pop(k, None)
@@ -514,6 +392,15 @@ def reset():
         _failed.clear()
 
 
+def _ask(s, fn, default=None):
+    """fn() on store s, quiet as _quiet; a file that turns out to be damaged is noted for status()"""
+    try:
+        return fn()
+    except (sqlite3.Error, OSError, ValueError, MemoryError) as e:
+        s.bad = s.bad or _damaged(e)
+        return default
+
+
 def _quiet(fn, default=None):
     try:
         return fn()
@@ -530,145 +417,114 @@ def status(state_dir):
         f = _failed.get(os.path.realpath(state_dir)) if state_dir else None
         return {"ok": False, "wal": False, "fts": False,
                 "why": f"could not open {DB_NAME}: reading the files ({f[1] if f else 'unknown'})"}
+    if s.bad:
+        return {"ok": False, "wal": False, "fts": False, "why": f"{DB_NAME} is damaged: it is set aside at the next start"}
     return s.status()
-
-
-def rel_of_journal(path):
-    """(state_dir, relative name) for a journal file this tool writes: <state>/journals/X.jsonl or a backup's
-    <state>/<label-YYYYmmdd-HHMMSS>/journal.jsonl; None for any other path"""
-    p = os.path.abspath(path)
-    d, name = os.path.split(p)
-    parent = os.path.basename(d)
-    if not _JOURNAL_RX.match(name):
-        return None
-    if parent == "journals" or (name == "journal.jsonl" and _STAMP_DIR_RX.match(parent)):
-        return os.path.dirname(d), f"{parent}/{name}"
-    return None
-
-
-def record_line(path, off, text):
-    """dual write: a line just appended to a journal or history file at byte offset off. Quiet on any error (the
-    file holds it; the next read copies it in)"""
-    if not enabled():
-        return False
-    got = rel_of_journal(path)
-    if got is None:
-        d, name = os.path.split(os.path.abspath(path))
-        if os.path.basename(d) == "history" and _HISTORY_RX.match(name):
-            got = (os.path.dirname(d), f"history/{name}")
-    if got is None:
-        return False
-    s = get(got[0])
-    return bool(s) and _quiet(lambda: s.append_line(got[1], off, text) or True, False)
-
-
-def read_lines(state_dir, rel, limit=None):
-    """the lines of a JSONL file from the database (catching up from the file first) -> [text] or None (no store,
-    an error, or no such file): the caller then reads the file itself"""
-    s = get(state_dir)
-    return _quiet(lambda: s.lines(rel, limit)) if s else None
-
-
-def forget_file(state_dir, rel, written, now=None):
-    s = get(state_dir)
-    return bool(s) and _quiet(lambda: s.forget_file(rel, written, now), False)
-
-
-def forget_gone(state_dir, now=None):
-    """housekeep: the rows of files that are gone and past UNDO_KEEP_DAYS (Store.forget_gone) -> [rel] or None"""
-    s = get(state_dir)
-    return _quiet(lambda: s.forget_gone(now)) if s else None
-
-
-def put_snapshot(state_dir, name):
-    """the snapshots stay in their files only: nothing is copied in (kept so a caller of the earlier 1.1.0 build's
-    dual write needs no change) -> False"""
-    return False
-
-
-def read_snapshot(state_dir, name):
-    """the snapshots are read from their files: always None (the caller reads the file, as 1.0.10)"""
-    return None
 
 
 def put_titles(state_dir, key, rows):
     s = get(state_dir)
-    return bool(s) and _quiet(lambda: s.put_titles(key, rows) or True, False)
+    return bool(s) and _ask(s, lambda: s.put_titles(key, rows) or True, False)
 
 
 def titles(state_dir, key):
     s = get(state_dir)
-    return _quiet(lambda: s.titles(key)) if s else None
+    return _ask(s, lambda: s.titles(key)) if s else None
 
 
 def search_titles(state_dir, key, words):
     s = get(state_dir)
-    return _quiet(lambda: s.search_titles(key, words)) if s else None
+    return _ask(s, lambda: s.search_titles(key, words)) if s else None
 
 
-def drop_old_snapshots(state_dir):
-    """the service's start, before the page and the scheduler: empty the snapshots table an earlier 1.1.0 build filled,
-    with its one VACUUM (Store.drop_snapshots; a database without old rows returns at once) -> the rows dropped, or
-    None (no store, or an error: then migrate tries again)"""
+def at_start(state_dir):
+    """the service's start, before the page, the scheduler and any other connection: empty an earlier version's second
+    copy (drop_copies), then look whether the file is damaged. A damaged one is set aside, whole, and a new one begun:
+    Find builds its title index again from the last audit's list, and nothing else was in it that a page reads. Only at
+    a start: SQLite may drop the new file's -wal when a connection to a file moved away closes
+    -> the name it was set aside under; "" when DAMAGED_KEEP are kept already: nothing is deleted or written over, the
+    file stays where it is and isn't used, and status() says so; None when nothing is wrong with it"""
+    drop_copies(state_dir)
     s = get(state_dir)
-    return _quiet(s.drop_snapshots) if s else None
-
-
-def migrate(state_dir):
-    """each start: empty the snapshots an earlier 1.1.0 build copied in (the files are the record). The first start:
-    copy the journals and the Trends history in, once (recorded in meta as "migrated"; running it again copies
-    nothing twice: every line is keyed by file and offset). The files are kept.
-    -> {"files": n, "snapshots_dropped": n} or None"""
-    s = get(state_dir)
-    if not s:
+    k = os.path.realpath(state_dir) if state_dir else ""
+    if s is None:
+        f = _failed.get(k) if enabled() else None
+        if not f or not f[2]:
+            return None
+    elif not s.check():
         return None
+    else:
+        _quiet(s.close)
+    with _lock:
+        _stores.pop(k, None)
+    aside = _quiet(lambda: _set_aside(state_dir))
+    with _lock:
+        if not aside:
+            why = (f"{DB_NAME} is damaged, and {DAMAGED_KEEP} damaged ones are kept already: delete the {DB_NAME}.damaged files and "
+                   "start again") if aside == "" else f"{DB_NAME} is damaged and couldn't be set aside: the next start tries again"
+            _failed[k] = (math.inf, why, True)
+            return aside
+        _failed.pop(k, None)
+    get(state_dir)
+    return aside
 
-    def run():
-        c = s.conn()
-        dropped = _quiet(s.drop_snapshots, 0) or 0
-        if c.execute("SELECT v FROM meta WHERE k='migrated'").fetchone():
-            return {"files": 0, "snapshots_dropped": dropped, "already": True}
-        n = 0
-        for rel in jsonl_files(state_dir):
-            if _quiet(lambda: s.sync_file(rel)) is not None:
-                n += 1
-        with s.tx() as cc:
-            cc.execute("INSERT OR IGNORE INTO meta(k, v) VALUES('migrated', ?)", (_now_iso(),))
-        return {"files": n, "snapshots_dropped": dropped}
-    return _quiet(run)
+
+def _set_aside(state_dir):
+    """rename the database and its two side files to the first free name of DAMAGED_KEEP. The database last: cut off in
+    between, the next start finds it damaged again, never a new one beside an old -wal -> the name, "" when none is free"""
+    path = os.path.join(state_dir, DB_NAME)
+    for i in range(1, DAMAGED_KEEP + 1):
+        name = f"{DB_NAME}.damaged" + (f"-{i}" if i > 1 else "")
+        to = os.path.join(state_dir, name)
+        if any(os.path.lexists(to + x) for x in ("", "-wal", "-shm")):
+            continue
+        for x in ("-wal", "-shm", ""):
+            if os.path.lexists(path + x):
+                os.rename(path + x, to + x)
+        return name
+    return ""
 
 
-def jsonl_files(state_dir):
-    """the JSONL files the database mirrors, relative to the state folder"""
-    out = []
-    for sub, rx in (("journals", _JOURNAL_RX), ("history", _HISTORY_RX)):
+def drop_copies(state_dir):
+    """every start of the service (at_start): Store.drop_copies. Every time and not once: a copy
+    of the database put back, or a while on an earlier version, brings the rows back -> True, False (nothing to empty) or
+    None (no store, or an error: the next start tries again)"""
+    s = get(state_dir)
+    return _quiet(s.drop_copies) if s else None
+
+
+def _days_lived(since, now, ran):
+    """the days from since to now that the audits (ran: their times) went by in: a gap of more than OLD_COPIES_GAP days
+    counts for nothing, so a clock that jumps ahead and stays there makes no copy old"""
+    at = [since, *sorted(t for t in ran if since <= t <= now), now]
+    return sum((b - a).total_seconds() for a, b in zip(at, at[1:]) if b - a <= datetime.timedelta(days=OLD_COPIES_GAP)) // 86400
+
+
+def drop_old_copies(state_dir, now, ran, days=OLD_COPIES_DAYS):
+    """the nightly cleanup: remove the copies earlier versions made of the database each night, once they are more than
+    `days` days past the date in their name; then their folder, when nothing else is in it. A plain file of exactly that
+    name only: nothing else there is touched, and none is made any more. ran: the times of the audits on record, which
+    the days are counted by (_days_lived)
+    -> [the names removed]"""
+    d, out = os.path.join(state_dir, OLD_COPIES_DIR), []
+    if os.path.islink(d):
+        return out
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return out
+    for f in names:
+        m, p = _OLD_COPY_RX.match(f), os.path.join(d, f)
         try:
-            out += [f"{sub}/{f}" for f in sorted(os.listdir(os.path.join(state_dir, sub))) if rx.match(f)]
+            if m and _days_lived(datetime.datetime.strptime(m.group(1), "%Y%m%d"), now, ran) > days and os.path.isfile(p) \
+                    and not os.path.islink(p):
+                os.remove(p)
+                out.append(f)
+        except (OSError, ValueError):          # can't be removed now, or a number that is no date: it stays
+            continue
+    if out:
+        try:
+            os.rmdir(d)                        # only an empty one goes
         except OSError:
             pass
-    try:
-        for d in sorted(os.listdir(state_dir)):
-            if _STAMP_DIR_RX.match(d) and os.path.isfile(os.path.join(state_dir, d, "journal.jsonl")):
-                out.append(f"{d}/journal.jsonl")
-    except OSError:
-        pass
     return out
-
-
-def backup(state_dir, keep=BACKUP_KEEP, now=None):
-    """a dated copy in state_dir/db-backups by Connection.backup(), the newest `keep` kept -> its path or None. 1.2.11: a
-    copy dated after today (made while the clock ran ahead) isn't counted until its day comes, so it never pushes out today's"""
-    s = get(state_dir)
-    if not s:
-        return None
-
-    def run():
-        d = os.path.join(state_dir, BACKUP_DIR)
-        os.makedirs(d, exist_ok=True)
-        dest = os.path.join(d, f"optimizearr-{(now or datetime.datetime.now()):%Y%m%d}.db")
-        s.backup_to(dest)
-        olds = sorted(f for f in os.listdir(d) if re.fullmatch(r"optimizearr-\d{8}\.db", f) and f <= os.path.basename(dest))
-        for f in olds[:-keep] if keep > 0 else []:
-            os.remove(os.path.join(d, f))
-        return dest
-    return _quiet(run)

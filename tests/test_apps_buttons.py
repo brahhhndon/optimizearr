@@ -38,7 +38,7 @@ class FakeApp(T.Client):
         self.fail_test = set(fail_test)
         self.sent = []
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         body = json.loads(data) if data else None
         if method != "GET":
             self.sent.append((method, path, body))
@@ -452,6 +452,26 @@ class ActFix(ActFixBase):
             self.run_act(do="delay-protocol", instance="rad", target="2", value="torrent")
         self.assertEqual(len(self.rad.sent), sent)
 
+    def test_undo_of_a_delay_profile_that_is_another_one_now(self):
+        """1.3.0 (171c): the app was rebuilt, so number 1 is a profile with other delays; its number was its only name"""
+        rec = self.rad.records["/delayprofile/1"]
+        rec.update(preferredProtocol="torrent", usenetDelay=0, torrentDelay=60, tags=[])
+        self.rad.records["/downloadclient"] = [{"id": 2, "protocol": "usenet", "enable": True}]
+        p = self.run_act(do="delay-protocol", instance="rad", target="1", value="usenet", preview=True)["preview"]
+        self.assertEqual(p["rows"][0]["name"], "delay profile 1 (Usenet 0 min, torrent 60 min, no tag)")
+        self.run_act(do="delay-protocol", instance="rad", target="1", value="usenet")
+        rec = self.rad.records["/delayprofile/1"]
+        rec.update(tags=[4], usenetDelay=30)
+        sent = len(self.rad.sent)
+        with self.assertRaises(T.Abort) as e:
+            self.run_act(do="delay-protocol", instance="rad", target="1", value="torrent")
+        self.assertIn("rad now calls it delay profile 1 (Usenet 30 min, torrent 60 min, tags 4)", str(e.exception))
+        self.assertEqual(len(self.rad.sent), sent)
+        fx = {"before": "torrent", "name": "delay profile 1"}                  # a change from before 1.3.0 says only the number
+        with mock.patch.object(T, "fix_latest", lambda *_a: fx):
+            self.run_act(do="delay-protocol", instance="rad", target="1", value="torrent")
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+
     def test_delay_and_media_management(self):
         self.run_act(do="delay-protocol", instance="rad", target="1")
         self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
@@ -596,7 +616,7 @@ class Render(unittest.TestCase):
             self.assertIn(f"name='do' value='{do}'", rad)
         self.assertIn("name='target' value='3,4'", rad)
         self.assertRegex(rad, r"name=back value='/apps#r-f-apps-i-rad-[A-Za-z0-9_-]+'")   # back to the finding's row
-        self.assertIn("Retest indexers…", rad)
+        self.assertIn(">Retest indexers<", rad)                          # 1.3.0: one press, so no dots
         for url in ("http://rad:7878/settings/general", "http://rad:7878/add/import",
                     "http://rad:7878/activity/history", "http://rad:7878/settings/profiles"):
             self.assertIn(f"href='{url}' target=_blank rel='noopener noreferrer'", rad)
@@ -743,12 +763,12 @@ class StopChecking(SCF.Base):
         form = {"section": "stop_checking", "instance": "_archive-radarr"}
         page = self.req("POST", "/settings/config", self.html(self.ck), form)[1].decode()
         self.assertIn("Stop checking _archive-radarr?", page)
-        self.assertIn("name=understood value=1 required", page)
-        self.assertIn("class='danger'", page)
-        code, _, h = self.save(form)                                         # confirmed, not ticked
-        self.assertIn("error=", h["Location"])
-        self.assertIn("_archive-radarr", self.file()["instances"])
-        code, _, h = self.save(dict(form, understood="1"))
+        # 1.3.0 (X11-4): amber without a tick box, like Remove… (it was red with one)
+        self.assertNotIn("name=understood", page)
+        self.assertNotIn("class='danger'", page)
+        self.assertIn("banner warn", page)
+        self.assertIn("_archive-radarr", self.file()["instances"])           # the page alone changes nothing
+        code, _, h = self.save(form)
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/apps?msg="), h["Location"])
         self.assertNotIn("_archive-radarr", self.file()["instances"])
@@ -758,9 +778,13 @@ class StopChecking(SCF.Base):
         self.assertTrue(os.path.exists(os.path.join(self.svc.state_dir, "config-backups", u["backup"])))
         fleet = self.req("GET", "/apps", self.ck)[1].decode()
         self.assertIn(u["backup"], fleet)
-        code, _, h = self.save({"section": "stop_checking_undo", "instance": "_archive-radarr", "backup": u["backup"]})
+        # 1.3.0 (U3-4): pressed on All undos, a refusal and the result go back to that list
+        listed = {"section": "stop_checking_undo", "instance": "_archive-radarr", "back": "/undo?type=fix"}
+        code, _, h = self.save(dict(listed, backup="nope"))
+        self.assertTrue(h["Location"].startswith("/undo?type=fix&error="), h["Location"])
+        code, _, h = self.save(dict(listed, backup=u["backup"]))
         self.assertEqual(code, 303)
-        self.assertIn("msg=", h["Location"])
+        self.assertTrue(h["Location"].startswith("/undo?type=fix&msg="), h["Location"])
         self.assertEqual(self.file(), before)
 
     def test_what_goes_with_the_library_is_named_and_comes_back(self):
@@ -995,7 +1019,7 @@ class TheTableOfWrites(unittest.TestCase):
             self.assertEqual({d: r.app for d, r in T.WRITE_TABLE.items() if r.kind == kind},
                              {d: s[0] for d, s in specs.items()})
         for do, r in T.WRITE_TABLE.items():
-            self.assertIn(do, T.CONFIRM_ACTIONS)
+            self.assertEqual(do in T.CONFIRM_ACTIONS, r.confirm != "none", do)    # 1.3.0: a test is one press
             self.assertIn(do, T.PREVIEW_ACTIONS)
             self.assertEqual(r.confirm == "danger", do in T.DANGER_ACTIONS, do)
             self.assertEqual(bool(r.undo), r.kind in ("field", "computed", "batch"), do)

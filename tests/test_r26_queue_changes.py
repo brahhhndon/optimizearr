@@ -269,7 +269,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("class=pri", h)
         self.assertIn("div.offbtn button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--mut)}",
                       S.CSS)
-        self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", S.CSS)
+        self.assertIn("@media (max-width:47.5em){div.offbtn{display:flex;flex-direction:column", S.CSS)
 
     def test_qc2_why_has_room_and_the_size_is_said_once(self):
         css = S.CSS
@@ -331,7 +331,7 @@ class Round26Check(unittest.TestCase):
                                              for n in ("radarr", "sonarr")}}
         h = S.render_simulate(sim)
         self.assertIn("<details class=planlib><summary>Why unknown?</summary>", h)
-        self.assertIn("<caption>Below their profile&#x27;s target score</caption>", h)
+        self.assertIn("<caption>Below their profile&#x27;s upgrade until score</caption>", h)
         self.assertEqual(h.count("below their profile"), 0)
         self.assertEqual(S.lane_label("x264"), "x264 files that would upgrade to x265")
 
@@ -364,6 +364,35 @@ class Round26Check(unittest.TestCase):
         self.assertIn("<span class=wto>to</span>", f)
         self.assertNotIn("Each list holds", f)
         self.assertIn("form.whatif>span.wto{display:none}", S.CSS)
+
+
+class OwnAppsWords(unittest.TestCase):
+    """1.3.0 (opt-1018): a waiting download is said in its own app's words"""
+    MUSIC = {"instance": "music", "app": "lidarr", "downloadId": "AB12", "artistId": 4, "title": "Made Up Band",
+             "release": "Made.Up.Band-Album-FLAC", "protocol": "usenet", "category": "needs_you", "detail": "Has unmatched tracks"}
+
+    def test_the_app(self):
+        for want, r, libs in (("Lidarr", self.MUSIC, {}), ("Lidarr", {"instance": "lidarr"}, None),
+                              ("Sonarr", {"instance": "tv"}, {"tv": {"app": "sonarr"}}), ("Radarr/Sonarr", {"instance": "x"}, {})):
+            self.assertEqual(S.queue_app(r, libs), want)
+
+    def test_music_names_lidarr_and_no_button_it_lacks(self):
+        q = {"at": "2026-12-20T10:00:00", "rows": [self.MUSIC], "settings": {}}
+        h = S.render_queue(q, {}, "cmd", libs={})
+        row = h[h.index("Made.Up.Band"):]
+        row = row[:row.index("</tr>")]
+        self.assertIn("Import it in Lidarr: Activity → Queue → Manual Import.", row)
+        self.assertIn(S._e("Lidarr isn't sure which album this is"), row)
+        for no in ("Import…", "Radarr", "Sonarr"):
+            self.assertNotIn(no, row)
+        self.assertIn("Import by hand in Lidarr", h)
+
+    def test_to_fix_starts_with_a_button_the_row_has(self):
+        self.assertTrue(S.queue_fix_words("Radarr", True).startswith("Press Import…"))
+        for app in ("Lidarr", "Sonarr"):
+            w = S.queue_fix_words(app, False)
+            self.assertNotIn("Import…", w)
+            self.assertIn(f"in {app}: Activity → Queue → Manual Import", w)
 
 
 if __name__ == "__main__":

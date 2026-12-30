@@ -41,6 +41,38 @@ class Tmp(unittest.TestCase):
             fh.write(f"<Config><InstanceName>{name}</InstanceName><Port>{port}</Port><ApiKey>K</ApiKey></Config>")
 
 
+class NothingAnswered(W.Page):
+    """1.3.0 (F14-5): step 2 of a local connection says once that no library could be read at that address"""
+    def usage(self, errors):
+        def run(args, *a, **k):
+            names = args[args.index("--names") + 1].split(",")
+            libs = {n: {"error": "no answer"} if n in errors or errors == "all" else {"profiles": []} for n in names}
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"libraries": libs}) + "\n", stderr="")
+        return run
+
+    def test_said_once_then_next_goes_on(self):
+        self.start(no_host())
+        self.svc.explain_runner = self.usage("all")
+        self.post({"step": "1", "go": "start"})
+        _, _, h = self.post({"step": "2", "go": "next", "host": "wronghost.test"})
+        self.assertIn("/wizard?step=2&error=", h["Location"])
+        page = self.req("GET", h["Location"], self.h)[1].decode()
+        self.assertRegex(page, r"None of the \d+ libraries could be read at wronghost\.test: check the server&#x27;s address \(the field above\)")
+        _, _, h = self.post({"step": "2", "go": "next", "host": "wronghost.test"})
+        self.assertEqual(h["Location"], "/wizard?step=3")
+        _, _, h = self.post({"step": "2", "go": "next", "host": "other.test"})         # another address: said again
+        self.assertIn("/wizard?step=2&error=", h["Location"])
+
+    def test_one_that_answers_or_a_read_that_failed_says_nothing(self):
+        self.start(no_host())
+        for i, run in enumerate((self.usage(("radarr",)),
+                                 lambda *a, **k: SimpleNamespace(returncode=2, stdout="STOP: x\n", stderr=""))):
+            self.svc.explain_runner = run
+            self.post({"step": "1", "go": "start"})
+            _, _, h = self.post({"step": "2", "go": "next", "host": f"wronghost{i}.test"})
+            self.assertEqual(h["Location"], "/wizard?step=3")
+
+
 class Probe(Tmp):
     def test_default_gateway_reads_the_default_route(self):
         self.assertEqual(S.default_gateway(self.route), "172.17.0.1")
@@ -577,7 +609,7 @@ class Step3Help(unittest.TestCase):
         self.assertNotIn("value=suggest", html)
         # a first-start config: the suggestions are offered
         html = self.html(W.local(_seeded_by="x"))
-        self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", html)
+        self.assertIn("Suggested is the usual choice: Managed for your main Radarr and Sonarr", html)
         for h, _why in S.WIZ_PICK_IF:
             self.assertIn(f"<th>{S._e(h)}</th>", html)                # the header names the type only
             for k in S._e(h).replace(" or (anime)", "|Managed (anime)").split("|"):
@@ -640,6 +672,7 @@ class EndToEndEveryApp(W.Page):
             if isinstance(i, dict) and i.get("mode") == "tiered":
                 i["mode"] = "protect"
         self.start(cfg)
+        self.libraries_answer()
         self.svc.host_probe = lambda ports: None
         port = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "sab": 8085, "nzbget": 6789, "plex": 32400,
                 "jellyfin": 8096, "emby": 8097, "tautulli": 8181, "seerr": 5055}

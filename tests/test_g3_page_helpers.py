@@ -3,6 +3,7 @@ corrupt config, the Torrent jobs switch list with no state or no login, "Saved a
 change can fail it), list_text, the Status Disk tile (disk_left) and the severity pill. Offline."""
 import datetime
 import os
+import re
 import sys
 import unittest
 
@@ -49,6 +50,13 @@ class LsEnableConfirm(unittest.TestCase):
         self.assertIn("After the grace period (14 days)",                       # none set: the default period
                       S.ls_enable_confirm_text("on", {"leaving_soon": {"grace_days": 0}}))
 
+    def test_it_says_what_takes_a_title_out_again(self):
+        """1.3.0 (F13-2): not "recently requested titles are left out", which no rule of the form sees to"""
+        t = S.ls_enable_confirm_text("on", {})
+        self.assertIn("A title that someone plays after it entered is taken out again at the next sync.", t)
+        self.assertNotIn("request", t)
+        self.assertIn("someone plays, or requests in Seerr, after it", S.ls_enable_confirm_text("on", {"seerr": {"url": "http://s"}}))
+
     def test_it_says_whether_the_job_is_on_and_never_says_it_wrote_anything_now(self):
         off = S.ls_enable_confirm_text("on", {})
         self.assertIn("it is off: turn it on on Settings → Schedule", off)
@@ -84,6 +92,22 @@ class TorrentSwitchList(unittest.TestCase):
             self.assertEqual(h.count("<tr class=wswitch"), len(S.TORRENT_JOB_SWITCHES))
 
     def test_with_a_login_each_row_has_one_form_that_posts_to_the_config(self):
+        h = S.torrent_switch_list({}, auth=True)
+        self.assertNotIn("splitst", h)                                   # the jobs aren't known: nothing said
+
+    def test_both_halves_of_a_torrent_job_are_on_one_line(self):
+        """1.3.0 (F17-8)"""
+        jobs = {"mover-pause": {"enabled": True}, "space-pause": {"enabled": False},
+                "qbit-category": {"enabled": True, "apply": False}}
+        h = S.torrent_switch_list({S.TORRENT_JOB_SWITCHES[1]: True}, jobs=jobs)
+        said = [re.sub("<[^>]+>", "", x) for x in re.findall(r"<span class='mut splitst'>.*?</span>", h)]
+        self.assertEqual(said, ["Switch off · job on. It changes things only with both on.",
+                                "Switch on · job off. It changes things only with both on.",
+                                "Switch off · job on, its apply tick off"])
+        self.assertIn(">job on</a></span>", S.split_state_line(True, "mover-pause", jobs))
+        self.assertIn("Removals off", S.split_state_line(False, "queue-clean", {"queue-clean": {}}, "Removals"))
+
+    def test_the_forms_go_to_the_config(self):
         h = S.torrent_switch_list({}, auth=True)
         self.assertEqual(h.count("<form"), len(S.TORRENT_JOB_SWITCHES))
         self.assertIn(S.CONFIG_POST, h)

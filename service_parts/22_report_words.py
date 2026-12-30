@@ -20,7 +20,7 @@ SETTINGS_TAB_LEAD = {
     "rules": "Rules for queue cleaning, Leaving Soon, the file checks, Keep it fixed, the torrent jobs and ignored "
              "downloads.\nSaving here changes nothing in Radarr, Sonarr or any other "
              "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
-    "general": "Choose the theme and how Optimizearr finds your apps.\nQuarantine and config backups are set here too.",
+    "general": "Choose the theme and how Optimizearr finds your apps.\nFolders and config backups are set here too.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
 }
 
@@ -117,22 +117,28 @@ CONNECTION_WORDS = {"static": "Static (a fixed address for each app. On Unraid, 
 
 
 def arr_word(lib):
-    """the app a library is, for "Radarr says: …" (radarr-4k → Radarr); "The arr" when the name says neither"""
+    """the app a library is, for "Radarr says: …" (radarr-4k → Radarr); "Radarr/Sonarr" when the name says none"""
     n = str(lib or "").lower()
-    return "Radarr" if n.startswith("radarr") else "Sonarr" if n.startswith("sonarr") else "Radarr/Sonarr"
+    return next((a for a in ("Radarr", "Sonarr", "Lidarr") if n.startswith(a.lower())), "Radarr/Sonarr")
 
 
 _QR_SIZE = re.compile(r"\(the file is ([\d.]+ ?[GMT]B)\)", re.I)
 
 
-def queue_reason_words(raw, lib=None, size=None, can_import=True):
+# Lidarr's reasons for not importing an album: each says that it isn't sure which album, or which tracks, these are
+_QR_ALBUM = re.compile(r"(unmatched|missing) tracks|(album|track) match is not close enough|(similar|matching) album", re.I)
+
+
+def queue_reason_words(raw, lib=None, size=None, can_import=True, app=None):
     """a download the arr won't import, its reason in plain words (the arr's own text is shown in small print under
     it), or '' when the reason is already plain or unknown. size: the download's bytes (the queue report's), so a
-    "sample" too big to be one says so; can_import: the row has Import… (else no button is named)"""
+    "sample" too big to be one says so; can_import: the row has Import… (else no button is named).
+    app: the app's name when the caller knows it (queue_app)"""
     t = str(raw or "")
-    app_ = arr_word(lib)
-    app_ = "Radarr/Sonarr" if app_ == "Radarr/Sonarr" else app_
-    what = "movie" if app_ == "Radarr" else "episode" if app_ == "Sonarr" else "title"
+    app_ = app or arr_word(lib)
+    what = {"Radarr": "movie", "Sonarr": "episode", "Lidarr": "album"}.get(app_, "title")
+    if app_ == "Lidarr" and _QR_ALBUM.search(t):
+        return "Lidarr isn't sure which album this is, or not every track fits it, so it wants you to choose."
     asks = ": Import… shows the file and asks first." if can_import else "."
     if re.match(r"\s*(import rejected: )?sample\b", t, re.I):
         m = _QR_SIZE.search(t)
@@ -151,7 +157,7 @@ def queue_reason_words(raw, lib=None, size=None, can_import=True):
     if re.search(r"not an? (custom format |quality revision |quality )?upgrade", t, re.I):
         return f"{app_} already has a file at least this good, so it won't import this one."
     if re.search(r"no files found are eligible|no video files", t, re.I):
-        return f"No video file {app_} can import was found in this download."
+        return f"No {'music' if app_ == 'Lidarr' else 'video'} file {app_} can import was found in this download."
     if re.search(r"unknown (movie|series)|unable to identify", t, re.I):
         return f"{app_} can't tell which {'show' if app_ == 'Sonarr' else what} this is: pick it by hand."
     return ""
@@ -166,13 +172,14 @@ FINDINGS_PAGE_WORDS = {"/indexers": "Indexers", "/apps": "Apps", "/upgrades": "U
 
 # a To fix area in two or three words, where a line names several areas' counts side by side
 FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "misscored": "mis-scored",
-                  "mislabeled-remux": "Remux labels", "hdr": "4K HDR", "group": "release groups", "dubbed": "dubbed",
+                  "mislabeled-remux": "Remux labels", "hdr": "4K HDR", "group": "release groups",
+                  "legacy-group": "legacy groups", "legacy-risk": "legacy groups that score lower", "dubbed": "dubbed",
                   "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage",
                   "size": "far smaller than usual", "effrefuse": "Efficient would refuse", "subscore": "subtitle scores",
                   "fileonly": "only the file can fix", "unmonitored": "unmonitored", "at-quality": "at your quality",
                   "plex": "out of step", "unmanaged": "in no app", "lists": "import lists", "seasons": "new seasons",
                   "setup": "app setup", "settings": "app settings", "safety": "safety", "watch": "for Efficient",
-                  "keep": "for Keep", "notify": "notifications"}
+                  "keep": "for Keep", "worse": "better before", "idle": "not watched", "notify": "notifications"}
 
 
 FIX_LEFT_OUT = (("notes", "note", "notes"), ("filed", "filed as fine", "filed as fine"), ("staged", "staged", "staged"),
@@ -284,15 +291,14 @@ def whatif_lead(r, group, tier):
         kept, held = min(tot["f_kept"], tot["f_down"]), tot["f_held"]
         k = tot["f_down"] - kept
         them = "it" if k == 1 and not kept else f"{k:,} of them" if kept else "them"
-        who_ = "it was" if k == 1 else f"{tot['f_unread']:,} of them were"
         then = (f". No better score replaces {'it' if kept == 1 else 'them'}: {'it is' if kept == 1 else 'they are'} still over "
                 "the line where upgrades stop, or in a profile that never upgrades" if kept and not k else "" if not k else
                 f". The upgrade search leaves {them} alone (its guards hold {them}), but RSS may still replace {them}"
                 if held >= k else f". The upgrade search and RSS may replace {them}" + (
                     f" (the search leaves {held:,} of them alone: its guards hold {'it' if held == 1 else 'them'})"
                     if held else "") + (
-                    f" (whether {who_} picked by hand, which the "
-                    "search leaves alone, isn't known until the next audit and search preview)" if tot["f_unread"] else ""))
+                    f". {'It' if k == 1 else 'Some'} may be picked by hand, and the search leaves "
+                    f"{'it' if k == 1 else 'those'} alone: the next audit and search preview will tell" if tot["f_unread"] else ""))
         return (f"<p class=pans><b>This move makes {what('down')} score "
                 f"lower</b> (in {_e(', '.join(tot['libs_down']))}){then}. "
                 "Check the rank before you stage it.</p>")
@@ -302,7 +308,7 @@ def whatif_lead(r, group, tier):
     if tot["up"] and not tot["down"]:
         return (f"<p class=pans><b>This move makes {what('up')} score "
                 "higher</b>: they would be kept over releases they lose to today.</p>")
-    return (f"<p class=pans><b>Mixed: {tot['up']} score higher, {tot['down']} lower.</b> The tables below show "
+    return (f"<p class=pans><b>Mixed: {tot['up']:,} score higher, {tot['down']:,} lower.</b> The tables below show "
             "which.</p>")
 
 
@@ -1098,8 +1104,8 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
     if missing is None or cutoff is None:
         say = lambda n, w: f"<b>{w} not read</b>" if n is None else f"<b>{n:,} {w}</b>"                     # noqa: E731
         return (f"<p class=pans{data_counts(**{k: v for k, v in (('missing', missing), ('cutoff', cutoff)) if v is not None})}>"
-                f"<span class=ln>{say(missing, 'missing')} and {say(cutoff, 'below cutoff')}{where_}, as Radarr and Sonarr say "
-                f"now.</span> <span class=ln>A list that couldn't be read is not counted.</span>{' ' + gap if gap else ''}</p>")
+                f"<span class=ln>{say(missing, 'missing')} and {say(cutoff, 'below cutoff')}{where_}, as Radarr and Sonarr "
+                f"say.</span> <span class=ln>A list that couldn't be read is not counted.</span>{' ' + gap if gap else ''}</p>")
     if not missing and not cutoff:
         if gap:
             return (f"<p class=pans><span class=ln><b>Nothing is wanted in the libraries that were read</b>: every "
@@ -1107,15 +1113,17 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
         return f"<p class=pans><b>Nothing is wanted{where_}</b>: every monitored title has a file at its goal.</p>"
     sc, ro = split if isinstance(split, (tuple, list)) and len(split) == 2 else (0, 0)
     # live review (library-11, library-8): one name ("below cutoff", Radarr/Sonarr's Cutoff unmet), one
-    # parenthesis-free line, and where the number comes from: Radarr/Sonarr now, where Trends has its last night
+    # parenthesis-free line, and where the number comes from: Radarr/Sonarr, where Trends has its last night
     parts = (f"<span class=ln>Below cutoff: {_int(sc):,} in scored libraries (Trends counts these, as of its last "
              f"nightly point, so its number can differ by what changed since), {_int(ro):,} in Read only "
              "ones.</span> " if _int(sc) and _int(ro) else "")
+    # 1.3.0 (F5-8): the count and who works through it stay, the rest is folded. Never "now": the line below says when
     return (f"<p class=pans{data_counts(missing=missing, cutoff=cutoff)}><span class=ln><b>{missing:,} missing</b> and "
-            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say now.</span> " + parts
+            f"<b>{cutoff:,} below cutoff</b>{where_}, as Radarr and Sonarr say.</span> "
             + (f"{gap} " if gap else "") +
-            "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span> "
-            "<span class=ln>Search now here asks for one title right away.</span></p>")
+            "<span class=ln>Radarr, Sonarr and the upgrade search work through these on their own.</span></p>"
+            f"<details class=hmore><summary>What is counted here</summary><p>{parts}"
+            "<span class=ln>Search now here asks for one title right away.</span></p></details>")
 
 
 # To fix's areas that Status says under Broken now (open alerts, arr health errors): its headline's split names the rest

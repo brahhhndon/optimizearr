@@ -22,11 +22,23 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts the formats,
   profiles and naming settings back. <a href="docs/install.md#undoing-and-uninstalling">What to undo before you remove it</a>.<br>
-  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · about&nbsp;14,000&nbsp;offline&nbsp;tests</sub>
+  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;15,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
-  <a href="#quick-start"><b>Quick&nbsp;start</b></a> · <a href="#is-it-safe">Is&nbsp;it&nbsp;safe?</a>&nbsp;·
+  Young project, one maintainer, mostly written with AI and not audited by anyone outside. It starts read only.
+</p>
+
+**In five steps:**
+
+1. **Install it:** on Unraid from **Apps**, elsewhere with [one command](#quick-start).
+2. **Open** `http://<server IP>:8484` and set a password, with the setup code from the container's log.
+3. **Follow the wizard.** It writes nothing to Radarr or Sonarr.
+4. **Press Run plan** on Changes to apply, read it, then **Apply…**.
+5. **Turn on the rest one at a time,** the upgrade search last.
+
+<p align="center">
+  <a href="#is-it-for-you">Is&nbsp;it&nbsp;for&nbsp;you?</a> · <a href="#quick-start"><b>Quick&nbsp;start</b></a> · <a href="#is-it-safe">Is&nbsp;it&nbsp;safe?</a>&nbsp;·
   <a href="#what-it-replaces">What&nbsp;it&nbsp;replaces</a> · <a href="#tour">Tour</a>&nbsp;·&nbsp;<a href="#documentation">Docs</a>
 </p>
 
@@ -39,74 +51,6 @@
   <sub>Sample data. <b>Status</b>: everything that needs you, the next step first, and the latest imports. Light,
   dark or auto, with&nbsp;a&nbsp;phone&nbsp;layout.</sub>
 </p>
-
-## The problem
-
-- **Your arr "upgrades" good encodes into worse ones.** Get custom-format scores slightly wrong and a careful 1080p
-  x265 encode is replaced by a bigger, worse x264 release, and sometimes back again.
-- **Your file names can score 0.** Custom formats score the file name too. A name without codec or release group
-  makes a top encode look unknown, so the arr replaces it.
-- **Fixing it takes a pile of containers.** Each holds your keys: a format syncer, an upgrade searcher, a queue
-  cleaner, qbit_manage, a Leaving Soon tool and a Cloudflare cookie cache.
-
-<p align="center">
-  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow going back and forth between x265 and x264, with its imports and Explain the 3 releases; below, Arrival moved to a very good x265 encode, 5.4 GB smaller" width="720"><br>
-  <sub>Sample data. <b>Upgrades</b> catches the first one: an "upgrade" that was really a downgrade, explained.<br>
-  Below it, Arrival moved from x264 to a very good x265 encode and got 5.4&nbsp;GB&nbsp;smaller.</sub>
-</p>
-
-## What you get
-
-- **Fewer containers.** The format sync, the upgrade search, queue cleaning, torrent tags, Leaving Soon and a
-  Cloudflare cookie cache run in one ([what it replaces](#what-it-replaces)).
-- **Smaller files from careful encoders.** The default ladder ranks by release group, x265 first; bonuses only break
-  ties. Nine x265 formats (about 65 encoder groups) sit above the three x264 ranks,
-  and four small-file x265 formats sit below them, taken only when nothing better exists. TRaSH Guides' 1080p profiles keep x265 out.
-  [Rather keep x264?](#keeping-x264-or-your-own-formats)
-- **No upgrade loops.** The plan refuses scores that would let a bonus beat a better rank, and the arr's own parser
-  checks the result. Titles imported again and again are flagged, with **Explain both**.
-- **A search that knows when to wait.** For the queue, free space, indexer limits and quiet hours, and on Unraid for
-  the mover and parity.
-- **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
-  and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
-- **Fake downloads taken out.** An `.exe` in place of the episode is listed on the next check, and removed so the title
-  can be searched again once you turn removing on ([queue cleaning](docs/queue-cleaning.md)).
-- **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
-  for you to confirm once; **Apply to all** does one fix in several libraries; checks that only read re-run by themselves
-  after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
-- **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
-  titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
-  alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
-  it on, behind a red confirm). A file no app has is called a second copy only when its name proves it; the rest may
-  be your only copy. You can also tick rows and run **Search the ticked…**, **Rescan the ticked…**,
-  **Skip the ticked for 30 days…** and more from the bar, each behind a confirm page with a cap.
-- **A ladder you can see and arrange.** The **Ladder** shows every rank by score with each profile's cutoff from
-  Radarr and Sonarr, moves one rank or several just above or just below another (in one library or every Managed
-  one), warns when a move would drop another rank under the score where upgrades stop, and lets you add ranks of your
-  own (staged until you Apply).
-- **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
-  searchers, format syncers) from local data and says how to turn each off. It never changes another app.
-- **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
-- **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every
-  delete of a library file is a button you press. An upgrade replaces the old file.
-
-<table>
-  <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>
-</table>
-
-<a id="keeping-x264-or-your-own-formats"></a>
-
-> [!TIP]
-> **Keeping x264 or your own formats?** The x265 ladder is one part, and you don't have to use it:
->
-> - **Language guards only.** Your own formats and scores (hand-made, Recyclarr, Profilarr or TRaSH's from
->   **Templates**) stay exactly as they are; it adds only wrong-language blocks, and the upgrade search runs your
->   profile's own missing and cutoff searches.
-> - **Read only.** The formats are left untouched entirely.
-> - **Stay on the ladder.** Mark single titles **Keep** or **Lossless**.
->
-> Whichever you pick, the rest works the same: Status, queue cleaning, torrent hygiene, Leaving Soon, the Apps
-> fixes, Upgrades' downgrade checks, the integrity scan, the cookie cache and notifications.
 
 ## Is it for you?
 
@@ -137,11 +81,7 @@ server; single sign-on through ForwardAuth only, no full
 ### 1. Install
 
 *Unraid:* **Apps** tab → search **Optimizearr** → **Install** ([step by step](docs/install.md#unraid)). It mounts
-appdata and the cache pool read-only and reads each app's key from its `config.xml`. One choice before the upgrade
-search can run: on **Settings → General → Safety checks**, pick **This server has none** for the mover
-check, or fill in the template's empty **Host /var/run** path and pick **Check it, reading:** there ([why it's
-empty](docs/install.md#the-varrun-mount-mover-check)); with neither, the upgrade search waits on the mover check.
-Setup's **Safety checks working** step links to that field.
+appdata and the cache pool read-only and reads each app's key from its `config.xml`.
 
 *Any Docker host:* set `TZ` to your time zone (job times and quiet hours follow it) and `PUID`/`PGID` to the config
 folder's owner, so the container can write its own files there ([what they are](docs/glossary.md#puid-and-pgid)).
@@ -193,25 +133,24 @@ you untick is not offered again. Or go one at a time, in the order the **Setup**
 **passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
 → last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
 Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
-naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile only reads: [your first week](docs/status-page.md#your-first-week).
+naming fix soon after. The upgrade search replaces files only once you turn it on.
+
+*On Unraid, before you turn the search on:* it waits on the mover check until you choose. On **Settings → General → Safety
+checks** (Setup's **Safety checks working** step links there), pick **This server has none**, or fill in the template's empty
+**Host /var/run** path and pick **Check it, reading:** ([why it's empty](docs/install.md#the-varrun-mount-mover-check)).
+
+What runs on its own meanwhile only reads: [your first week](docs/status-page.md#your-first-week).
 
 ## Is it safe?
 
 | You might ask | The answer |
 |:---|:---|
 | **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
-| **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
-| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
-| **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
-| **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
-| **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
-| **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
-| **My indexers?** | 5 searches every 15 minutes by default, at most 150 a day; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
+| **A way to stop everything?** | **Pause all changes** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
+| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](docs/queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
-| **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
-| **The page?** | Every setting and button works without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. If you turn it on, people at home can [look without a password](docs/status-page.md#password-for-me-home-can-look). No HTTPS of its own |
 | **Before a password is set?** | The page is locked: it shows only how to set one. **No login on this network** (your choice, with the setup code) lets anyone on your LAN read every page, stage changes, run jobs that only read, hide rows and stop the upgrade search; no press changes an app and Settings can't be saved. Jobs you turned on keep running |
-| **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
+| **Torrents, Usenet, private trackers, indexers, the page itself?** | [All the answers](docs/safety.md#questions-people-ask-first) |
 
 - **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process; the page
   never calls them itself. Tests fail if a safety check there is removed or loosened ([how it's built](#how-its-built)).
@@ -226,6 +165,75 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 > public tunnel.
 
 Every gate and undo: [safety](docs/safety.md) · [write gates](docs/write-gates.md) · [SECURITY.md](SECURITY.md)
+
+## The problem
+
+- **Your arr "upgrades" good encodes into worse ones.** Get custom-format scores slightly wrong and a careful 1080p
+  x265 encode is replaced by a bigger, worse x264 release, and sometimes back again.
+- **Your file names can score 0.** Custom formats score the file name too. A name without codec or release group
+  makes a top encode look unknown, so the arr replaces it.
+- **Fixing it takes a pile of containers.** Each holds your keys: a format syncer, an upgrade searcher, a queue
+  cleaner, qbit_manage, a Leaving Soon tool and a Cloudflare cookie cache.
+
+<p align="center">
+  <img src="docs/screenshots/upgrades-hero.png" alt="Upgrades: Edge of Tomorrow going back and forth between x265 and x264, with its imports and Explain the 3 releases; below, Arrival moved to a very good x265 encode, 5.4 GB smaller" width="720"><br>
+  <sub>Sample data. <b>Upgrades</b> catches the first one: an "upgrade" that was really a downgrade, explained.<br>
+  Below it, Arrival moved from x264 to a very good x265 encode and got 5.4&nbsp;GB&nbsp;smaller.</sub>
+</p>
+
+## What you get
+
+- **Fewer containers.** The format sync, the upgrade search, queue cleaning, torrent tags, Leaving Soon and a
+  Cloudflare cookie cache run in one ([what it replaces](#what-it-replaces)).
+- **Smaller files from careful encoders.** The default ladder ranks by release group, x265 first; bonuses only break
+  ties. Nine x265 formats (about 65 encoder groups) sit above the three x264 ranks,
+  and four small-file x265 formats sit below them, taken only when nothing better exists. TRaSH Guides' 1080p profiles keep x265 out.
+  [Rather keep x264?](#keeping-x264-or-your-own-formats)
+- **No upgrade loops.** The plan refuses scores that would let a bonus beat a better rank, and the arr's own parser
+  checks the result. Titles imported again and again are flagged, with **Explain both**.
+- **A search that knows when to wait.** For the queue, free space, indexer limits and quiet hours, and on Unraid for
+  the mover and parity.
+- **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
+  and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
+- **Fake downloads taken out.** An `.exe` in place of the episode is listed on the next check, and removed so the title
+  can be searched again once you turn removing on ([queue cleaning](docs/queue-cleaning.md)).
+- **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
+  for you to confirm once; **Apply to all** does one fix in several libraries; checks that only read re-run by themselves
+  after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
+- **A To fix list you can work through.** Sort and filter links, one row for a finding that repeats (**See the N
+  titles**), a bulk bar that stays in view, **Hide selected for good**, and plain-words reasons for what it left
+  alone. A dubbed or unsubtitled file can be given a low score so the upgrade search replaces it (off until you turn
+  it on, behind a red confirm). A file no app has is called a second copy only when its name proves it; the rest may
+  be your only copy. You can also tick rows and run **Search the ticked…**, **Rescan the ticked…**,
+  **Skip the ticked for 30 days…** and more from the bar, each behind a confirm page with a cap.
+- **A ladder you can see and arrange.** The **Ladder** shows every rank by score with each profile's cutoff from
+  Radarr and Sonarr, moves one rank or several just above or just below another (in one library or every Managed
+  one), warns when a move would drop another rank under the score where upgrades stop, and lets you add ranks of your
+  own (staged until you Apply).
+- **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
+  searchers, format syncers) from local data and says how to turn each off. It never changes another app.
+- **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
+- **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every
+  delete of a library file is a button you press. Only imported fake episodes can go by themselves, once you turn that
+  on. An upgrade replaces the old file.
+
+<table>
+  <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>
+</table>
+
+<a id="keeping-x264-or-your-own-formats"></a>
+
+> [!TIP]
+> **Keeping x264 or your own formats?** The x265 ladder is one part, and you don't have to use it:
+>
+> - **Language guards only.** Your own formats and scores (hand-made, Recyclarr, Profilarr or TRaSH's from
+>   **Templates**) stay exactly as they are; it adds only wrong-language blocks, and the upgrade search runs your
+>   profile's own missing and cutoff searches.
+> - **Read only.** The formats are left untouched entirely.
+> - **Stay on the ladder.** Mark single titles **Keep** or **Lossless**.
+>
+> Whichever you pick, the rest works the same: Status, queue cleaning, torrent hygiene, Leaving Soon, the Apps
+> fixes, Upgrades' downgrade checks, the integrity scan, the cookie cache and notifications.
 
 ## What it replaces
 
@@ -259,7 +267,12 @@ format changes you can check and take back. Eleven in all: [compare.md](docs/com
 
 ## Tour
 
-Made-up sample data; the posters are original artwork made for the demo.
+Made-up sample data; the posters are original artwork made for the demo. To click through it yourself, with nothing of yours
+connected (Python 3.14, from a clone of this repository):
+
+```bash
+python3 docs/screenshots/make.py   # then open http://127.0.0.1:8799; Ctrl-C ends it
+```
 
 <table>
   <tr><td width="50%" valign="top"><img src="docs/screenshots/fix.png" alt="To fix"><br><sub><b>To fix</b>: what every job found, with what to do</sub></td><td width="50%" valign="top"><img src="docs/screenshots/title-series.png" alt="Series title page"><br><sub><b>Title page</b>: each episode's codec, size and score</sub></td></tr>
@@ -327,17 +340,17 @@ While a torrent still seeds the old file, both copies take space.
 Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
 night on the maintainer's own Unraid server. What keeps that honest:
 
-- **About 14,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **More than 15,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
   Deluge, rTorrent and qBittorrent. The Jellyfin and Emby date fix was tried once on a real server of each. NZBGet and
   Lidarr have only met made-up answers.
 - **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
-  confirm page, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
+  confirm page or that it is one click, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
 - **Mutation tests** break each safety check on purpose and make sure a test catches it: 84 mutation-&#8288;kill tests
   fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.
 - **Config as code:** JSON Schemas, every config save kept for roll back, and
-  89 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
+  93 CLI commands, each with `--only <library>` (and `--json` on explain, import, why-not and simulate)
   ([commands](docs/commands.md#for-power-users)).
 
 Found something that looks wrong? Open an issue; for anything security-related, use GitHub's private reporting

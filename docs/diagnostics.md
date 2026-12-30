@@ -18,6 +18,8 @@ and none of these delete anything.
 | **Config check "not needed"** (`VERIFY NOT NEEDED`) | No library is Managed, so there is nothing to check | Nothing, if you only want to watch. The upgrade search stays off. For better files, make a library Managed on Settings → Libraries, then plan and Apply |
 | **"Upgrade search: waiting on …"** | Normal. It names the safety check (queue, mover, parity, cache, quiet hours) and starts again by itself | Nothing, unless it says a check "couldn't check": then open **Settings → General → Safety checks** |
 | **"Plan is out of date"** (`this plan was made with a different tool (1.0.5 -> 1.0.6)` / `rank data` / `config` / `overlay`, or `… changed since the plan was made`) | Something changed after the plan was made, so Apply won't use it | Press **Run plan** again on Changes to apply |
+| **`STOP: Nothing can be saved in /config`** in the container's log, and it restarts | The config folder belongs to another user, is mounted read-only, or its disk is full | The line says who the program runs as, who owns the folder and what to set |
+| **"No folder of yours is mounted at /config"** on Setup and in the log | The container was made without `-v …:/config`, so Docker made a volume without a name | Copy `/config` out first (`docker cp optimizearr:/config ./optimizearr-config`), then make the container again with that folder mounted at `/config` |
 | **"Optimizearr can't save its own state"** (the alert "state not writable"; `doctor`: `state_dir … is not writable`) | The config folder belongs to another user, or the disk is full or read-only | Set `PUID`/`PGID` to the folder's owner (Unraid: 99 and 100) or free space; jobs resume by themselves |
 | The page asks for a password you lost | Only you can set a new one | Five steps in [status-page.md](status-page.md#lost-the-password) |
 | **Safe mode** (a banner; nothing runs) | The config was refused at start | [Safe mode](#safe-mode-the-config-was-refused-at-start) below |
@@ -38,7 +40,7 @@ Each `DOCTOR FAILED` line, and what fixes it:
 | The line starts with | What it means | Fix |
 |---|---|---|
 | `NAME: configured but not reachable at URL` | Nothing answered at that address from where the tool runs | Check the library's address on **Settings → Libraries** (`url` in `instances.json`: `http://`, the right port, the LAN IP or a shared Docker network) and that the app is running |
-| `NAME: nothing planned. … names a profile … doesn't have` | A profile in `score_profiles` (or `quality_profiles`) was renamed or deleted in that app. Only this library waits; the config check fails until it is right | On **Settings → Libraries**, tick the quality profiles to score, or copy a name from the list it prints, exactly |
+| `NAME: nothing planned. … name a profile … doesn't have` | A profile in `score_profiles` (or `quality_profiles`) was renamed or deleted in that app. Only this library waits; the config check fails until it is right | On **Settings → Libraries**, tick the quality profiles to score, or copy a name from the list it prints, exactly |
 | `cache guard cannot be evaluated` (or `mover`, `parity`) | The upgrade search's Unraid safety check can't read its source, so the upgrade search would wait forever | On **Settings → General → Safety checks** pick **Check it, reading:** the path (`/host/cache`, `/host/run/mover.pid`, `/proc/mdstat`; the Unraid template mounts them), or **This server has none** if the server doesn't have one (a pools-only server: parity). In the config that is `sweep.skip_guards` (`"parity"`) |
 | `cannot read cache pool …: this path isn't a pool` | The cache path is an empty folder or a folder of the container's own file system (the template's `/mnt/cache` on a server whose pools have other names), so its fullness says nothing | Point the template's **Download cache pool** at your pool (Main → Pool Devices names it). **Settings → General → Safety checks** lists the pools the container can see and which one downloads land on |
 | `disk guard cannot be evaluated` | A `sweep.disk_guards` path isn't visible here | Mount the path, or remove it from `disk_guards` |
@@ -75,6 +77,7 @@ key or a Settings field, never a value (an address is only "set" or "not set"). 
 
 | Finding (id) | Says | Kind |
 |---|---|---|
+| `one-address` | Two libraries of the config are one Radarr or Sonarr (1.3.0). Both would write to it | problem |
 | `overlay-variant-unlisted` | `overlay.json` lists titles under Keep, Efficient or Lossless for a library whose `features.variants` leaves that variant out: the plan skips every one of them | problem |
 | `guard-off` | A guard of the upgrade search that is on unless set to false is off (`sweep.respect_handpicked`, `respect_score_drift`, `respect_compact_collections`, `respect_blocked`, `health_guard`, `command_guard`, `indexer_guard`) | problem |
 | `variant-unlisted` | `score_profiles` names a Keep, Efficient or Lossless copy (or the arr has one of a named profile, holding titles) whose variant isn't in `features.variants`. The plan still scores the copy by its name, but never moves a title into or out of it, and the page doesn't offer it | worth a look |
@@ -96,7 +99,7 @@ If `instances.json` isn't valid JSON, or fails the config check (a `service` val
 such as `"25:99"`, `"sweep": "x"`, `"notify": []`), when the service starts, it no longer stops. It starts in
 **safe mode** and the container log says `SAFE MODE: the config was refused at start: …`:
 
-- every page has a red **Safe mode** banner with the file's path and the error, and `/api/status` has it as
+- every page behind the login has a red **Safe mode** banner with the file's path and the error, and `/api/status` has it as
   `safe_mode`;
 - nothing runs: every scheduled job, the upgrade search, webhooks (503), Run now and every button that changes
   something are off, and no arrtool command runs. The Cloudflare cache isn't started. The pages show a stand-in
@@ -184,6 +187,8 @@ titles share with `--pilot TITLE --pilot-id ID --only NAME`. The fix is a naming
 The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
 title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page. Step 1
 lists the libraries the fix covers and the ones it leaves out (Read only, or not marked `"primary"` / `"rename": true`).
+**Add another library** there ticks one in (it saves `"rename": true`). The pilot it suggests is the title with the fewest files,
+and after each batch the preview runs again by itself and says how many titles are left.
 
 On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
 no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed

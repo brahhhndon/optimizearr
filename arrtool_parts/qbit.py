@@ -33,7 +33,8 @@ QB_TORRENT_KEYS = ("hash", "name", "state", "progress", "availability", "num_see
                    # qB 5.2+ (share_limit_action) and 5.3+ (share_limits_mode): Seed without limit echoes them back
                    "share_limit_action", "share_limits_mode",
                    # torrent-audit's seed value: upload per GB and how long since it last moved
-                   "uploaded", "completion_on",
+                   # (1.3.0) and the seeds in the whole swarm as the tracker counts them (num_seeds: only those connected)
+                   "uploaded", "completion_on", "num_complete",
                    # 1.2.6, queue cleaning's own check (queue_clean_shared_reason): the bytes it ever got, and where its
                    # unfinished files are
                    "completed", "downloaded", "download_path")
@@ -491,9 +492,10 @@ def torrent_rows_all(snap):
 # qBittorrent only; Transmission, Deluge, rTorrent, SABnzbd and NZBGet stay read-only. Off until qbit_writes.enabled.
 # Each write is a page button with a confirm page (a danger confirm with a tick box when files are deleted), capped
 # per confirm, journaled before it is sent (hash, name, category, tracker host, size: never the cookie, the password
-# or the key), and never scheduled. QbitWriter takes only the exact shapes in QB_WRITE_SHAPES. The one scheduled
-# exception is mover-pause (below): it only stops seeding torrents on the cache before the Unraid mover and starts
-# exactly those again, off until the owner turns qbit_writes.mover_pause.enabled on.
+# or the key), and never scheduled. QbitWriter takes only the exact shapes in QB_WRITE_SHAPES. The scheduled
+# exceptions: mover-pause (below), which only stops seeding torrents on the cache before the Unraid mover and starts
+# exactly those again, off until the owner turns qbit_writes.mover_pause.enabled on; and (1.3.0, the owner's yes of
+# 2026-12-29) queue cleaning's own leftovers, one torrent a writer, off until queue_clean.remove_left_behind is on.
 QB_FILE_IDS_MAX = 1000          # file indexes in one torrents/filePrio write
 QB_WRITE_SHAPES = {"torrents/delete": ("deleteFiles", "hashes"), "torrents/filePrio": ("hash", "id", "priority"),
                    "torrents/addTags": ("hashes", "tags"), "torrents/removeTags": ("hashes", "tags"),
@@ -707,7 +709,7 @@ class QbitWriter(QbitClient):
     the key) before the request goes, then its outcome. A redirected write is refused (_NoWriteRedirect). Reads stay
     QbitClient's (get() and its allowlist)."""
 
-    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False):
+    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False, left_ok=None):
         super().__init__(read_client.base[:-len("api/v2/")], api_key=read_client.api_key, user=read_client.user,
                          password=read_client.password, timeout=read_client.timeout, opener=read_client.opener)
         self.sid, self.sid_name = read_client.sid, read_client.sid_name
@@ -715,11 +717,17 @@ class QbitWriter(QbitClient):
         # only mover-pause (True or "mover", and its Resume button) and space-pause ("space") may stop or start torrents
         self.pause_ok = pause_ok if pause_ok is True or pause_ok in QB_PAUSE_ROLES else False
         self.category_ok = category_ok is True      # only qbit-category and its Undo may set a category
+        # 1.3.0, queue cleaning's leftovers (left_send): this writer then takes one delete of that one torrent, and nothing else
+        self.left_ok = left_ok
         self.sent = []
 
     def write(self, path, params, summary):
         report_only_gate(f"qBittorrent {path}")
         why = qbit_write_refusal(path, params, self.cap)
+        if self.left_ok is not None:
+            if not why and (path != "torrents/delete" or not self.left_ok or params != {"hashes": self.left_ok, "deleteFiles": "true"}):
+                why = "queue cleaning's leftovers: only the one torrent it checked, with its files, once"
+            self.left_ok = ""                              # used up by the first call, sent or not
         if not why and path in QB_PAUSE_PATHS and not self.pause_ok:
             why = "stop and start are mover-pause's and space-pause's alone"
         if not why and path == "torrents/setCategory" and not self.category_ok:
@@ -858,15 +866,17 @@ SEED_FALLBACK_DAYS = 120
 def seed_fallback(clients, days=SEED_FALLBACK_DAYS):
     """{torrent hash: (seed ratio, seed minutes, indexer)} from the arrs: each grab's indexer (history) and that
     indexer's seed settings in the arr (Prowlarr syncs them there). Used only for a torrent qBittorrent gives no seed
-    goal. A library that can't be read adds nothing (those torrents keep "no seed goal": never done)."""
+    goal. A library that can't be read adds nothing (those torrents keep "no seed goal": never done), nor does an
+    indexer it has no more. (None, None, indexer): read, and that indexer has no goal"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = {}
     for n, (cli, app, ver) in sorted((clients or {}).items()):
         if app not in ("radarr", "sonarr"):
             continue
         try:                                         # read-only and optional: anything odd adds nothing
-            targets = _seed_targets(cli)
-            recs = history_since(cli, since, ["grabbed"]) if targets else []
+            names = set()
+            targets = _seed_targets(cli, names)
+            recs = history_since(cli, since, ["grabbed"]) if targets is not None and names else []
         except Exception:                            # noqa: BLE001
             continue
         for r in recs if isinstance(recs, list) else []:
@@ -874,8 +884,8 @@ def seed_fallback(clients, days=SEED_FALLBACK_DAYS):
                 continue
             d = r.get("data") if isinstance(r.get("data"), dict) else {}
             h, ix = str(r.get("downloadId") or "").lower(), d.get("indexer") or r.get("indexer")
-            if h and ix in targets and h not in out:
-                ratio, mins = seed_target_for(targets[ix], r.get("sourceTitle"))
+            if h and ix in names and out.get(h, (None, None))[:2] == (None, None):    # one with a goal wins
+                ratio, mins = seed_target_for(targets.get(ix), r.get("sourceTitle"))
                 out[h] = (ratio if _qb_num(ratio) and ratio >= 0 else None,
                           mins if _qb_num(mins) and mins >= 0 else None, ix)
     return out
@@ -892,23 +902,43 @@ def seed_goal_and(t, conf):
     return any(host == x or host.endswith("." + x) for x in lst if x != "private")
 
 
+def _seeded_seconds(t):
+    """how long a torrent has seeded, or None when that isn't known. rTorrent keeps no clock: the time since it finished, as
+    Radarr and Sonarr count it (RTorrent.cs), and only while it is seeding now: a stopped one may have seeded for less"""
+    if _qb_num(t.get("seeding_time")):
+        return t["seeding_time"]
+    if t.get("client_kind") != "rtorrent" or t.get("state") not in ("uploading", "stalledUP"):
+        return None
+    ago = hours_since_finished(t, time.time())
+    return ago * 3600 if ago is not None and ago >= 0 else None
+
+
 def qbit_seed_done(t, glob, conf=None, fallback=None):
     """"" when the torrent finished and met its seed goal (ratio or seeding time: qBittorrent's own share limit acts on
     either, or on every limit that is set when its mode is MatchAll (qb_share_mode); ratio AND time for a tracker in
     qbit_writes.seed_goal_and); else why not. fallback: {hash: (ratio,
-    minutes, indexer)} from the indexer's seed settings, used only when qBittorrent sets no goal at all."""
+    minutes, indexer)} from the indexer's seed settings, used only when qBittorrent sets no goal at all.
+    1.3.0 (the owner's yes of 2026-12-29), by the arrs' own rules: Transmission's own idle limit is its seeding time goal,
+    never below the indexer's and only when that was read and isn't a ratio alone, and rTorrent's time counts from when it finished (_seeded_seconds)"""
     if (t.get("progress") or 0) < 1:
         return "not finished"
     r, m, idle = qb_share_goals(t, glob)
+    own = t.get("inactive_seeding_time_limit")
+    if t.get("client_kind") == "transmission" and _qb_num(own) and own > 0:
+        fb = (fallback or {}).get(str(t.get("hash") or "").lower())
+        if fb and (fb[1] is not None or fb[0] is None):
+            m, idle = max(own, fb[1] or 0), None
+    seeded = _seeded_seconds(t)
     src = ""
     if r is None and m is None:
         fb = (fallback or {}).get(str(t.get("hash") or "").lower())
         if fb and (fb[0] is not None or fb[1] is not None):
             r, m, src = fb[0], fb[1], f" (the seed settings of indexer {fb[2]})"
     if r is None and m is None:
-        return "no seed goal is set for it (torrent or global share limit), so it is never done"
+        return ("no seed goal is set for it (torrent or global share limit" +
+                (f"; its limit of {idle:g} idle minutes isn't read as one" if idle is not None else "") + "), so it is never done")
     ok_r = r is not None and (t.get("ratio") or 0) >= r
-    ok_m = m is not None and (t.get("seeding_time") or 0) >= m * 60
+    ok_m = m is not None and seeded is not None and seeded >= m * 60
     if seed_goal_and(t, conf):
         if r is None or m is None:
             return ("its tracker needs ratio and seeding time (qbit_writes.seed_goal_and), and only one is set" + src)
@@ -927,12 +957,11 @@ def qbit_seed_done(t, glob, conf=None, fallback=None):
             return f"qBittorrent wants every share limit met, and it was active in the last {idle:g} minutes"
     elif ok_r or ok_m:
         return ""
-    if src:
-        return (f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") +
-                f", seeded {int(t.get('seeding_time') or 0) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
-                + src)
-    return (f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") +
-            f", seeded {int(t.get('seeding_time') or 0) // 3600} h" + (f" of {m / 60:g} h" if m is not None else ""))
+    if seeded is not None:
+        time_ = f"seeded {int(seeded) // 3600} h" + (f" of {m / 60:g} h" if m is not None else "")
+    else:
+        time_ = "how long it has seeded isn't known" + (f" (the goal is {m / 60:g} h)" if m is not None else "")
+    return f"ratio {float(t.get('ratio') or 0):.2f}" + (f" of {r:g}" if r is not None else "") + f", {time_}{src}"
 
 
 def qbit_unregistered(cl, h):
@@ -1364,7 +1393,7 @@ def arr_queue_ids(clients, model=None, why=None):
                 return None
         if not any(c[1] == "lidarr" for c in (clients or {}).values()):
             missed = []
-            lid = connect_lidarr(model, missed=missed)
+            lid = connect_lidarr(model, missed=missed, every=True)
             if missed:
                 why.append(("Lidarr", "it can't be reached"))
                 return None
@@ -1671,10 +1700,8 @@ def journal_rows(jdir, key, days=60, interrupted=False):
         return out
     for f in names[:days]:
         try:
-            # 1.1.0: the state database's rows of the file when it has them (caught up from the file first)
-            got = statedb.read_lines(os.path.dirname(os.path.normpath(jdir)), f"journals/{f}") \
-                if os.path.basename(os.path.normpath(jdir)) == "journals" else None
-            with contextlib.nullcontext(got) if got is not None else open(os.path.join(jdir, f), errors="replace") as fh:
+            # 1.3.0: always the file, the record an Undo and Empty expired… rest on
+            with open(os.path.join(jdir, f), encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     try:
                         r = json.loads(line)
@@ -3045,6 +3072,17 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                 lines.append(seed_note)
             lines += outside
             st["window"] = nxt.isoformat(timespec="minutes") if apply else st.get("window")
+    # 1.3.0 (F19-5): the mover start this job last looked forward to came and went between two runs
+    try:
+        lnxt, lat = (datetime.datetime.fromisoformat(str((st.get("last") or {}).get(k))) for k in ("next", "at"))
+        passed = bool(conf["enabled"] and fields and lat < lnxt - lead and lnxt <= when and
+                      cron_next(fields, lnxt - datetime.timedelta(minutes=1)) == lnxt)
+    except (AttributeError, TypeError, ValueError):
+        passed = False                                   # no run before this one, or its times can't be read
+    if passed:
+        lines.append(f"MOVER PAUSE: the mover's start at {lnxt:%a %H:%M} passed without a look, so nothing was stopped for "
+                     f"it: the run before it was at {lat:%H:%M}, and torrents are stopped only in the last "
+                     f"{conf['lead_minutes']} minutes before a start")
     if not lines:
         lines.append(f"MOVER PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held")
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300], "mover": mstate,
@@ -3218,6 +3256,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     excl = {x.lower() for x in sconf.get("nohl_exclude_tags") or []}
     cats = {x.lower() for x in sconf.get("nohl_categories") or []}
     nohl_unknown = nohl_undated = 0
+    unsaid = collections.Counter()                 # stalled without seeders, availability not given: never dead by that
     new_seen = {}
     for h, t in sorted(ts.items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         if not _signal_row_ok(t, kinds):
@@ -3226,7 +3265,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
         name = str(t.get("name") or h)[:200]
         kind, host, msg = trk.get(h, ("", "", ""))
         held = {"held": SIGNAL_NAMED_HOLD} if kind and t.get("tracker") else {}
-        dead_why = ""
+        dead_why = quiet = ""
         if kind == "unreg":
             if host in outage:
                 if host not in told:
@@ -3239,11 +3278,22 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 _qb_num(t.get("num_seeds")) and t.get("num_seeds") == 0 and \
                 _qb_num(t.get("availability")) and 0 <= t["availability"] < 1:
             dead_why, held = f"no seeders and no full copy among peers ({str(t.get('state'))})", {}
+            quiet = client_quiet(snap, tid(t))         # nothing tells that this client reaches anyone: no run against it
+            if quiet:
+                held = {"held": "not counted this run"}
+                if quiet not in told and "dead" in tags_on:
+                    told.add(quiet)
+                    notes.append(f"{quiet}: no stalled torrent there is counted or tagged as dead this run")
+        elif (t.get("progress") or 0) < 1 and str(t.get("state")) in ("stalledDL", "metaDL") and \
+                t.get("num_seeds") == 0 and not _qb_num(t.get("availability")):
+            unsaid[snap_label(snap, tid(t))] += 1
         c = {k: v for k, v in (seen.get(h) or {}).items() if k in ("dead", "err")} if h in skipped else {}
         if dead_why and "dead" in tags_on:
-            c["dead"] = int((seen.get(h) or {}).get("dead") or 0) + 1
+            n = int((seen.get(h) or {}).get("dead") or 0) + (not quiet)
+            if n:
+                c["dead"] = n
             rows.append({"hash": h, "name": name, "signal": "dead", "tag": tags_on["dead"], "why": dead_why,
-                         "count": c["dead"], "ready": c["dead"] >= sconf["checks"] and not held,
+                         "count": n, "ready": n >= sconf["checks"] and not held,
                          "has": tags_on["dead"] in have, **held})
         if kind == "error" and "tracker_error" in tags_on and host in err_outage:
             if host + " " not in told:
@@ -3273,6 +3323,9 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
                 rows.append({"hash": h, "name": name, "signal": "nohl", "tag": tags_on["nohl"],
                              "why": "no file of it has a link outside the torrent folders (no library hardlink)",
                              "count": 1, "ready": True, "has": tags_on["nohl"] in have})
+    for label, n in sorted(unsaid.items() if "dead" in tags_on else ()):
+        notes.append(f"{plural_n(n, 'stalled torrent')} without seeders in {label} not counted as dead: {label} doesn't "
+                     "say whether the peers have a full copy between them")
     if nohl_unknown:
         notes.append(f"{nohl_unknown} finished torrent(s) not checked for a hardlink: their files can't be read here "
                      "(qbit.path_map) or the torrent folders couldn't be walked")
@@ -3639,11 +3692,12 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
                                                if failed else "") +
                          (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                          (f"; {over} more past max_per_run" if over else ""))
-    if gb is None and conf["enabled"] and not held:
+    if gb is None and (conf["enabled"] or not apply) and not held:
         lines.append(f"SPACE PAUSE: can't tell how much space is free, so nothing is stopped however full the disk "
                      f"gets: {where}")
     if not lines:
-        lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held")
+        lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held_ours(held)), 'torrent')} held" + (
+            f"; {gb:.0f} GB free" if gb is not None else ""))
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300],
                   "free_gb": round(gb, 1) if gb is not None else None}
     if apply:

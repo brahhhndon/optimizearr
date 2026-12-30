@@ -504,6 +504,7 @@
     "cutoff_season_search": {},
     "disk_guards": {},
     "exclude_tags": {},
+    "extra_searches_per_day": {},
     "health_guard": {},
     "hold_hdr": {
      "type": "object",
@@ -650,6 +651,7 @@
      }
     },
     "max_cache_pct": {},
+    "max_gb_per_week": {},
     "max_queue": {},
     "max_queued_searches": {},
     "max_searches_per_day": {},
@@ -704,6 +706,9 @@
     "snooze_max_days": {},
     "tv_requires_naming_fix": {},
     "wait_on_queue_errors": {},
+    "wait_while_watching": {
+     "type": "boolean"
+    },
     "yield_days": {}
    },
    "patternProperties": {

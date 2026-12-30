@@ -171,11 +171,16 @@ class WhyNot(RV.Base):
         self.radarr.items[-1]["isAvailable"] = True
         self.assertEqual([x["lane"] for x in self.one("Coming Soon")["targets"]], ["missing"])
 
+    def test_the_overall_daily_limit_comes_with_each_target(self):
+        for cap, want in ((7, 7), (0, None), (None, None)):
+            self.model.c["sweep"]["max_searches_per_day"] = cap
+            self.assertEqual([x["all_per_day"] for x in self.one("Fast Five")["targets"]], [want])
+
     def test_lane_off(self):
         self.model.c["sweep"]["lanes"] = {"x264": 0}
         t = self.one("Fast Five")
         self.assertFalse(t["targets"])
-        self.assertIn("lane, which is off", t["verdict"])
+        self.assertIn("it would be in the x264 lane, which is off", t["verdict"])
 
     def test_unmonitored(self):
         next(m for m in self.radarr.items if m["id"] == 1)["monitored"] = False
@@ -213,6 +218,12 @@ class WhyNot(RV.Base):
         miss = [x for x in t["targets"] if x["lane"] == "missing"]
         self.assertEqual([x["season"] for x in miss], [1])
         self.assertTrue(any("not aired yet" in n for n in t["notes"]))
+        # 1.3.0 (F9-5): an episode still to come isn't the reason while there is another
+        self.model.c["sweep"]["lanes"] = {"missing": 0}
+        t = self.one("Silo")
+        self.assertIn("not aired yet", t["notes"][-1])
+        self.assertTrue(any("it would be in the missing lane, which is off" in n for n in t["notes"]))
+        self.assertNotIn("not aired yet", t["verdict"])
 
     # ------------------------------------------------------------ same rules as the sweep
     def test_upgrade_lanes_match_sweep_plan(self):

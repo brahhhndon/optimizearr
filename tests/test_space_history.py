@@ -1,6 +1,6 @@
 """Space saved and codec mix, sweep history, burn-down and sweep yield. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, http.client, json, os, shutil, sys, tempfile, unittest
+import datetime, http.client, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -242,7 +242,7 @@ class Pages(C.ServiceBase):
         self.assertIn(S._e(S.SPACE_WHY), h)
         self.assertIn("Free space: 1.20 TB less. Recycle Bins: 546.0 GB", S.status_tiles(svc.status()))
         good = S.needs_you_html({"jobs": {}, "strip": {"saved_gb_30d": 2924.0}, "space_beside": sb})
-        self.assertIn("2.92 TB saved in 30 days (free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
+        self.assertIn("2.92 TB saved in 30 days (change in free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
         hogs = S.storage_hogs_summary([{"size": 9e12, "codec": "x264", "lib": "radarr"}], {"radarr": {"mode": "tiered"}})
         self.assertNotIn("Free space over", hogs)                                       # 1.2.0: Storage links to Upgrades
         self.assertIn("href='/upgrades'", hogs)
@@ -351,7 +351,7 @@ class Scorecard(unittest.TestCase):
                 {"eventType": "downloadFolderImported", "downloadId": "a", "date": "2026-12-01T06:00:00Z"},
                 {"eventType": "downloadFailed", "downloadId": "B", "date": "2026-12-02T00:00:00Z"},
                 {"eventType": "downloadFolderImported", "downloadId": "", "date": "2026-12-01T06:00:00Z"}]
-        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {"c": "fake"})
+        rows = T.score_grabs(self.model, "radarr", "radarr", recs, {("radarr", "c"): "fake", ("radarr4k", "d"): "fake"})      # d: the other's
         by = {r["indexer"]: r for r in rows if r["result"] != "pending"}
         res = sorted((r["indexer"], r["result"]) for r in rows)
         self.assertEqual(res, [("EZTV", "failed"), ("Knaben", "imported"), ("Knaben", "pending"), ("Knaben", "removed")])
@@ -361,6 +361,82 @@ class Scorecard(unittest.TestCase):
         self.assertEqual((k["grabs"], k["imported"], k["removed"], k["pending"], k["success"], k["removed_by"],
                           k["x265"]), (3, 1, 1, 1, 50, {"fake": 1}, 100))
         self.assertEqual(t["EZTV"]["success"], 0)
+
+    def test_usenet_failures_by_post_age(self):
+        """1.3.0 (M3-3): an old post fails because the provider dropped it, and the indexer got the blame"""
+        self.assertEqual([T.usenet_post_days(d) for d in (
+            {"protocol": "1", "age": "400", "ageHours": "9600"}, {"protocol": "usenet", "ageHours": "48"},
+            {"protocol": "2", "age": "400"}, {"age": "400"}, {"protocol": "1"}, {"protocol": "1", "age": "x"},
+            {"protocol": "1", "age": "-3"})], [400.0, 2.0, None, None, None, None, None])
+
+        def rep(old_bad, n=30, proto="1"):
+            recs, removed = [], {("radarr", "gone"): "unmonitored"}
+            for i in range(n):
+                for k, age, bad in (("new", "20", i < 1), ("old", "2500", i < old_bad)):
+                    e = g(f"{k}{i}", "2026-12-01T00:00:00Z")
+                    recs += [dict(e, data=dict(e["data"], protocol=proto, age=age)),
+                             {"eventType": "downloadFailed" if bad else "downloadFolderImported", "downloadId": f"{k}{i}",
+                              "date": "2026-12-01T06:00:00Z"}]
+            for k in ("gone", "waiting"):                        # not finished, or not the post's fault: left out
+                e = g(k, "2026-12-01T00:00:00Z")
+                recs.append(dict(e, data=dict(e["data"], protocol=proto, age="2500")))
+            return T.post_age_table(T.score_grabs(self.model, "radarr", "radarr", recs, removed))
+        t = rep(18)
+        self.assertEqual((t["finished"], t["worse_from"]), (60, 1825))
+        self.assertEqual([(r["from"], r["grabs"], r["failed"]) for r in t["rows"]],
+                         [(0, 30, 1), (365, 0, 0), (1825, 30, 18), (3650, 0, 0)])
+        h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "post_age": t})
+        self.assertRegex(re.sub(r"<[^>]+>", " ", h), r"5 to 10 years\s+30\s+18 \(60%\)")
+        self.assertIn("Posts older than 5 years fail more often", h)
+        self.assertIn("<b>Retention</b>", h)
+        chance = rep(4)                                          # 4 of 30 against 1 of 30 can be chance: no advice
+        self.assertIsNone(chance["worse_from"])
+        h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "post_age": chance})
+        self.assertIn("4 (13%)", h)
+        self.assertNotIn("Retention", h)
+        for few in (rep(18, 24), rep(18, proto="2"), None):      # under 50 finished ones, torrents, an older report
+            self.assertNotIn("ix-age", S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": [], "post_age": few}))
+
+    def test_the_page_sorts_priorities_as_the_server_does(self):
+        """1.3.0 (X3-2): the page script reads a cell's data-sort, else its text, and "25 → 10" is no number: every
+        indexer with a suggestion went last"""
+        ix = [{"indexer": n, "grabs": 60, "success": 80, "priority": p, "suggest": s}
+              for n, p, s in (("A", 25, 10), ("B", 5, 5), ("C", None, 40), ("D", 40, 20), ("E", 30, 30))]
+        for d in ("asc", "desc"):
+            h = S.render_scorecard({"at": "2026-12-01T00:00:00", "indexers": ix}, "priority", d)
+            rows = re.findall(r"<div class=v>([A-E])</div></td>.*?<td [^>]*data-sort='([^']*)'>", h)
+            want = sorted((r for r in rows if r[1] != "-"), key=lambda r: float(r[1]), reverse=d == "desc") + [("C", "-")]
+            self.assertEqual(rows, want)
+            self.assertEqual(len(rows), 5)
+
+    def test_a_removal_counts_in_its_own_library(self):
+        """1.3.0 (S-4): the same torrent in two libraries, taken off in one, counted as removed in both, which lowered its
+        indexer's share and with it the suggested priority"""
+        rows, removed = [], {("radarr", f"k{i}"): "stalled" for i in range(60, 100)}      # still waiting in radarr4k
+        for n in ("radarr", "radarr4k"):
+            recs = [g(f"{ix[0]}{i}", "2026-12-01T00:00:00Z", indexer=ix) for ix in ("knaben", "eztv") for i in range(100)]
+            recs += [{"eventType": "downloadFolderImported", "downloadId": f"{x}{i}", "date": "2026-12-01T06:00:00Z"}
+                     for x, k in (("k", 60), ("e", 58)) for i in range(k)]
+            recs += [{"eventType": "downloadFailed", "downloadId": f"e{i}", "date": "2026-12-01T06:00:00Z"} for i in range(58, 100)]
+            rows += T.score_grabs(self.model, "radarr", n, recs, removed)
+        t = T.scorecard_table(rows, "indexer")
+        self.assertEqual({x["indexer"]: (x["removed"], x["pending"], x["success"]) for x in t},
+                         {"knaben": (40, 40, 75), "eztv": (0, 0, 58)})              # was 80 removed, 0 pending, 60 %
+        self.assertEqual(T.suggest_priorities(t), {"knaben": 10, "eztv": 40})       # was none: 60 % and 58 % are alike
+
+    def test_a_removal_that_is_not_the_indexers_fault_leaves_its_share(self):
+        """1.3.0 (F15-2): 30 grabs removed as unmonitored made 70 of 70 into 70 of 100, with priority 40 suggested"""
+        def rows(ix, ok, why):
+            return [{"instance": "r", "indexer": ix, "group": ix, "codec": "x265", "result": "imported"} for _ in range(ok)] + \
+                [{"instance": "r", "indexer": ix, "group": ix, "codec": "x265", "result": "removed", "removed": why} for _ in range(100 - ok)]
+        for why in ("unmonitored", "policy", "orphan", "missing_files"):
+            t = {x["indexer"]: x for x in T.scorecard_table(rows("Mine", 70, why) + rows("Other", 90, "fake"), "indexer")}
+            self.assertEqual((t["Mine"]["success"], t["Mine"]["resolved"], t["Other"]["success"]), (100, 70, 90), why)
+            self.assertEqual((t["Mine"]["removed"], t["Mine"]["removed_by"]), (30, {why: 30}))      # still shown
+            self.assertNotEqual(T.suggest_priorities(list(t.values())).get("Mine"), 40)
+        # a group is still judged by every finished grab: leaving some out may not make it a candidate
+        grp = [{"group": "Spam", "resolved": 4, "removed_by": {"fake": 4, "unmonitored": 5}, "instances": ["r"]}]
+        self.assertEqual(T.lq_candidates(self.model, grp), [])
 
     def test_priorities_and_lq_candidates(self):
         ix = [{"indexer": n, "resolved": res, "success": ok, "median_h": 1.0}
@@ -382,10 +458,10 @@ class Scorecard(unittest.TestCase):
             at = datetime.datetime.now().isoformat()
             with open(os.path.join(tmp, "journals", "queue-clean-20261205-010000.jsonl"), "w") as fh:
                 for ph, did in (("attempt", "X"), ("ok", "X"), ("error", "Y")):
-                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph,
+                    fh.write(json.dumps({"at": at, "method": "DELETE", "phase": ph, "instance": "radarr",
                                          "old": {"downloadId": did, "category": "fake"}}) + "\n")
             with mock.patch.object(T, "state_path", lambda m, *p: os.path.join(tmp, *p)):
-                self.assertEqual(T.queue_removals(None, 30), {"x": "fake"})
+                self.assertEqual(T.queue_removals(None, 30), {("radarr", "x"): "fake"})
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -654,7 +730,7 @@ class LidarrReadOnly(F.RV.Base):
     def test_lidarr_queue_rows(self):
         cfg = T.queue_clean_settings(self.model)
         recs = [self.rec(1, "Band - LP (2020) [FLAC]"),                                   # small: no size floor
-                self.rec(2, "Band - LP.exe"),                                              # malware by name
+                self.rec(2, "Band - LP", statusMessages=[{"title": "LP.exe", "messages": ["x"]}]),           # malware by a file
                 self.rec(3, "Other - X", artistId=None, artist=None),                      # unmatched, downloading
                 self.rec(6, "Other - W", artistId=None, artist=None, status="completed"),  # unmatched, finished
                 self.rec(4, "Band - Y", album={"title": "Y", "monitored": False}),         # unmonitored
@@ -668,6 +744,23 @@ class LidarrReadOnly(F.RV.Base):
         self.assertTrue(cli.paths[0].startswith("/queue?") and "includeArtist=true" in cli.paths[0])
         self.assertFalse(any("history" in p or "manualimport" in p for p in cli.paths))   # no video-only reads
         self.assertEqual(next(r for r in rows if r["queue_id"] == 2)["artistId"], 7)
+
+    def test_the_clients_file_list_is_the_second_sign(self):
+        """1.3.0 (C9-3): a name like a program's removes nothing until the files say the same"""
+        files = [{"name": "The.Bell.Jar/01 - Song.flac", "size": 5e7}]
+        reader = type("R", (), {"get": lambda self, path, **kw: files if path == "torrents/files" else {}})()
+        snap = {"ok": True, "configured": True, "connection_status": "connected", "clients": {"qbit": reader},
+                "torrents": {"d1": {"hash": "d1", "state": "downloading", "num_seeds": 3}}}
+        cfg = T.queue_clean_settings(self.model)
+
+        def run():
+            return T.queue_clean(self.model, "binhex-lidarr", self.Lid([self.rec(1, "The.Bell.Jar")]), "lidarr", cfg, {}, 1e6,
+                                 {"snap": snap})[0]
+        r = run()
+        self.assertEqual((r["category"], r["act"]), ("needs_you", False))
+        files.append({"name": "The.Bell.Jar/play.exe", "size": 1e6})
+        r = run()
+        self.assertEqual((r["category"], r["act"]), ("malware", True))
 
     CLS = "TorrentDownloadProtocol"
 
@@ -702,13 +795,30 @@ class LidarrReadOnly(F.RV.Base):
         self.assertNotIn("keep_in_client", shown)
         h = S.render_queue({"rows": [dict(r, report_only=True)], "at": "2026-12-28T10:00:00"}, None, "cmd")
         self.assertIn(S._e(T.READ_ONLY_TORRENT), h)
-        self.assertIn("no seeders</div>", h)                     # its availability isn't known: left out, not "None"
+        self.assertIn("no seeders</b>", h)
+        self.assertNotIn("availability", h)                      # it isn't known: left out, not "None"
         r = dict(r, qb=dict(r["qb"], availability=0.5))
-        self.assertIn("no seeders, availability 0.50</div>", S.render_queue({"rows": [r], "at": "2026-12-28T10:00:00"}, None, "cmd"))
+        self.assertIn("availability 0.50</div>", S.render_queue({"rows": [r], "at": "2026-12-28T10:00:00"}, None, "cmd"))
         self.assertNotIn(S._e(S.REPORT_ONLY_WORDS), h)           # one reason, not two
         for word in ("DeezerDownloadProtocol", "", None, "torrentdownloadprotocolx", "UsenetDownloadProtocol"):
             self.assertEqual(self.torrent_runs([self.stalled(1, protocol=word)], tor, runs=1)[0], {}, word)
-        self.assertEqual(self.torrent_runs([self.stalled(1, artistId=None, artist=None)], tor, runs=1)[0], {})     # no title
+
+    def test_a_stalled_torrent_that_belongs_to_no_title_is_only_listed(self):
+        """1.3.0 (171d): it had no row at all, whichever word that Lidarr uses for a torrent"""
+        tor = {"D1": {"state": "stalledDL", "num_seeds": 0, "progress": 0.2}, "D2": {"state": "downloading"}}
+        for word in (self.CLS, "torrent"):
+            with self.subTest(word):
+                rows, strikes = self.torrent_runs([self.stalled(i, artistId=None, artist=None, album=None, protocol=word)
+                                                   for i in (1, 2, 3)], tor)
+                self.assertEqual(sorted(rows), [1, 3])
+                for r in rows.values():
+                    self.assertEqual((r["category"], r["act"], r["held"], r["strikes"], r["strikes_need"], r["listed_only"]),
+                                     ("stalled", False, T.READ_ONLY_TORRENT, 0, 0, True))
+                self.assertEqual((rows[1]["release"], rows[1]["qb"]["state"]), ("Band - LP 1", "stalledDL"))
+                self.assertEqual(strikes, {})
+                h = S.render_queue({"rows": [rows[1]], "at": "2026-12-28T10:00:00"}, None, "cmd")
+                self.assertIn(S._e(T.READ_ONLY_TORRENT), h)
+                self.assertEqual(S.queue_acts(rows[1], {"binhex-lidarr": {"app": "lidarr", "mode": "tiered"}}), [])        # no button
 
     def test_a_listed_lidarr_torrent_shows_its_client_and_goes_as_before(self):
         rec = self.rec(4, "Band - Y", protocol=self.CLS, album={"title": "Y", "monitored": False})
@@ -721,7 +831,8 @@ class LidarrReadOnly(F.RV.Base):
     def test_the_class_name_never_opens_a_torrents_removal(self):
         """the guard for later: read as "torrent" where a removal is decided, it would leave the client and be blocklisted"""
         cfg = dict(T.queue_clean_settings(self.model), remove_from_client=True, blocklist=True)
-        rows, _ = self.torrent_runs([self.rec(2, "Band - LP.exe", protocol=self.CLS), self.stalled(1)], {"D1": {"state": "stalledDL"}})
+        rows, _ = self.torrent_runs([self.rec(2, "Band - LP", protocol=self.CLS, statusMessages=[{"title": "LP.exe", "messages": ["x"]}]),
+                                     self.stalled(1)], {"D1": {"state": "stalledDL"}})
         self.assertTrue(rows[2]["act"])
         self.assertFalse(rows[1]["act"])
         for r in rows.values():
@@ -835,6 +946,14 @@ class Early(unittest.TestCase):
                 return {"totalRecords": 1, "records": [self.mv(1, "Movie.2026.1080p.WEB-DL.x264-GRP", F.utc(days=0), F.utc(days=30))]}
         rows = T.queue_clean(self.m, "radarr", Cli(), "radarr", self.cfg, {}, 1_800_000_000)
         self.assertEqual([(r["category"], r["act"]) for r in rows], [("early", False)])
+
+
+class NotKnownYet(unittest.TestCase):
+    def test_status_says_it_is_the_change(self):
+        """1.3.0 (U8-8)"""
+        h = S.status_tiles({"jobs": {}, "strip": {"saved_gb_30d": 10.0}, "disk_left": {"free": 4.1e12, "lib": "films", "unknown": True}})
+        self.assertIn("Change in free space: not known yet. Recycle Bins: not known", h)
+        self.assertNotIn("Free space: not", h)
 
 
 if __name__ == "__main__":

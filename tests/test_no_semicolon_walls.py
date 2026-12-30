@@ -37,7 +37,6 @@ ALLOWED = {
     "Service._import_fix_rows": (1, FIX_DETAIL),
     "Service._language_fix_row": (2, FIX_DETAIL),
     "Service._subscore_fix_items": (1, FIX_DETAIL),
-    "Service._write_pending": (1, REFUSAL),
     "Service.app_recs": (1, PARSE + " (drift writers matched by rec_evidence)"),
     "Service.bulk_rename": (1, FLASH),
     "Service.checklist": (1, WORDS),
@@ -58,6 +57,7 @@ ALLOWED = {
     "Service.reslabel_apply": (1, FLASH),
     "Service.stage_bulk": (1, REFUSAL),
     "Service.stage_import": (1, REFUSAL),
+    "Service.stage_lists_rollback": (2, REFUSAL),     # the titles left out: three at most, as stage_bulk
     # 1.1.3: the one refusal of every bulk button (it took replabel_argv's and _fix_bulk_act_post's)
     # 1.1.3: a guide row's facts, shown one a line by semi_lines
     "guide_mark": (1, FIX_DETAIL),
@@ -85,11 +85,13 @@ ALLOWED = {
     "ls_libraries_mutation": (2, JOURNAL),
     "naming_undo_html": (1, FLASH + " (inline=True; the page's own Undo block is a <ul>)"),
     "new_group_detail": (1, FIX_DETAIL),
+    "mm_change_words": (1, CELL),               # plan_rows' Media Management row (semi_lines too)
     "nothing_to_undo_words": (1, FLASH),
     "plan_note_counts": (1, WORDS),
-    "plan_rows": (4, CELL),
+    "plan_rows": (5, CELL),                     # 1.3.0: a size limit a quality; semi_lines shows each on its own line
     "qp_want_text": (1, CELL),
     "queue_row_html": (1, CELL),
+    "scoring_rule_words": (1, REFUSAL),         # was in Service._write_pending
     "queue_season_rows": (1, CELL),
     "queue_stop_words": (2, ALERT + " (problem_lines)"),
     "recommend_apply": (1, JOURNAL),

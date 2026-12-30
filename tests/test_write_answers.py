@@ -100,6 +100,24 @@ def arr_page(sv, j):
     cli.post("/command", {"name": "MoviesSearch", "movieIds": [1]})
 
 
+def arr_fake(sv, j):
+    cli = T.Client(sv.url, "k" * 32, "sonarr", "sonarr", False, journal=j, retry_waits=[], timeout=SLOW)
+    cli.safe_actions = True
+    cli.early_fake = {"delete": "/episodefile/7", "failed": "/history/failed/9", "step": 0}
+    cli.delete("/episodefile/7")
+
+
+def arr_left(sv, j):
+    cli = T.Client(sv.url, "k" * 32, "radarr", "radarr", False, journal=j, retry_waits=[], timeout=SLOW)
+    cli.safe_actions, cli.left_failed = True, {"path": "/history/failed/9"}
+    cli.post("/history/failed/9", None)
+
+
+def qbit_left(sv, j):
+    T.QbitWriter(T.QbitClient(sv.url, api_key="k" * 32, timeout=SLOW), j, 1, left_ok=HASH).write(
+        "torrents/delete", {"hashes": HASH, "deleteFiles": "true"}, {"hash": HASH})
+
+
 def qbit(sv, j):
     w = T.QbitWriter(T.QbitClient(sv.url, api_key="k" * 32, timeout=SLOW), j, 5)
     w.write("torrents/recheck", {"hashes": HASH}, {"hash": HASH})
@@ -255,7 +273,10 @@ RT_OK = xmlrpc.client.dumps((0,), methodresponse=True).encode()
 WRITERS = {
     "arr (Managed)": (arr, {}),
     "arr (a page button)": (arr_page, {}),
+    "arr (a fake episode's file)": (arr_fake, {}),
+    "arr (the failed mark of a torrent left behind)": (arr_left, {}),
     "qBittorrent": (qbit, {"ok": b"Ok.", "ctype": "text/plain"}),
+    "qBittorrent (a torrent left behind)": (qbit_left, {"ok": b"Ok.", "ctype": "text/plain"}),
     "Transmission": (transmission, {"ok": b'{"result": "success", "arguments": {}}'}),
     "Deluge": (deluge, {"reads": deluge_reads, "ok": lambda b: json.dumps(
         {"id": json.loads(b)["id"], "error": None, "result": None}).encode()}),
@@ -427,7 +448,8 @@ SENDERS = {
     "cmd_drift": "a notification",
     "unpackerr_state": "read", "doctor_cross_seed": "read", "MediaServerClient.get": "read", "test_key": "read",
     "_poster_get": "read", "backup_integrity": "a zip file", "detect_get": "read", "PlexClient.get": "read",
-    "QbitClient.login": "read", "QbitClient._get_json": "read", "_tautulli_rows": "read", "cloudflare_stats": "read",
+    "QbitClient.login": "read", "QbitClient._get_json": "read", "_tautulli_rows": "read", "tautulli_picture": "read",
+    "cloudflare_stats": "read",
     "fetch_url": "read", "SideClient.get": "read",
 }
 

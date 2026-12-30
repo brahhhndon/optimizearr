@@ -3,6 +3,7 @@ cached by path + size + mtime; failures land in To fix "Files that fail to decod
 and search button. Off by default, Run now allowed. A missing ffprobe is said plainly and nothing runs. Offline: a fake
 ffprobe script on PATH, real (sparse) files in a temp folder. Run: python3 -m unittest discover -s tests -v"""
 import json, os, stat, subprocess, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -72,6 +73,39 @@ class Scan(SA.StorageBase):
         self.assertIn("ffprobe not installed", out)
         self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, T.INTEGRITY_CACHE)))
 
+    def test_only_new_results_are_written_while_it_runs(self):
+        """1.3.0: the whole cache is written once at the end, and not at all when nothing changed"""
+        self.install()
+        wrote, real = [], T.write_json_atomic
+
+        def write(p, d, *a, **kw):
+            wrote.append((os.path.basename(p), len(d.get("new", d))))
+            return real(p, d, *a, **kw)
+        step = os.path.join(self.model.state_dir, T.INTEGRITY_STEP)
+        with mock.patch.object(T, "write_json_atomic", write), mock.patch.object(T, "INTEGRITY_SAVE_SECS", 0):
+            self.scan()
+            names = [n for n, _ in wrote]
+            self.assertGreater(names.count(T.INTEGRITY_STEP), 1)
+            bad = sum(1 for v in T.read_json_quiet(os.path.join(self.model.state_dir, T.INTEGRITY_CACHE)).values() if not v["ok"])
+            self.assertLessEqual(names.count(T.INTEGRITY_CACHE), bad + 1)       # at once for a file found bad, then at the end
+            self.assertFalse(os.path.exists(step))
+            wrote.clear()
+            self.scan()
+            self.assertNotIn(T.INTEGRITY_CACHE, [n for n, _ in wrote])
+
+    def test_what_a_killed_run_found_is_taken_in(self):
+        self.install()
+        self.scan()
+        cp = os.path.join(self.model.state_dir, T.INTEGRITY_CACHE)
+        full = T.read_json_quiet(cp)
+        lp = next(p for p, v in full.items() if v["ok"])
+        T.write_json_atomic(cp, {k: v for k, v in full.items() if k != lp})
+        T.write_json_atomic(os.path.join(self.model.state_dir, T.INTEGRITY_STEP), {"new": {lp: full[lp]}, "tries": {}})
+        os.remove(self.log)
+        self.scan()
+        self.assertNotIn(lp, self.calls())
+        self.assertEqual(set(T.read_json_quiet(cp)), set(full))
+
     def test_failures_cache_and_budget(self):
         self.install()
         n_files = len(self.radarr.files) + len(self.sonarr.files)
@@ -130,6 +164,26 @@ class Scan(SA.StorageBase):
         rc, out, rep = self.scan()
         self.assertEqual({(x["title"], x["at"]) for x in rep["failures"]}, bad)
         self.assertEqual(rep["skipped"], "a parity check is running")
+
+    def test_a_disk_rebuild_is_remembered_and_said(self):
+        self.install()
+        guard = lambda words: lambda m, c: [{"guard": "parity", "state": "wait", "detail": words}]  # noqa: E731
+        for words in ("parity check is running", "disk rebuild is running"):
+            with mock.patch.object(T, "host_guards", guard(words)):
+                rc, out, rep = self.scan()
+            self.assertEqual(rep["skipped"], "parity check running")
+        with open(os.path.join(self.model.state_dir, T.INTEGRITY_STATE)) as fh:
+            at = json.load(fh)["rebuilt"]
+        rc, out, rep = self.scan()
+        self.assertEqual(rep["rebuilt"], at)
+        d = {"integrity": rep}
+        self.assertIn("A disk rebuild ran", S._storage_integrity(d, {}))
+        self.assertNotIn("A disk rebuild ran", S._storage_integrity(dict(d, recheck_on=True), {}))
+        self.assertNotIn("A disk rebuild ran", S._storage_integrity({"integrity": dict(rep, rebuilt=at - 90 * 86400)}, {}))
+        with mock.patch.object(T, "host_guards", guard("parity check is running")):
+            os.remove(os.path.join(self.model.state_dir, T.INTEGRITY_STATE))
+            self.scan()
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, T.INTEGRITY_STATE)))
 
     def test_files_per_run(self):
         self.install()
@@ -222,6 +276,31 @@ class ToFix(SC.Page):
         self.assertEqual(acts[0]["fname"], next(x["path"] for x in rep["failures"] if x["file"] == 7).split("/")[-1])
         other = next(i for i in items if i is not kr)
         self.assertFalse(other.get("acts"))                              # not a configured library: no button
+
+    def test_a_file_that_changed_on_the_disk_has_no_replace_button(self):
+        self.start()
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.svc.state_dir, "integrity-scan.json"), {"failures": [], "unchecked": [], "reread": 4, "changed": [
+            {"instance": "kr", "item": 12, "file": 7, "app": "radarr", "title": "Made Up", "kind": "changed", "at": 5,
+             "path": "/host/media/Made Up/f.mkv"}]})
+        (it,) = [i for i in self.svc.fix_items() if i["area"] == "decode"]
+        self.assertIn("changed on the disk, though its size and date are the same", str(it))
+        self.assertEqual([a["do"] for a in it["acts"]], ["refresh"])
+        code, body, _ = self.req("GET", "/storage?view=integrity", self.html())
+        self.assertIn("4 old files read again last time, 1 changed on the disk", body.decode())
+        self.assertIn("most small damage is missed", body.decode())
+
+    def test_a_file_that_wont_open_twice_says_look_at_it_yourself(self):
+        self.start()
+        row = {"instance": "kr", "item": 12, "file": 7, "app": "radarr", "title": "Parasite", "kind": "probe_failed",
+               "path": "/host/media/media/movies/Parasite (2019)/Parasite.mkv", "error": "moov atom not found"}
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        for nights, said in ((1, "couldn't check (probe failed)"), (2, "won't open, two nights in a row: moov atom")):
+            I.wjson(os.path.join(self.svc.state_dir, "integrity-scan.json"), {"failures": [], "unchecked": [dict(row, nights=nights)]})
+            (it,) = [i for i in self.svc.fix_items() if i["area"] == "decode"]
+            self.assertIn(said, str(it))
+            self.assertEqual("Look at it yourself" in str(it), nights == 2)
+            self.assertEqual([a["do"] for a in it["acts"]], ["refresh"])        # never a Replace button: it may be the disk
         self.assertEqual(S.FIX_TAB_OF["decode"], "problems")
         code, body, _ = self.req("GET", "/fix?area=decode", self.html())
         page = body.decode()

@@ -182,7 +182,8 @@ class TasksTally(unittest.TestCase):
                 "fleet": {"enabled": True, "rc": 0, "summary": "ok"},
                 "posters": {"enabled": True}}
         h = sentence(S.render_jobs(jobs, None, log_links=True))
-        m = re.search(r"<div class='sc jtally'><p class=mut data-count-on='4'>4 jobs on</p><ul class='sc-facts mut'>(.*?)</ul></div>", h)
+        m = re.search(r"<div class='sc jtally'><p class=mut data-count-on='4'>4 jobs on</p>"
+                      r"<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'>(.*?)</ul></details></div>", h)
         lis = re.findall(r"<li>(.*?)</li>", m.group(1))
         self.assertEqual(lis[0], "2 failing: " + S.job_label("audit")[0] + ", " + S.job_label("verify")[0]
                          + ". <a href='/system/tasks?show=failed'>Show them</a>")

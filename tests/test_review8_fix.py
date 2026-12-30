@@ -53,17 +53,17 @@ class Normal(Demo):
         self.assertRegex(t, r"Run all checks runs the 18 jobs that are on and only read, one after another"
                             r"( \(about \d+ minutes?\))?\. The jobs that change things never run from here\. Not in "
                             r"it: Poster cache \(it checks nothing\)\.")
-        self.assertIn("22 jobs on", t)
+        self.assertIn("23 jobs on", t)
         # live re-check system-3: Settings → Schedule says the same total, and what its folds count besides
         sch = text(self.page("/settings?tab=schedule"))
         m = re.search(r"(\d+) of (\d+) jobs on\W+as Tasks counts them", sch)
         self.assertIsNotNone(m, sch[:400])
-        self.assertEqual(m.group(1), "22")
+        self.assertEqual(m.group(1), "23")
         self.assertIn(f"All {m.group(2)}", t)
         self.assertIn("the upgrade search (on, with its own card on Tasks) and 3 ticked jobs that wait", sch)
         ra = self.demo.svc.run_all_counts()
         self.assertEqual(ra["not_checks"], ["posters"])
-        self.assertEqual(ra["checks"] + len(ra["not_checks"]) + len(self.demo.svc.writers_left()), 22)
+        self.assertEqual(ra["checks"] + len(ra["not_checks"]) + len(self.demo.svc.writers_left()), 23)          # 1.3.0: early-fakes too
 
     def test_4_quoted_name_kept_whole(self):
         h = self.page("/ladder?lib=radarr")                              # 1.1.2: Organize is the Ladder
@@ -122,7 +122,7 @@ class Normal(Demo):
 
     def test_12_words(self):
         h = self.page("/")
-        self.assertIn("22 jobs on · found by: Queue" + NB + "cleaning", h)
+        self.assertIn("23 jobs on · found by: Queue" + NB + "cleaning", h)
         self.assertNotIn("on · with findings", h)
         self.assertIn("look for a better copy of a file that is fine, or a first copy of a missing title.",
                       text(self.page("/search")))

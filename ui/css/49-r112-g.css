@@ -5,4 +5,3 @@ details.bulklibs{margin:4px 0}
 details.bulklibs>summary{cursor:pointer;color:var(--link)}
 details.fmean>summary{cursor:pointer;color:var(--mut);font-size:13px}
 p.ixhealth b.warn{color:var(--warn)}
-ul.logres{list-style:none;padding:0;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px}

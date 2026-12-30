@@ -71,7 +71,7 @@ class TasksTile(unittest.TestCase):
         self.assertTrue(line.startswith("6 reports on: "), line)
 
     def test_tiles_fill_their_last_row(self):
-        self.assertIn("@media (min-width:761px){.tiles{display:flex;flex-wrap:wrap}", CSS)
+        self.assertIn("@media (min-width:47.5625em){.tiles{display:flex;flex-wrap:wrap}", CSS)
         self.assertIn(".tiles>a.tile{flex:1 1 max(190px,calc((100% - 42px) / 4));min-width:0}", CSS)
         self.assertIn("26-review2-header.css", S.css_files())
 
@@ -200,13 +200,11 @@ class Shorter(unittest.TestCase):
         for x in S.MOVER_SCRIPT_LINES:
             self.assertNotIn("; ", x)
 
-    def test_what_if_reads_the_same_on_both_tabs(self):
-        tiers = {"t1": "x265 Tier 1"}
-        form = S.whatif_form(tiers)
-        card = S.whatif_preview_html(tiers)
-        self.assertIn(S.WHATIF_READ_ONLY, form)
-        self.assertIn(S.WHATIF_READ_ONLY, card)
-        self.assertNotIn("Read only: the files", card)
+    def test_what_if_says_it_only_reads(self):
+        self.assertIn(S.WHATIF_READ_ONLY, S.whatif_form({"t1": "x265 Tier 1"}))
+        card = S._ladder_move({"library": "radarr", "move": {"tier": "", "tiers": ["t1"], "now": None, "group": "", "one": None,
+                                                             "libs": ["radarr"], "groups": []}})
+        self.assertIn("<b>What would change</b> only reads", card)
 
 
 if __name__ == "__main__":

@@ -105,7 +105,7 @@ class TorrentKeepFailsClosed(unittest.TestCase):
         m = T.Model(config_path=I.CONFIG, need_overlay=False)
         m.c["instances"] = {k: v for k, v in m.c["instances"].items() if k in ("radarr", "sonarr")}
         with mock.patch.object(T, "discover", lambda model: {}), \
-                mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {}):
+                mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {}):
             got = T.queue_id_owners(m, {"radarr": (Q(["AB", "CD"]), "radarr", "6"),
                                         "sonarr": (Q(["ab"]), "sonarr", "4")})
             self.assertEqual(got, {"ab": {"radarr", "sonarr"}, "cd": {"radarr"}})
@@ -304,6 +304,29 @@ class GuardsFailClosed(RV.Base):
     def test_cutoff_lane_waits_for_the_naming_fix(self):
         r = {"instance": "sonarr", "id": 1, "season": 1, "lane": "cutoff"}
         self.assertEqual(T.plan_skip(r, {}, {}, None, {"sonarr"}, {}, time.time()), "naming fix not applied")
+
+    def test_a_keep_profile_that_allows_upgrades_is_never_searched(self):
+        """1.3.0 (opt-1000): also with skip_keep off, in every lane; one without upgrades is as before"""
+        sw = {"skip_keep": False, "own_score_under": {"radarr": 9999}, "lanes": {x: 50 for x in T.LANE_ORDER}}
+        cl = {"radarr": self.clients["radarr"]}
+        self.radarr.wanted_missing_records = [{"id": 9, "title": "Gone", "isAvailable": True, "qualityProfileId": 1}]
+        base, name = self.radarr.profiles[0], self.radarr.profiles[0]["name"]
+
+        def rows():
+            with contextlib.redirect_stdout(io.StringIO()):
+                return (len(T.sweep_targets(self.model, cl, sw)), len(T.wanted_targets(self.model, cl, sw, "missing")))
+        plain = rows()
+        self.assertTrue(all(plain), plain)
+        base.update(name=f"{name} · Keep", upgradeAllowed=True)
+        self.assertEqual(T.variant_of(base["name"]), "Keep")
+        self.assertEqual(rows(), (0, 0))
+        base.update(upgradeAllowed=False)
+        self.assertEqual(rows(), (0, 1))
+        for prof, skip, want in ((dict(base, upgradeAllowed=True), False, "Upgrades Allowed on"), (base, False, ""),
+                                 (base, True, "sweep.skip_keep"), (dict(base, name=name, upgradeAllowed=True), True, ""),
+                                 (None, True, "")):
+            got = T.keep_left_alone(prof, {"skip_keep": skip})
+            self.assertTrue(want in got and bool(got) == bool(want), got)
 
     def test_wanted_lanes_skip_keep_and_misscored_series(self):
         self.add_keep_profile()

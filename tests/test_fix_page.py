@@ -66,7 +66,7 @@ class ConfirmChrome(unittest.TestCase):
         self.assertIn("They were never applied.", t)
 
     def test_phone_footer_stacks(self):
-        self.assertIn("@media (max-width:760px){.dlg-f{flex-direction:column;align-items:stretch}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){.dlg-f{flex-direction:column;align-items:stretch}", S.CSS)
         self.assertIn(".dlg-f>a.btn:first-child{order:3}", S.CSS)
 
 
@@ -76,7 +76,7 @@ class RenameConfirm(unittest.TestCase):
     def test_old_name_has_its_label_on_a_phone(self):
         done = [(("radarr", 1, None), "Gladiator", [{"old": "a.mkv", "new": "b.mkv"}])]
         t = S.confirm_flat(S.bulk_rename_confirm_text(done, []))
-        self.assertIn("<td class='mut rnow'>a.mkv</td>", t)
+        self.assertIn("<td class='mut rnow'>a.<wbr>mkv</td>", t)
         self.assertIn("The new names come from each app's own rename preview. Only these files change. Each title is "
                       "renamed separately and logged in the Activity log.", t)
         h = S.page("Confirm", t)
@@ -717,14 +717,6 @@ class ReplaceLabel(C.ServiceBase):
         # phone so More fits beside the button
         self.assertIn("td.act.fx .acts button .wt{display:block;", S.CSS)
         self.assertNotIn("'s file…\" if ep", _testenv.service_source())
-
-
-class JumpLinks(unittest.TestCase):
-    def test_long_name_wraps_in_its_column(self):
-        # R16
-        # 1.0.6 V12: the label wraps in its column and its count follows the last word
-        self.assertIn("ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}", S.CSS)
-        self.assertIn("ul.arealinks a{overflow-wrap:anywhere;white-space:normal;min-width:0}", S.CSS)
 
 
 if __name__ == "__main__":

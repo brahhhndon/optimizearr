@@ -1,7 +1,8 @@
 // @ts-check
 // The header's Find box as a jump-to box: while you type it lists the pages that match, your titles (GET
 // /ui/api/find, the same title search as the Find page) and, for a pasted release name, Explain. Arrow keys pick,
-// Enter goes there; Enter with nothing picked submits the box as before (Find, or Explain for a release name).
+// Enter goes there (with Ctrl or Cmd: in a new tab); Enter with nothing picked submits the box as before (Find, or
+// Explain for a release name).
 // Every entry is a link: picking one only opens a page.
 // 1.1.2 (R11-01): the pages come from the server's one fixed index (service.py jump_index: every sidebar page, hub
 // tab, Settings tab and Settings place, each job's Schedule row, the ranks and release groups), read once from GET
@@ -16,7 +17,8 @@ import { getJSON, urlBase } from "./net.mjs";
 import { oneTimer, selectedFlags, stepPick, words } from "./power-calc.mjs";
 
 /** @typedef {[string, string]} JumpField a field's id on its page ("" for its card's own place), and its label */
-/** @typedef {{ label: string, href: string, words: string, sub?: string, fields?: JumpField[] }} JumpEntry */
+/** @typedef {{ label: string, href: string, words: string, sub?: string, fields?: JumpField[],
+ *   loose?: boolean }} JumpEntry loose: it hasn't every typed word, so it is never picked for the owner */
 /** @typedef {{ p?: [string, string, string][], j?: [string, string][], g?: string, r?: string[], x?: string }} JumpIndex */
 /** @typedef {{ title: string, year: number | null, lib: string, href: string }} TitleHit */
 /** @typedef {{ q: string, release: string | null, titles: TitleHit[], total: number }} FindAnswer */
@@ -153,6 +155,8 @@ export function indexEntries(ix, fields) {
  * word for each typed word, then the same over the label and its keywords ("undo" finds Undo an apply, "cap" the
  * upgrade search's searches a day), then a card with a setting of that name, then a label that holds it. The same page once.
  * An entry found by its keywords or by a setting's name shows that setting and opens there (as jump_match, service.py).
+ * 1.3.0 (U3-1): when nothing has every word, the same without the small ones, then the pages that have the most of the
+ * words left, and more than half of them; one found by a keyword says which word it was.
  * @param {JumpEntry[]} entries
  * @param {string} q
  * @param {number} max
@@ -163,6 +167,79 @@ export function matchEntries(entries, q, max) {
   if (!w.length) {
     return [];
   }
+  const full = matchAll(entries, w);
+  if (full.length) {
+    return full.slice(0, max).map((e) => withWord(e, w));
+  }
+  const big = w.filter((x) => !SMALL_WORDS.includes(x));
+  let some = big.length && big.length < w.length ? matchAll(entries, big) : [];
+  if (!some.length) {
+    some = matchMost(entries, big);
+  }
+  return some.slice(0, max).map((e) => ({ ...withWord(e, big), loose: true }));
+}
+
+/** Words an owner types around the ones that count (service.py JUMP_SMALL; a test compares them). */
+export const SMALL_WORDS = Object.freeze(
+  "a an the my is are was were to of in for it this that what where how do does did i me s and on any not".split(" "),
+);
+
+/**
+ * A typed word starts this one (under 3 letters: is this one).
+ * @param {string} x
+ * @param {string} n
+ */
+function starts(x, n) {
+  return x.length < 3 ? n === x : n.startsWith(x);
+}
+
+/**
+ * The pages whose name and keywords have the most of the words, when that is more than half of them.
+ * @param {JumpEntry[]} entries
+ * @param {string[]} w
+ * @returns {JumpEntry[]}
+ */
+function matchMost(entries, w) {
+  const pages = entries.filter((e) => !e.sub); // a rank or a release group is found by its own name only
+  const n = pages.map((e) => {
+    const all = words(`${e.label} ${e.words}`);
+    return w.filter((x) => all.some((y) => starts(x, y))).length;
+  });
+  const top = Math.max(0, ...n);
+  const seen = new Set();
+  return top * 2 > w.length
+    ? pages.filter((e, i) => n[i] === top && !seen.has(e.href) && Boolean(seen.add(e.href)))
+    : [];
+}
+
+/**
+ * The entry with the keyword that found it beside its name, when its name doesn't say it ("Storage" for "codec").
+ * @param {JumpEntry} e
+ * @param {string[]} w
+ * @returns {JumpEntry}
+ */
+function withWord(e, w) {
+  if (e.sub) {
+    return e;
+  }
+  const name = words(e.label);
+  const more = words(e.words);
+  for (const x of w) {
+    const by = name.some((n) => starts(x, n)) ? undefined : more.find((n) => starts(x, n));
+    if (by) {
+      return { ...e, sub: `matches “${by}”` };
+    }
+  }
+  return e;
+}
+
+/**
+ * matchEntries: every entry with all the words, best first, the same page once.
+ * @param {JumpEntry[]} entries
+ * @param {string[]} w
+ * @returns {JumpEntry[]}
+ */
+function matchAll(entries, w) {
   const joined = w.join(" ");
   /** @type {[number, number, JumpEntry][]} */
   const hits = [];
@@ -203,7 +280,7 @@ export function matchEntries(entries, q, max) {
   /** @type {JumpEntry[]} */
   const out = [];
   for (const [, , e] of hits) {
-    if (!seen.has(e.href) && out.length < max) {
+    if (!seen.has(e.href)) {
       seen.add(e.href);
       out.push(e);
     }
@@ -391,7 +468,8 @@ function jump(form, box) {
     box.setAttribute("aria-expanded", n ? "true" : "false");
     // one page and nothing else: it is picked, so Enter opens it; else nothing picked: Enter sends the box as typed.
     // While Find is still answering, only a page named exactly as typed is picked
-    pick(firstPick(hits.length, n - hits.length, settled, hits.length === 1 && exactLabel(hits[0], q)));
+    const sure = !hits.some((p) => p.loose);
+    pick(sure ? firstPick(hits.length, n - hits.length, settled, hits.length === 1 && exactLabel(hits[0], q)) : -1);
   }
 
   async function ask() {
@@ -450,6 +528,10 @@ function jump(form, box) {
       const href = options()[active]?.getAttribute("href") || "";
       if (SAME_SITE.test(href)) {
         ev.preventDefault();
+        if (ev.ctrlKey || ev.metaKey) {
+          window.open(href, "_blank", "noopener"); // as a Ctrl or Cmd press on the link itself: this page stays
+          return;
+        }
         markLeaving();
         window.location.assign(href);
       }
@@ -483,7 +565,7 @@ const JUMP_WORDS_SHORT = "Jump to";
  * @param {HTMLInputElement} box
  */
 function say(box) {
-  const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
+  const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 47.5em)").matches;
   box.placeholder = narrow ? JUMP_WORDS_SHORT : JUMP_WORDS;
   box.setAttribute("aria-label", "Jump to a page or a title, or find a release name");
   const hint = document.createElement("kbd");

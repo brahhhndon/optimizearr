@@ -106,6 +106,10 @@ VARIANT_PILL_WORDS = {"Efficient": "Efficient: smaller files", "Keep": "Keep: bi
                       "Lossless": "Lossless: audio kept"}
 
 
+MS_TITLE_WORDS = {"missing": "not in {s}", "stale": "in {s} at a path no app has", "unmatched": "unmatched in {s}",
+                  "duplicates": "several versions in {s}", "watched_lost": "watched before in {s}, unwatched now"}
+
+
 def codec_detail(codec, video):
     """the video codec's own name under the codec pill, only when it says more than the pill ("HEVC Main 10" under
     x265), never the same word twice (x265 under x265, or HEVC, which the pill already names)"""
@@ -188,7 +192,9 @@ def title_files_table(res, files, back, libs):
         out.append(f"<tr><td><span class=t>{wrap_name(f.get('name') or '?')}</span><div class=mut>{_e(' · '.join(bits))}"
                    f"</div>{'<div class=mut>' + _e(fm) + '</div>' if fm else ''}{tfas}</td>"
                    f"<td>{quality_pill(f.get('quality'))}</td><td>{codec_pill(f.get('codec'))}"
-                   f"{codec_detail(f.get('codec'), f.get('video'))}</td><td class=tfa>{_e(f.get('audio'))}"
+                   f"{codec_detail(f.get('codec'), f.get('video'))}"
+                   # 1.3.0: said beside x264 only: there it is unusual, and most TVs can't play it directly
+                   f"{'<div class=mut>10-bit</div>' if f.get('codec') == 'x264' and f.get('bits') == 10 else ''}</td><td class=tfa>{_e(f.get('audio'))}"
                    f"<div class=mut>{_e(langs)}</div></td>"
                    f"<td class=tfa title='{_e(', '.join(subs)[:600])}'>{_e(lang_words(subs) if subs else 'none')}</td>"
                    f"<td class=tgrp>{group_html(f.get('group'))}</td><td class=num>{score_pill(f.get('score'))}</td>"
@@ -421,8 +427,8 @@ def title_ladder_gauge(res):
 
 def title_goal_words(res):
     """the hero's goal in full, the quality target and the score target named apart (R2, S10-06/S10-12, as the
-    ladders say them): "upgrade until <quality> · score target N (this file: M)", or for a series
-    "… · score target N · a of b episodes there"; just the quality when the score isn't known"""
+    ladders say them): "upgrade until <quality> · until score N (this file: M)", or for a series
+    "… · until score N · a of b episodes there"; just the quality when the score isn't known"""
     q = f"upgrade until {res['cutoff']}"
     # live review (library-17): a title with no file has nothing to upgrade: it wants the quality
     if res.get("app") != "sonarr" and not any(isinstance(f, dict) for f in res.get("files") or []):
@@ -437,10 +443,10 @@ def title_goal_words(res):
         if eps and not _eps_scored(res):
             return q                       # no score to hold against it: the map says so (PIC-2)
         at, n, _miss, aired = title_ep_counts(res)
-        return f"{q} · score target {cut:,}" + (f" · {at} of {n} {aired}episodes there" if eps else "")
+        return f"{q} · until score {cut:,}" + (f" · {at} of {n} {aired}episodes there" if eps else "")
     scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
               and _score_int(f.get("score")) is not None]
-    return f"{q} · score target {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
+    return f"{q} · until score {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
 
 
 IMPORT_EVENTS = ("downloadFolderImported", "movieFolderImported", "seriesFolderImported")
@@ -485,7 +491,7 @@ def title_not_out(res):
 TITLE_STATES = {"not_out": "Not out yet", "missing": "Missing", "at_target": "At its target",
                 "below": "Below its target", "unreachable": "Target can't be reached",
                 "held": "Held by the upgrade search",
-                "needs_you": "Needs you", "no_target": "No target score", "unknown": "Not known"}
+                "needs_you": "Needs you", "no_target": "No upgrade until score", "unknown": "Not known"}
 
 
 RO_NO_SEARCH = "Its library is Read only, so this tool does not search here."
@@ -552,6 +558,23 @@ def search_out_words(look, them=False):
             f"The upgrade search leaves {it} out (Why not? says why).")
 
 
+def title_looked_html(res):
+    """1.3.0 (opt-BEST): Diagnostics' line of what the upgrade search found since the last better copy (looked_words); a
+    series has one a season, folded. Where the search never looks for a better copy and never did, nothing"""
+    x, app = res.get("looked") if isinstance(res.get("looked"), dict) else {}, res.get("app")
+    searched = res.get("mode") == "tiered" and res.get("protected") is not True
+    said = [(sn, looked_words(v, app, app == "sonarr")) for sn, v in x.items() if isinstance(v, dict) and (
+        searched and sn != "0" or v.get("n") or v.get("lost") or v.get("open"))]
+    said = sorted(((_int(sn) if str(sn).isdecimal() else -1, w) for sn, w in said if w), key=lambda y: y[0])
+    if said and len({w for _sn, w in said}) == 1 and any(isinstance(v, dict) and v.get("unread") for v in x.values()):
+        return f"<p>{_e(said[0][1])}</p>"                 # the same for every season: said once
+    if len(said) == 1:
+        sn, w = said[0]
+        return f"<p>{f'Season {sn}: ' if sn >= 0 else ''}{_e(w)}</p>"
+    return ("<details><summary>What the upgrade search found, by season</summary><ul class=alist>" + "".join(
+        f"<li>Season {sn}: {_e(w)}</li>" for sn, w in said) + "</ul></details>") if said else ""
+
+
 def search_rest_words(look, them=False):
     """"Its last 6 searches found nothing, so it rests until Jan 16." for the rows that are left, "" with none"""
     live = look["live"] if look else []
@@ -596,7 +619,7 @@ def missing_held_words(res, rows):
                 f"{'it' if movie else 'they'} went back and forth. " + REST_NEXT), False
     if not nxt or nxt >= arrtool.SNOOZE_FOREVER:
         return f"The upgrade search skips {it} until you press Stop skipping.", False
-    return f"The upgrade search skips {it} until {_date(nxt)}. To search again now, press Stop skipping.", False
+    return f"The upgrade search skips {it} until {_date(nxt)}. To end that, press Stop skipping.", False
 
 
 def _missing_left_words(res, look):
@@ -929,7 +952,7 @@ def title_state_tail(st, lib="", queue=None):
     """what the owner does next, after the verdict's sentences (hero and Why card). queue: the title's queue rows
     (title_context's): "N downloads stuck" instead of "Nothing to do." """
     if st["key"] == "unreachable":
-        return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
+        return ("<b class=warn>Needs you:</b> lower its upgrade until score on <a href='"
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else ""))
                 + "'>Profiles</a>, or give a rank a higher score.")
     if st["needs"]:
@@ -1323,8 +1346,8 @@ STALE_WHEN_UNMONITORED = ("at-quality", "search")
 
 
 # the areas whose rows are about the file itself: a copy imported after their check puts them out of date
-FILE_ROW_AREAS = ("loops", "search", "misscored", "import", "language", "hdr", "decode", "dubbed", "subscore", "subs",
-                  "size", "group", "mislabeled-remux", "effrefuse", "fileonly", "at-quality")
+FILE_ROW_AREAS = ("loops", "worse", "search", "misscored", "import", "language", "hdr", "decode", "dubbed", "subscore", "subs",
+                  "size", "group", "legacy-group", "legacy-risk", "mislabeled-remux", "effrefuse", "fileonly", "at-quality")
 
 
 def title_fix_split(res, ctx):
@@ -1450,7 +1473,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         # "upgrade until … · 96 of 744 episodes there"
         goal = title_goal_words(res)
         if any("(target " in str(w) for w in st.get("words") or []):
-            goal = goal.split(" · score target")[0]        # library-17: the verdict already said score and target
+            goal = goal.split(" · until score")[0]        # library-17: the verdict already said score and target
         facts.append(goal)
     if res.get("upgrades") is False and not not_out:
         facts.append("upgrades off")
@@ -1555,6 +1578,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                         + " " if isinstance(i.get("gate"), dict) and i["gate"].get("action") in (RESLABEL_POST,
                                                                                                  REPLABEL_POST,
                                                                                                  REMUX_POST,
+                                                                                                 LEGACYGROUP_POST,
                                                                                                  REALLOW_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>"
@@ -1653,6 +1677,17 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         d.append("<h3>Plex</h3><ul>" + "".join(f"<li>{_e(str(r.get('kind')).replace('_', ' '))}"
                                                f"{': ' + _e(r.get('path')) if r.get('path') else ''}</li>" for r in px)
                  + "</ul>")
+    for kind, rows in sorted((ctx.get("ms") or {}).items()):         # 1.3.0 (M7-1): Jellyfin and Emby, each with its Refresh
+        sv, said = arrtool.MS_LABEL[kind], []
+        for r in rows[:20]:
+            # as on To fix: a Refresh neither matches nor splits an item
+            acts = [] if r["kind"] in ("unmatched", "duplicates") else ms_refresh_acts(kind, r.get("rk"), name)
+            said.append(f"<li>{_e(str(r.get('episode') or '') + ' ' if r.get('episode') else '')}{_e(MS_TITLE_WORDS[r['kind']].format(s=sv))}"
+                        f"{': ' + _e(r['path']) if r.get('path') else ''}"
+                        f"{' ' + ''.join(act_form(a, back, 'small') for a in acts) if acts else ''}</li>")
+        if said:
+            more = f"<li class=mut>and {len(rows) - 20} more</li>" if len(rows) > 20 else ""
+            d.append(f"<h3>{_e(sv)}</h3><ul>{''.join(said)}{more}</ul>")
     cm = ctx.get("commands") or []
     if cm:
         d.append("<h3>Sent from this page</h3><table><tr><th>when</th><th>command</th><th>result</th></tr>" + "".join(
@@ -1671,7 +1706,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     elif hist is None:
         d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")
     # the same verdict as the hero, named once here so Diagnostics never reads as a second answer
-    where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>"
+    where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>" + title_looked_html(res)
     out.append("<section id=diag><h2>Diagnostics</h2>" + where + ("".join(d) if d else
                                                    "<p class='mut emptyl'>Nothing open for this title in the reports.</p>")
                + "<p class=mut>From the jobs' last reports and Radarr/Sonarr's history. Nothing here changes anything "
@@ -2009,19 +2044,6 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
     return "".join(out)
 
 
-def whatif_stage_into(preview, lib, libs):
-    """1.1.2: under the inline What if answer (the Ladder's Groups tab), a link to Move a release group, hidden: the page
-    script sets its group and rank from the box (URL parameters, never HTML) and shows it under an answer. It stages
-    nothing: Stage move is pressed in that form. Without script it stays hidden"""
-    if not preview or not preview.endswith("</section>"):
-        return preview
-    one = lib if lib and len(libs) > 1 and lib in libs else ""
-    link = (f"<p class=wistage data-oa=wistage hidden><a class=btn href='{_e(ladder_move_href(lib=lib or None, library=one or None))}'>"
-            "Stage this move →</a> <span class=mut>fills it in under Move a release group. Nothing is staged until "
-            "you press Stage move</span></p>")
-    return preview[:-len("</section>")] + link + "</section>"
-
-
 def ladder_other_variants(d, others, notes):
     """the variant copies a library doesn't use, folded under the ladder: what each would change, and the ranks it
     scores differently from Standard"""
@@ -2030,9 +2052,9 @@ def ladder_other_variants(d, others, notes):
     rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
     # ranks-3: a copy one of the library's scored profiles is by name ("1080p · Lossless") has its own column above
     # (tier_ladder's own), so these are the copies neither Per-title copies nor any profile here uses
-    out = [f"<details class=hfold><summary>Per-title copies off in {_e(d.get('library') or 'this library')}: "
-           f"{_e(', '.join(others))}</summary><p class=mut>Per-title copies has these off in this library, and no "
-           "profile it scores is one of them. Turn one on under Per-title copies on "
+    out = [f"<details class=hfold><summary>Styles off in {_e(d.get('library') or 'this library')}: "
+           f"{_e(', '.join(others))}</summary><p class=mut>These styles are off in this library, and no "
+           "profile it scores is a copy for one of them. Turn one on under Styles on "
            "<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>.</p><ul class=mut>"]
     for v in others:
         diff = [r for r in rows if (r.get("scores") or {}).get(v) != (r.get("scores") or {}).get("Standard")]
@@ -2265,9 +2287,10 @@ def config_sets_preferred(*cfgs):
 def suggest_size_html(lb):
     """the Profiles page's suggestion beside the quality sizes of a Managed Radarr or Sonarr library: Bluray-1080p
     preferred 95 MB per minute, staged by the owner from the filled-in form (a link, never a write). '' on a
-    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size"""
+    protected or non-Managed library, or when the config (or what is staged) already sets that preferred size; and on one
+    with Smallest files on (1.3.0): there the size is no tie to break toward a bigger file"""
     v = suggested_preferred()
-    if v is None or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
+    if v is None or lb.get("small_files") or lb.get("protected") or lb.get("mode") != "tiered" or lb.get("app") not in ("radarr", "sonarr") \
             or config_sets_preferred(lb.get("want"), lb.get("staged")):
         return ""
     n = str(lb.get("instance"))
@@ -2343,8 +2366,8 @@ def threshold_stage_form(lb, flash=""):
     # block only reads; the one form that stages them is the Ladder's, in its card When upgrades stop (the same
     # /changes/profile route, back to the Ladder)
     return (f"<div id='lib-{_e(n)}-th' class=pfth><h3>Score thresholds</h3>{flash}"
-            "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. An "
-            "Efficient copy keeps its own until score, a style its own until, and a Keep copy never upgrades.</p>"
+            "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. Each "
+            "style keeps its own: Efficient and your own styles have an upgrade until score of their own, and Keep never upgrades.</p>"
             "<table class=pft><tr><th>Setting</th><th>Radarr/Sonarr now</th><th class=num>Your config</th>"
             "<th>Staged</th></tr>" + "".join(rows) + "</table>"
             f"<p class=pthl><a href='{_e(threshold_ladder_href(n))}'>Change them on the Ladder →</a> "
@@ -2990,7 +3013,7 @@ def managed_here_html(lb):
     where = (("profile “" + ps[0] + "”") if len(ps) == 1 else
              "profiles " + ", ".join(f"“{p}”" for p in ps[:-1]) + f" and “{ps[-1]}”") if ps else         "the quality profiles you name to score (none named yet)"
     items = [f"Its custom formats (the ranks, blocks and bonuses it builds) and their scores in {where}"
-             + (f", and in their per-title copies ({', '.join(m['copies'])})" if m.get("copies") else "") + ".",
+             + (f", and in the copies made for their styles ({', '.join(m['copies'])})" if m.get("copies") else "") + ".",
              "In those profiles: the upgrade until score, the minimum upgrade step, the minimum score, and Upgrades "
              "Allowed (turned on, unless you keep it off on this page. A Keep copy's stays off)."]
     if m.get("qualities"):
@@ -3245,7 +3268,7 @@ def render_profiles(d, note="", err=""):
                     w = qp_want_text(want, p.get("name") or "")
                     # review 6 (F1-1): a threshold the next Apply changes says its new value under the old one, as
                     # the language does ("→ Any on Apply")
-                    th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply (not read again yet)</div>"
+                    th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply</div><div class=mut>(not read again yet)</div>"
                                     if lb.get("before_apply") else f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>")
                                 for v, k, _w in profile_threshold_changes(lb, p)}
                     cf_ = (lb.get("cutoffs") or {}).get(p.get("id")) if p.get("id") is not None else None
@@ -3735,6 +3758,8 @@ def fix_group_row(gid, ms, cfg=None):
     was = list(dict.fromkeys(w for m in ms for w in (m.get("was") or ()) if isinstance(w, str) and w))
     if was:
         g["was"] = was
+    if any(str(m.get("hide_for") or "").startswith(HIDE_SET) for m in ms):
+        g["hide_sets"] = True               # its titles' Hides are for the files they have now (fix_tied)
     details = list(dict.fromkeys(str(m.get("detail") or "") for m in ms if m.get("detail")))
     if kind == "first-tip":
         who = str(gs.get("who") or "")
@@ -3765,7 +3790,7 @@ def fix_group_row(gid, ms, cfg=None):
         if any(isinstance(x, dict) and x.get("do") == "delete-file" for m in ms for x in m.get("acts") or ()):
             # 1.1.3 (FIX-4): Replace file… acts on one file, so a season's row has none: where it is, said
             g["fix_each"] = g["fix"]
-            g["fix"] += (" This row is a whole season: Replace file… is on each episode. Press See the episodes, or open "
+            g["fix"] += (" This row is a whole season: the buttons for one file are on each episode. Press See the episodes, or open "
                          "the title.")
     elif kind == "libraries":
         g["what"] = f"{ms[0].get('what')} · in {plural(n, 'library', 'libraries')}"
@@ -3828,7 +3853,13 @@ def fix_row_live(i):
 def fix_review_rows(items, area):
     """one area's open rows in the order the To fix page shows them (grouped by advice); area "all" (or another
     FIX_REVIEW_TABS value): every area's of that tab, in the tab's order"""
-    areas = FIX_TABS[FIX_REVIEW_TABS[area]][1] if area in FIX_REVIEW_TABS else (area,)
+    areas = (area,)
+    if area in FIX_REVIEW_TABS:
+        # 1.3.0 (F2-7): the sections in the order the tab shows them (fix_area_rank), not the one they are written in
+        tab = FIX_REVIEW_TABS[area]
+        counts, _t, old, _o, _s = fix_tab_numbers(items)
+        old = set(old) | old_fix_areas({i["area"]: 1 for i in items if not i.get("ignored")}, JOB_INFO_FN)
+        areas = sorted(FIX_TABS[tab][1], key=lambda a: fix_area_rank(tab, a, counts, old))
     out = []
     for a in areas:
         # 1.1.3: a list that isn't counted is reviewed on its own page only, never in a tab's "Review all N"
@@ -3904,7 +3935,9 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     i = min(max(0, i), len(rows) - 1)
     it = rows[i]
     ref = fix_ref(it)
-    what = title_link(it["what"], ref[0], ref[1], libs) if ref else _e(it["what"])
+    me = review_row_id(it)
+    what = (title_link(it["what"], ref[0], ref[1], libs, frm="review", row=review_row_param(area, i, me)) if ref else
+            _e(it["what"]))
     files = ""
     if isinstance(it.get("files"), list) and it["files"]:
         fl = it["files"]
@@ -3914,11 +3947,14 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                  "</ul></details>")
     last = i + 1 >= len(rows)
-    me, label = review_row_id(it), fix_done_html(it, sent)[0]
+    label = fix_done_html(it, sent)[0]
     back = f"/fix/review?area={area}&i={i}&row={me}"
+    if isinstance(it.get("gate"), dict):         # 1.3.0 (X2-4): Set to 1080p… and its kin come back to this card (gate_back)
+        it = dict(it, gate=dict(it["gate"], fields=dict(it["gate"].get("fields") or {}, back=back)))
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
     # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
-    main, more = fix_actions(it, ov, arrs, back, flat="bar")
+    main, more = fix_actions(it, ov, arrs, back, flat="bar",
+                             fine=looks_fine_form(it, {"review": area, "i": i}, "pri rowpri"))
     nav, hides = [], []
     if i > 0:
         nav.append(f"<a class='btn prev' href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}' "
@@ -3927,6 +3963,8 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     if it["area"] != "problem":
         for days, words in (("30", "Hide 30 days"), ("forever", {"set": "Hide until something new",
                                                                "file": "Hide until a new import"}.get(fix_tied(it), "Hide for good"))):
+            if days == "forever" and it.get("judge"):
+                continue                 # Looks fine is that very answer
             hides.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
                                    aria=f"{words}: {str(it['what'])[:120]}"))
         nav.append(hides.pop(0))
@@ -3938,9 +3976,12 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     means = "".join(f"<p class=mut>{_e(w)}</p>" for w in _strs(it.get("why"))) + means
     if isinstance(it.get("also"), str) and it["also"].startswith("/fix?"):
         means += f"<p class=mut><a href='{_e(it['also'])}'>See it under Audio language →</a></p>"
+    if it.get("play"):
+        means += (f"<p class=mut>{play_links_html(it)}. If the page doesn't open, open "
+                  f"{_e(' or '.join(n for n, _ in it['play']))} yourself and search for the title.</p>")
     where = f"<p class=mut>{_e(FIX_AREAS.get(it['area'], it['area']))}</p>" if every else ""
     if it.get("arr_says"):
-        means += f"<p class='mut arrsays'>{_e(arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"
+        means += f"<p class='mut arrsays'>{_e(it.get('arr_app') or arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"
     out.append(f"<p class=arealinks2><a href='{_e(back_list)}'>← Back to the list</a></p>")
     out.append(f"<section class='card rvcard'><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
                f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"

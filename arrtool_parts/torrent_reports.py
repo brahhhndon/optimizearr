@@ -46,7 +46,7 @@ def queue_clean_removals(model, unclear=False):
                 out.append({"at": e.get("at"), "instance": e.get("instance"),
                             **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
                                                      "tier", "movieId", "seriesId", "added", "protocol",
-                                                     "downloadId", "loop_ids")},
+                                                     "downloadId", "loop_ids", "client", "by_hand")},
                             # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
                             "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
                             "kept_why": o.get("keep_in_client"),
@@ -168,6 +168,30 @@ def same_episode(release, imp):
     return bool(eps & got) or any(x[0] in seasons for x in got)
 
 
+def same_copy_later(model, n, r, fin, fs, kept):
+    """1.3.0: is the later import (fin, scored fs) the removed release r itself, or one that scores less only for what a name
+    says? The same download or release name; or the same group, source and resolution, where the scores differ by exactly
+    the season pack bonus or the formats read from sound words. kept: {library: its scores}, built when first needed"""
+    dl = str(r.get("downloadId") or "").upper()
+    if dl and str(fin.get("downloadId") or "").upper() == dl:
+        return True
+    names = [str(x or "").replace("/", " ") for x in (r.get("release"), fin.get("sourceTitle"))]
+    if release_key(names[0]) and release_key(names[0]) == release_key(names[1]):
+        return True
+    a, b = (_parse_ctx(_RELEASE_EXT_RX.sub("", x)) for x in names)
+    if not a["group"] or a["group"].lower() != b["group"].lower() or any(a[k] != b[k] for k in ("source", "modifier", "resolution")):
+        return False
+    if n not in kept:
+        try:
+            kept[n] = Builder(model, n).build()["scores"]
+        except Exception:                           # noqa: BLE001  no scores of its own: told by the names above alone
+            kept[n] = {}
+    sound = sum((bool(re.search(rx, names[0], re.I)) - bool(re.search(rx, names[1], re.I))) * (kept[n].get(name) or 0)
+                for name, rx, *_ in model.d.get("audio") or [])
+    pack = kept[n].get("Season pack (prefer)") or 0 if 3 in (a["release_type"], b["release_type"]) else 0
+    return r["score"] - fs in (sound, sound + pack)
+
+
 def cmd_removal_regret(model, args):
     """each queue-clean removal paired with what that title (a series: that episode) imported afterwards: a regret is
     a removed release that scored higher than the one that finally came in. Also time from grab to removal per
@@ -178,7 +202,7 @@ def cmd_removal_regret(model, args):
     failed = []
     rem = queue_clean_removals(model)
     out = {"at": now().isoformat(timespec="seconds"), "removals": len(rem), "instances": {}}
-    regrets = 0
+    regrets, scores = 0, {}
     for n, (cli, app, ver) in clients.items():
         mine = [r for r in rem if r["instance"] == n]
         if not mine:
@@ -212,8 +236,11 @@ def cmd_removal_regret(model, args):
                 except (TypeError, ValueError):
                     fs = None
             regret = isinstance(r.get("score"), (int, float)) and fs is not None and r["score"] > fs
+            same = regret and same_copy_later(model, n, r, fin, fs, scores)
+            regret = regret and not same
             regrets += bool(regret)
-            rows.append(dict(r, final=fin.get("sourceTitle") if fin else None, final_score=fs, regret=regret))
+            rows.append(dict(r, final=fin.get("sourceTitle") if fin else None, final_score=fs, regret=regret,
+                             **({"same": True} if same else {})))
             a, b = _utc(r.get("added")), at
             if a and b:
                 ttr[r.get("indexer") or "?"].append((b - a).total_seconds() / 3600)
@@ -642,6 +669,8 @@ def cmd_torrent_audit(model, args):
         # what the qBittorrent buttons would act on; listed here, sent only from the page
         rep["qbit_candidates"] = qbit_candidates(snap, clients, qbit_writes_conf(model),
                                                  lib=qbit_library_guard(model, clients, snap, full=False), model=model)
+    # 1.3.0 (F19-7): the categories in use, offered on Settings → Rules → Torrent jobs → Category moves
+    rep["categories"] = sorted({str(t["category"])[:64] for _h, t in torrent_rows_all(snap) if t.get("category")})[:200]
     rep["seed_value"] = seed_value(snap)
     rep["at"] = now().isoformat(timespec="seconds")
     write_json_atomic(state_path(model, "torrent-audit.json"), rep)
@@ -680,7 +709,7 @@ def cmd_torrent_audit(model, args):
               f"{SEED_LOW_PER_GB_MONTH:g} GB per GB a month")
         for x in sv["low"][:20]:
             print(f"    {x['size'] / 1e9:6.1f} GB  {x['per_gb_month']:.3f}/GB/month  idle {x['idle_days']:.0f} d  "
-                  f"{x['tracker'] or '-'}  {x['name']}")
+                  f"{x['tracker'] or '-'}  {x['name']}" + (f"  ({seeds_words(x)})" if seeds_words(x) else ""))
     qc = rep.get("qbit_candidates") or {}
     if qc:
         print("  qBittorrent buttons (the page, after a confirm" + ("" if qc.get("enabled") else
@@ -701,10 +730,23 @@ SEED_IDLE_DAYS = 30            # a finished torrent nobody downloaded from for t
 SEED_LOW_PER_GB_MONTH = 0.05   # ... and one uploading under this many GB per GB stored per month
 
 
+def last_seed(r):
+    """a seed_value row nobody else seems to seed: the swarm's count can hold this client itself, so 1 is no other seed"""
+    return _plain_int(r.get("seeds")) and 0 <= r["seeds"] <= 1
+
+
+def seeds_words(r):
+    """", no other seed seen" / ", 250 seeds in the swarm"; "" when the tracker's count isn't known"""
+    if not _plain_int(r.get("seeds")) or r["seeds"] < 0:
+        return ""
+    return "no other seed seen" if last_seed(r) else f"{r['seeds']:,} seeds in the swarm"
+
+
 def seed_value(snap, now_ts=None, limit=100):
     """report only: what each finished qBittorrent torrent earns for the space it holds. -> {"finished", "gb",
     "uploaded_gb", "idle": count idle SEED_IDLE_DAYS+, "low": [rows, least earning first]}. Each row: hash, name,
-    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private."""
+    category, tracker host, size, uploaded, per_gb (uploaded per GB stored), per_gb_month, idle_days, private, seeds (in the
+    whole swarm; None: not known). A torrent nobody else seems to seed comes last: removing it may end it (1.3.0)"""
     now_ts = now_ts or time.time()
     out = {"finished": 0, "gb": 0.0, "uploaded_gb": 0.0, "idle": 0, "low": []}
     rows = []
@@ -725,12 +767,13 @@ def seed_value(snap, now_ts=None, limit=100):
         row = {"hash": h, "name": t.get("name"), "category": t.get("category"),
                "tracker": _tracker_host(t.get("tracker")) or "", "size": size, "uploaded": up,
                "per_gb": round(per_gb, 3), "per_gb_month": round(per_gb / months, 3) if months else None,
-               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private")}
+               "idle_days": round(idle, 1) if idle is not None else None, "private": t.get("private"),
+               "seeds": t["num_complete"] if _plain_int(t.get("num_complete")) and t["num_complete"] >= 0 else None}
         if idle is not None and idle >= SEED_IDLE_DAYS:
             out["idle"] += 1
             if row["per_gb_month"] is not None and row["per_gb_month"] < SEED_LOW_PER_GB_MONTH:
                 rows.append(row)
-    out["low"] = sorted(rows, key=lambda r: (r["per_gb_month"], -r["size"]))[:limit]
+    out["low"] = sorted(rows, key=lambda r: (last_seed(r), r["per_gb_month"], -r["size"]))[:limit]
     out["low_marks"] = cut_marks("seed", rows, limit)
     out["gb"], out["uploaded_gb"] = round(out["gb"], 1), round(out["uploaded_gb"], 1)
     return out
@@ -1068,10 +1111,8 @@ def free_readings(state_dir, since):
         if f[:7] < f"{since - datetime.timedelta(days=1):%Y-%m}":
             continue
         try:
-            got = statedb.read_lines(state_dir, f"history/{f}")
-            if got is None:
-                with open(os.path.join(d, f), errors="replace") as fh:
-                    got = fh.readlines()
+            with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                got = fh.readlines()
             for line in got:
                 try:
                     r = json.loads(line)
@@ -1151,24 +1192,33 @@ def recycle_bins_total(rep, lib=None):
     not known (no folder check yet, or no bin it could measure). at: when they were measured. missing: the libraries
     whose bin could not be measured. part: the folder check stopped early or couldn't read all of a bin, so it is at least
     this much. Two libraries
-    on one folder, or a bin inside another's, count once. lib: that one's only"""
+    on one folder, or a bin inside another's, count once. lib: that one's only. 1.3.0 (F8-4): a file counts once under any
+    path (again_gb), and "linked" is there when some have a hardlink outside the bins: those bytes are not in "bytes"."""
     fs = rep.get("fs") if isinstance(rep, dict) and isinstance(rep.get("fs"), dict) else {}
     kept = fs.get("kept_at")
     out = {"bytes": None, "at": None, "missing": [], "part": bool(fs.get("stopped"))}
     if fs.get("ran") is False and not kept:
         return out
-    got = {}
+    got, once, linked, once_seen = {}, 0, 0, False
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0      # noqa: E731
     for n, b in sorted((fs.get("recycle_bins") if isinstance(fs.get("recycle_bins"), dict) else {}).items()):
         if not isinstance(b, dict) or (lib and n != lib):
             continue
         if isinstance(b.get("gb"), (int, float)) and not isinstance(b["gb"], bool):
-            got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
+            if "again_gb" in b:
+                once += b["gb"] - (0 if lib else num(b["again_gb"]))
+                linked += num(b.get("linked_gb")) - (0 if lib else num(b.get("again_linked_gb")))
+                once_seen = True
+            else:                                       # a report from before 1.3.0: by the apps' paths
+                got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
             out["part"] = out["part"] or b.get("part") is True
         else:
             out["missing"].append(str(n))
-    if got:
-        out["bytes"] = round(sum(g for p, g in got.items() if not any(p != q and p.startswith(q) for q in got)) * 1e9)
+    if got or once_seen:
+        out["bytes"] = round((once + sum(g for p, g in got.items() if not any(p != q and p.startswith(q) for q in got))) * 1e9)
         out["at"] = kept or rep.get("at")
+    if linked > 0:
+        out["linked"] = round(linked * 1e9)
     return out
 
 
@@ -1206,7 +1256,8 @@ def recycle_bins_words(b):
         return "not known (the Storage check hasn't measured one)"
     more = f", not measured for {', '.join(b['missing'][:6])}" if b.get("missing") else ""
     day = _day_words(b["at"]) if b.get("at") else "day not known"
-    return f"{'at least ' if b.get('part') else ''}{fmt_bytes_signed(b['bytes'])} ({day}{more})"
+    also = f", and {fmt_bytes_signed(b['linked'])} that emptying them won't free: it is also linked elsewhere" if b.get("linked") else ""
+    return f"{'at least ' if b.get('part') else ''}{fmt_bytes_signed(b['bytes'])} ({day}{more}){also}"
 
 
 def space_beside_short(sb, days):
@@ -1240,7 +1291,8 @@ def sweep_yield(rows, hist, window_days=3):
     """which imports the sweep earned: an import of an item the sweep searched (or grabbed) in the window_days
     before it. -> {searches, grabbed, upgrades, new, earned: [row keys], saved, lanes}. A lane's "earned" counts imports
     (a season search's are one an episode), its "worked" the searches that led to at least one: the rate and the
-    suggestion go by those"""
+    suggestion go by those. A row that says what asked for the release (its "source", 1.3.0) counts only when that was
+    such a search: a release the RSS feed brought in those days is none of the search's work"""
     by = collections.defaultdict(list)
     searches = grabbed = 0
     lanes = collections.defaultdict(lambda: {"searches": 0, "grabbed": 0, "earned": 0, "worked": 0})
@@ -1254,7 +1306,8 @@ def sweep_yield(rows, hist, window_days=3):
         ln["searches"] += 1
         ln["grabbed"] += h.get("result") == "grabbed"
         by[(h["instance"], str(h.get("id")), str(h.get("season") if h.get("season") is not None else ""))].append(
-            (str(h.get("at") or "")[:19], str(h.get("lane") or "?"), searches))
+            (str(h.get("at") or "")[:19], str(h.get("lane") or "?"), searches,
+             RESULT_SOURCES["grabbed"] if h.get("result") == "grabbed" else RESULT_SOURCES["searched"]))
     out = {"searches": searches, "grabbed": grabbed, "upgrades": 0, "new": 0, "saved": 0, "earned": []}
     for r in rows:
         if r.get("change") not in ("up", "new"):
@@ -1265,7 +1318,7 @@ def sweep_yield(rows, hist, window_days=3):
         except ValueError:
             continue
         k = (r.get("instance"), str(r.get("item")), str(r.get("season") if r.get("season") is not None else ""))
-        hits = [(ln, i) for t, ln, i in by.get(k, []) if lo <= t <= d]
+        hits = [(ln, i) for t, ln, i, src in by.get(k, []) if lo <= t <= d and r.get("source") in (None, *src)]
         if hits:
             lanes[hits[-1][0]]["earned"] += 1
             if hits[-1][1] not in worked:
@@ -1278,6 +1331,20 @@ def sweep_yield(rows, hist, window_days=3):
     out["saved"] = sum(o - n for o, n in _swaps(sized))
     out["lanes"] = {k: dict(v, rate=round(v["worked"] / v["searches"], 4) if v["searches"] else None,
                             suggest=lane_suggestion(v)) for k, v in sorted(lanes.items())}
+    return out
+
+
+def upgrades_by(rows, earned):
+    """1.3.0 (M3-1): what brought the upgrades in: {"rss", "search", "hand", "other": how many}. earned: sweep_yield's, as
+    a release the upgrade search picks and grabs itself has a hand pick's source in the app's history"""
+    out, mine = {"rss": 0, "search": 0, "hand": 0, "other": 0}, set(earned)
+    for r in rows:
+        if r.get("change") != "up":
+            continue
+        s = r.get("source")
+        out["rss" if s == "Rss" else
+            "search" if s in RESULT_SOURCES["searched"] or f"{r.get('instance')}:{r.get('key')}:{str(r.get('date') or '')[:19]}" in mine
+            else "hand" if s in RESULT_SOURCES["grabbed"] else "other"] += 1
     return out
 
 
@@ -1424,15 +1491,20 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
     """imports in the window, each paired with the file it replaced (the arr's "deleted: upgrade" record), scored
     with this tool's current formats so old and new are compared the same way: both as the files they are (file name
     and size, as audit scores them), never the new one as a bare release name (1.1.2, 70). The grab's own score from
-    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score"""
+    the arr's history (its "grabbed" record, by download id) is kept beside it as grab_score, and what asked for the
+    release (Rss, Search, InteractiveSearch …) as source"""
     since = (utcnow() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     inc = "&includeMovie=true" if app == "radarr" else "&includeSeries=true&includeEpisode=true"
     recs = history_since(cli, since, ["grabbed", "downloadFolderImported",
                                       "movieFileDeleted" if app == "radarr" else "episodeFileDeleted"], inc)
-    grabs = {}
+    grabs, sources = {}, {}
     for r in recs:
-        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId") and r.get("customFormatScore") is not None:
-            grabs[str(r["downloadId"])] = r["customFormatScore"]
+        if r.get("eventType") in ("grabbed", 1) and r.get("downloadId"):
+            if r.get("customFormatScore") is not None:
+                grabs[str(r["downloadId"])] = r["customFormatScore"]
+            src = (r.get("data") or {}).get("releaseSource") if isinstance(r.get("data"), dict) else None
+            if isinstance(src, str) and src and src != "Unknown":
+                sources[str(r["downloadId"])] = src[:40]
     recs = [r for r in recs if r.get("eventType") not in ("grabbed", 1)]
     scorer = None
     R = None
@@ -1529,11 +1601,15 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             g_sc = grabs.get(str(e.get("downloadId") or "")) if e.get("downloadId") else None
             if isinstance(g_sc, int) and not isinstance(g_sc, bool):
                 row["grab_score"] = g_sc        # what the arr scored the release when it grabbed it (1.1.2, 70)
+            if e.get("downloadId") and str(e["downloadId"]) in sources:
+                row["source"] = sources[str(e["downloadId"])]
             if ot and old and "old_score" in row and row["score"] < row["old_score"]:
                 _old_from_release(row, evs, e, old, app, k, lambda: own_history(k), ranks, scorer)
             if "old_score" in row:
                 row["change"] = "up" if row["score"] > row["old_score"] else "down" \
                     if row["score"] < row["old_score"] else "same"
+                if row["change"] == "down":
+                    row["gap"] = gap
                 if row["change"] == "down" and row["old_score"] - row["score"] < gap:
                     row["small_drop"] = True       # under the upgrade gap: the arr never acts on it (1.1.2, 68)
                 g_new, g_old = _parse_ctx(t).get("group"), _parse_ctx(ot).get("group") if ot else None
@@ -1941,6 +2017,90 @@ def newer_than(rows, hours, at=None):
     return [r for r in rows if str(r.get("date") or "") >= cut]
 
 
+BEST_COPIES = "best-copies.json"        # 1.3.0 (M2-5): {library: {"upto", "titles": {movie or episode id: its better copy before}}}
+BEST_SHOW = 200
+
+
+def best_copies(kept, rows):
+    """1.3.0 (M2-5): one library's titles that had a better copy before than they have now, out of the ledger's rows. kept: what
+    was known before; only imports after its "upto" are taken in, so a title stays known after its import leaves the report's
+    days. A title is in it only from the import that made it worse, with the best copy it had, until one at least as good
+    comes in. -> {"upto", "titles"}"""
+    kept = kept if isinstance(kept, dict) else {}
+    upto = str(kept.get("upto") or "")
+    titles = {k: v for k, v in kept["titles"].items() if isinstance(v, dict)} if isinstance(kept.get("titles"), dict) else {}
+    new = sorted((r for r in rows if str(r.get("date") or "") > upto), key=lambda r: str(r["date"]))
+    for r in new:
+        k, was, sc = str(r.get("key")), titles.get(str(r.get("key"))), r.get("score")
+        if not _cf_int(sc) or not was and r.get("change") != "down":
+            continue
+        old = r["old_score"] if _cf_int(r.get("old_score")) else None
+        if not was or old is not None and old > was["best_score"]:
+            was = {"best": r["old"], "best_size": r.get("old_size"), "best_score": old, "best_release": r.get("old_release"),
+                   "until": r["date"]}
+        if sc >= was["best_score"]:
+            titles.pop(k, None)
+            continue
+        titles[k] = dict(was, title=r.get("title"), item=r.get("item"), season=r.get("season"), now=r.get("release"), date=r["date"],
+                         gap=r.get("gap") or was.get("gap") or UPGRADE_GAP_DEFAULT, by_hand=r.get("source") in HANDPICKED_SOURCES)
+    return {"upto": max([upto, *(str(r["date"]) for r in new)]), "titles": titles}
+
+
+def best_before(model, n, app, kept, snap, flagged, prov=None):
+    """the titles of best_copies whose file now scores lower than their best one, by a whole upgrade step, both scored by today's
+    formats and profile (flagged_now_scores) -> (the rows, biggest drop first; how many can't be told; the ids whose file is
+    gone). Left out: a copy picked by hand, a title in Efficient, and those the report flags already. prov: the library's
+    provenance_index"""
+    skip, by_item, rows, unknown, gone = {str(it.get("key")) for it in flagged}, collections.defaultdict(list), [], 0, []
+    inst = ((snap or {}).get("instances") or {}).get(n) if isinstance(snap, dict) else None
+    for f in (inst or {}).get("files") or []:
+        if isinstance(f, dict):
+            by_item[f.get("item")].append(f)
+    its = [{"key": k, "title": v.get("title"), "item": v.get("item"), "chain": [
+        {"date": v.get("date"), "release": v.get("now"), "old": v.get("best"), "old_size": v.get("best_size"), "change": "down",
+         **({"old_release": v["best_release"]} if v.get("best_release") else {})}]}
+        for k, v in kept.items() if k not in skip and not v.get("by_hand")]
+    flagged_now_scores(model, n, app, its, snap)
+    for it in its:
+        v, c = kept[it["key"]], it["chain"][0]
+        if it.get("gone_at"):
+            gone.append(it["key"])
+            continue
+        if not _cf_int(it.get("now_score")) or not _cf_int(c.get("old_now_score")):
+            unknown += 1
+            continue
+        f = next((f for f in by_item[it["item"]] if it["now_file"] in (f.get("file"), _base_name(f.get("name")))), {})
+        src = file_provenance(prov, it["item"], {"dateAdded": f.get("added"), "id": f.get("fid")})
+        if variant_of(f.get("profile")) == "Efficient" or src and src[2] in HANDPICKED_SOURCES or \
+                c["old_now_score"] - it["now_score"] < (v.get("gap") or UPGRADE_GAP_DEFAULT):
+            continue
+        rows.append({"key": it["key"], "title": it["title"], "item": it["item"], "season": v.get("season"), "until": str(v.get("until"))[:10],
+                     "best": str(v.get("best"))[:300], "best_score": c["old_now_score"], "now": it["now_file"], "now_score": it["now_score"]})
+    rows.sort(key=lambda r: (r["now_score"] - r["best_score"], str(r["title"])))
+    return rows, unknown, gone
+
+
+def note_best_copies(model, n, app, rows, flagged, snap):
+    """best_copies of library n brought up to date and kept, and best_before's answer for the report ({} for a library that
+    isn't Managed: nothing here scores its files)"""
+    if (model.inst(n) or {}).get("mode") != "tiered":
+        return {}
+    path = state_path(model, BEST_COPIES)
+    doc = read_json_quiet(path)
+    doc = doc if isinstance(doc, dict) else {}
+    doc[n] = best_copies(doc.get(n), rows)
+    if doc[n]["titles"] and snap is False:
+        try:
+            snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+        except SNAPSHOT_READ_ERRORS:
+            snap = None
+    got, unknown, gone = best_before(model, n, app, doc[n]["titles"], snap or None, flagged, provenance_index(load_provenance(model).get(n)))
+    for k in gone:
+        del doc[n]["titles"][k]
+    write_json_atomic(path, doc)
+    return {"worse": got[:BEST_SHOW], "worse_total": len(got), "worse_unknown": unknown}
+
+
 def cmd_upgrade_report(model, args):
     banner(model, "upgrade-report")
     clients = connect(model, args.only)
@@ -1979,6 +2139,7 @@ def cmd_upgrade_report(model, args):
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
+                               "up_by": upgrades_by(rows, yld["earned"]),
                                "results": found.get(n) or {"days": RESULTS_SHOW_DAYS, "since": None, "kinds": {}},
                                "x265_swaps": x265_swaps(rows, args.days),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
@@ -1989,6 +2150,12 @@ def cmd_upgrade_report(model, args):
                                                          UPGRADE_NIGHT_HOURS)[:UPGRADE_NIGHT_KEEP]}
         if args.days >= 7:               # 1.1.3 (U7-04): the whole week's counts, never counted from "recent" (50 rows)
             out["instances"][n]["counts_7d"] = dict(collections.Counter(r["change"] for r in newer_than(rows, 7 * 24)))
+        try:
+            was_better = note_best_copies(model, n, app, rows, items, snap)
+        except Exception as e:           # noqa: BLE001  a side note: never stops the report
+            was_better = {}
+            print(f"  (which titles had a better copy before could not be worked out: {redact(str(e))[:80]})")
+        out["instances"][n].update(was_better)
         # a title whose file is gone, or that loop_standing says needs nothing now, is no problem to act on: kept in the
         # report (To fix files it, with why), never counted or alerted
         items = [it for it in items if not it.get("gone_at") and not loop_standing(it)]
@@ -2020,6 +2187,8 @@ def cmd_upgrade_report(model, args):
                      if fc["judged"] >= FIND_RATE_MIN else f"; no rate under {FIND_RATE_MIN} known results"))
         for m, k in moves.most_common(8):
             print(f"  {k:4} x {m}")
+        if was_better.get("worse_total"):
+            print(f"  {was_better['worse_total']} title(s) had a better copy before than now, by today's scores (To fix -> Suggestions)")
         if bonus:
             print(f"  {len(bonus)} upgrade(s) of {cnt.get('up', 0)} were bonus-only (same group and tier; a streaming, "
                   "repack or edition format added the score). Many? Raise thresholds.minUpgradeFormatScore for that "
@@ -2306,7 +2475,8 @@ def without_commentary(f, tracks):
     own = [a for a in au if not a.get("comment")]
     if not own or len(own) == len(au):
         return f
-    mi = dict(f.get("mediaInfo") or {}, audioStreams=None,
+    # 1.3.0 (F7-7): the count goes with the list, or the commentary counts as a track whose language isn't known
+    mi = dict(f.get("mediaInfo") or {}, audioStreams=None, audioStreamCount=len(own),
               audioLanguages="/".join(str(a.get("lang") or "und") for a in own))
     return dict(f, mediaInfo=mi)
 
@@ -2529,6 +2699,40 @@ def measured_full_length(f, expected, probed, ms):
     return None
 
 
+OLD_SD_YEAR = 2008                  # a title from before this year is often SD: a low bitrate is common for it
+LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
+
+
+def old_sd_file(problems, year):
+    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), of a title from before
+    OLD_SD_YEAR: common for its age (To fix files it as fine)"""
+    m = LOW_SD_RX.search(str(problems[0])) if len(problems) == 1 else None
+    return bool(m) and int(m.group(1)) <= 576 and _plain_int(year) and 1900 < year < OLD_SD_YEAR
+
+
+def old_sd_looks(model):
+    """f(library, app, title id, file) -> what the upgrade search found for an old SD file (searches_since_better), with
+    "held": why its last list leaves the title alone, "" when it doesn't. Reads the state folder, at the first call only"""
+    got, let = {}, sweep_protected(model, dict(model.c.get("sweep") or {}))
+
+    def look(n, app, item, f):
+        if not got:
+            got["searches"], got["plan"] = title_searches(model), collections.defaultdict(list)
+            got["unread"] = {"unread": True} if results_unread(model.state_dir) else {}
+            for r in _last_plan(model)[0]:
+                if r.get("lane") != "missing":
+                    got["plan"][r.get("instance"), str(r.get("id")), str(r.get("season") or "")].append(r)
+        sn = "" if app == "radarr" else f.get("seasonNumber")
+        out = searches_since_better(got["searches"].get((n, item, sn)) or [], f.get("dateAdded"))
+        rows = got["plan"].get((n, str(item), str(sn))) or []
+        held = "" if any((r.get("cls") or "") in FINISH_OPEN for r in rows) else next(
+            (str(r["skip"])[:300] for r in rows if r.get("skip")), "")
+        if model.protected(n) and n not in let:
+            held = "its library is Read only"
+        return dict(out, held=held, **got["unread"])
+    return look
+
+
 def cmd_import_check(model, args):
     banner(model, "import-check")
     clients = connect(model, args.only)
@@ -2541,6 +2745,7 @@ def cmd_import_check(model, args):
     facts, (probe, probe_save) = audio_facts(model), flagged_prober(model)
     wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
     own_langs, own_counts = library_languages(model.c), {}       # 1.2.0: "Not in your language" (language_list.py)
+    looks = old_sd_looks(model)
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
@@ -2625,6 +2830,8 @@ def cmd_import_check(model, args):
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
+                if any(old_sd_file([p], it.get("year")) for p in probs):
+                    rows[-1]["looked"] = looks(n, app, it.get("id"), f)      # 1.3.0 (opt-BEST): for Filed as fine
         # filed: runtimes a second measurement says are right (1.0.8): To fix shows them under Filed as fine
         out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows, "filed": filed}
         total += len(rows)
@@ -2954,16 +3161,48 @@ def hdr_rows(model, items, files):
     return rows, kinds
 
 
+def picture_notes(model, n, files):
+    """1.3.0 (M3-5): what the video of a Managed library's files under 4K is, where the name doesn't say it, so no format can
+    see it: {"bits10": x264 files that are 10-bit, "hdr": files with HDR}, each {"count", "titles", "ids"}, or {}. Facts,
+    never a score. Anime is left out: 10-bit x264 is usual there"""
+    conf = model.inst(n) or {}
+    if conf.get("mode") != "tiered" or is_4k_conf(n, conf):
+        return {}
+    rx, out = re.compile(model.rx("hdr"), re.I), {}
+    for it, f in files:
+        mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+        res = ((f.get("quality") or {}).get("quality") or {}).get("resolution") or 0
+        if res >= 2160 or str(it.get("seriesType") or "").lower() == "anime":
+            continue
+        names = " ".join((os.path.basename(str(f.get("relativePath") or f.get("path") or "")), str(f.get("sceneName") or "")))
+        for k, hit in (("bits10", file_codec(f) == "x264" and mi.get("videoBitDepth") == 10 and not re.search(r"10[ ._-]?bit|hi10", names, re.I)),
+                       ("hdr", bool(str(mi.get("videoDynamicRangeType") or "").strip()) and not rx.search(names))):
+            if hit:
+                v = out.setdefault(k, {"count": 0, "titles": [], "ids": []})
+                v["count"] += 1
+                v["ids"] = (v["ids"] + [f.get("id")])[:500]
+                t = str(it.get("title") or "?")[:200]
+                if t not in v["titles"] and len(v["titles"]) < 20:
+                    v["titles"].append(t)
+    return out
+
+
 def cmd_hdr_audit(model, args):
     """read-only, protected libraries included: what the 2160p files are and which look wrong"""
     banner(model, "hdr-audit")
     clients = connect(model, args.only)
     need_an_answer(model, clients)
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
-    total = 0
+    total, notes = 0, {}
     for n, (cli, app, ver) in clients.items():
         items = cli.get("/movie" if app == "radarr" else "/series") or []
-        rows, kinds = hdr_rows(model, items, iter_files(cli, app, items))
+        files = list(iter_files(cli, app, items))
+        rows, kinds = hdr_rows(model, items, files)
+        note = picture_notes(model, n, files)
+        if note:
+            notes[n] = note
+            print(f"\n{n}: {(note.get('bits10') or {}).get('count', 0)} x264 file(s) in 10-bit and "
+                  f"{(note.get('hdr') or {}).get('count', 0)} file(s) with HDR whose name doesn't say so")
         if not sum(kinds.values()) and not rows:          # a 1080p file held as 2160p is a row, not a 4K file
             continue
         out["instances"][n] = {"app": app, "ranges": dict(kinds), "rows": rows[:500]}
@@ -2974,7 +3213,10 @@ def cmd_hdr_audit(model, args):
         for (t, sn, rg, pr), c in list(grouped.items())[:30]:
             print(f"  {t}{' S%02d' % sn if sn is not None else ''} [{rg}]{f' x{c}' if c > 1 else ''} {pr}")
     down = libs_not_read(model)
-    kept = keep_last(model, last_report(model, "hdr-audit.json"), out["instances"], down)
+    last = last_report(model, "hdr-audit.json")
+    kept = keep_last(model, last, out["instances"], down)
+    old = last.get("notes") if isinstance(last, dict) and isinstance(last.get("notes"), dict) else {}
+    out["notes"] = dict({n: old[n] for n in down if n in old}, **notes)
     total += sum(len(v.get("rows") or []) for v in kept.values())
     write_json_atomic(state_path(model, "hdr-audit.json"), out)
     print(f"\nHDR AUDIT: {total} 2160p file(s) to look at" + not_read_words(down, kept))

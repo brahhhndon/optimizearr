@@ -316,6 +316,20 @@ class Fleet(RV.Base):
         self.assertEqual(rc, 0, out)                 # same problem: no second alert
         self.assertIn("0 new", out.splitlines()[-1])
 
+    def test_a_lidarr_no_longer_found_stays_in_the_report(self):
+        """1.3.0 (171e): the check itself keeps it, with what it last found there (other_arrs_not_found)"""
+        self.fleet()
+        p = T.state_path(self.model, "fleet.json")
+        with open(p) as fh:
+            rep = json.load(fh)
+        rep["instances"]["lidarr"] = {"app": "lidarr", "read_only": True, "version": "2.9", "health": [], "settings": {},
+                                      "findings": [T.finding("info", "naming", "renaming is off")]}
+        with open(p, "w") as fh:
+            json.dump(rep, fh)
+        for _ in range(2):                           # and on the next run too
+            _rc, _out, rep = self.fleet()
+            self.assertEqual({c for _s, c in checks(rep["instances"]["lidarr"]["findings"])}, {"not-found", "naming", "not-checked"})
+
     def test_an_address_in_a_health_line_is_masked(self):
         real = self.sonarr.get
 

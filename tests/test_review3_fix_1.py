@@ -75,7 +75,7 @@ class Rules(unittest.TestCase):
         self.assertIn("@supports not (overflow-clip-margin:content-box)", CSS)
 
     def test_a4_title_head(self):
-        self.assertIn("@media (min-width:761px){.toolbar>h1{padding-block:8px}", CSS)
+        self.assertIn("@media (min-width:47.5625em){.toolbar>h1{padding-block:8px}", CSS)
         self.assertIn(".toolbar .tb form.tba>button .wt{display:none}}", CSS)
         # its wait stays in the hover text
         self.assertIn("can take a minute or two", S.ACT_HINT["releases"])

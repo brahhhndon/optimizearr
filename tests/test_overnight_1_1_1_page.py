@@ -250,7 +250,7 @@ class Wording(unittest.TestCase):
 class Preferences(unittest.TestCase):
     def test_copy_words(self):
         w = S.prefs_copy_words({"name": "Lossless", "kind": "variant", "unlisted": True})
-        self.assertIn("Not in this library's per-title copies", w)
+        self.assertIn("Not one of this library's styles", w)
         self.assertIn("this library scores",
                       S.prefs_copy_words({"name": "All", "kind": "other_base", "scored": True}))
         h = S._prefs_copies({"audited": True, "copies": [

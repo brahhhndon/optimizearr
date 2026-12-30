@@ -24,8 +24,8 @@ class DesignFixes(unittest.TestCase):
         self.assertIn("col.qc-lib{width:10%}", css)
         # the actions get a fixed column wide enough for Import… Remove… More ⓘ on one line; Why takes the rest
         self.assertIn("col.qc-act{width:290px}", css)
-        self.assertIn("table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4))", css)
-        self.assertIn("td:nth-child(2){overflow-wrap:anywhere;white-space:normal}", css)
+        self.assertIn("table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4)){overflow-wrap:anywhere;"
+                      "white-space:normal}", css)
         self.assertNotIn("col.qc-why{width", css)
 
     def test_fixed_column_tables_wrap_long_names(self):

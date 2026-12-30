@@ -60,7 +60,7 @@ class Choices(Base):
         self.assertNotIn("Stage as", S.render_search(rep, ov))
         with self.assertRaises(ValueError) as cm:
             svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "item": "42"})
-        self.assertIn("Keep/Efficient can be staged only for", str(cm.exception))
+        self.assertIn("a style can be staged only for", str(cm.exception))
         self.assertEqual(svc.pending_files(), {})
         # a protected library never gets one, even when its features list the variant
         self.assertNotIn("radarr-4k", self.svc.overlay_choices())
@@ -114,7 +114,7 @@ class Resolve(Base):
         self.svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "item": "42",
                         "tvdbId": "999", "title": "Something Else"})
         keep = self.pending_overlay()["instances"]["sonarr"]["variants"]["Keep"]
-        self.assertEqual(keep[-1], {"title": "Bluey <Kids>", "year": 2018, "tvdbId": 353546})
+        self.assertEqual(keep[-1], {"title": "Bluey <Kids>", "year": 2018, "tvdbId": 353546, "since": f"{self.svc.clock():%Y-%m-%d}"})
 
     def test_an_entry_already_in_the_overlay_resolves_by_title(self):
         ov = self.live_overlay()
@@ -123,7 +123,7 @@ class Resolve(Base):
         self.svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "title": "Pinned",
                         "year": "1990"})
         v = self.pending_overlay()["instances"]["sonarr"]["variants"]
-        self.assertIn({"title": "Pinned", "year": 1990, "tvdbId": 77}, v["Keep"])
+        self.assertIn({"title": "Pinned", "year": 1990, "tvdbId": 77, "since": f"{self.svc.clock():%Y-%m-%d}"}, v["Keep"])
         self.assertNotIn(77, [x.get("tvdbId") for x in v["Efficient"]])         # moved, not copied
         with self.assertRaises(ValueError) as cm:
             self.svc.discard()
@@ -142,7 +142,7 @@ class StageDiffDiscard(Base):
         cs = self.svc.changes_status()
         self.assertEqual(cs["describe"], ["sonarr: Bluey <Kids> (2018) to Keep (overlay.json)"])
         html = S.render_changes(cs, self.svc.change_choices())
-        self.assertIn("<h3>Keep / Efficient lists</h3>", html)
+        self.assertIn("<h3>Style lists</h3>", html)
         self.assertIn("Bluey &lt;Kids&gt;", html)
         self.assertNotIn("Bluey <Kids>", html)
         # staging it again as Efficient replaces the edit, and the entries already there are kept
@@ -234,7 +234,7 @@ class DeletedTitles(Base):
         self.assertEqual(self.pending_overlay(), self.old)
         self.assertEqual(sorted(self.svc.pending_files()), ["overlay.json"])
         self.assertEqual(self.svc.changes_status()["describe"], [
-            "sonarr: take 2 titles it doesn't have any more off its Keep / Efficient lists: Gone <Show> (1990), Gone Too (overlay.json)"])
+            "sonarr: take 2 titles it doesn't have any more off its style lists: Gone <Show> (1990), Gone Too (overlay.json)"])
         self.assertIn("A title taken off a list only leaves that list.", S.render_changes(self.svc.changes_status(), self.svc.change_choices()))
         self.assertNotIn("/changes/unlist", self.held())                       # staged: no second button
         with self.assertRaises(ValueError):
@@ -246,7 +246,7 @@ class DeletedTitles(Base):
     def test_many_titles_and_what_is_only_missing(self):
         """1.2.8 (L5-7): the staged line names eight; a title the app doesn't list any more isn't called deleted"""
         e = {"kind": "unlist", "instance": "sonarr", "entries": [{"title": f"T{i}", "id": i} for i in range(300)]}
-        self.assertEqual(S.describe_edit(e), "sonarr: take 300 titles it doesn't have any more off its Keep / Efficient lists: "
+        self.assertEqual(S.describe_edit(e), "sonarr: take 300 titles it doesn't have any more off its style lists: "
                          "T0, T1, T2, T3, T4, T5, T6, T7 and 292 more (overlay.json)")
         self.assertIn("<summary>2 listed titles aren't in this library any more</summary>", self.held().replace("&#x27;", "'"))
         self.assertNotIn("deleted from this library", self.held())
@@ -277,6 +277,33 @@ class DeletedTitles(Base):
         self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
         self.assertEqual((501 in keep(), 502 in keep(), 503 in keep()), (True, False, False))
         self.assertEqual([x["id"] for e in self.svc.pending_edits() if e["kind"] == "unlist" for x in e["entries"]], [502, 503])
+
+    def test_a_title_the_library_has_again_stays_on_the_lists(self):
+        """1.3.0 (opt-1000 g): deleted, named by a plan, added again, then staged from that older plan: the staged change's
+        own plan looks at the library, so the title stays on its list and one more plan follows"""
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        pf, calls, back = os.path.join(self.sd, "plan-2.json"), [], [501]
+
+        def run(name, args, log, should_abort=lambda: False):
+            calls.append(args)
+            U.wj(pf, {"instances": {"sonarr": {"ops": {}, "back": back}}})
+            return 0, ["1 change(s) planned", f"plan file: {pf}"]
+        self.runner.run = run
+        self.svc.queue = []
+        self.svc.run_plan()
+        plans = [a for a in calls if "plan" in a]
+        self.assertEqual(plans[0][-2:], ["--unlisted", "sonarr=501,502"])
+        keep = self.pending_overlay()["instances"]["sonarr"]["variants"]
+        self.assertIn(501, {x.get("tvdbId") for x in keep["Keep"]})
+        self.assertNotIn(502, {x.get("tvdbId") for x in keep["Efficient"]})
+        self.assertIn("plan", self.svc.queue)
+        self.assertIsNotNone(self.svc.apply_refusal())                       # never the plan that still takes it off
+        back[:], self.svc.queue = [], []
+        self.svc.run_plan()                                                  # the next one finds nothing more
+        self.assertNotIn("plan", self.svc.queue)
+        back[:] = [502]
+        self.svc.run_plan()                                                  # the last one came back: nothing is staged
+        self.assertEqual((self.svc.pending_edits(), self.svc.pending_files()), ([], {}))
 
     def test_a_short_answer_or_another_plan_takes_nothing_off(self):
         for titles in (0, 2):                                                  # the last audit saw 4

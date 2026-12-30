@@ -232,7 +232,7 @@ def _storage_space(d, q):
     need, bad = arrtool.space_target(q.get("need"), unit)
     typed = str(q.get("need") or "").strip()[:20]
     out = [f"<p class=pans><b>Up to {_e(size_text(res['bytes']))} could come back.</b><br>Surest first. A file counts once, in the "
-           "first way that has it. This page only adds up: nothing is deleted or searched from here.</p>",
+           "first way that has it. This page adds up. The only button is on the 4K copies below, one file at a time.</p>",
            "<form method=get action='/storage' class=filters><input type=hidden name=view value=space>"
            f"<label>I need <input name=need size=6 maxlength=20 inputmode=decimal value='{_e(typed)}'"
            + (" aria-invalid=true aria-describedby=needbad" if bad else "") + "></label> "
@@ -254,6 +254,7 @@ def _storage_space(d, q):
     out.append("<section><table><tr><th>Way</th><th class=num>Space</th><th class=num>So far</th><th>How sure</th></tr>"
                + "".join(trs) + "</table></section>")
     out.append(_space_uhd_list(next((s for s in res["steps"] if s["id"] == "uhd"), None), d, q, need and typed, unit))
+    out.append(asked_never_played_html(d.get("quiet")))
     out.append("<details class=hfold><summary>About these numbers</summary>" + help_list([
         "Up to: a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it is deleted.",
         "The space comes back on the disk the file is on.",
@@ -265,6 +266,126 @@ def _storage_space(d, q):
         "x264 files: the size your own x264 files lost when x265 replaced them, over the last 30 days, in the same library."])
         + "</details>")
     return "".join(out)
+
+
+def asked_never_played_html(q):
+    """1.3.0 (I5-5): one line: how many requested titles nobody has played, and their size (arrtool quiet_titles). No name of
+    who asked. "" without Seerr or a watch history"""
+    a = q.get("asked") if isinstance(q, dict) and not q.get("why") and isinstance(q.get("asked"), dict) else None
+    if not a or a.get("why") == "off":
+        return ""
+    rules = "<a href='/leaving-soon#rules'>Leaving Soon's rules</a> can pick titles like these."
+    if a.get("why"):
+        return f"<p class=mut id=asked>Requested titles nobody has played: not known, Seerr wasn't read ({_e(a['why'])}).</p>"
+    n, unsure = _int(a.get("titles")), _int(a.get("unsure"))
+    more = f" {plural(unsure, 'more')[:-1] if unsure != 1 else '1 more'} can't be told: the watch history doesn't cover it all." if unsure else ""
+    return (f"<p id=asked><b>{plural(n, 'requested title')}, {_e(size_text(_int(a.get('bytes'))))}, {'has' if n == 1 else 'have'} never been played.</b> "
+            f"In the library for {arrtool.IDLE_WAIT_DAYS} days or more.{more} {rules}</p>" if n else
+            f"<p class=mut id=asked>No requested title is known to be unplayed.{more}</p>" if unsure else "")
+
+
+BACKUP_WHY = collections.OrderedDict([("manual", "imported by hand"), ("picked", "picked by hand in a search"), ("keep", "in Keep")])
+BACKUP_PAGE = 50
+
+
+def hard_to_get(snap, files, prov):
+    """1.3.0 (I5-1): the files worth a real backup: imported or picked by hand, or in Keep. snap: the last library audit's file
+    list; files: the storage check's (it has the paths); prov: {library: arrtool.provenance_index}. -> {"rows": [{"lib", "item",
+    "title", "season", "size", "path", "why": keys of BACKUP_WHY}], "unknown": files whose origin isn't known (not listed for
+    that), "no_path": files that qualify and that the storage check has no path for}. A search that found nothing is never a
+    reason: it only means no better copy"""
+    paths = {(r.get("lib"), r.get("file")): r for r in (files or {}).get("files") or () if r.get("path") and r.get("file")}
+    out = {"rows": [], "unknown": 0, "no_path": 0, "at": (files or {}).get("at"), "ready": bool(snap and files)}
+    for n, v in ((snap or {}).get("instances") or {}).items():
+        for f in v.get("files") or []:
+            src = arrtool.file_provenance(prov.get(n), f.get("item"), {"dateAdded": f.get("added"), "id": f.get("fid")})
+            why = [k for k, on in (("manual", src and src[2] == "manual"), ("picked", src and src[2] == "InteractiveSearch"),
+                                   ("keep", arrtool.variant_of(f.get("profile")) == "Keep")) if on]
+            out["unknown"] += int(src is None)
+            r = paths.get((n, f.get("fid"))) if why else None
+            if r:
+                out["rows"].append({"lib": n, "item": f.get("item"), "title": str(f.get("title") or "?"), "season": f.get("season"),
+                                    "size": _int(r.get("size")), "path": str(r["path"]), "why": why})
+            elif why:
+                out["no_path"] += 1
+    out["rows"].sort(key=lambda r: (r["title"].lower(), r["lib"], r["path"]))
+    return out
+
+
+def hard_to_get_view(svc):
+    """hard_to_get of the saved reports, worked out again only when one of them changed. No app is called"""
+    sd = svc.state_dir
+    stamp = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in
+                  (os.path.join(sd, x) for x in ("snapshot-files.json.gz", arrtool.STORAGE_FILES, arrtool.PROV_FILE)))
+
+    def build():
+        prov = arrtool.load_provenance(type("M", (), {"state_dir": sd})())
+        return hard_to_get(svc._files_snapshot(), svc.storage_files(), {n: arrtool.provenance_index(c) for n, c in prov.items() if isinstance(c, dict)})
+    return svc._view_cached("backup", "", stamp, build)
+
+
+def _storage_backup(d, q):
+    """Storage → Hard to get again: d["backup"] (hard_to_get), a page at a time, and the whole list as a download"""
+    b = d.get("backup") or {"rows": [], "unknown": 0, "no_path": 0, "ready": False}
+    rows, libs = b["rows"], d.get("libs") or {}
+    if not b["ready"]:
+        return ("<p class=mut>This needs two reports: the library audit and the storage check. Run <b>audit</b> and <b>storage-audit</b> on "
+                "<a href='/system/tasks'>Tasks</a>, then come back.</p>")
+    notes = [x for x in (
+        f"{plural(b['unknown'], 'file')} with an unknown origin: imported before the history that was read. Only Keep puts one of those here." if b["unknown"] else "",
+        f"{plural(b['no_path'], 'file')} left out: the storage check hasn't seen {'it' if b['no_path'] == 1 else 'them'} yet." if b["no_path"] else "",
+        "Not checked: whether a file's indexer is gone.",
+        "A search that found nothing doesn't put a file here. It only means that no better copy was found.") if x]
+    foot = "<details class=hfold open><summary>About this list</summary>" + help_list(notes) + "</details>"
+    if not rows:
+        return ("<p class=mut>No file is known to have been imported or picked by hand, and no title with a file is in "
+                "Keep.</p>") + foot
+    pages = max(1, -(-len(rows) // BACKUP_PAGE))
+    p = min(max(1, _int(q.get("page", 1)) or 1), pages)
+    trs = "".join(f"<tr><td>{title_link(title_words(r['title'], None, r['season']), r['lib'], r['item'], libs)}<div class=mut>{_e(r['path'])}</div></td>"
+                  f"<td>{_e(r['lib'])}</td><td class=num>{_e(size_text(r['size']))}</td><td>{', '.join(f'<span class=nw>{_e(BACKUP_WHY[k])}</span>' for k in r['why'])}</td></tr>"
+                  for r in rows[(p - 1) * BACKUP_PAGE:p * BACKUP_PAGE])
+    pg = pager(lambda n: page_url("/storage", view="backup", page=n), p, pages)
+    return (f"<section><h2>Hard to get again</h2><p><b>{plural(len(rows), 'file')}, {_e(size_text(sum(r['size'] for r in rows)))}.</b> "
+            "Files you chose yourself, so worth a real backup.</p>"
+            f"<p><a href='{_e(page_url(STORAGE_COPY_PATH, view='backup'))}' download>Download the list</a> <span class=mut>One path a line, as Radarr and "
+            "Sonarr see it, for <code>rsync --files-from</code> or <code>restic --files-from-verbatim</code>. Needs the owner's login.</span></p>"
+            f"{pg}<table><tr><th>Title</th><th>Library</th><th class=num>Size</th><th>Why</th></tr>{trs}</table>{pg}</section>{foot}")
+
+
+def delete_copy_form(r, back, libs):
+    """**Delete this copy…** of one movie's file (a row of the storage report's file list): the same delete-file with
+    after=unmonitor on Copies and on Free up space, so one gate, one red confirm and one file a press"""
+    n = str(r.get("lib"))
+    if n not in libs or _int(r.get("item")) <= 0 or _int(r.get("file")) <= 0:
+        return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
+    if isinstance(r.get("shared"), list) and r["shared"]:
+        return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
+    return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
+                     "file": str(_int(r["file"])), "after": "unmonitor",
+                     "title": f"{_row_title(r)} in {n}"[:200],
+                     "path": short_path(r.get("path"))[:400], "fname": arrtool._base_name(r.get("path")),
+                     "label": "Delete this copy…"}, back, "small")
+
+
+def _space_uhd_acts(t, rows, libs):
+    """a 4K copy's way to act (1.3.0): a movie's comparison on Copies and its Delete this copy…. The button only when the
+    file list has that very file, one for the title, and the HD copy's file could be checked on the disk"""
+    if (libs.get(t.get("lib")) or {}).get("app") != "radarr":
+        return "<span class=mut>delete it in Sonarr</span>"
+    mine = [r for r in rows if r.get("lib") == t.get("lib") and r.get("item") == t.get("item") and r.get("app") == "radarr"]
+    if len(mine) != 1 or [mine[0].get("file")] != [f[0] for f in t["files"]]:
+        return "<span class=mut>changed since the list was made</span>"
+    r, out = mine[0], []
+    if _int(r.get("tmdb")) > 0:
+        fid = f"cp-radarr-{_int(r['tmdb'])}"
+        href = page_url("/storage", view="copies", q=filter_q(r.get("title")), show4k="1", open=fid) + "#" + fid
+        out.append(f"<a class=nw href='{_e(href)}'>Compare →</a>")
+    if t.get("unchecked"):
+        out.append("<span class=mut>open the HD copy first</span>")
+    else:
+        out.append(delete_copy_form(r, "/storage?view=space", libs))
+    return " ".join(out)
 
 
 def _space_uhd_list(s, d, q, need, unit):
@@ -293,10 +414,12 @@ def _space_uhd_list(s, d, q, need, unit):
     libs = d.get("libs") or {}
     trs = "".join(f"<tr><td>{title_link(title_words(t.get('title'), t.get('year')), t.get('lib'), t.get('item'), libs)}</td>"
                   f"<td>{_e(t.get('lib'))}</td><td class=num>{_e(size_text(t['bytes']))}</td><td>{_e(t.get('hd'))}{f", {t['hd_res']}p" if t.get('hd_res') else ''}</td>"
-                  f"<td>{_e('last play ' + t['last'] if t.get('last') else 'no play since ' + str(s['since']))}</td></tr>"
+                  f"<td>{_e('last play ' + t['last'] if t.get('last') else 'no play since ' + str(s['since']))}</td>"
+                  f"<td>{_space_uhd_acts(t, d.get('uhd_files') or (), libs)}</td></tr>"
                   for t in ts[(p - 1) * SPACE_UHD_PAGE:p * SPACE_UHD_PAGE])
     pg = pager(lambda n: page_url("/storage", view="space", need=need, unit=unit if need else None, page=n) + "#uhd", p, pages)
-    return (f"<section id=uhd><h2>4K copies nobody played</h2><p>{plural(len(ts), 'title')}, {_e(size_text(s['bytes']))}. A movie's 4K "
-            "copy has its Delete this copy… button on <a href='/storage?view=copies&amp;show4k=1'>Copies side by side</a>. A series "
-            f"is deleted in Sonarr.</p>{pg}<table><tr><th>Title</th><th>4K copy in</th><th class=num>Size</th><th>HD copy in</th>"
-            f"<th>Plays</th></tr>{trs}</table>{pg}{notes}</section>")
+    return (f"<section id=uhd><h2>4K copies nobody played</h2><p>{plural(len(ts), 'title')}, {_e(size_text(s['bytes']))}.</p><p>"
+            "<b>Delete this copy…</b> asks first: Radarr deletes that one 4K file (into its Recycle Bin if it has one) and "
+            "unmonitors the movie there, so it isn't downloaded again. The HD copy stays. A series is deleted in Sonarr.</p>"
+            f"{pg}<table><tr><th>Title</th><th>4K copy in</th><th class=num>Size</th><th>HD copy in</th>"
+            f"<th>Plays</th><th></th></tr>{trs}</table>{pg}{notes}</section>")

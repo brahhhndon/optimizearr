@@ -33,7 +33,7 @@ class MonitorJournal(unittest.TestCase):
             super().__init__("http://arr/api/v3", "k" * 32, "sonarr", "tv", False, retry_waits=[])
             self.rec = rec
 
-        def _send(self, method, path, data):
+        def _send(self, method, path, data, drop=()):
             if method == "GET":
                 return json.loads(json.dumps(self.rec))
             self.rec = json.loads(data)
@@ -190,10 +190,10 @@ class LidarrQueueCountsAsTracked(unittest.TestCase):
         def qread(cli, app):
             return {"records": [{"downloadId": x} for x in cli.ids], "totalRecords": len(cli.ids)}
         with mock.patch.object(T, "queue_read", qread):
-            with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {"lidarr": lid}):
+            with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {"lidarr": lid}):
                 self.assertEqual(T.arr_queue_ids({}, self.model()), {"lidarrhash"})
 
-            def unreachable(model, only=None, missed=None):
+            def unreachable(model, only=None, missed=None, every=False):
                 missed.append("lidarr")
                 return {}
             with mock.patch.object(T, "connect_lidarr", unreachable):
@@ -354,6 +354,26 @@ class SweepState(RV.Base):
         rc, out = self.run_after_start(garble)
         self.assertEqual(self.sent, [], out)
         self.assertIn("verified state is gone", out)
+
+    def other_settings(self):
+        """the config check passed, but for other settings than today's"""
+        with open(self.vpath) as fh:
+            v = json.load(fh)
+        T.write_json_atomic(self.vpath, dict(v, desired_hash="0" * 64))
+
+    def test_a_check_that_passed_for_other_settings_stops_the_sweep_at_the_start(self):
+        """1.3.0 (I8-2)"""
+        self.other_settings()
+        with mock.patch.object(T, "search_target", self.fake_search), self.assertRaises(T.Abort) as e:
+            self.sweep()
+        self.assertEqual(self.sent, [])
+        self.assertIn("verify passed for a different", str(e.exception))
+
+    def test_a_check_that_passed_for_other_settings_stops_a_running_sweep(self):
+        """1.3.0 (I8-2): before each batch"""
+        rc, out = self.run_after_start(self.other_settings)
+        self.assertEqual(self.sent, [], out)
+        self.assertIn("verified state is gone or changed", out)
 
 
 if __name__ == "__main__":

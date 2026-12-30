@@ -1,6 +1,6 @@
 """Restore… on the Backups page, the Naming fix page, and the naming presets (docs/write-gates.md, "Restore and
 rename from the page"; docs/naming.md)"""
-import json, os, subprocess, sys, tempfile, types, unittest
+import json, os, re, subprocess, sys, tempfile, types, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -128,6 +128,16 @@ class RestorePage(A.PageBase):
         self.assertIn("error=", h["Location"])
         self.assertNotIn("page-write", self.svc.queue)
 
+    def test_cancel_goes_back_to_the_undo_list(self):
+        # 1.3.0 (U3-4): pressed on All undos, Cancel goes back there; from anywhere else to Undo an apply, as before
+        h = self.ready()
+        for back, want in (("/undo?type=apply", "/undo?type=apply"), ("//x.example", "/backups"), ("", "/backups")):
+            body = self.post(h, back=back)[1].decode()
+            self.assertRegex(body, r"<a class=[^>]*href='" + re.escape(want) + "'[^>]*>Cancel")
+            self.assertEqual("name='back'" in body, want != "/backups")
+        hd = self.post(h, back="/undo", confirmed="1")[2]                                # no tick: refused
+        self.assertTrue(hd["Location"].startswith("/undo?error="), hd["Location"])
+
     def test_dry_run_confirm_then_queued(self):
         h = self.ready()
         code, body, hd = self.post(h)
@@ -135,6 +145,8 @@ class RestorePage(A.PageBase):
         self.assertEqual(code, 200, body)
         self.assertIn("2 scores would go back", body)
         self.assertIn("name=understood value=1 required", body)
+        at = [body.index(w) for w in ("<b>What happens:</b>", "<b>What stays as it is:</b>", "<b>Undo:</b>", "2 scores would")]
+        self.assertEqual(at, sorted(at))                    # 1.3.0 (X11-6): the fixed lines every other confirm has
         assert_no_script(self, body)                        # a danger confirm loads no script, not even the page's
         self.assertEqual(hd["Content-Security-Policy"], S.CSP)
         self.assertEqual(len(self.calls), 1)
@@ -313,7 +325,6 @@ class UndoApplyPicker(RestorePage):
         return h
 
     def pick_form(self, body):
-        import re
         fs = re.findall(r"<form\b[^>]*action='" + S.RESTORE_POST + r"'[^>]*>.*?</form>", body, re.S)
         self.assertEqual(len(fs), 1, fs)
         return fs[0]
@@ -494,6 +505,63 @@ class NamingPage(A.PageBase):
         self.svc.queue.remove("page-write")
         T.rename_pilot_record(m, "sonarr", {"standardEpisodeFormat": "newer"}, {"title": "Silo", "id": 1})
         self.assertIn("error=", self.act(h, do="batch", limit="10", confirmed="1", understood="1")[2]["Location"])
+
+    def test_the_preview_runs_again_after_a_batch(self):
+        """1.3.0 (F7-8): how many are left was only known after pressing Preview again"""
+        h = self.ready()
+        T.rename_pilot_record(types.SimpleNamespace(state_dir=self.svc.state_dir), "sonarr", {"a": "b"},
+                              {"title": "Silo", "id": 1})
+        self.act(h, do="pilot-checked", instance="sonarr", understood="1")
+        self.act(h, do="batch", limit="10", confirmed="1", understood="1")
+        ran = []
+
+        def run(name, args):
+            ran.append([a for a in args if a.startswith("rename-")][0])
+            return 0, ["renamed 10 titles"]
+        with mock.patch.object(self.svc, "_run_limited", run):
+            self.svc.queue.remove("page-write")
+            self.svc.run_page_write()
+            self.assertEqual((self.svc.queue.count("page-write"), self.svc.pw_req["args"]), (1, ["rename-plan"]))
+            self.svc.queue.remove("page-write")
+            self.svc.run_page_write()
+        self.assertEqual(ran, ["rename-apply", "rename-plan"])
+        self.assertNotIn("page-write", self.svc.queue)                           # once, never round and round
+        body = self.req("GET", "/naming", h)[1].decode()
+        self.assertIn("The last batch is done. 1 title left in sonarr.", body)
+        self.act(h, do="batch", limit="10", confirmed="1", understood="1")
+        with mock.patch.object(self.svc, "_run_limited", lambda *a: (1, ["STOP"])):
+            self.svc.queue.remove("page-write")
+            self.svc.run_page_write()
+        self.assertNotIn("page-write", self.svc.queue)                           # a batch that failed keeps its message
+
+    def test_a_library_joins_from_the_page(self):
+        """1.3.0 (F7-8): "rename": true could only be written into the config file"""
+        h = self.ready()
+        with open(self.cpath) as fh:
+            c = json.load(fh)
+        c["instances"]["radarr"].pop("primary", None)
+        c["instances"]["radarr"]["mode"] = "tiered"
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        self.svc.reload_if_changed()
+        self.assertIs(self.svc.naming_join().get("radarr"), False)
+        self.assertNotIn("radarr-4k", self.svc.naming_join())                    # Read only: never from here
+        body = self.req("GET", "/naming", h)[1].decode()
+        self.assertIn("<input type=checkbox name='lib_radarr' value=1>", body)
+        self.assertNotIn("lib_radarr-4k", body)
+        conf = lambda: json.load(open(self.cpath))["instances"]  # noqa: E731
+        was = conf()["radarr-4k"]
+        self.assertIn("done=join", self.act(h, do="join", lib_radarr="1", **{"lib_radarr-4k": "1"})[2]["Location"])
+        self.assertIs(conf()["radarr"].get("rename"), True)
+        self.assertEqual(conf()["radarr-4k"], was)
+        self.assertNotIn("page-write", self.svc.queue)                           # a setting, no run
+        S.set_library_mode(c := {"instances": conf()}, "radarr", "protect", None)
+        self.assertNotIn("rename", c["instances"]["radarr"])
+        self.act(h, do="join")
+        self.assertNotIn("rename", conf()["radarr"])
+        self.svc.auth_on = lambda: False
+        self.act(h, do="join", lib_radarr="1")
+        self.assertNotIn("rename", conf()["radarr"])
 
     def test_refused_under_the_sweep(self):
         h = self.ready()

@@ -124,7 +124,24 @@ class Fallback(unittest.TestCase):
                             {"downloadId": "B" * 40, "data": {"indexer": "Pub"}}]
                 raise AssertionError(path)
         got = T.seed_fallback({"radarr": (Cli(), "radarr", "6")})
-        self.assertEqual(got, {H: (1.5, 4320, "PrivIdx (Prowlarr)")})
+        self.assertEqual(got, {H: (1.5, 4320, "PrivIdx (Prowlarr)"), "b" * 40: (None, None, "Pub")})
+        self.assertIn("never done", T.qbit_seed_done(tor(hash="b" * 40, ratio_limit=-1, seeding_time_limit=-1), None, None, got))
+
+    def test_an_indexer_without_a_goal_says_so_and_hides_no_other(self):
+        """1.3.0: read and none set is not the same as not read, or an indexer the arr has no more"""
+        class Cli:
+            def __init__(self, fields, name="Ix"):
+                self.fields, self.name = fields, name
+
+            def get(self, path):
+                if path == "/indexer":
+                    return [{"name": self.name, "fields": self.fields}]
+                return [{"downloadId": H.upper(), "data": {"indexer": "Ix"}}]
+        none, goal = Cli([]), Cli([{"name": "seedCriteria.seedTime", "value": 60}])
+        self.assertEqual(T.seed_fallback({"a": (none, "radarr", "6")}), {H: (None, None, "Ix")})
+        self.assertEqual(T.seed_fallback({"a": (Cli([], "Renamed"), "radarr", "6")}), {})
+        for two in ((none, goal), (goal, none)):
+            self.assertEqual(T.seed_fallback({"a": (two[0], "radarr", "6"), "b": (two[1], "radarr", "6")}), {H: (None, 60, "Ix")})
 
     def test_a_season_pack_needs_sonarrs_own_goal_for_packs(self):
         # Sonarr 4+: seedCriteria.seasonPackSeedTime (v5 also a ratio) beside the normal goal
@@ -169,6 +186,19 @@ class SeedValue(unittest.TestCase):
         self.assertEqual(sv["idle"], 1)
         self.assertEqual([r["name"] for r in sv["low"]], ["idle"])
         self.assertEqual(sv["low"][0]["tracker"], "x.example")
+
+    def test_the_last_seed_is_said_and_comes_last(self):
+        """1.3.0 (M3-4): 0 and 250 other seeds gave the same row"""
+        now = time.time()
+        ts = {str(i) * 40: {"name": n, "progress": 1, "size": 10e9, "uploaded": up, "last_activity": now - 60 * 86400,
+                            "completion_on": now - 300 * 86400, **({} if seeds == "absent" else {"num_complete": seeds})}
+              for i, (n, up, seeds) in enumerate((("alone", 0, 0), ("only me", 0, 1), ("many", 4e9, 1250), ("unknown", 1e9, -1),
+                                                  ("odd", 2e9, True), ("old", 3e9, "absent")))}
+        low = T.seed_value({"torrents": ts}, now)["low"]
+        self.assertEqual([r["name"] for r in low], ["unknown", "odd", "old", "many", "alone", "only me"])
+        self.assertEqual([T.seeds_words(r) for r in low], ["", "", "", "1,250 seeds in the swarm"] + ["no other seed seen"] * 2)
+        self.assertIn("num_complete", T.QB_TORRENT_KEYS)
+        self.assertEqual(T.seeds_words({}), "")                                  # a report from before 1.3.0
 
     def test_missing_numbers_skipped(self):
         sv = T.seed_value({"torrents": {"1" * 40: {"progress": 1, "size": None, "uploaded": 5}}})

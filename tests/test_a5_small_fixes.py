@@ -65,7 +65,7 @@ class Tables(unittest.TestCase):
         self.assertIn("table.snapt :is(th,td).num{text-align:right}", S.CSS)
 
     def test_css_rules_that_keep_tables_in_their_cards(self):
-        for rule in ("section.legacy form.lgpick{display:grid", "#titles .tmove{flex-wrap:nowrap",
+        for rule in ("#titles .tmove{flex-wrap:nowrap",
                      "form.stagepick select:user-invalid{", "table.hogs td.act .ovb{display:flex;flex-direction:column",
                      "div.pager span.pn.cur{"):
             self.assertIn(rule, S.CSS)
@@ -79,7 +79,9 @@ class Tables(unittest.TestCase):
         h = S.render_queue(Q.Queue("rep").rep(grab_loops=loops), "report only", "cmd", libs=LIBS)
         self.assertIn("<div class=mut>S01E02 · sonarr · ", h)
         self.assertIn("<th class='act gl-a'>Actions</th>", h)      # 1.1.2 (R22-05): only when a row has one
-        self.assertIn("title='Interactive Search is offered for movies only'>a series: search it on its title page</span>", h)
+        # 1.3.0 (M7-3): the series row no longer says the search is for movies only
+        self.assertNotIn("movies only", h)
+        self.assertIn("&amp;season=1#season-1'>Search it on its title page →</a>", h)
 
     def test_grab_loops_say_their_shared_recommendation_once(self):
         # live re-check core-13: the chip and the section have one name; a hint the rows share is said once on top

@@ -402,7 +402,7 @@ FEATURE_WORDS = {"language_guards": "language guards (foreign dubs blocked)",
                                 "release so your files keep their score and releases rank by size)"}
 
 
-def lossless_line(n, profs=(), why="the config's Lossless variant"):
+def lossless_line(n, profs=(), why="the config's Lossless style"):
     """the sentence that says a Lossless variant moves titles to a copy of their profile"""
     prof = ", ".join(p for p in profs or () if isinstance(p, str))
     # no placeholder inside the quotes when no profile is ticked
@@ -426,7 +426,7 @@ def managed_features_words(n, inst, feats, profs=None, when="with Managed"):
     vs = [v for v in feats.get("variants") or [] if isinstance(v, str)] if isinstance(feats.get("variants"), list) \
         else []
     if "Lossless" in vs:
-        out.append(lossless_line(n, profs, "the Lossless variant, added " + when))
+        out.append(lossless_line(n, profs, "the Lossless style, added " + when))
     ke = [v for v in vs if v in ("Keep", "Efficient")]
     if ke:
         out.append(f"{n}: {' and '.join(ke)} copies of the profile are made only when a title you list moves into "
@@ -456,6 +456,33 @@ def seed_load_error(cfg, d):
             os.remove(chk)
         except OSError:
             pass
+
+
+def config_dir_refused(d):
+    """1.3.0 (S16-3): why this program can't write its config folder, with who it runs as and what to set; "" when it can
+    (a file made there and taken away again). A traceback in a restart loop said none of it"""
+    try:
+        os.makedirs(d, exist_ok=True)
+        fd, p = tempfile.mkstemp(prefix=".write-test-", dir=d)
+        os.close(fd)
+        os.unlink(p)
+        return ""
+    except OSError as e:
+        why = e
+    if why.errno == errno.EROFS:
+        return f"{d} is mounted read-only. Mount it writable (no :ro), then start the container again."
+    if why.errno in (errno.ENOSPC, errno.EDQUOT):
+        return f"{d} is on a full disk. Free some space, then start the container again."
+    me = f"{os.geteuid()}:{os.getegid()}"
+    try:
+        st = os.stat(d)
+        own = f"{st.st_uid}:{st.st_gid}"
+        fix = (f"Set PUID={st.st_uid} and PGID={st.st_gid} on the container, or give the folder to {me} on the host: "
+               f"chown -R {me} <the folder mounted there>." if st.st_uid else
+               f"Give the folder to {me} on the host: chown -R {me} <the folder mounted there>.")
+        return f"Nothing can be saved in {d} ({why.strerror}). This program runs as {me} and the folder belongs to {own}. {fix}"
+    except OSError:
+        return f"{d} can't be made or read ({why.strerror}). This program runs as {me}. Check the folder mounted there."
 
 
 def seed_config(config_path, appdata="/host/appdata", probe=None):
@@ -513,11 +540,15 @@ def seed_config(config_path, appdata="/host/appdata", probe=None):
     cfg = collections.OrderedDict([("_seeded_by", "Optimizearr first start: delete this line once you've edited "
                                                    "the file")] + list(cfg.items()))
     cfg["state_dir"] = os.path.join(d, "state")
-    with open(config_path, "x", encoding="utf-8") as fh:
-        json.dump(cfg, fh, indent=1)
+    # 1.3.0 (S9-4): each written whole beside its place, then renamed, the config last: a full disk or a kill leaves no
+    # half file, and the next start seeds again
     ov = os.path.join(d, "overlay.json")
     if not os.path.exists(ov):
-        shutil.copyfile(os.path.join(HERE, "config", "overlay.example.json"), ov)
+        with open(os.path.join(HERE, "config", "overlay.example.json"), encoding="utf-8") as fh:
+            arrtool.write_text_atomic(ov, fh.read())
+    if os.path.exists(config_path):                    # another container on this folder was quicker
+        raise FileExistsError(errno.EEXIST, "made by something else meanwhile", config_path)
+    arrtool.write_json_atomic(config_path, cfg, indent=1)
     # what to do next is the same for every install: the page's setup wizard (the setup code follows in this log)
     con = cfg.get("connection") if isinstance(cfg.get("connection"), dict) else {}
     nohost = (" The server's address wasn't found: the wizard's step 2 asks for it (or set connection.host in the "

@@ -72,8 +72,9 @@ PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5
 # ---- the table of writes (1.1.8; AGENTS.md, "One table of writes"). One row per page command, with what decides how it
 # is offered; the lists below are worked out from it. The Apps fix buttons are here so far: a command not in it keeps its
 # lists by hand. The live checks, their order and an Undo's rights stay code (act_fix).
-#   app: whose record; kind: what it does; confirm: "confirm" or "danger"; cap: records a press; target: takes a record's
-#   id; undo: how it is put back ("" = none); script, schedule: whether page script may send it, whether a job may run it
+#   app: whose record; kind: what it does; confirm: "confirm", "danger" or "none" (one press); cap: records a press;
+#   target: takes a record's id; undo: how it is put back ("" = none); script, schedule: whether page script may send it,
+#   whether a job may run it
 FIX_TARGETS_MAX = 20
 _SAME = "the same button with the old value"
 
@@ -95,8 +96,9 @@ WRITE_TABLE = {
     "mm-episode-title": WriteRow("sonarr", "field", "confirm", 1, False, _SAME, False, False),
     "cutoff-score": WriteRow("arr", "computed", "confirm", 1, True, _SAME, False, False),
     "proxy-host": WriteRow("prowlarr", "computed", "confirm", 1, True, _SAME, False, False),
-    "prowlarr-retest": WriteRow("prowlarr", "run", "confirm", 1, True, "", False, False),
-    "arr-retest": WriteRow("arr", "run", "confirm", 1, False, "", False, False),
+    # 1.3.0 (X11-5, the owner's yes of 2026-12-29): a test changes no setting, so it is one press
+    "prowlarr-retest": WriteRow("prowlarr", "run", "none", 1, True, "", False, False),
+    "arr-retest": WriteRow("arr", "run", "none", 1, False, "", False, False),
     "prowlarr-sync": WriteRow("prowlarr", "run", "confirm", 1, False, "", False, False),
     "indexer-delete": WriteRow("prowlarr", "delete", "danger", 1, True, "", False, False),
     "indexer-suggested": WriteRow("prowlarr", "batch", "confirm", FIX_TARGETS_MAX, True,
@@ -122,7 +124,8 @@ FIX_NO_TARGET_ACTIONS = write_rows(kind="field", target=False)      # one media-
 SAFE_ACTIONS += FIX_ACTIONS
 # the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
 CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete-file", "unblock", "rename",
-                   "plex-fix-date", "ms-fix-date", "ms-refresh", "add-title", "sweep-allow") + FIX_ACTIONS
+                   "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow") + tuple(
+                       do for do in FIX_ACTIONS if WRITE_TABLE[do].confirm != "none")
 # these print a read-only preview (act ... --preview) that the confirm page shows
 PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow",
                    "queue-keep") + FIX_ACTIONS
@@ -133,6 +136,11 @@ QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (R
 QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm page's tick box: the torrent and its "
                                "downloaded files are deleted from the download client); nothing was sent")
 QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
+# Rename… of one title or season with more files than this has a tick box on its confirm page, checked by the service and
+# here (1.3.0, the owner's yes of 2026-12-29); Rename selected… (--bulk) always has it
+RENAME_TICK_FILES = 20
+RENAME_UNTICKED = (f"rename of more than {RENAME_TICK_FILES} files needs --understood (the confirm page's tick box: no button puts "
+                   "the old names back); nothing was renamed")
 SAFE_RELEASES_MAX = 150
 SNOOZE_DAYS = ("7", "30", "90", "forever")
 SNOOZE_FOREVER = 4102444800      # 2100-01-01: "forever" is a `next` no sweep reaches (plan_skip compares it)
@@ -143,8 +151,11 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 # well as in the service. Never a delete, a move or a removal. Monitor (1.1.1, approved by the owner 2026-12-19) only
 # as To fix's capped "Monitor the ticked…" behind its red confirm: monitoring turns the arr's own searching on.
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
+                "ms-refresh": 20,                    # 1.3.0: Jellyfin and Emby (the owner's yes, 2026-12-29)
                 "monitor": 25, "sweep-allow": 25,
-                "snooze": 40, "snooze-series": 40}   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
+                "rename": 10,                        # 1.3.0: Rename selected… (the owner's yes, 2026-12-29)
+                "snooze": 40, "snooze-series": 40,   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
+                "unsnooze": 40, "unsnooze-series": 40}   # 1.3.0: Stop skipping for several (the owner's yes, 2026-12-29)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
 # --bulk only after the owner ticked it, and a --bulk command without it is refused here before anything is read
 # Report only: a bulk press may send only these (Skip: this tool's own state, never an app); any other --bulk
@@ -208,16 +219,7 @@ def release_row(r):
             "fullSeason": bool(r.get("fullSeason"))}
 
 
-def _same_row_title(live, label, lib):
-    """the title a row wrote is this one: whole, less the library, the season or episode and the year a row adds ("It" isn't
-    in "Italian"). The year stays first, for a title can end in one itself. A label is cut at 120 characters"""
-    whole = label.strip().removesuffix(f" in {lib}")
-    less = re.sub(r" (?:(?:· )?S\d{1,4}(?:E\d{1,4})?|Specials)\Z", "", whole)
-    return live in (label.strip(), whole, less, re.sub(r" \(\d{4}\)\Z", "", less)) or \
-        len(label) >= 120 and live[:100] == label[:100]
-
-
-def set_monitored(cli, app, item, on, season, n, label):
+def set_monitored(cli, app, item, on, season, n, label, model=None):
     """monitor or unmonitor one movie, one series, or one season of a series: the arr's own record with only the
     monitored flag changed (the client checks that nothing else differs)"""
     path = f"/{'movie' if app == 'radarr' else 'series'}/{item}"
@@ -239,6 +241,12 @@ def set_monitored(cli, app, item, on, season, n, label):
     live = str(rec.get("title") or "").strip()[:120]
     if live and not str(label).startswith("#") and not _same_row_title(live, str(label), n):
         live = redact(live)
+        # 1.3.0 (171a): the last audit knew another title under this number, or the app was rebuilt lately: refused
+        v = library_ids(model).get(n) if model else None
+        ext, reb = rec.get("tmdbId" if app == "radarr" else "tvdbId"), ((v or {}).get("rebuilt") or {}).get("at") or ""
+        if v and (v["ids"].get(str(item), ext) != ext or reb > (now() - datetime.timedelta(days=30)).isoformat()):
+            die(f"Nothing was changed: number {item} in {n} is {live} now, not {label}. {n} was rebuilt since that page was made. "
+                "Open the title's own page and press it there")
         label = f"{live} (the button said {label})"
         if isinstance(getattr(cli, "journal", None), _ActJournal):
             cli.journal.what += f" (that number is {live} now)"
@@ -280,6 +288,8 @@ def _act_journal_body(method, path, body):
             out["seasons"] = [{"seasonNumber": s.get("seasonNumber"), "monitored": s.get("monitored")}
                               for s in body["seasons"] if isinstance(s, dict)]
         return out
+    if method == "PUT" and isinstance(body, dict) and re.match(r"^/album/\d+\Z", str(path)):
+        return {"id": body.get("id"), "edition": next((r.get("id") for r in body.get("releases") or [] if r.get("monitored")), None)}
     if method == "POST" and isinstance(body, dict) and path in ("/movie", "/series"):
         return {k: v for k, v in body.items() if k != "seasons"}
     if method == "POST" and path == "/command" and isinstance(body, dict) and body.get("name") == "ManualImport":
@@ -290,7 +300,7 @@ def _act_journal_body(method, path, body):
                "downloadId": next((str(f.get("downloadId")) for f in fs if f.get("downloadId")), None), "files": []}
         for f in fs:
             row = {"file": os.path.basename(str(f.get("path") or ""))}
-            for k in ("movieId", "seriesId"):
+            for k in ("movieId", "seriesId", "albumId", "albumReleaseId"):
                 if _plain_int(f.get(k)):
                     row[k] = f[k]
             if isinstance(f.get("episodeIds"), list):
@@ -471,12 +481,18 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
             rounds = m.get("own") if isinstance(m.get("own"), dict) else {}
             if not any((x.get("next") or 0) > time.time() for x in (m, own, rounds) if isinstance(x, dict)):
                 die(f"{label} is not snoozed")
+            last, sw = _read_sweep_state(model).get(key), model.c.get("sweep") or {}
+            turn = turn_after(0, last if isinstance(last, (int, float)) else 0, sw, time.time())
+            day = datetime.datetime.fromtimestamp(turn)
             # its loop_at stays: the same loop never puts it back to sleep
             return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest", "was_skipped", "own_rest"],
                      "wake": True, "wake_own": True},
-                    f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again")
+                    f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again" + (
+                        f" from {day:%b} {day.day} on, {sw.get('recheck_days', 30)} days after its last search" if turn else ""))
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
-        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}, "drop": ["was_skipped", "own_rest"]},
+        # 1.3.0 (C14-3): the title's own tmdb or tvdb id: a number can be another title's once the app was rebuilt
+        ext = (library_ids(model).get(n) or {"ids": {}})["ids"].get(str(item))
+        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None, "ext": ext}, "drop": ["was_skipped", "own_rest"]},
                 f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}",
                 f"{label} is skipped in the upgrade search " + ("until you press Stop skipping" if days == "forever"
                                                                  else f"for {days} days"))
@@ -591,10 +607,6 @@ def plex_refresh_one(model, rk, jpath):
     return f"Plex is refreshing {title}"
 
 
-def _int0(x):
-    return x if isinstance(x, int) and not isinstance(x, bool) else 0
-
-
 def plex_fix_one(model, rk, section, apply, jdir):
     """plex-addedat for one item: the same plan (every rule: external-id match only, never later than Plex's date,
     the snapshot / history / fallback order), only this item's row. Without apply -> the row (the confirm page);
@@ -697,6 +709,11 @@ def rename_preview(cli, app, item, season):
         rows.append({"file": fid, "old": str(r.get("existingPath") or "")[:300],
                      "new": str(r.get("newPath") or "")[:300]})
     return rows
+
+
+def rename_key(files):
+    """1.3.0: a fingerprint of a rename preview's files and their new names: the confirm sends it back"""
+    return hashlib.sha256(json.dumps(sorted([r["file"], str(r.get("new") or "")] for r in files)).encode()).hexdigest()[:16]
 
 
 def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
@@ -895,6 +912,8 @@ def fix_undo_refusal(jdir, do, inst, target, value, where, name, words):
         return (f"--value {_fix_value_words(value)}: not the old value of {name}'s {words} in this tool's journal (an Undo "
                 "puts back only what the latest change from the page replaced)"), True
     was = str(fx.get("name") or "")
+    if re.fullmatch(r"delay profile \d+", was) and str(name).startswith(was + " ("):
+        was = ""                                            # journaled before 1.3.0: only its number, which says nothing
     if was and was[:100] != str(name)[:100]:
         return (f"This was changed on {was}. {where} now calls it {name}, so it was renamed or it is another one. Nothing was "
                 f"sent. If it is the same one, set {words} back to {_fix_value_words(value)} in {where}."), False
@@ -1068,6 +1087,14 @@ class _FixJournal(_ActJournal):
         super().write(inst, method, path, None, None, **extra)
 
 
+def delay_name(rec):
+    """a delay profile has no name of its own (1.3.0, 171c): its number, then its tags and its delays, so an Undo can tell when
+    another one has that number now. Not its protocol, which the button changes"""
+    tags = sorted(x for x in rec.get("tags") or [] if _plain_int(x))
+    who = f"tags {' '.join(map(str, tags))}" if tags else "no tag"
+    return (f"delay profile {rec.get('id')} (Usenet {rec.get('usenetDelay')} min, torrent {rec.get('torrentDelay')} min, {who})")
+
+
 def _fix_name(rec, fallback):
     return redact(str((rec or {}).get("name") or fallback))[:120]
 
@@ -1161,13 +1188,13 @@ def cutoff_plan_owned(model, n):
     cfg = model.inst(n) or {}
     m = cfg.get("mode")
     if m in ("tiered", "ladder"):
-        return f"{n} is Managed: the plan sets its cutoff scores (from the rank thresholds); plan it on Changes"
+        return f"{n} is Managed: the plan sets its upgrade until scores (from the rank thresholds); plan it on Changes"
     if m == "protect":
         return ""
     pk = ((model.d.get("packs") or {}).get(cfg.get("pack")) or {}) if cfg.get("pack") else {}
     th = dict(pk.get("thresholds") or {}, **(cfg.get("thresholds") or {}))
     if "cutoffFormatScore" in th:
-        return f"the plan sets {n}'s cutoff score (thresholds.cutoffFormatScore); change it there"
+        return f"the plan sets {n}'s upgrade until score (thresholds.cutoffFormatScore); change it there"
     return ""
 
 
@@ -1267,11 +1294,11 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
         nm = f"profile {nm}"
         if undo_v is None:
             if not rec.get("upgradeAllowed"):
-                die(f"{where}: {nm} has Upgrades Allowed off, so its cutoff score is never used: nothing to change")
+                die(f"{where}: {nm} has Upgrades Allowed off, so its upgrade until score is never used: nothing to change")
             reach = profile_reach(rec)
             if reach <= 0 or before <= reach:
-                die(f"{where}: {nm}'s cutoff score {before} is within the {reach} its formats can reach: nothing to "
-                    "change")
+                die(f"{where}: {nm}'s upgrade until score {before} is within the {reach} its formats can "
+                    "reach: nothing to change")
             value = reach
     else:
         if str(rec.get("implementation") or "") != "FlareSolverr":
@@ -1561,7 +1588,7 @@ def act_fix(model, args, jpath, out):
                      "after": r["now"] if r["keep"] else r["after"]} for r in rows]
             kept = [r["name"] for r in rows if r["keep"]]
             return out(ok=True, preview={"title": "Set the suggested priorities in Prowlarr?", "rows": show,
-                                         "note": "Only Priority changes, on each indexer listed; lower is tried first."
+                                         "note": "Only Priority changes, on each indexer listed; lower wins a tie."
                                                  + (f" Left as they are (changed in Prowlarr since the scorecard read "
                                                     f"them): {', '.join(kept)}." if kept else "") + gone_w})
         done, refused = [], []
@@ -1621,7 +1648,7 @@ def act_fix(model, args, jpath, out):
         if before is not None and not isinstance(before, (bool, int, str)):
             die(f"{where}: {words} is not a plain value here")
         nm = ("Media management" if do.startswith("mm-") else
-              f"delay profile {rec['id']}" if do == "delay-protocol" else _fix_name(rec, t))
+              delay_name(rec) if do == "delay-protocol" else _fix_name(rec, t))
         rows.append({"id": rec["id"], "name": nm, "setting": words, "before": before, "after": value, "rec": rec,
                      "read": read, "path": read if t is not None else f"{read}/{rec['id']}"})
     if do == "delay-protocol":
@@ -1961,7 +1988,7 @@ def kf_prefer_torrent(model, clients, sst, t, jdir):
             if p.get("preferredProtocol") != "usenet":
                 kf_changed(sst, n, ikey, p.get("preferredProtocol"), t)
                 continue
-            row = _kf_row("prefer_torrent", n, p["id"], f"delay profile {p['id']}", "usenet", "torrent")
+            row = _kf_row("prefer_torrent", n, p["id"], delay_name(p), "usenet", "torrent")
             if kf_changed(sst, n, ikey, "usenet", t):
                 row.update(state="left", why="changed by someone else since this switch set it: left alone")
             elif "usenet" in every:
@@ -1986,7 +2013,7 @@ def kf_prefer_apply(model, clients, rows, sst, t, jpath):
             r.update(state="left", why="changed since this run read it: left alone")
             continue
         why = kf_put(cli, jpath, "delay-protocol", r["library"], r["library"], path, rec, "preferredProtocol", "torrent",
-                     f"delay profile {r['id']}", FIX_FIELD_ACTIONS["delay-protocol"][4])
+                     delay_name(rec), FIX_FIELD_ACTIONS["delay-protocol"][4])
         if why:
             r.update(state="error", why=why)
             continue
@@ -2073,6 +2100,31 @@ def _kf_call(fn, model, **kw):
     return got if isinstance(got, dict) else {}
 
 
+def kf_labels_set(jdir, sw):
+    """1.3.0 (171b): {"library:file": when} of the labels the fix behind this file switch set, and of the ones an Undo put back,
+    from their own journals. A run that a restart cut off left its files there, not in this switch's record"""
+    pre = "res-label" if sw == "fake_4k_labels" else "replace-label"
+    kind, out = RESLABEL_KIND if sw == "fake_4k_labels" else REPLABEL_KIND, {}
+    try:
+        names = sorted(f for f in os.listdir(jdir) if re.fullmatch(pre + r"-(?:undo-)?\d{8}-\d{6}\.jsonl", f))
+    except OSError:
+        return out
+    for f in names:
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                for line in fh:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(r, dict) and r.get("phase") == "ok" and r.get("kind") in (kind, kind + "-undo") \
+                            and _plain_int(r.get("file")):
+                        out[f"{r.get('instance')}:{r['file']}"] = str(r.get("at") or "")
+        except OSError:
+            continue
+    return out
+
+
 def kf_files(model, sw, libs, sst, t):
     """fake_4k_labels / audio_language: the rows the single fix's own dry run finds, the files there now as well as
     new ones, oldest found first (sst["found"]: when a run first listed each, then the arr's file id), less the ones
@@ -2092,7 +2144,7 @@ def kf_files(model, sw, libs, sst, t):
     sst["found"] = {k: sst["found"].get(k) or at for k in keys}
     order = sorted(range(len(cands)), key=lambda i: (sst["found"][keys[i]], str(cands[i].get("library")),
                                                      int(cands[i]["file"])))
-    rows = []
+    rows, set_before = [], kf_labels_set(state_path(model, "journals"), sw)
     for r, k in ((cands[i], keys[i]) for i in order):
         n = str(r.get("library"))
         now_v = r.get("from_id") if sw == "fake_4k_labels" else r.get("from")
@@ -2102,8 +2154,11 @@ def kf_files(model, sw, libs, sst, t):
         else:
             row.update(spec=f"{n}:{r['file']}:{r.get('from')}:{r.get('reason') or REPLABEL_KEEP_FIXED[0]}",
                        original=r.get("original"))
+        if k in set_before and k not in sst["items"]:       # set and listed again: put back. Not counted as this switch's
+            sst["items"][k] = {"value": r.get("to") if sw == "audio_language" else _kf_to_id(r), "at": set_before[k],
+                               "library": n, "reverted": at}
         if kf_changed(sst, n, k, now_v, t):
-            row.update(state="left", why="put back by someone else since this switch set it: left alone")
+            row.update(state="left", why="put back by someone else since it was set: left alone")
         elif sw == "audio_language" and str(r.get("original") or "").strip().lower() not in wanted:
             row.update(state="left", why=(f"its original language is {r['original']}: the audio matches it"
                                           if r.get("original") else "Radarr/Sonarr doesn't say its original language"))

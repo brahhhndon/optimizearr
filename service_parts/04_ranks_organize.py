@@ -107,6 +107,36 @@ def rank_place_refusal(f):
     return ""
 
 
+_X264_OVER_RX = re.compile(r"(?s)([^:]+): (?:style [^:]+: )?'(.+)' (-?\d+) is not below '(.+)' (-?\d+): an x264 release would .*\Z")
+
+
+def typed_score(v):
+    """1.3.0 (F10-5): a score as the owner typed it, without the commas the pages themselves write ("2,500" -> "2500");
+    any other text as it is, for the check after it"""
+    v = str(v).strip()
+    return v.replace(",", "") if re.match(r"-?\d{1,3}(?:,\d{3})+\Z", v) else v
+
+
+def scoring_rule_words(broken, key=None):
+    """1.3.0 (F10-5): the ladder's broken promises (tiered_score_invariants) in words, each once. One low score of x265
+    Tier 6 fails against every x264 rank: said as the one limit that counts, the best of them. key: the score that was
+    typed, so the words say what would do"""
+    by, rest = {}, []
+    for f in sorted(broken):
+        m = _X264_OVER_RX.match(f)
+        if m:
+            by.setdefault((m.group(1), m.group(4), int(m.group(5))), []).append((int(m.group(3)), m.group(2)))
+        else:
+            rest.append(f)
+    out = []
+    for (lib, tig, sc), xs in by.items():
+        top, name = max(xs)
+        do = (f". Type more than {fmt_n(top)}" if key == "tigole" else
+              f". Type less than {fmt_n(sc)}" if key in ("t1", "t2", "t3") else "")
+        out.append(f"{lib}: every x264 rank has to stay under {tig} ({fmt_n(sc)}), and {name} has {fmt_n(top)}{do}")
+    return "; ".join(dict.fromkeys(out + rest))
+
+
 def rank_place_options(model, lib, key):
     """[(place token, words, score)] the places shipped x265 rank `key` may take in Managed library lib, best first:
     at the top (over every rank, never under the until score), with each other rank (one per score; a rank that is
@@ -359,8 +389,8 @@ def legacy_where_words(score, levels, cutoff, gap):
     if not isinstance(score, int) or isinstance(score, bool):
         return "not used on this library"
     if isinstance(cutoff, int) and score >= cutoff:
-        return ("never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading" if score == cutoff else
-                "never replaced: it is over the cutoff, where Radarr/Sonarr stops upgrading")
+        return ("never replaced: it is at the upgrade until score, where Radarr/Sonarr stops upgrading" if score == cutoff else
+                "never replaced: it is over the upgrade until score, where Radarr/Sonarr stops upgrading")
     rep = [lv for lv in levels if lv["hi"] >= score + gap]
     peer = [lv for lv in levels if lv["hi"] < score + gap]
     if not rep:
@@ -442,7 +472,7 @@ def legacy_labels_html(v, flash=None):
               + _e(page_url(LADDER_PATH, lib=lib)) + "'>Ladder</a> tab (Move it). Prefer legacy files over low ranks, "
               "below, places them at once.")],
         more=[f"A release replaces a file of the same quality only when it scores at least {fmt_n(v['gap'])} more. A "
-              f"file at {fmt_n(v['cutoff'])} (the cutoff) is never replaced once it also has the quality its profile "
+              f"file at {fmt_n(v['cutoff'])} (the upgrade until score) is never replaced once it also has the quality its profile "
               "asks for.",
               "Just above a rank: that rank's releases don't replace the file, the next rank up's do. Just below: "
               "that rank's releases replace it, the rank under it doesn't. The default: this version's own score."]
@@ -532,7 +562,7 @@ def slot_words(levels, score, said, over=None, under=None):
 def organizer_places(L):
     """[(place token, words, score)] one library's ladder offers a row of the owner's (legacy_place_score's places):
     the cutoff, just above and just below each rank, best first (the order the ladder reads in)"""
-    out = [("never", "at the cutoff: never replaced", L["cutoff"])]
+    out = [("never", "at the upgrade until score: never replaced", L["cutoff"])]
     by = collections.OrderedDict()           # score -> {"above": (token, level name), "below": ...}
     for side in ("above", "below"):
         for lv in L["levels"]:
@@ -945,12 +975,12 @@ def organize_now_counting_words(stale):
 # each list a title can be on does, in one place. It only reads. The guards are shown, never switched from here
 PREFS_PATH = "/styles/about"
 PREFS_COPY_WORDS = {
-    "Standard": "The library's own ladder. Every title is here unless you put it in another list.",
+    "Standard": "The library's own ladder. Every title has it unless you pick another style.",
     "Keep": "Keep this copy: upgrades off, the file you have stays.",
     "Efficient": "Prefers smaller files: a compact x265 encode settles a title.",
     # {top}: lossless_top_words, from the tier data itself (1.1.3, A3: it said x265 never replaces such a file)
     "Lossless": "Movies whose x264 file has lossless audio. Only {top} can replace it. Lower x265 ranks score 0. It "
-                "goes by the file, not by a list.",
+                "goes by the file, not by a pick.",
 }
 
 
@@ -987,7 +1017,7 @@ def prefs_copy_words(c):
                 "titles keep their own settings.")
     w = PREFS_COPY_WORDS.get(c.get("name"), "").replace("{top}", lossless_top_words())
     if c.get("unlisted"):
-        w += (" Not in this library's per-title copies (Settings → Libraries): the plan scores this copy by name but "
+        w += (" Not one of this library's styles (Settings → Libraries): the plan scores this copy by name but "
               "moves no title in or out of it.")
     return w
 
@@ -1026,7 +1056,7 @@ def prefs_until_html(v):
            "still replaces a file under the quality its profile asks for.")
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
     # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
-    where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
+    where = ("<p class=mut>The upgrade until score, the minimum and the step are staged on the "
              f"<a href='{_e(threshold_ladder_href(v.get('library') or None))}'>Ladder</a>, next to where "
              "upgrades stop, then applied on Changes.</p>")
     if not cuts:
@@ -1077,7 +1107,7 @@ def _prefs_copies(v):
             n_ = _e(n_)
         rows.append(f"<tr><td><b>{_e(name)}</b></td><td>{_e(prefs_copy_words(c))}</td><td>{_e(stop)}</td>"
                     f"<td>{n_}{_e(lst)}</td></tr>")
-    return ("<table class=prefc><tr><th>list</th><th>what it does</th><th>upgrades stop at</th><th>titles with a file"
+    return ("<table class=prefc><tr><th>style</th><th>what it does</th><th>upgrades stop at</th><th>titles with a file"
             "</th></tr>"
             + "".join(rows) + "</table>")
 
@@ -1085,8 +1115,8 @@ def _prefs_copies(v):
 def render_preferences(v, note="", err=""):
     """/styles/about: Styles, what each list a title can be on does, one Managed library at a time (backlog 44)"""
     out = [flash_html(note, err), help_list(
-        ["Every title is on one list: the library's own (Standard), a copy (Keep, Efficient, Lossless) or a style of "
-         "yours. This is what each does.",
+        ["Every title has one style: Standard (the library's own), Keep, Efficient, Lossless or a style of yours. This is "
+         "what each does.",
          Html("Ranks are moved and scored on the <a href='" + _e(page_url(LADDER_PATH, lib=v.get("library")))
               + "'>Ladder</a>. Nothing changes in Radarr or Sonarr until you plan and Apply on Changes."),
          Html("A title moves to Keep, Efficient or one of your styles from its own page (Stage), from To fix, or "
@@ -1095,8 +1125,8 @@ def render_preferences(v, note="", err=""):
         more=[Html("The file counts come from the last library audit"
                    + (f" ({when_text(v['files_at'])})" if v.get("files_at") else "")
                    + ". Nothing here calls Radarr or Sonarr."),
-              "A style is a copy of a quality profile with its own ranks and until score. You add one under the "
-              "library's styles in the config file."])]
+              "In Radarr and Sonarr a style is a copy of a quality profile, with its own ranks and upgrade until score. "
+              "You add one of your own under the library's styles in the config file."])]
     if v.get("staged_count"):
         out.append(f"<p class=mut>{_e(plural(_int(v['staged_count']), 'change'))} waiting on "
                    "<a href='/changes'>Changes</a>.</p>")
@@ -1108,18 +1138,18 @@ def render_preferences(v, note="", err=""):
         out.append(f"<form class=filters method=get action='{PREFS_PATH}'><select name=lib aria-label=library>"
                    f"{opts}</select><button>Show</button></form>")
     if lib is None:
-        out.append(no_managed_html(v.get("packs"), "Styles shows a Managed library's lists.",
+        out.append(no_managed_html(v.get("packs"), "Styles shows what a Managed library's styles do.",
                                    ", or start with the <a href='/wizard'>Setup wizard</a>"))
     else:
         until = v.get("until")
         d = v.get("ladder") or {}
         vs = [x for x in d.get("variants") or [] if x in (d.get("own") or ())]
         notes = d.get("notes") or {}
-        out.append("<section id=lists><h2>Titles with a list of their own</h2>" + _prefs_copies(v)
+        out.append("<section id=lists><h2>What each style does</h2>" + _prefs_copies(v)
                    + (help_list([], more=[f"{x}: {notes[x]}" for x in vs if notes.get(x)])
                       if any(notes.get(x) for x in vs) else "")
                    + (ladder_other_variants(d, [x for x in d.get("variants") or [] if x not in vs], notes) if d.get("rows") else "")
-                   + "<p class=mut>Add a copy (Keep, Efficient) on <a href='/settings?tab=libraries'>Settings → "
+                   + "<p class=mut>Turn Keep or Efficient on at <a href='/settings?tab=libraries'>Settings → "
                      "Libraries</a>. Profile settings are on <a href='/profiles'>Profiles</a>.</p></section>")
         out.append(f"<section id=ladder><h2>{_e(lib)}: what wins</h2>"
                    + (prefs_until_html(v) if isinstance(until, int) else "")
@@ -1179,8 +1209,14 @@ def styles_source_words(r, app):
     return "the library's own ladder"
 
 
+def styles_choice_html(r):
+    """1.3.0 (M2-6): under where a choice comes from: its day and reason, when it has them, and why it is worth a look"""
+    said = " · ".join(x for x in (f"since {_e(day_label(r['since']))}" if r.get("since") else "", _e(r.get("note") or "")) if x)
+    return (f"<div class=mut>{said}</div>" if said else "") + "".join(f"<div class=warn>{_e(w)}</div>" for w in r.get("looks") or [])
+
+
 def render_styles(v, note="", err="", select_all=False, hide_staged=False):
-    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected.
+    """/styles: one Managed library's titles in one list, filtered, each with a tick box for Move selected to ….
     select_all: every row not staged yet starts ticked; hide_staged: styles_view left out the
     titles staged already (1.1.2)"""
     lib = v.get("library")
@@ -1192,22 +1228,22 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     app, style = v.get("app"), v.get("style") or "Standard"
     arr = APP_NAMES.get(app, "Radarr/Sonarr")
     out.append(help_list(
-        [f"Every title of {lib} sits in one list: Standard (the library's own ladder), Keep, Efficient, Lossless or "
-         "one of your styles. The list is the quality profile the title has in " + arr + ".",
-         Html("Tick titles and <b>Stage selected</b> to move them. <b>Standard</b> takes a title out of Keep, Efficient "
-              "or a style. Nothing changes in Radarr or Sonarr until you plan and Apply on <a href='/changes'>"
+        [f"Every title of {lib} has one style: Standard (the library's own ladder), Keep, Efficient, Lossless or "
+         "one of your own. Its style is the quality profile the title has in " + arr + ".",
+         Html("Tick titles, then press <b>Move selected to …</b> under the list. <b>Standard</b> takes a title back "
+              "to the library's own ladder. Nothing changes in Radarr or Sonarr until you plan and Apply on <a href='/changes'>"
               "Changes</a>.")],
         more=[Html("The titles and file counts come from the last library audit"
                    + (f" ({when_text(v['files_at'])})" if v.get("files_at") else "")
                    + ". Nothing here calls Radarr or Sonarr."),
               f"Picked in {arr}: the title is in that profile in {arr} and overlay.json doesn't name it. The plan "
-              "leaves it there until you stage another list for it."]))
+              "leaves it there until you stage another style for it."]))
     if v.get("staged_count"):
         out.append(f"<p class=mut>{_e(plural(_int(v['staged_count']), 'change'))} waiting on "
                    "<a href='/changes'>Changes</a>.</p>")
     if not v.get("stageable"):
         # 1.1.2 (F4-15): said first, above the filters
-        out.append("<p class=warn>Nothing can be staged for this library: give it a Keep or Efficient copy on "
+        out.append("<p class=warn>Nothing can be staged for this library: turn on Keep or Efficient for it on "
                    "<a href='/settings?tab=libraries'>Settings → Libraries</a> first.</p>")
     keep = {"lib": lib, "style": style}
     links = " · ".join(
@@ -1231,37 +1267,50 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                + sel("mostly", "Files", [("", "any files"), ("x264", "mostly x264"), ("x265", "mostly x265")],
                      v.get("mostly") or "")
                + sel("sort", "Order", [(k, STYLES_SORT_WORDS[k]) for k in STYLES_SORTS], v.get("sort"))
+               + sel("look", "Old choices", [("", "every choice"), ("1", "worth a second look")], "1" if v.get("look") else "")
                + sel("staged", "Staged titles", [("", "staged shown"), ("hide", "hide staged")],
                      "hide" if hide_staged else "")
                + "<button>Show</button>"
                + (f" <a href='{_e(page_url(STYLES_PATH, **keep))}'>Clear</a>"
-                  if v.get("q") or v.get("src") or v.get("mostly") or hide_staged else "") + "</form>")
+                  if v.get("q") or v.get("src") or v.get("mostly") or v.get("look") or hide_staged else "") + "</form>"
+               + ("<p class=mut>Worth a second look: a kept movie whose file was replaced since, a kept title nobody plays, and an "
+                  "Efficient title that is played often. Plays come from the watch history check. A choice from before 1.3.0 has "
+                  "no day, so whether its file was replaced isn't known.</p>" if v.get("look") else ""))
     if not v.get("audited"):
         out.append("<p class=mut>No library audit yet: run <b>audit</b> on <a href='/system/tasks'>Tasks</a>, then "
                    "come back.</p></section>")
         return page("Titles by style", "".join(out), current=STYLES_PATH)
     here = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
                     sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
-                    staged="hide" if hide_staged else "",
+                    staged="hide" if hide_staged else "", look="1" if v.get("look") else "",
                     page=v.get("page") if _int(v.get("page")) > 1 else "")
     fid = "bulk-styles"
     ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
     rows, hidden = v.get("rows") or [], _int(v.get("hidden"))
     hid = f"{plural(hidden, 'staged title')} hidden" if hidden else ""
-    # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows
-    bar = bulk_bar(fid, BULK_POST, here, [styles_move_button(x) for x in v["stage"]],
+    # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows. 1.3.0 (U4-6): on a phone
+    # it is To fix's: the count, the first list and More, which opens the rest
+    moves = [styles_move_button(x) for x in v.get("stage") or []]
+    bar = bulk_bar(fid, BULK_POST, here, [b.replace("<button ", "<button class=bfirst ", 1) for b in moves[:1]],
+                   f"<label>Reason <span class=mut>(optional)</span> <input name=note maxlength={OVERLAY_NOTE_MAX}></label> "
                    "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
                    "Sonarr until you plan and Apply on Changes.</span>"
                    + bulk_caps_line([("to stage", BULK_MAX)])
-                   + f"<span class=bsall>{select_all_links(here, select_all)}</span>") \
-        if v.get("stage") and rows else ""
+                   + f"<span class=bsall>{select_all_links(here, select_all)}</span>", more=moves[1:]) \
+        if moves and rows else ""
     if not rows:
-        shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"))
+        shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
+                         look="1" if v.get("look") else "")
         out.append(f"<p class='mut emptyl'>Every title listed here is staged already: {_e(hid)}. "
                    f"<a href='{_e(shown)}'>Show staged titles</a></p>" if hidden else
                    nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
-                   (v.get("q") or v.get("src") or v.get("mostly")) else
+                   (v.get("q") or v.get("src") or v.get("mostly") or v.get("look")) else
                    f"<p class='mut emptyl'>No title of {_e(lib)} is in {_e(style)}.</p>")
+        n_wait = _int(v.get("waiting"))
+        if n_wait and not hidden:
+            # 1.3.0 (F11-6): the list is as the last audit saw it: what is on its way there is said, not left out
+            out.append(f"<p class=mut>{_e(plural(n_wait, 'title'))} {'waits' if n_wait == 1 else 'wait'} on "
+                       f"<a href='/changes'>Changes</a> to move here.</p>")
     else:
         body = []
         for r in rows:
@@ -1276,7 +1325,7 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                         f"{prof}</td><td class=num>{_e(fmt_n(r['files']))}</td><td class=num>{_e(fmt_gb(r['size']))}"
                         f"</td><td class=num>{_e(fmt_n(r['x264']))} / {_e(fmt_n(r['x265']))}</td>"
                         f"<td>{_e(', '.join(r.get('groups') or [])) or '<span class=mut>none named</span>'}</td>"
-                        f"<td>{_e(styles_source_words(r, app))}{stg}</td></tr>")
+                        f"<td>{_e(styles_source_words(r, app))}{styles_choice_html(r)}{stg}</td></tr>")
         out.append("<table class=styl><tr><th>title</th><th class=num>files</th><th class=num>size</th>"
                    "<th class=num>x264 / x265</th><th>main groups</th><th>where the choice comes from</th></tr>"
                    + "".join(body) + "</table>" + bar)
@@ -1288,7 +1337,8 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
             def at(p_):
                 return page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"),
                                 mostly=v.get("mostly"), sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
-                                staged="hide" if hide_staged else "", page=p_ if p_ > 1 else "")
+                                staged="hide" if hide_staged else "", look="1" if v.get("look") else "",
+                                page=p_ if p_ > 1 else "")
             if pg > 1:
                 nav.append(f"<a href='{_e(at(pg - 1))}'>Previous</a>")
             if pg < pages:
@@ -1746,7 +1796,7 @@ def _describe_edit(e):
         return f"{e['instance']}: {e['title']}{year} to {e['variant']} (overlay.json)"
     if e["kind"] == "unlist":
         names = list(dict.fromkeys(gone_name(x) for x in e["entries"]))
-        return (f"{e['instance']}: take {plural(len(names), 'title')} it doesn't have any more off its Keep / Efficient lists: "
+        return (f"{e['instance']}: take {plural(len(names), 'title')} it doesn't have any more off its style lists: "
                 f"{', '.join(names[:8])}{f' and {len(names) - 8} more' if len(names) > 8 else ''} (overlay.json)")
     if e["kind"] == "convert":
         return ("Use this tool's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "

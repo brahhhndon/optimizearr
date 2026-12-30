@@ -16,6 +16,7 @@ import {
   ladderPick,
   matchPages,
   midValue,
+  movedWords,
   nearestAt,
   nearestIndex,
   oneTimer,
@@ -180,6 +181,31 @@ test("the x265 share's axis: its own values, at least 10 points, inside 0 to 100
       assert.ok(lo >= 0 && hi <= 100 && lo <= a && hi >= b && hi - lo >= 10, `${a} to ${b}: ${lo} to ${hi}`);
     }
   }
+});
+
+test("free space spans a tenth of the most free, so a small move stays small", () => {
+  const small = chartRange([7.88e12, 7.9e12], "free");
+  assert.ok(small.hi - small.lo >= 0.79e12, "at least a tenth");
+  assert.ok(small.lo < 7.88e12 && small.hi > 7.9e12);
+  assert.deepEqual(chartRange([1e12, 8e12], "free"), { lo: 1e12, hi: 8e12 }); // a real move keeps its own span
+  assert.equal(chartRange([0, 1e8], "free").lo, 0); // never under 0
+  assert.equal(chartRange([1400, 1412], "cutoff").lo, 0); // a count starts at 0
+});
+
+test("the chart says what moved, from libraries with both days only", () => {
+  const line = (lib, vals, at = [1, 5]) => ({ lib, vals, at });
+  const libs = [line("a", [66.9, 68.6]), line("b", [40, 46]), line("late", [1, 90], [3, 5]), line("c", [12, 11.8])];
+  assert.equal(
+    movedWords(libs, "x265", 1, 5, "Dec 23"),
+    "Moved most since Dec 23: b, up 6.0 points. Least: c, down 0.2 points.",
+  );
+  assert.equal(
+    movedWords([line("a", [1200, 1190]), line("b", [212, 212])], "cutoff", 1, 5, "Dec 23"),
+    "In all 1,412 files on Dec 23, 1,402 now. Moved most since Dec 23: a, down 10. Least: b, no change.",
+  );
+  assert.equal(movedWords([line("a", [3, 3]), line("b", [0, 0])], "misscored", 1, 5, "Dec 23"), "Nothing moved since Dec 23.");
+  assert.equal(movedWords([line("a", [1, 2])], "cutoff", 1, 5, "Dec 23"), ""); // one library: the line says it
+  assert.equal(movedWords(libs, "x265", 5, 5, "Dec 23"), ""); // one day
 });
 
 test("a What if line in plain words, a missing count as 0", () => {

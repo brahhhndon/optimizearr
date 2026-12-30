@@ -258,6 +258,14 @@ class Page(D.HttpBase):
         self.assertNotEqual(code, 200)
         self.assertEqual(self.ran, [])
 
+    def test_a_login_that_can_only_look_starts_no_dry_run(self):
+        self.start()
+        ck = self.login()
+        with mock.patch.object(S.Handler, "_role", lambda s: "viewer"):
+            code, body, _ = self.get(ck)
+        self.assertEqual((code, self.ran), (403, []))
+        self.assertIn("can only look", body.decode())
+
 
 if __name__ == "__main__":
     unittest.main()

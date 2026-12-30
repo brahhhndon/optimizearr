@@ -110,6 +110,10 @@ class NeutralStatesAreGray(unittest.TestCase):
         q = get(DEMO.port, "/queue")[1]
         self.assertNotRegex(q, r"pill p-find'[^>]*>waiting to unpack")
         self.assertRegex(q, r"pill p-find'[^>]*>strike 2 of 3")      # a strike is a warning: it stays amber
+        row = next(x for x in q.split("<tr ") if ">strike 2 of 3<" in x)
+        self.assertEqual(row.lower().count("strike 2 of 3"), 1)      # 1.3.0: the sentence beside it doesn't say it again
+        self.assertIn("if nothing comes in. Blocklisted and searched again. Removals are off.",
+                      row.replace("</div><div class='qnext'>", " "))         # each sentence on a line of its own
 
 
 class PhoneLayout(unittest.TestCase):
@@ -117,7 +121,7 @@ class PhoneLayout(unittest.TestCase):
         self.assertEqual(css_winner("div.sortp", "div.qf", "display"), "div.sortp")
 
     def test_2_f2_sort_pills_show_on_a_phone(self):
-        self.assertEqual(css_winner("div.sortp", "div.qf", "display", media="(max-width:760px)"), "div.sortp")
+        self.assertEqual(css_winner("div.sortp", "div.qf", "display", media="(max-width:47.5em)"), "div.sortp")
         self.assertIn("div.qf.sortp{flex-wrap:wrap;overflow-x:visible}", S.CSS)     # never cut off at 375px
 
     def test_2_f13_checksums_fold_is_readable(self):

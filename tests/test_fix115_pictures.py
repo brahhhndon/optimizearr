@@ -109,7 +109,7 @@ class Ladder(unittest.TestCase):
         wi = h[h.index("data-oa=whatif"):].split("</section>")[0]
         self.assertRegex(wi, r"<select name=lib")
         self.assertRegex(wi, r"<option[^>]*selected[^>]*>(?:Only )?radarr|<option value='radarr' selected")
-        self.assertIn("<button class=sec>Show</button>", wi)
+        self.assertIn("formmethod=get>What would change</button>", wi)
         self.assertRegex(words(h), r"no rank moves saved, 1 staged\)")
 
     def test_styles_says_today_and_after_apply(self):
@@ -161,7 +161,7 @@ class Seasons(unittest.TestCase):
 
     def test_the_row_s_words(self):
         row, h = self.row(stalled())
-        self.assertIn("data-label=State", row)                    # a phone's card says what the cell is
+        self.assertIn("data-label=Next", row)                    # a phone's card says what the cell is
         self.assertRegex(h, r"<summary>The 3 episodes")
         self.assertIn("Remove… is on each one", words(h))
         self.assertNotIn("Remove…", words(row))

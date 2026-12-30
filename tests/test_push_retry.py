@@ -257,7 +257,7 @@ class TriedAgain(Base):
         self.svc._to_digest(self.clock(), "new release groups", "2 new groups")
         self.svc.send_digest(self.clock())
         with mock.patch.object(S.Service, "weekly_message", lambda s, d: ("Optimizearr: weekly report", "Quiet week")), \
-                mock.patch.object(S.Service, "weekly_data", lambda s, now=None: {"week": "2026-W52"}), \
+                mock.patch.object(S.Service, "weekly_data", lambda s, now=None, covers=None: {"week": "2026-W52"}), \
                 mock.patch.object(S, "render_weekly", lambda d: "x"):
             self.svc.weekly_report(self.clock())
         self.assertEqual(self.svc.digest, [])

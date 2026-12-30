@@ -26,10 +26,21 @@ class CssFiles(unittest.TestCase):
         self.assertEqual(len(set(nums)), len(nums), "two parts share a number: their order would be by name")
 
     def test_served_css_is_the_joined_files(self):
-        font = ("@font-face{font-family:'Optimizearr Sans';src:url(/ui/font.woff2) format('woff2');font-weight:100 "
-                "900;font-style:normal;font-display:swap}\n")
-        self.assertEqual(S.CSS, (font if os.path.isfile(S.FONT_FILE) else "") + S.load_css())
-        self.assertEqual(S.css_bytes()[0], S.css_font_rem(S.CSS).encode())
+        self.assertEqual(S.CSS, S.font_css() + S.load_css())
+        self.assertEqual(S.css_bytes()[0], S.css_plain(S.css_font_rem(S.CSS)).encode())
+
+    def test_comments_are_not_served_and_nothing_else_is_lost(self):
+        """1.3.0: nothing shows before the stylesheet is in, and a sixth of it was comments"""
+        css = S.css_bytes()[0].decode()
+        self.assertNotIn("/*", css)
+        self.assertNotIn("*/", css)
+        for m in re.finditer(r"\"[^\"\n]*\"|'[^'\n]*'|url\([^)]*\)", re.sub(r"/\*.*?\*/", "", S.CSS, flags=re.S)):
+            self.assertNotRegex(m.group(0), r"/\*|\*/")           # a comment sign in a string would cut it
+        for m in re.finditer(r"/\*.*?\*/", S.CSS, re.S):          # gone, its neighbors must not become one word
+            around = S.CSS[max(0, m.start() - 1):m.start()] + S.CSS[m.end():m.end() + 1]
+            self.assertRegex(around, r"[\s{};,]|^.?\Z", S.CSS[max(0, m.start() - 30):m.end() + 30])
+        self.assertEqual(S.css_plain("a{b:c}  /* x\n y */\nd{e:f}/* z */g{h:i}"), "a{b:c}d{e:f}g{h:i}")
+        self.assertEqual(css.count("{"), re.sub(r"/\*.*?\*/", "", S.CSS, flags=re.S).count("{"))
 
     def test_text_follows_the_browsers_text_size(self):
         css = S.css_bytes()[0].decode()
@@ -79,6 +90,23 @@ class CssFiles(unittest.TestCase):
                 self.assertEqual(S._css_file("x.css"), "a{b:c}d{e:f}\n/* kept */")
                 self.assertEqual(S._css_file("y.css"), "g{h:i}\n")
                 self.assertEqual(S.css_files(), ["x.css", "y.css"])
+
+    def test_every_class_with_a_rule_is_on_a_page(self):
+        """1.3.0: 72 rules styled classes no page had any more. A class counts as used when its whole name stands in the
+        page code or the script, or when that code puts it together: 'f-' + a word, or a chart line's c0 to c5"""
+        root = os.path.dirname(HERE)
+        src = _testenv.service_source()
+        for d, dirs, files in os.walk(os.path.join(root, "ui", "js")):
+            dirs[:] = [x for x in dirs if x != "vendor"]
+            src += "".join(_testenv.read(os.path.join(d, n)) for n in files if n.endswith((".mjs", ".js")))
+        words = set(re.findall(r"[A-Za-z_][\w-]*", src))
+        stems = set(re.findall(r"(?<![\w-])([A-Za-z][\w-]*-)(?:\$?\{|['\"]\s*\+)", src))
+        css = re.sub(r"/\*.*?\*/|\"[^\"\n]*\"|'[^'\n]*'|url\([^)]*\)", "", S.CSS, flags=re.S)
+        used = {c for sel in re.findall(r"([^{};]+)\{", css) if not sel.strip().startswith("@")
+                for c in re.findall(r"\.(-?[A-Za-z_][\w-]*)", sel)}
+        self.assertGreater(len(used), 500)
+        gone = {c for c in used - words if not any(c.startswith(x) for x in stems)}
+        self.assertEqual(gone - {"zz", "c4", "c5"}, set())            # zz: a :not() that only adds weight
 
     def test_the_image_copies_the_folder(self):
         df = _testenv.read(os.path.join(os.path.dirname(HERE), "Dockerfile"))

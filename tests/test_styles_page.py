@@ -51,6 +51,27 @@ class View(Base):
         self.assertEqual(S.STYLES_PAGE, S.BULK_MAX)                # Select all on a page fits one press
         self.assertEqual(v["stage"], ["Standard", "Efficient"])    # never the list it is in
 
+    def test_an_empty_list_is_shown_empty(self):
+        """1.3.0 (F11-6): Efficient with nothing in it opened Standard, and named nobody on the way there"""
+        OS_.snap(self.sd, {"sonarr": [x for x in files() if x["item"] != 9]})
+        v = self.svc.styles_view("sonarr", "Efficient")
+        self.assertEqual((v["style"], v["rows"], v["waiting"]), ("Efficient", [], 0))
+        self.assertEqual(dict(v["styles"])["Efficient"], 0)
+        self.assertNotIn("Efficient", dict(self.svc.styles_view("sonarr", "Keep")["styles"]))    # only when asked for
+        self.assertEqual(self.svc.styles_view("sonarr", "No such list")["style"], "Keep")
+        self.svc.stage_bulk("Efficient", ["sonarr|8", "sonarr|7"])
+        v = self.svc.styles_view("sonarr", "Efficient")
+        self.assertEqual((v["rows"], v["waiting"]), ([], 2))
+        h = S.render_styles(v)
+        self.assertIn("No title of sonarr is in Efficient.", h)
+        self.assertIn("2 titles wait on <a href='/changes'>Changes</a> to move here.", h)
+
+    def test_the_help_names_the_buttons_there_are(self):
+        h = S.render_styles(self.svc.styles_view("sonarr", "Keep"))
+        self.assertIn(">Move selected to Standard</button>", h)
+        self.assertIn("press <b>Move selected to …</b> under the list", h)
+        self.assertNotIn("<b>Stage selected</b>", h)
+
     def test_row_and_where_it_comes_from(self):
         v = self.svc.styles_view("sonarr", "Keep", q="bluey")
         (r,) = v["rows"]
@@ -138,6 +159,20 @@ class Page(Base):
         # Select all on this page ticks the page's rows (at most one press)
         h = S.render_styles(self.svc.styles_view("sonarr", "Keep"), select_all=True)
         self.assertEqual(len(re.findall(r"form=bulk-styles name=sel [^>]* checked>", h)), S.STYLES_PAGE)
+
+    def test_the_phones_bar_is_one_button_and_more(self):
+        """1.3.0 (U4-6): the count, the first list's button and More; the other lists, the reason, the note and Select all open with it"""
+        h = S.render_styles(self.svc.styles_view("sonarr", "Keep"))
+        form = h[h.index("<form id=bulk-styles"):]
+        form = form[:form.index("</form>")]
+        self.assertIn("class='bulk inline stick bmbar'", form)
+        bar, more = form.split("<span class=bmx>")
+        self.assertEqual(re.findall(r"<button class=bfirst name=variant value='(\w+)'", bar), ["Standard"])
+        self.assertEqual(bar.count("<button"), 1)
+        self.assertIn("name=variant value='Efficient'", more)
+        for part in ("name=note", "Nothing changes in Radarr and Sonarr until you plan and Apply on Changes.", "Select all"):
+            self.assertIn(part, more)
+            self.assertNotIn(part, bar)
 
     def test_a_library_that_takes_no_list_gets_no_tick_box(self):
         del self.cfg["instances"]["sonarr"]["features"]["variants"]

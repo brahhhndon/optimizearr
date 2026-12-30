@@ -45,9 +45,9 @@ class Queue(Authed):
     def test_report_only_tables_line_up_their_first_columns(self):
         h = S.render_queue(self.rep(qb_only=[{"name": "Quiet Pines", "category": "radarr"}]), "report only", "cmd",
                            libs=LIBS)
-        # live review core-11: one column, the name and a quiet "category radarr · what the client says" line under it
+        # live review core-11: the name and a quiet "category radarr" line under it; 1.3.0: Now and Next beside it
         part = h.split("id='q-qb_only'", 1)[1]
-        self.assertNotIn("<colgroup", part.split("</table>", 1)[0])
+        self.assertEqual(part.split("</table>", 1)[0].count("<th"), 3)
         self.assertIn("Quiet Pines<div class='mut qwhere'>category radarr</div>", part)
 
     def test_release_name_is_one_line_with_the_whole_name_on_hover(self):
@@ -77,8 +77,8 @@ class Queue(Authed):
     def test_state_pills_wrap_and_mid_width_rows_are_a_grid(self):
         # QW1, LY2, LY3
         # a state pill stays on one line beside the phone; on a phone card it wraps
-        self.assertIn("@media (max-width:760px){table:has(>colgroup.qcols) td .pill{white-space:normal", S.CSS)
-        self.assertIn("@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols){display:block}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){table:has(>colgroup.qcols) td .pill{white-space:normal", S.CSS)
+        self.assertIn("@media (min-width:47.5625em) and (max-width:79.9375em){table:has(>colgroup.qcols){display:block}", S.CSS)
         self.assertIn("table:has(>colgroup.qcols) td.act.fx{grid-column:1/-1", S.CSS)
 
 
@@ -108,7 +108,7 @@ class Controls(unittest.TestCase):
 
 class Phone(unittest.TestCase):
     def phone(self):
-        return "".join(re.findall(r"@media \(max-width:760px\)\{(.*?)\}\}", S.CSS, re.S))
+        return "".join(re.findall(r"@media \(max-width:47.5em\)\{(.*?)\}\}", S.CSS, re.S))
 
     def test_tap_targets_and_fields(self):
         # PH-14, PH-17, PH-18, LY16
@@ -183,13 +183,11 @@ class Pages(unittest.TestCase):
                       "{display:none}section#matrix div.mxphone{display:block}", S.CSS)
 
     def test_mid_width_fits(self):
-        # Copies, To fix's area links, Libraries' address field, Keys' action column between 761 and 1099 px
+        # Copies, Libraries' address field, Keys' action column between 761 and 1099 px
         self.assertIn("table.sbs{width:100%;table-layout:fixed}", S.CSS)
         self.assertIn("p.btnrow,div.btnrow{display:flex", S.CSS)                         # LY18
-        self.assertIn("ul.arealinks{grid-auto-columns:minmax(0,1fr)}", S.CSS)
-        self.assertIn("ul.arealinks>li,ul.arealinks a{white-space:normal}", S.CSS)   # a long area name wraps at 1100
         self.assertIn("table.libs input[name^=url_]{width:100%", S.CSS)
-        self.assertIn("@media (min-width:1100px){table:has(form.keyform) td.act{min-width:440px}}", S.CSS)
+        self.assertIn("@media (min-width:68.75em){table:has(form.keyform) td.act{min-width:440px}}", S.CSS)
 
     def test_help_has_a_letter_index(self):
         # LY40

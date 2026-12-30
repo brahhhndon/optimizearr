@@ -409,7 +409,7 @@ class Http(D.HttpBase):
                 self.svc.act_times.clear()
                 self.svc.act_at.clear()
                 code, body, _ = self.req("POST", "/act", ck, dict(base, do=do, **extra))
-                self.assertNotIn("Report only is on", body.decode(), do)
+                self.assertNotIn("All changes are paused", body.decode(), do)
                 self.assertNotEqual(code, 409, do)
                 self.assertEqual(len(self.ran), 1, (do, code, body[:300]))     # sent to arrtool, as ever
                 self.assertIn(f"--do={do}", self.ran[0])
@@ -419,7 +419,7 @@ class Http(D.HttpBase):
             with self.subTest(do=do):
                 code, body, _ = self.req("POST", "/act", ck, dict(base, do=do))
                 self.assertEqual(code, 409, do)
-                self.assertIn("Report only is on", body.decode())
+                self.assertIn("All changes are paused", body.decode())
         self.assertEqual(self.ran, [])
         # 1.1.1: Hold again only puts the upgrade search's guards back; Allow an upgrade… is refused
         self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold"))
@@ -451,8 +451,8 @@ class Http(D.HttpBase):
                 for extra in ([], [("confirmed", "1"), ("understood", "1"), ("cmd", "search|radarr|1||||")]):
                     code, body, _ = self.post(ck, [("kind", kind)] + ids + extra)
                     self.assertEqual(code, 409, kind)
-                    self.assertIn("Report only is on", body.decode())
-                with self.assertRaisesRegex(ValueError, "Report only is on"):
+                    self.assertIn("All changes are paused", body.decode())
+                with self.assertRaisesRegex(ValueError, "All changes are paused"):
                     self.svc.fix_bulk_send(kind, ["search:radarr:1"], ["search|radarr|1||||"], "/fix",
                                            understood=True)
         self.assertEqual(self.ran, [])
@@ -495,10 +495,12 @@ class Http(D.HttpBase):
         # review 1.0.9: Refresh the ticked in Plex… names no library (plex-refresh||||rk||), and its confirmed press
         # used to drop every command. Each kind in FIX_BULK_ACTS: a confirm page, then each listed command sent
         self.svc.cfg["plex"] = {"url": "http://plex"}
+        self.svc.cfg["jellyfin"] = {"url": "http://jellyfin"}
         self.svc.cfg.setdefault("bazarr", {"url": "http://bazarr"})
         extra = {"subs": {"do": "subs", "instance": "radarr", "label": "Search subtitles"},
                  "refresh": {"do": "refresh", "instance": "radarr", "label": "Rescan files"},
                  "plex-refresh": {"do": "plex-refresh", "label": "Refresh in Plex"},
+                 "ms-refresh": {"do": "ms-refresh", "server": "jellyfin", "label": "Refresh in Jellyfin"},
                  "monitor": {"do": "monitor", "instance": "radarr", "label": "Monitor…"},
                  "sweep-allow": {"do": "sweep-allow", "instance": "radarr", "label": "Let the upgrade search replace "
                                  "this…", "bulk_key": "0123456789abcdef-handpicked", "bulk_files": "M.mkv"}}
@@ -507,17 +509,20 @@ class Http(D.HttpBase):
             r = row(n)
             for kind, a in extra.items():
                 a = dict(a, title=f"Made Up {n}")
-                a.update({"rk": str(900 + n)} if kind == "plex-refresh" else {"item": str(n)})
+                a.update({"rk": str(900 + n)} if kind == "plex-refresh" else {"rk": f"{n:032x}"} if kind == "ms-refresh" else
+                         {"item": str(n)})
                 r["acts"] = r["acts"] + [a]
             return r
         self.rows = [rows_for(n) for n in (1, 2)]
         ck = self.login()
         ids = [("id", "search:radarr:1"), ("id", "search:radarr:2")]
-        self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "unmonitor", "monitor",
-                                                "snooze", "sweep-allow"})
+        self.assertEqual(set(S.FIX_BULK_ACTS), {"search", "subs", "refresh", "plex-refresh", "ms-refresh", "unmonitor", "monitor",
+                                                "snooze", "unsnooze", "sweep-allow"})
         for kind, spec in S.FIX_BULK_ACTS.items():
             with self.subTest(kind=kind):
                 self.ran = []
+                # 1.3.0: Stop skipping the ticked… is offered on rows the upgrade search skips now
+                self.rows = [dict(r, snooze=dict(r["snooze"], snoozed=kind == "unsnooze")) for r in self.rows]
                 self.svc.act_times.clear()
                 self.svc.act_at.clear()
                 code, body, _ = self.post(ck, [("kind", kind), ("back", "/fix?area=search")] + ids)
@@ -543,6 +548,41 @@ class Http(D.HttpBase):
                     self.assertIn("--bulk=2", a)
                     self.assertTrue(any(x.startswith("--do=") and x[5:] in spec["dos"] for x in a), a)
         self.assertEqual(S.fix_bulk_key({"do": "plex-refresh", "rk": "901"}), "plex-refresh|||||901|")
+
+    def test_jellyfin_and_emby_take_20_a_press(self):
+        """1.3.0 (M7-1): each item is still the single command, and its fingerprint names the server and that server's id"""
+        self.assertEqual((T.BULK_ACT_MAX["ms-refresh"], T.bulk_act_refusal("ms-refresh", 20)), (20, None))
+        self.assertTrue(T.bulk_act_refusal("ms-refresh", 21))
+        self.assertTrue(S.fix_bulk_ticks("ms-refresh"))
+        k = S.fix_bulk_key({"do": "ms-refresh", "server": "emby", "rk": "12345"})
+        self.assertEqual(k, "ms-refresh|emby||||12345|")
+        rx = S.FIX_BULK_ACT_KEY_RX
+        self.assertTrue(rx.match(k) and rx.match(f"ms-refresh|jellyfin||||{'a' * 32}|"))
+        for bad in (f"ms-refresh|plexy||||{'a' * 32}|", f"ms-refresh|||||{'a' * 32}|", f"search|jellyfin||||{'a' * 32}|",
+                    f"ms-refresh|jellyfin||||{'a' * 31}|", f"ms-refresh|jellyfin||||{'a' * 32}|\n"):
+            self.assertFalse(rx.match(bad), bad)
+        self.assertEqual(S.fix_bulk_what({"do": "ms-refresh", "server": "emby"}), "Refresh in Emby")
+
+    def test_21_ticked_items_never_go_out_in_one_press(self):
+        """1.3.0 (M7-1): the limit holds on the server, whatever the page or a forged form sends"""
+        self.rows = [dict(row(n), acts=[{"do": "ms-refresh", "server": "jellyfin", "rk": f"{n:032x}", "title": f"Made Up {n}",
+                                         "label": "Refresh in Jellyfin/Emby…"}]) for n in range(1, 22)]
+        ck = self.login()
+        self.svc.cfg["jellyfin"] = {"url": "http://jf:8096"}
+        form = [("kind", "ms-refresh"), ("back", "/fix?area=search")] + [("id", r["id"]) for r in self.rows]
+        code, body, _ = self.post(ck, form)
+        self.assertEqual(code, 200)
+        keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
+        self.assertEqual(len(keys), 20)                                 # the confirm page lists 20, the 21st waits
+        every = [S.fix_bulk_key({"do": "ms-refresh", "server": "jellyfin", "rk": f"{n:032x}"}) for n in range(1, 22)]
+        self.assertEqual(set(keys), set(every[:20]))
+        self.post(ck, form + [("confirmed", "1"), ("understood", "1")] + [("cmd", k) for k in every])
+        self.assertEqual(self.ran, [])                                  # 21 in a forged list: the whole press is refused
+        self.assertIn("nothing was sent", list(self.svc.flash.values())[-1])
+        self.post(ck, form + [("confirmed", "1")] + [("cmd", k) for k in keys])
+        self.assertEqual(self.ran, [])                                  # without the tick box: nothing
+        self.post(ck, form + [("confirmed", "1"), ("understood", "1")] + [("cmd", k) for k in keys])
+        self.assertEqual(len(self.ran), 20)
 
     def test_key_library_agrees_with_arrtool_instance_names(self):
         # the confirm's library part is arrtool's own instance-name pattern: what one accepts, the other does

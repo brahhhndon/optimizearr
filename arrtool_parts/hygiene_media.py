@@ -71,6 +71,221 @@ def season_monitor_rows(series, stats=None):
     return rows
 
 
+IDLE_DAYS, IDLE_WAIT_DAYS = 90, 30       # 1.3.0 (I5-3): the days whose downloads are added up, and how long an episode waits first
+LOOK_MIN_DAYS = 365                       # 1.3.0 (M2-6): a kept title nobody played is worth a look after this long
+
+
+def _files_of(cli, app, it):
+    """[(when it came in, its size)] of a title's files, None when a date or the answer is missing"""
+    fs = [it.get("movieFile")] if app == "radarr" else get_list(cli, f"/episodefile?seriesId={int(it['id'])}")
+    out = [(_iso_ts((f or {}).get("dateAdded")), (f or {}).get("size")) for f in fs]
+    return out if out and all(t and _cf_int(s) and s >= 0 for t, s in out) else None
+
+
+def idle_show(it, files, last, now_ts):
+    """1.3.0 (I5-3): a series that still downloads and that nobody has played since the oldest of its files of the last
+    IDLE_DAYS days came in, IDLE_WAIT_DAYS or more ago -> (those files' bytes, how many), or None"""
+    new = [(t, s) for t, s in files if t >= now_ts - IDLE_DAYS * 86400]
+    if not new or min(new)[0] > now_ts - IDLE_WAIT_DAYS * 86400 or (last or 0) >= min(new)[0]:
+        return None
+    return sum(s for _t, s in new), len(new)
+
+
+def quiet_titles(model, clients, stats, days, now_ts=None, since=None, who="Tautulli's watch history starts", plays=None):
+    """1.3.0: what the plays say of the owner's choices, each from titles whose plays are known for certain (server_plays; a
+    title with unknown plays is counted in "unsure", never called unplayed) -> {"why": why nothing can be said, "days",
+    "since", "idle": [shows that still download and nobody watches], "looks": {library: {title id: {"plays", "last",
+    "quiet": a kept title with no play}}}, "asked": requested titles nobody has played ({"titles", "bytes", "unsure"}, "why"),
+    never with a name of who asked}. Reads only (GET)"""
+    now_ts = now_ts or time.time()
+    plays = plays or {"titles": {}, "why": "", "names": "no media server was asked for its titles"}
+    out = {"why": "no watch history" if since is None else plays["why"] or plays["names"], "days": days, "since": None,
+           "idle": [], "looks": {}, "asked": {"titles": 0, "bytes": 0, "unsure": 0, "why": ""}, "unsure": 0, "not_read": []}
+    if out["why"]:
+        return out
+    start = max(since, now_ts - days * 86400)            # a play before this isn't in the numbers
+    out["since"], often = utc_from_ts(start).strftime("%Y-%m-%d"), watch_audit_conf(model)["rewatch_plays"]
+    asked, seerr = out["asked"], None
+    if isinstance(model.c.get("seerr"), dict):
+        try:
+            seerr = ls_seerr_index(SideClient("Seerr", model.c["seerr"], header="X-Api-Key"))
+        except (RuntimeError, Abort, OSError, ValueError) as e:
+            asked["why"] = redact(str(e))[:120]
+    else:
+        asked["why"] = "off"
+    for n, (cli, app, _v) in sorted(clients.items()):
+        if app not in WATCH_ID:
+            continue
+        try:
+            items = get_list(cli, "/movie" if app == "radarr" else "/series")
+            names = {p["id"]: p.get("name") for p in get_list(cli, "/qualityprofile")}
+        except Exception:                                # noqa: BLE001  one library's failed read is said, never a stop
+            out["not_read"].append(n)
+            continue
+        for it in items:
+            if not isinstance(it, dict) or not _has_copy(app, it) or not _plain_int(it.get("id")):
+                continue
+            seen = plays["titles"].get((app, it.get(WATCH_ID[app]))) or []
+            w = _watch_seen(stats, app, it.get("title"), it.get("year"), seen) or {}
+            last, known, added = int(w.get("last") or 0), not _plays_unknown(seen), _iso_ts(it.get("added"))
+            choice = _overlay_variant(model, n, app, it, any_keep=True) or variant_of(names.get(it.get("qualityProfileId")))
+            wants = seerr is not None and not last and _ls_seerr(seerr, app, it) is not None
+            airs = app == "sonarr" and it.get("monitored") and str(it.get("status") or "").lower() == "continuing"
+            look = choice == "Keep" and not last or choice == "Efficient" and int(w.get("plays") or 0) >= often
+            if not known:
+                asked["unsure"] += int(wants)
+                out["unsure"] += int(bool(airs and not last))
+                if choice != "Efficient" or not look:
+                    continue
+            files = None
+            if wants or airs and last < now_ts - IDLE_WAIT_DAYS * 86400 or look and choice == "Keep":
+                try:
+                    files = _files_of(cli, app, it)
+                except Exception:                        # noqa: BLE001
+                    files = None
+                if files is None:
+                    asked["unsure"] += int(wants)
+                    continue
+            first = min(files)[0] if files else None
+            # never played: the known plays reach back to before the title could be played at all
+            never = not last and added is not None and added >= start
+            if look and (choice == "Efficient" or min(first, added or first) < now_ts - LOOK_MIN_DAYS * 86400 and
+                         start <= now_ts - LOOK_MIN_DAYS * 86400):
+                out["looks"].setdefault(n, {})[str(it["id"])] = {
+                    "plays": int(w.get("plays") or 0), "last": last or None, **({"quiet": "never" if never else "since"} if choice == "Keep" else {})}
+            if wants and first <= now_ts - IDLE_WAIT_DAYS * 86400:
+                if never:
+                    asked["titles"], asked["bytes"] = asked["titles"] + 1, asked["bytes"] + sum(s for _t, s in files)
+                else:
+                    asked["unsure"] += 1
+            got = idle_show(it, files, last, now_ts) if airs and files and start <= now_ts - IDLE_DAYS * 86400 else None
+            if got:
+                out["idle"].append({"instance": n, "id": it["id"], "title": str(it.get("title") or "?")[:200], "year": it.get("year"),
+                                    "bytes": got[0], "files": got[1], "last": last or None, "never": never,
+                                    "next": str(it.get("nextAiring") or "")[:10] or None, "slug": str(it.get("titleSlug") or "")[:200]})
+    out["idle"].sort(key=lambda r: (-r["bytes"], r["title"]))
+    out["idle"] = out["idle"][:500]
+    return out
+
+
+def quiet_lines(q, show=25):
+    """watch-audit's log lines for quiet_titles' answer"""
+    if q["why"]:
+        return [f"\n## SHOWS NOBODY WATCHES: can't say yet: {q['why']}"]
+    out = [f"\n## SHOWS NOBODY WATCHES: {len(q['idle'])} still downloading, no play since their new files came in"]
+    out += [f"  {r['bytes'] / 1e9:7.1f} GB in {IDLE_DAYS} days  {r['instance']:14} {r['title']}: "
+            + (f"last played {utc_from_ts(r['last']):%Y-%m-%d}" if r["last"] else "never played" if r["never"] else f"no play since {q['since']}")
+            for r in q["idle"][:show]]
+    a = q["asked"]
+    if a["titles"]:
+        out.append(f"  requested in Seerr and never played: {a['titles']} title(s), {a['bytes'] / 1e9:.1f} GB")
+    return out
+
+
+WATCH_LISTS["quiet"] = (quiet_titles, quiet_lines)
+PLAYER_DAYS, PLAYER_LEAST = 180, 10            # 1.3.0 (I5-2): the plays counted, and how many of each codec a player needs
+PLAYER_CACHE = "tautulli-player.json"          # {a play's number in Tautulli: was the picture converted}, as PICTURE_CACHE
+
+
+def played_codecs(snap):
+    """{(watch key, season or None): (codec, when the newest file came in)} out of the last library audit, only where every file
+    of that movie or season, in every library, is the same x265 or x264"""
+    got = {}
+    for n, v in ((snap or {}).get("instances") or {}).items() if isinstance(snap, dict) else []:
+        for f in (v.get("files") or []) if isinstance(v, dict) else []:
+            if not isinstance(f, dict):
+                continue
+            movie, t = f.get("season") is None, str(f.get("title") or "")
+            keys = [_watch_key("movie", t, f.get("year"))] if movie else \
+                [_watch_key("show", t), _watch_key("show", _SHOW_YEAR.sub("", t))]
+            for k in {k for k in keys if k}:
+                c = got.setdefault((k, None if movie else f["season"]), [set(), 0])
+                c[0].add(f.get("codec"))
+                c[1] = max(c[1], _iso_ts(f.get("added")) or float("inf"))
+    return {k: (next(iter(cs)), ts) for k, (cs, ts) in got.items() if len(cs) == 1 and cs <= {"x264", "x265"}}
+
+
+def player_codecs(model, clients, stats, days, now_ts=None, since=None, who="", plays=None):
+    """1.3.0 (I5-2): how often each player had the PICTURE converted, for x265 and, on the same player, for x264, from the
+    home's own plays (Plex with Tautulli). -> {"why", "days", "players": [{"player", "x265": [plays, converted], "x264"}],
+    "waiting": players some of whose converted plays Tautulli wasn't asked about yet}. A player needs PLAYER_LEAST plays of
+    each. "transcode" can mean only the sound, so each such play is asked about (watch_pictures' way: cached, capped);
+    a player with one that isn't known is left out. A player is its app and system, never its own name"""
+    now_ts, conf = now_ts or time.time(), model.c.get("tautulli")
+    out = {"why": "", "days": PLAYER_DAYS, "players": [], "waiting": 0}
+    if not conf:
+        return dict(out, why="only Plex with Tautulli says how a file was played")
+    try:
+        codecs = played_codecs(read_snapshot(model.state_dir, "snapshot-files.json.gz"))
+    except SNAPSHOT_READ_ERRORS:
+        codecs = {}
+    if not codecs:
+        return dict(out, why="the last library audit has no file list")
+    per = {}
+    try:
+        for rows in _tautulli_rows(conf, PLAYER_DAYS, now_ts, {"grouping": 1}):
+            for h in rows:
+                got = codecs.get((_history_key(h), _season_number(h)))
+                app, system = str(h.get("product") or "").strip(), str(h.get("platform") or "").strip()
+                said = str(h.get("transcode_decision") or "").strip().lower()
+                # a file that came in after the play isn't the one that was played
+                if not got or not (app or system) or said not in ("transcode", "copy", "direct play") or \
+                        got[1] > int(h.get("date") or h.get("stopped") or 0):
+                    continue
+                name = app if not system or system.lower() in app.lower() else f"{app} on {system}" if app else system
+                p = per.setdefault(redact(name)[:60], {"x265": [0, []], "x264": [0, []]})[got[0]]
+                p[0] += 1
+                if said == "transcode":
+                    p[1].append(h.get("row_id"))
+    except RuntimeError as e:
+        return dict(out, why=redact(str(e))[:120])
+    cache, known, used, left = state_path(model, PLAYER_CACHE), {}, {}, PICTURE_ASK_MAX
+    for p in (state_path(model, PICTURE_CACHE), cache):
+        kept = read_json_quiet(p)
+        known.update(kept if isinstance(kept, dict) else {})
+    for name, by in sorted(per.items(), key=lambda x: -x[1]["x265"][0]):
+        if min(by[c][0] for c in by) < PLAYER_LEAST:
+            continue
+        row, sure = {"player": name}, True
+        for c, (n, ids) in by.items():
+            said = []
+            for i in ids:
+                got = known.get(str(i))
+                if not isinstance(got, bool) and left and _plain_int(i):
+                    left -= 1
+                    try:
+                        got = tautulli_picture(conf, i)
+                    except RuntimeError:
+                        left = 0
+                if isinstance(got, bool):
+                    used[str(i)] = got
+                said.append(got)
+            sure = sure and all(isinstance(x, bool) for x in said)
+            row[c] = [n, sum(x is True for x in said)]
+        if sure:
+            out["players"].append(row)
+        else:
+            out["waiting"] += 1
+    write_json_atomic(cache, used)
+    return out
+
+
+def _season_number(h):
+    """the season of a get_history row as a number: Tautulli may give it as text"""
+    s = str(h.get("parent_media_index") or "")
+    return int(s) if h.get("media_type") == "episode" and s.isdigit() and len(s) < 6 else None
+
+
+def player_lines(p, show=25):
+    """watch-audit's log lines for player_codecs' answer: nothing without a player that played enough of both"""
+    return [f"\n## PLAYERS: picture converted, plays in the last {p['days']} days"] + [
+        f"  {r['player']}: x265 {r['x265'][1]} of {r['x265'][0]}, x264 {r['x264'][1]} of {r['x264'][0]}" for r in p["players"][:show]] \
+        if p["players"] else []
+
+
+WATCH_LISTS["players"] = (player_codecs, player_lines)
+
+
 def hygiene_instance(n, app, cli, stats, ls_entries, seen, now_ts):
     """one arr's hygiene: (result, new seen map for its lists)"""
     res = {"app": app, "unused_tags": [], "lists": [], "notes": [], "seasons": []}
@@ -349,7 +564,7 @@ def lidarr_report_one(cli):
 
 def cmd_lidarr_report(model, args):
     """read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per profile. Writes
-    lidarr-report.json for the Apps page; Lidarr is never written (version_gate)."""
+    lidarr-report.json for the Apps page; this job never writes to Lidarr."""
     banner(model, "lidarr-report")
     missed = []
     clients = connect_lidarr(model, only=getattr(args, "only", None), missed=missed)
@@ -1764,6 +1979,8 @@ def all_watch_stats(model, days, now_ts=None, errors=None):
             s["last"] = max(s["last"], int(v.get("last") or 0))
             s["plays"] += int(v.get("plays") or 0)
             s["transcodes"] += int(v.get("transcodes") or 0)
+            if v.get("tr"):
+                s["tr"] = v["tr"]                          # Tautulli's only: the others record no transcodes
     return out
 
 

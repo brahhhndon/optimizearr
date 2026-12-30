@@ -7,7 +7,7 @@ have: a plan you read, an apply that reads back what it wrote, and `verify` and 
 behind its back.
 
 It is **opt in** per library. By default the tool manages custom formats, their scores, the score thresholds,
-naming, the size floor, the variant profiles (Standard / Efficient / Lossless / Keep) and one profile setting: it
+naming, the size floor, the copies made for the styles (Efficient / Lossless / Keep) and one profile setting: it
 turns **Upgrades Allowed** on for the profiles a Managed library scores (a scored profile with upgrades off never
 upgrades). Keep copies stay off. `upgrade_allowed: false` below keeps one off. With Managed's language setting
 (`profile_language_any`) on, it also sets the language of every profile it scores to Any, so the language formats decide.
@@ -41,13 +41,13 @@ set of titles inside one.
 
 - To rank groups differently for Disney (or any studio), Disney must be **its own Radarr** with its own entry in `instances.json`.
 - Disney titles in a Radarr shared with other titles use that Radarr's formats. Their profile can't rank a group differently.
-- For a few titles in a shared Radarr, use a per-title copy (Keep, Efficient) instead.
+- For a few titles in a shared Radarr, use a style (Keep, Efficient) instead.
 - What if, the Ladder and the staging row say this in the same words.
 
-## Keep, Efficient and Lossless (per-title copies)
+## Keep, Efficient and Lossless (styles)
 
-A Managed library's `features.variants` lists the copies of each scored profile it may use. A copy (`1080p · Keep`)
-is made the first time a title moves into it, scored as its base with the variant's changes from `data/tiers.json`:
+A Managed library's `features.variants` lists the styles it may use. Each is a copy of a scored profile (`1080p · Keep`). It
+is made the first time a title moves into it, scored as its base with the style's changes from `data/tiers.json`:
 
 - **Keep**: Upgrades Allowed off. The file you have stays; neither the arr nor the upgrade search replaces it.
 - **Efficient**: the compact x265 ranks (and MeGusta where the library builds it) score 2200 and the until score is
@@ -81,7 +81,7 @@ Queue cleaning removes nothing by itself meanwhile.
 
 ## Styles of your own (1.1.1)
 
-A Managed library can have copies of your own beside Keep, Efficient and Lossless: a **style** (`styles` in its entry
+A Managed library can have styles of your own beside Keep, Efficient and Lossless (`styles` in its entry
 in `config/instances.json`; example: `config/examples/styles.json`). A style is built from `Standard` (the library's
 own ladder) or `Efficient`, and changes one or more of:
 
@@ -108,13 +108,13 @@ with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at
 offers **Stage: style <name>** for each style of its library (and **Stage: Standard** to move a title back out), To
 fix's bars **Stage selected: style <name>**, and a held compact collection suggests a style built from Efficient. Each
 writes only the pending `overlay.json`; a style that is only staged (not yet in the live config) gets no button until
-it is applied. The **Styles** page lists each library's lists (Standard, Keep, Efficient, Lossless and its
+it is applied. The **Styles** page lists each library's styles (Standard, Keep, Efficient, Lossless and its
 styles) with what each changes, where its upgrades stop and how many titles are in it. Its second tab, **Titles by style**
-(1.1.2), lists one library's titles in each list from the last audit: files, size, x264 / x265 counts, main groups
+(1.1.2), lists one library's titles in each style from the last audit: files, size, x264 / x265 counts, main groups
 and where the choice comes from (picked in Sonarr or Radarr, `overlay.json`, or a staged change). Filter and search,
 tick titles and **Stage selected: Standard / Keep / Efficient / style**, at most 50 a press: it writes only the
 pending `overlay.json`, then plan → Apply on Changes. A title Sonarr or Radarr holds in Keep or Efficient with no
-`overlay.json` entry stays there until you stage another list for it; **Standard** is the way back to the base
+`overlay.json` entry stays there until you stage another style for it; **Standard** is the way back to the base
 profile.
 
 The same x265 order as **Smallest files** ([tiers.md](tiers.md#smallest-files-125)) can be a style too, for the titles you
@@ -122,8 +122,8 @@ list and no others: `_for_single_titles` in `config/examples/smallest-files.json
 
 ## quality_profiles
 
-Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow
-it, and a variant's own rule wins: Keep keeps upgrades off whatever `upgrade_allowed` says.
+Keyed by the **base** profile's name. Its copies (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow
+it, and a style's own rule wins: Keep keeps upgrades off whatever `upgrade_allowed` says.
 
 ```json
 "quality_profiles": {
@@ -250,7 +250,7 @@ plan. Plan lists each change as `QUALITY SIZE ...`.
 
 - **Radarr and Sonarr 4** keep sizes in Settings › Quality: the plan writes those definitions.
 - **Sonarr 5** keeps them in each quality profile, so the same entry is written into every profile that has the
-  quality (base and variant profiles alike), never through the old definitions endpoint (the version gate refuses
+  quality (base profiles and their copies alike), never through the old definitions endpoint (the version gate refuses
   that one on Sonarr 5).
 - **The size floor** (`features.size_floor`, 10 MB/min for the 1080p WEB/HDTV/Bluray qualities) leaves a quality
   whose `min` you declare alone: your value wins, and plan says so in a `note:` when it is under the floor.
@@ -281,7 +281,7 @@ The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-
   runtime; Sonarr adds up the runtime of every episode in a release, so a pack is sized per episode too. A
   Sonarr release whose runtime it can't tell yet (a new show with none listed) can be refused for that reason
   until Sonarr knows it.
-- **Optimizearr can, on files you own:** `relabel-lo` and `relabel-hq` read each file's runtime and label it by GB
+- **Optimizearr can, on files you own:** `label-files small` and `label-files high-bitrate` read each file's runtime and label it by GB
   per hour ([tiers.md](tiers.md), Legacy labels).
 
 **Minimums as a floor.** A quality's `min` rejects anything smaller for the runtime, so it is the place for a floor

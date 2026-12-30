@@ -475,7 +475,11 @@ class PickedAtUntil(unittest.TestCase):
         self.assertNotIn("isn't known", S.demotions_follow_html(dem))
         w = S.whatif_lead({"files_at": "x", "instances": {"radarr": {"counts": {"files_down": 3, "files_down_unread": 2}}}},
                           "Kxz", "lq")
-        self.assertIn("whether 2 of them were picked by hand", w)
+        self.assertIn("Some may be picked by hand, and the search leaves those alone: the next audit and search preview will tell.", w)
+        w = S.whatif_lead({"files_at": "x", "instances": {"radarr": {"counts": {"files_down": 1, "files_down_unread": 1}}}}, "Kxz", "lq")
+        self.assertIn("It may be picked by hand, and the search leaves it alone", w)
+        w = S.whatif_lead({"files_at": "x", "instances": {"radarr": {"counts": {"files_down": 1109, "files_up": 2400}}}}, "Kxz", "lq")
+        self.assertIn("2,400 score higher, 1,109 lower", w)
 
 
 class OneName(unittest.TestCase):

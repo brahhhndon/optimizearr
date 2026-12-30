@@ -266,6 +266,29 @@ class Routes(OX.Base):
         self.assertEqual(code, 303)
         self.assertIn("msg=", hd["Location"])
 
+    def test_bulk_hide_has_its_undo(self):
+        """1.3.0 (F2-5): the answer's own Undo, and Show the ticked again; the filter stays in the way back"""
+        ids = ["groups:SEV", "groups:TAoE"]
+        back = "/fix?q=made&area=group"
+        _c, a = self.js(S.BULK_HIDE_POST, [("days", "30"), ("back", back)] + [("id", i) for i in ids])
+        self.assertEqual((a["undo"]["path"], a["undo"]["fields"]["back"]), (S.BULK_HIDE_POST, back))
+        code, a = self.js(a["undo"]["path"], list(a["undo"]["fields"].items()))
+        self.assertEqual((code, a["ok"]), (200, True), a)
+        self.assertFalse(set(ids) & set(self.svc.ignored))
+        self.js(S.BULK_HIDE_POST, [("days", "forever")] + [("id", i) for i in ids])
+        code, a = self.js(S.BULK_HIDE_POST, [("days", "show")] + [("id", i) for i in ids])
+        self.assertEqual((a["hidden"], a.get("undo")), (2, None))
+        self.assertIn("2 rows shown on To fix again", a["message"])
+        self.assertFalse(set(ids) & set(self.svc.ignored))
+        self.assertEqual(self.js(S.BULK_HIDE_POST, [("days", "show"), ("undo", "../x")])[0], 403)
+        # with script off: the page's own Undo button, on the same filtered list
+        code, _, hd = self.req("POST", S.BULK_HIDE_POST, dict(self.origin, Accept="text/html"),
+                               [("days", "30"), ("back", back)] + [("id", i) for i in ids])
+        self.assertTrue(hd["Location"].startswith(back), hd["Location"])
+        t = list(self.svc.flash.values())[-1]
+        self.assertIn("Undo: show them again", S.flash_fix_html(t))
+        self.assertIn(f"value='{t.undo[1]}'", S.flash_fix_html(t))
+
     def test_review_card_hide_in_place(self):
         code, a = self.js("/fix/ignore", {"id": "group:SEV", "days": "30", "review": "group", "i": "3"})
         self.assertEqual(code, 200, a)
@@ -400,6 +423,41 @@ class Routes(OX.Base):
             self.assertNotIn("no answer yet", end)
             self.assertIn("/fix/review?area=hdr&amp;i=0'>Look at them again", end)
 
+    def test_a_gates_button_comes_back_to_its_card(self):
+        """1.3.0 (X2-4): Set to 1080p… and the title link led out of the review, with no way back"""
+        self.review()
+        real = S.Handler._fix_rows
+        self.enterContext(mock.patch.object(S.Handler, "_fix_rows", lambda h, *a, **k: [
+            dict(r, gate={"action": S.RESLABEL_POST, "fields": {"id": r["id"]}, "label": "Set to 1080p…"}) for r in real(h, *a, **k)]))
+        me = S.review_row_id({"id": "hdr:Bravo"})
+        card = f"/fix/review?area=hdr&i=1&row={me}"
+        rows = [{"title": "Bravo", "name": "b.mkv", "library": "radarr", "video": "1920x1080", "from": "a", "to": "b"}]
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True), mock.patch.object(S.Service, "auth_on", lambda _s: True),                 mock.patch.object(S.Service, "reslabel_argv", lambda _s, ids: []),                 mock.patch.object(S.Service, "reslabel_preview", lambda _s, ids: {"ids": ids, "rows": rows, "files": ["radarr:1:a"]}),                 mock.patch.object(S.Service, "reslabel_rows", lambda _s: []),                 mock.patch.object(S, "files_shown", lambda *a: None),                 mock.patch.object(S.Service, "reslabel_apply", lambda _s, *a: {"ok": True, "message": "label set"}):
+            hd = dict(self.origin, **self.ck, Accept="text/html")
+            page = self.req("GET", "/fix/review?area=hdr&i=1", hd)[1].decode()
+            form = next(f for f in re.findall(r"<form.*?</form>", page, re.S) if S.RESLABEL_POST in f)
+            fields = {k: v.replace("&amp;", "&") for k, v in re.findall(r"name='?(\w+)'? value='([^']*)'", form)}
+            self.assertEqual(fields["back"], card)
+            sure = self.req("POST", S.RESLABEL_POST, hd, fields)[1].decode()
+            self.assertIn(f"href='{card.replace('&', '&amp;')}'", sure)                           # Cancel
+            self.assertRegex(sure, f"name='?back'? value='{re.escape(card.replace('&', '&amp;'))}'")
+            to = self.req("POST", S.RESLABEL_POST, hd, dict(fields, confirmed="1", understood="1"))[2]["Location"]
+            self.assertTrue(to.startswith(f"/fix/review?area=hdr&i=1&did={me}"), to)               # on to the next card
+            for bad in ("https://evil.example/", "/fix/review?area=nope&i=1", "/settings", ""):
+                to = self.req("POST", S.RESLABEL_POST, hd, dict(fields, back=bad, confirmed="1", understood="1"))[2]["Location"]
+                self.assertTrue(to.startswith("/fix?area=hdr&"), (bad, to))
+
+    def test_a_title_opened_from_a_card_goes_back_to_it(self):
+        row = S.review_row_param("hdr", 3, "a" * 12)
+        self.assertEqual(S.title_back("review", None, None, row), ("/fix/review?area=hdr&i=3&row=" + "a" * 12, "Review"))
+        self.assertEqual(S.title_from_q("review", row), f"&from=review&row={row}")
+        for bad in (None, "r-rv-3-zz-hdr", "r-rv-3-" + "a" * 12 + "-nope", "r-fix-x"):
+            self.assertEqual(S.title_back("review", None, None, bad), ("/fix", "To fix"))
+        self.review()
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
+            page = self.req("GET", "/fix/review?area=hdr&i=1", dict(self.origin, **self.ck, Accept="text/html"))[1].decode()
+        self.assertIn(f"&amp;from=review&amp;row={S.review_row_param('hdr', 1, S.review_row_id({'id': 'hdr:Bravo'}))}'", page)
+
     def test_no_card_is_passed_over(self):
         """1.2.8: an answer counts for its row, not for its title: here Alpha and Charlie are two files of one series"""
         get, sent = self.review(ids=(7, 2, 7, 4))
@@ -436,10 +494,10 @@ class Routes(OX.Base):
     def test_a_rename_that_was_refused_stays_on_its_card(self):
         self.review()
         back = "/fix/review?area=hdr&i=1&row=" + "a" * 12
-        form = {"confirmed": "1", "back": back, "t0": S.rename_pick(("radarr", 1, None), [3])}
+        form = {"confirmed": "1", "understood": "1", "back": back, "t0": S.rename_pick(("radarr", 1, None), [3])}
         with mock.patch.object(S.Service, "auth_on", lambda _s: True):
             for said, want in (("Renamed 0 titles. Not renamed (1): Bravo: no files", back), ("Renamed 1 title.", S.review_answered(back))):
-                with mock.patch.object(S.Service, "bulk_rename", lambda _s, _p, m=said: m):
+                with mock.patch.object(S.Service, "bulk_rename", lambda _s, _p, understood=False, m=said: m):
                     url = self.req("POST", S.BULK_RENAME_POST, dict(self.origin, **self.ck, Accept="text/html"), form)[2]["Location"]
                 self.assertTrue(url.startswith(want + "&"), url)
         self.assertIn("a" * 12, self.svc.review_seen())

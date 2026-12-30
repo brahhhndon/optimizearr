@@ -5,9 +5,6 @@
 # arr, Plex or disk read here is an arrtool subprocess (the keys stay out of this process) or a report a job wrote.
 ROW_FRAG_RX = re.compile(r"^r-[A-Za-z0-9_-]{1,80}\Z")
 IMG_PATH_RX = re.compile(r"^/img/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/([1-9]\d{0,8})\.jpg\Z")
-WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutoff|calendar|gaps))?"
-                            r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?(&q=[A-Za-z0-9%._~-]{1,900})?|all=1(&tab=(cutoff|calendar))?"
-                            r"(&sort=(oldest|title))?)\Z")
 WANTED_TTL = 300               # seconds a library's Wanted lists are reused before arrtool reads them again
 # 1.1.2: past WANTED_TTL a library's page 1 is still shown at once while one background read gets it again
 WANTED_FAIL_TTL = 60           # seconds a failed Wanted read is kept (the every-library view doesn't wait on it again)
@@ -55,6 +52,10 @@ NOW_PLAYING_FN = lambda wait=False: None  # noqa: E731  the running Service's no
 JOB_BLURB = {
     "keep-fixed": ("Keep it fixed", "Only reads until you turn a Keep it fixed switch on. Then it makes that fix "
                                     "again by itself where the same problem comes back."),
+    "early-fakes": ("Fake episode check", "Looks every half hour for episodes that were grabbed or imported before they air and are "
+                                          "fakes by their size. It removes one only where you let it."),
+    "legacy-groups": ("Real groups of legacy files", "Looks in Radarr's and Sonarr's own records for the release group of files with "
+                                                     "a legacy label or none. Only reads."),
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
@@ -111,8 +112,7 @@ JOB_BLURB = {
     "integrity-scan": ("File integrity scan", "Runs ffprobe on library files once each and lists the ones that "
                                               "fail to decode (only reads)."),
     "lidarr-report": ("Lidarr profiles", "Reads each Lidarr's quality profiles, size limits, Wanted totals and "
-                                         "artists per profile, for Profiles → Lidarr. Only reads: Lidarr is never "
-                                         "changed."),
+                                         "artists per profile, for Profiles → Lidarr. Only reads."),
     "load-report": ("RSS load report", "Shows how often each library checks its indexers for new releases and which "
                                        "ones grabbed nothing in 30 days."),
     "blocklist-report": ("Blocklist report", "Counts each library's blocklist by reason and finds good releases "
@@ -141,7 +141,7 @@ JOB_BLURB = {
                                                        "until its tick on Settings → Schedule is ticked. Undo "
                                                        "on To fix."),
     "qbit-category": ("Move finished torrents' category", "Moves finished, imported torrents to the category your "
-                                                          "rules name (category moves, set in the config file), "
+                                                          "rules name (Settings → Rules → Torrent jobs), "
                                                           "never a shared one. Report only until its tick on "
                                                           "Settings → Schedule is ticked. Undo on To fix."),
     "indexer-retest": ("Test failing indexers again", "When failing indexers hold up a library's upgrade search, asks "
@@ -160,6 +160,7 @@ JOB_BLURB = {
 # text (JOB_BLURB below keeps the label and swaps in the words without the markers). "Reads only." or "Changes things:"
 # first, then what it looks at, what it does when it finds something and where to see it.
 SCHEDULE_LINKS = {
+    "catmoves": "/settings?tab=rules&open=category_moves#category-moves",
     "integ": "/settings?tab=integrations", "queue": "/queue", "apps": "/apps", "trash": "/trash", "dict": "/dict",
     "templates": "/templates", "media": "/media", "plex": "/media?server=plex", "indexers": "/indexers",
     "storage": "/storage", "upgrades": "/upgrades", "search": "/search", "leaving": "/leaving-soon",
@@ -269,9 +270,9 @@ JOB_WORDS = {
                      "share files (cross-seeds). It removes nothing: each removal is a button you press under "
                      "[[fix:torrents|To fix → Torrent clients: torrents to tidy]].",
     "integrity-scan": "Only reads. Opens library files with ffprobe (a video-info tool), a batch a run, newest imports "
-                      "first, and remembers each one it checked. Files that won't open or have decode errors are "
+                      "first, and remembers each one it checked. Files with no duration or with decode errors are "
                       "listed under [[fix:decode|To fix → Files that won't play]], each with a Replace file… button "
-                      "you press.",
+                      "you press. One that won't open is listed there to look at yourself.",
     "backup-check": "Only reads. Opens each app's newest own backup and checks its database can be read back. "
                     "Radarr and Sonarr's backups are listed on [[backups|Undo an apply]]. A backup that fails the check is a "
                     "problem on [[status|Status]].",
@@ -316,7 +317,7 @@ JOB_WORDS = {
                     "folders and host settings (never a password or key) and lists what changed since the last run, "
                     "under [[fix:settings|To fix → Settings changed in Radarr/Sonarr]].",
     "lidarr-report": "Only reads. Reads each Lidarr's quality profiles, size limits, Wanted totals and artists per "
-                     "profile, for [[lidarr|Profiles → Lidarr]]. Lidarr is never changed.",
+                     "profile, for [[lidarr|Profiles → Lidarr]]. It changes nothing in Lidarr.",
     "load-report": "Only reads. Counts how often each library checks its indexers for new releases (RSS) and what it "
                    "grabbed in 30 days, and names the idle ones, where you can turn RSS off in Radarr/Sonarr. Shown on "
                    "[[rssload|Indexers → RSS load per library]].",
@@ -326,6 +327,14 @@ JOB_WORDS = {
     "removal-regret": "Only reads. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
                       "[[regret|Queue → Removals you might regret]].",
+    "legacy-groups": "Only reads. Looks for the real release group of files with a legacy label (such as LEGACY265) or no group, in what "
+                     "Radarr and Sonarr recorded about each file. Press Run now: it stops after 30 minutes, and the next press "
+                     "goes on. What it finds is on [[fix:legacy-group|To fix → Legacy files with a known group]].",
+    "early-fakes": "Only reads until you turn removals on. It looks for episodes that came over a day before they air and whose "
+                   "size proves them fakes. A new one leaves the queue at "
+                   "once while [[job:queue-clean|queue cleaning]] removes downloads. One that was imported already is listed on "
+                   "[[fix:queue|To fix]], and removed by itself only once you turn that on under [[qrules|Settings → Rules → Queue "
+                   "cleaning rules]]. With Sonarr's webhook set to On Grab it also looks 40 and 100 seconds after each grab.",
     "keep-fixed": "Only reads until you turn a switch on under [[keepfixed|Settings → Rules → Keep it fixed]]: each "
                   "dry run lists what it would change. Turned on, it makes that one fix again by itself where the "
                   "same problem comes back, at most a capped number a run, each change listed with its undo on "
@@ -436,7 +445,7 @@ def job_name_html(n, note="", tail="", short=False):
 # sweep, a --apply job or a writer (plex-addedat, media-addedat, leaving-soon, repair-imports)
 TURN_ON_NEVER = frozenset(("queue-clean", "sweep", "apply", "repair-imports", "plex-addedat", "media-addedat",
                            "leaving-soon", "mover-pause", "qbit-tag", "qbit-signals", "qbit-category",
-                           "space-pause", "indexer-retest", "page-write"))
+                           "space-pause", "indexer-retest", "early-fakes", "page-write"))
 
 
 def turn_on_ok(n):
@@ -492,11 +501,11 @@ CHECK_WORDS = {
     "unmapped-folders": "Folders no title owns", "cf-duplicate": "Duplicate custom format",
     "cf-size-zero": "Custom format that never matches", "completed-handling": "Completed download handling off",
     "redownload": "Failed downloads not replaced", "import-list-sync": "Import list removes titles",
-    "indexer-blocklist": "Blocklisted torrents come back", "cutoff-score": "Cutoff score out of reach",
+    "indexer-blocklist": "Blocklisted torrents come back", "cutoff-score": "Upgrade until score is out of reach",
     "delay-profile": "Delay profile without a client", "release-profile": "Release profile rejects good names",
     "availability": "Grabs before release", "unused-tag": "Unused tag", "stuck-task": "Scheduled task stuck",
     "backup-age": "Old or missing backups", "file-loss": "Files deleted as missing", "health": "Health not read",
-    "unreachable": "Not reachable", "prowlarr-definition": "Indexer definition missing",
+    "unreachable": "Not reachable", "not-found": "Not found", "prowlarr-definition": "Indexer definition missing",
     "prowlarr-proxy": "Solver proxy skips the cache",
     "prowlarr-failing": "Indexer failing in Prowlarr", "indexer-failing": "Indexer searches failing",
     "indexer-slow": "Slow indexer", "indexer-zero-yield": "Indexer that never yields a grab",
@@ -707,8 +716,6 @@ def search_key_note(key):
 
 
 QUEUE_FIRST = ("needs_you",)
-# A15: also open on the Queue (a decision waits), listed after Needs you
-QUEUE_OPEN = ("unmonitored", "client_error")
 
 
 def queue_category_order(cats):
@@ -740,6 +747,27 @@ def release_like(text):
     return bool(RELEASE_WORD_RX.search(t) or RELEASE_GROUP_END_RX.search(t))
 
 
+# a title's page in Radarr or Sonarr, on TMDb or TVDb, pasted: its kind and its last part (M1-5)
+FIND_ADDRESS_RX = re.compile(r"(?i)^(?:https?://)?[^\s/?#]+(?:/[^\s/?#]+)*?/(movies?|series|tv)/([^\s/?#]+)/?(?:[?#]\S*)?\Z")
+
+
+def find_typed(svc, text):
+    """1.3.0 (M1-5): what to look for when a title's address is pasted in Find: its last part as words ("heat-1995"), or
+    the movie the audit knows by the number in it (Radarr's and TMDb's addresses). Anything else: the text as typed"""
+    m = FIND_ADDRESS_RX.match(text)
+    if not m:
+        return text
+    last = urllib.parse.unquote(m[2])
+    num = re.match(r"([1-9]\d{0,8})(?:-(.+))?\Z", last)
+    if num and m[1].lower().startswith("movie"):
+        for t in svc.find_index():
+            if t.get("app") == "radarr" and str(t.get("tmdbId")) == num[1]:
+                return str(t.get("title") or "")
+    if num and num[2] and m[1].lower() != "series":        # "603-the-matrix"; Sonarr's own "24-legacy" is a name
+        last = num[2]
+    return " ".join(re.sub(r"[-_+]+", " ", last).split()) or text
+
+
 def find_release_href(svc, text):
     """Explain for a release name pasted in Find: in the libraries of its own app only (a movie in Radarr's) when the
     config has both kinds and the name is clearly one (release_app None: every library)"""
@@ -757,7 +785,7 @@ FIND_API_MIN = 2
 def find_api(svc, q):
     """the jump-to box's answer for what is typed: {"q", "release": the Explain link when it is a release name (as
     /find sends it there), "titles": [{"title", "year", "lib", "href"}] (the first FIND_API_MAX), "total"}"""
-    text = str(q or "").strip()[:FIND_Q_MAX]
+    text = find_typed(svc, str(q or "").strip()[:FIND_Q_MAX])
     out = {"q": text[:100], "release": None, "titles": [], "total": 0}
     if release_like(text):
         out["release"] = find_release_href(svc, text)
@@ -783,7 +811,7 @@ def render_find_others(rows, libs=None):
     trs = [f"<tr><td>{title_link(t['title'], t['lib'], t.get('item'), libs)}</td><td>{_e(t['lib'] or '-')}</td>"
            f"<td class=mut>{_e(', '.join(t['where']))}</td></tr>" for t in rows]
     return (f"<section><h2>Titles not in the audit <span class=mut>({len(rows)})</span></h2><p class=mut>Titles the queue, "
-            "upgrades, To fix or Wanted name that the last audit's list doesn't hold (no file yet, or added "
+            "upgrades, To fix, Storage or Wanted name that the last audit's list doesn't hold (no file yet, or added "
             "since).</p><table><tr><th>title</th><th>library</th><th>seen on</th></tr>" + "".join(trs) +
             "</table></section>")
 
@@ -793,6 +821,7 @@ def find_pages():
     Settings' tabs and To fix's tabs. Never a path from a request"""
     out = [(u, lbl) for u, lbl in NAV]
     out += [(u, lbl) for _hub, _name, tabs in HUB_TABS for u, lbl in tabs]
+    out += [(u, lbl) for row in HUB_MORE.values() for u, lbl, _ in row]
     out += [(f"/settings?tab={k}", lbl) for k, lbl in SETTINGS_TABS]
     out += [(f"/fix?tab={k}", v[0]) for k, v in FIX_TABS.items()]
     return out
@@ -811,12 +840,19 @@ def find_page_match(q):
     return None
 
 
-def render_find_titles(q, hits, total, audit_at=None, others=False):
+FIND_READ_AGAIN = 60                # seconds before Find reads an audit list again that couldn't be read
+
+
+def render_find_titles(q, hits, total, audit_at=None, others=False, unread=False):
     """Find: every title in the libraries the audit read whose name matches"""
     if isinstance(audit_at, datetime.datetime):
         audit_at = audit_at.isoformat(timespec="seconds")
     if not hits:
         when = f" ({when_text(audit_at)})" if audit_at else ""
+        if unread:
+            return ("<section><h2>Titles <span class=mut>(not read)</span></h2><p class=warn>The last audit's list "
+                    "couldn't be read just now, so Find can't say whether a title is in it. Try again in a minute. If it "
+                    "stays, run the audit from <a href='/system/tasks#job-audit'>Tasks</a>.</p></section>")
         if not audit_at:
             return ("<section><h2>Titles <span class=mut>(0)</span></h2><p class=mut>There is no audit yet, so "
                     "Find has no list of every title. "
@@ -1249,12 +1285,19 @@ def with_playing_warning(body, f):
     return confirm_text(out, **getattr(body, "slots", {}))
 
 
-def render_lidarr_page(rep, job=None):
-    """Profiles → Lidarr: the Lidarr profiles (render_lidarr_report) as their own tab"""
+def render_lidarr_page(rep, job=None, static=False):
+    """Profiles → Lidarr: the Lidarr profiles (render_lidarr_report) as their own tab. static: the connection is by app
+    addresses, where no Lidarr is ever found (connect_lidarr): the page says so, and offers no job to turn on"""
+    if static and not (isinstance(rep, dict) and rep.get("instances")):
+        return page("Lidarr", "<section class=empty><h2>Lidarr can't be read on this setup</h2><p>Lidarr is only found when "
+                    "Optimizearr looks for your apps itself: a local connection, or one over SSH. This setup uses an address "
+                    "for each app, and there is no address for Lidarr, so this page stays empty.</p>"
+                    "<p><a href='/settings?tab=general#connection'>Settings → General → Connection</a> shows which one it is.</p></section>",
+                    current="/profiles/lidarr")
     body = render_lidarr_report(rep, job)
     if not body:
         body = ("<section class=empty><h2>No Lidarr</h2><p>Lidarr is read when the config lists one: its quality "
-                "profiles, size limits and Wanted totals show here. This tool never changes Lidarr.</p></section>")
+                "profiles, size limits and Wanted totals show here. This page only reads.</p></section>")
     return page("Lidarr", body, current="/profiles/lidarr")
 
 
@@ -1271,7 +1314,7 @@ def render_lidarr_report(rep, job=None):
                    "Settings → Schedule</a>.") + "</p>" +
                 (run_now_cell("lidarr-report", job, "/profiles/lidarr") if job.get("enabled") else
                  turn_on_form("lidarr-report", "/profiles/lidarr")) + "</section>")
-    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. It only reads: this tool never changes Lidarr.</p>"]
+    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. This page only reads.</p>"]
     nr = _strs(rep.get("not_read"))
     if nr:
         out.append(f"<p class=warn>Not reachable: {_e(', '.join(nr)[:300])}</p>")
@@ -1344,7 +1387,7 @@ def render_indexer_retest(rep, now=None):
         res, total = indexer_retest_result_words(r.get("last"), now), _int(r.get("all"))
         rows.append(f"<tr><td>{_e(n)}</td><td>{f'{len(off)} of {total}' if off else 'none'}"
                     + (f"<div class=mut>{_e(', '.join(off[:12]))}</div>" if off else "") + "</td>"
-                    f"<td>{_e(sentence(str(r.get('words') or '')[:300]))}</td><td>{_e(sentence(res)) if res else 'none yet'}"
+                    f"<td>{_e(sentence(paused_words(r.get('words'))[:300]))}</td><td>{_e(sentence(res)) if res else 'none yet'}"
                     + (f"<div class=mut>Still failing: {_e(', '.join(failing[:12]))}</div>" if failing else "") + "</td></tr>")
     body = ("<table><tr><th>library</th><th>indexers left alone after failures</th><th>last look</th><th>last test</th></tr>"
             + "".join(rows) + "</table>" if rows else
@@ -1419,6 +1462,11 @@ def when_date(at):
     """a report's own date for "As of …": "Dec 20 21:05", escaped ("the last check" when it has none)"""
     d = local_dt(at)
     return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "the last check"
+
+
+def queue_reports_fold(html):
+    """1.3.0 (F3-6): Queue's two weekly reports in one closed fold at the end: they are history, not what is in the queue"""
+    return fold_section("q-reports", "Weekly reports", html, open_=False) if html else ""
 
 
 def render_blocklist_report(rep, job=None):
@@ -1515,6 +1563,7 @@ def removal_reasons_html(rep, inst):
             if x.get("final"):
                 c["later"] += 1
                 c["worse"] += x.get("regret") is True
+                c["same"] += x.get("same") is True
                 c["blind"] += _num_or_none(x.get("score")) is None or _num_or_none(x.get("final_score")) is None
             elif not at or not read or not (x.get("movieId") or x.get("seriesId")) or x.get("seriesId") and not (
                     arrtool._episodes_named(name) or arrtool._SEASON_IN_NAME_RX.search(name)):
@@ -1525,6 +1574,7 @@ def removal_reasons_html(rep, inst):
     for reason, c in sorted(by.items(), key=lambda x: (-x[1]["all"], x[0])):
         share = f" ({c['later'] * 100 / c['all']:.0f}%)" if c["all"] >= REGRET_SHARE_MIN and c["later"] else ""
         bits = [f"{c['later']:,} got a copy later{share}" + (f", {c['worse']:,} of them a worse one" if c["worse"] else "")
+                + (f", {c['same']:,} of them the same release again (or one with only a lower sound or season pack score)" if c["same"] else "")
                 + (f", {c['blind']:,} with no known score" if c["blind"] else "")] if c["later"] else []
         bits += [f"{c[k]:,} {w}" for k, w in (("none", f"where nothing new came in {REGRET_WAIT_DAYS} days or more"), ("new", "too new to say"),
                                               ("unknown", "can't be told (no time, no title, or no episode in the name)")) if c[k]]
@@ -1579,11 +1629,11 @@ def render_removal_regret(rep, job=None, removing=False):
                    f"<span class=ln>If one reason keeps coming up, loosen that rule on <a href='{_e(rules)}'>Settings → "
                    "Rules → Queue cleaning rules</a>. To get a better copy now, search the title again in Radarr/Sonarr."
                    "</span></p>")
-        trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(str(x.get('release') or '')[:160])}"
+        trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(shown_release(x.get('release'))[:160])}"
                f"</div></td><td>{_e(x['instance'])}</td><td>{_e(str(x.get('category') or '?').replace('_', ' '))}</td>"
                f"<td class=num>{_e(x.get('score')) if _num_or_none(x.get('score')) is not None else '?'}</td>"
                f"<td class=num>{_e(x.get('final_score')) if _num_or_none(x.get('final_score')) is not None else '?'}"
-               f"<div class='mut small'>{_e(str(x.get('final') or '')[:160])}</div></td>"
+               f"<div class='mut small'>{_e(shown_release(x.get('final'))[:160])}</div></td>"
                f"<td>{_e(str(x.get('at') or '')[:10])}</td></tr>" for x in rows[:100]]
         out.append(fold_rows(("regret",), "<tr><th>title and the release removed</th><th>library</th><th>removed as"
                                          "</th><th class=num>its score</th><th class=num>score of what came in</th>"
@@ -1860,6 +1910,30 @@ def wanted_acts(app, lib, r, back, libs, future=False):
             act_form(dict(base, do="releases", label="Interactive Search"), back, "small"))
 
 
+# 1.3.0 (M7-6, the owner's yes of 2026-12-29): tick boxes on Missing and Below cutoff, and Search the ticked…: To fix's own bulk
+# search (FIX_BULK_ACT_POST, kind search): its cap of 10, its confirm that lists each one, its journal lines
+WANTED_TICK_FORM = "wsearch"
+
+
+def wanted_tick(app, lib, r, libs, season=False):
+    """the tick box of a Wanted row that has a Search button ("" for one that hasn't); season: a show's heading row of one season"""
+    got = [x for x in wanted_ticks(app, lib, r) if (x[1].get("do") == "search") == (season or app == "radarr")]
+    if not got or lib not in (libs or {}):
+        return ""
+    return (f"<label class='mut pick'><input type=checkbox form={WANTED_TICK_FORM} name=id value='{_e(got[0][0])}' class=bsel "
+            f"aria-label='Select {_e(wanted_tick_name(app, r, got[0][1])[:120])} for Search the ticked'><span class=sr>Select</span></label>")
+
+
+def wanted_tick_bar(back):
+    """the bar under a list with tick boxes"""
+    spec = FIX_BULK_ACTS["search"]
+    why = NOPASS_TIP_ONE if not PAGE_AUTH_FN() else "All changes are paused: nothing is searched" if REPORT_ONLY_FN() else ""
+    return bulk_bar(WANTED_TICK_FORM, FIX_BULK_ACT_POST, back, [
+        f"<button class=bfirst disabled title='{_e(why)}'>{_e(spec['button'])}</button> " if why else
+        f"<button class=bfirst name=kind value=search title='Lists them and asks first (at most {spec['max']} a press)'>{_e(spec['button'])}"
+        "</button> "], "<span class='mut tkoff'>Tick rows first. </span>" + bulk_caps_line([("to search", spec["max"])]), lead="")
+
+
 # a Radarr calendar row's kind, in words
 RELEASE_KIND_WORDS = {"digital": "Digital release", "physical": "Physical release", "cinemas": "In cinemas",
                       "incinemas": "In cinemas", "inCinemas": "In cinemas",
@@ -1883,13 +1957,6 @@ def wanted_date(x, year=False):
     if year and not re.search(r" \d{4}\Z", lbl):
         lbl += f" {raw[:4]}"            # library-9: a range that crosses a year says the year on both ends
     return f"<time title='{_e(tip)}'>{_e(lbl)}</time>"
-
-
-def _utc_time(r):
-    """a Wanted row's date is a moment (an episode's air time, with a Z or an offset), not a plain day: a Radarr
-    row's dates (it carries "kind") are days, written at midnight UTC, and stay the day they name"""
-    d = str(r.get("date") or "")
-    return "kind" not in r and bool(re.search(r"T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\Z", d))
 
 
 def _cal_release(app, r):
@@ -1918,7 +1985,8 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
     title = str(r.get("title") or "?")
     where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
-    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where)
+    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where,
+                       lead=wanted_tick(app, lib, r, libs) if show_date and not future else "")
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
     if r.get("has_file") and not show_date:
         ref = title_href(lib, r["item"]) if _int(r.get("item")) > 0 else ""
@@ -1940,7 +2008,7 @@ def _wanted_ep_parts(lib, r, back, libs, future=False):
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
            if r.get("season") is not None and r.get("episode") is not None else "")
-    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
+    return (rid, f"<div class=ep>{'' if future else wanted_tick('sonarr', lib, r, libs)}{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
             wanted_date(r), wanted_acts("sonarr", lib, r, row_back(back, rid), libs, future))
 
 
@@ -1952,24 +2020,13 @@ def _wanted_ep_li(lib, r, back, libs, future=False):
             f"<div class='wgc act'><div class=acts>{acts}</div></div></li>")
 
 
-def wanted_future(r, today=None):
-    """a Wanted row that hasn't come out: Radarr says it isn't available yet, or its date (as the row shows it, in
-    this machine's time) is after today"""
-    if r.get("available") is False:
-        return True
-    if r.get("available") is True:
-        return False
-    day = _cal_day(r)
-    return bool(day) and day > (today or datetime.date.today().isoformat())
-
-
 def wanted_split(items, today=None):
     """([(app, lib, row)] out now, [(app, lib, row)] not out yet), each in the order given"""
     flags = [wanted_future(x[2], today) for x in items]
     return [x for x, f in zip(items, flags) if not f], [x for x, f in zip(items, flags) if f]
 
 
-WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many
+WANTED_SEASON_BUTTONS = 3        # a show's heading row on Wanted: one Search season button per season, up to this many (the newest)
 
 
 def season_search_act(lib, item, title, sn, hint="", plain=True):
@@ -1999,16 +2056,21 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     seasons = {r_.get("season") for r_ in rows}
     rid = row_id("w", lib, r.get("item"), "s" + "-".join(str(x) for x in sorted(seasons, key=str)))
     act = ""
-    nums = sorted({_int(x) for x in seasons if x is not None})
+    # 1.3.0 (F5-4): the newest seasons first, the specials (season 0) last
+    nums = sorted({_int(x) for x in seasons if x is not None}, key=lambda s: (s == 0, -s))
     if nums and lib in (libs or {}) and _int(r.get("item")) > 0 and not future:
         act = "".join(act_form(season_search_act(lib, r["item"], title, sn, SEASON_SEARCH_HINT), row_back(back, rid), "small")
                       for sn in nums[:WANTED_SEASON_BUTTONS])
+        if len(nums) > WANTED_SEASON_BUTTONS:
+            act += (f"<a class='btn small' href='{_e(title_href(lib, r['item']))}'>"
+                    f"{plural(len(nums) - WANTED_SEASON_BUTTONS, 'more season')} →</a>")
     # R2 (S01-5): one row a show: how many, which episodes and which days ("6 episodes · S04E01–E06"; "Dec 14–19")
     span = _wanted_ep_span(rows)
     span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
                        f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" + _wanted_group_state(rows) +
-                       (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
+                       (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""),
+                       lead=wanted_tick("sonarr", lib, r, libs, season=True) if len(nums) == 1 and not future else "")
     return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
             f"<div class=acts>{act}</div></td></tr>")
 
@@ -2098,7 +2160,8 @@ def _wanted_rows_html(items, back, libs, show_lib=False, date_head="air date", f
         else:
             chunks.append(_wanted_row_html(app, lib, r, back, libs, show_lib, future=future))
         i = j
-    return fold_rows((key, back, future), head, chunks, what="titles")
+    return fold_rows((key, back, future), head, chunks, what="titles") + (
+        wanted_tick_bar(back) if any(f"form={WANTED_TICK_FORM} " in c for c in chunks) else "")
 
 
 WANTED_GROUP_SHOWN = 0         # a show's episodes listed under its heading before "Show N more episodes" (R2: none)
@@ -2156,14 +2219,6 @@ def _wanted_merge(items, sort):
     dated.sort(key=lambda x: (str(x[2]["date"]), x[1], str(x[2].get("title") or "").lower(),
                               _int(x[2].get("season")), _int(x[2].get("episode"))), reverse=sort != "oldest")
     return dated + rest
-
-
-def _cal_day(r):
-    """a calendar or Wanted row's local day (YYYY-MM-DD): an episode's air time in UTC is moved to this machine's
-    time first; a Radarr release date is a day already (moving its midnight UTC would put it a day early west of
-    UTC)"""
-    d = local_dt(r.get("date")) if _utc_time(r) else None
-    return f"{d:%Y-%m-%d}" if d else str(r.get("date") or "")[:10]
 
 
 def _cal_group_key(app, r):
@@ -2261,14 +2316,15 @@ def _wanted_unlisted_note(n):
             "only read, plus the Search buttons.</p>")
 
 
-def wanted_fresh_html(at, fresh_href, link=True, reading=False):
+def wanted_fresh_html(at, fresh_href, link=True, reading=()):
     """Wanted's one freshness sentence, the same in one library and in all of them: "Checked 4 min ago (Check again)."
     at: the read's time (all libraries: the oldest read). link False: Check again is in the page's toolbar
-    (wanted_check_again), so the sentence is only the time (1.0.6 M21). reading: the read is older than
-    WANTED_TTL and is being read again in the background ("Read 7 min ago · reading again…")"""
+    (wanted_check_again), so the sentence is only the time (1.0.6 M21). reading: the libraries whose read is older than
+    WANTED_TTL and is being read again in the background ("Read 7 min ago · reading again…"); the page script waits for
+    them and opens the page again with the new read (live-wanted.mjs, 1.3.0)"""
     when = when_text(at) if at and local_dt(at) else f"in the last {WANTED_TTL // 60} minutes"
     if reading:
-        return (f"<p class='mut wfresh'>Read {when} · reading again… <span class=mut>(this page shows the new "
+        return (f"<p class='mut wfresh' data-reading='{_e(' '.join(reading))}'>Read {when} · reading again… <span class=mut>(this page shows the new "
                 f"read when you open it again{'' if link else ', or press Check again'})</span>"
                 + (f" <a href='{_e(fresh_href)}'>Check again</a>" if link else "") + "</p>")
     if not link:
@@ -2357,7 +2413,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort, queued=None):
                            unread={WANTED_LIST_WORDS[k]: v for k, v in unread.items() if v and (tab == "calendar") == (k == "calendar")}))
     out.append(wanted_fresh_html(min((str(x.get("at")) for _n, x in reads if local_dt(x.get("at"))), default=None),
                                  wanted_all_href(tab, sort) + "&fresh=1", link=False,
-                                 reading=any(x.get("reading") for _n, x in reads)))
+                                 reading=[n for n, x in reads if x.get("reading")]))
     out += [wanted_failed_html(n, x, wanted_all_check_href(n, tab, sort)) + wanted_kept_html(n, x, wanted_all_check_href(n, tab, sort))
             for n, x in reads]
     failed += unread[tab]                      # for the list below: it is without these too
@@ -2535,7 +2591,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         for k in shown) + "</div>")
     out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab)))
     fresh = wanted_href(lib, page_n, tab, sort) + "&fresh=1"
-    out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=bool(d.get("reading"))))
+    out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=[lib] if d.get("reading") else ()))
     out.append(wanted_failed_html(lib, d, fresh) + wanted_kept_html(lib, d, fresh))
     sort_bar = (_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort)
                 if tab in ("missing", "cutoff") else "")
@@ -2691,8 +2747,9 @@ BUNDLE_POST = "/settings/bundle"
 VIEWER_POST = "/settings/viewer"
 ROLLBACK_POST = "/settings/rollback"
 MOVES_ROLLBACK_POST = "/settings/rollback-moves"     # a rank-moves.json copy Apply kept
+LISTS_ROLLBACK_POST = "/settings/rollback-lists"     # an overlay.json copy Apply kept: staged on Changes, never written live
 MUTE_POST = "/settings/notify-mute"
-OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
+OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, LISTS_ROLLBACK_POST, MUTE_POST)
 VIEWER_ACTIONS = {"token-create": "Make a viewer token", "token-rotate": "Rotate the viewer token",
                   "token-remove": "Remove the viewer token", "password-set": "Set the viewer password",
                   "password-remove": "Remove the viewer password"}
@@ -2715,7 +2772,7 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
                      SEARCH_UNDO_PATH,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
-                     REALLOW_POST)
+                     REALLOW_POST, LEGACYGROUP_POST, SWEEP_TRY_POST)
 # FIX_BULK_ACT_POST is checked by its kind (_fix_bulk_act_post, fix_bulk_send): only Skip the ticked for 30 days…
 # (snooze: this tool's own state, never an app) works while Report only is on; every other
 # kind is refused, and arrtool refuses an act --bulk of any other command too (BULK_REPORT_ONLY_OK)
@@ -2830,9 +2887,11 @@ def script_form_refusal(path, f):
     if path == "/fix/ignore":
         if f.get("days") not in FIX_IGNORE_DAYS:
             return "days must be 0, 7, 30, 90 or forever"
+        if str(f.get("id") or "").startswith(PRESS_CUT_ID):
+            return "this line changes the page around it: press it on the page"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
-        if str(f.get("id") or "").startswith(UPLOAD_CAP_ID):
+        if str(f.get("id") or "").startswith((UPLOAD_CAP_ID, ORDER_NOTE_ID)):
             return "this answer changes the page around it: press it on the page"
         if f.get("id") == PHONE_ALERTS_ID and f.get("days") != "forever":
             return "only No thanks"
@@ -2841,6 +2900,8 @@ def script_form_refusal(path, f):
             return "only a review card's own Hide"
         return ""
     if path == BULK_HIDE_POST:
+        if f.get("days") == "show":         # 1.3.0 (F2-5): its Undo, and Show the ticked again: this tool's own Hide only
+            return "" if "undo" not in f or BULK_UNDO_RX.match(str(f["undo"])) else "only the Undo of a Hide selected"
         return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
     if path == BULK_POST:
         # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)
@@ -3016,7 +3077,7 @@ def framed_confirm_html(body):
 # there in the whole tab. {status: (heading, what to do)}; "Nothing was done." is said for every one of them
 FRAMED_AWAY_WORDS = {
     "login": ("Your login has ended", "Log in again in the whole tab, then press the button again."),
-    409: ("Report only is on", "Buttons that change things are off (Settings → General)."),
+    409: ("All changes are paused", "Buttons that change things are off (Settings → General)."),
     503: ("Safe mode is on", "The settings file can't be read, so buttons that change things are off."),
     429: ("Too many presses", "Wait a minute, then press the button again."),
     403: ("This press was refused", "Reload the page, then press the button again."),
@@ -3056,6 +3117,11 @@ def framed_away_html(code, location, back, theme="dark"):
 # ------------------------------------------------------------ profile templates (TRaSH / Dictionarry)
 TEMPLATE_POST = "/changes/template"
 TEMPLATE_ID_RX = re.compile(r"^(trash|dict):(radarr|sonarr):[a-z0-9-]{1,80}\Z")
+# where a Stage form comes back to: the page with its filters (source, then one library or one app)
+TEMPLATE_BACK_RX = re.compile(r"^/templates(\?(source=(TRaSH|Dictionarry)(&(app=(radarr|sonarr)|lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}))?|"
+                              r"app=(radarr|sonarr)|lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}))?\Z")
+# TRaSH's sets for French and German releases: folded, as few homes want them
+TEMPLATE_LANG_RX = re.compile(r"\b(french|german|vostfr)\b", re.I)
 
 
 # ------------------------------------------------------------ Settings → Import (another tool's settings -> a proposal)
@@ -3128,6 +3194,12 @@ def template_qualities_text(v):
     return out
 
 
+def template_about(about, most=240):
+    """a template's description as one line: its lines joined, a long one cut after a whole word"""
+    t = " ".join(str(about or "").split())
+    return t if len(t) <= most else t[:most].rsplit(" ", 1)[0] + "…"
+
+
 def template_targets(profiles, app, only_4k=()):
     """[(value, label)] for the Stage form: each base profile of each library of this app that may be staged (never
     a protected one, of one in only_4k just its 4K profiles: template_fit), from the Apps check's last
@@ -3144,7 +3216,7 @@ def template_targets(profiles, app, only_4k=()):
 
 
 TEMPLATE_NOTE = help_list(
-    [Html("<b>Stage</b> sets them for the base profile you pick. Its Keep / Efficient / Lossless variants follow it. "
+    [Html("<b>Stage</b> sets them for the base profile you pick. Its Keep, Efficient and Lossless copies follow it. "
           "Then plan, read and Apply on <a href='/changes'>Changes</a>, as with any profile setting."),
      Html("<b>Scores stay yours</b>: this tool's own formats and score thresholds keep deciding which release wins, "
           "so a template's format scores are listed, never staged."),
@@ -3156,8 +3228,9 @@ TEMPLATE_NOTE = help_list(
 
 
 def render_templates(rep, profiles, q=None, note="", err="", insts=None):
-    """/templates: the profile-templates job's last read, filterable by source and app, each with a Stage form for the
-    libraries it fits (template_fit; insts: the config's libraries)"""
+    """/templates: the profile-templates job's last read, each with a Stage form for the libraries it fits
+    (template_fit; insts: the config's libraries). 1.3.0: the library is picked first (?lib=; the only one is picked by
+    itself), and then only what it can take is listed. With none picked: every template, folded, by source and app"""
     q = q or {}
     insts = insts if isinstance(insts, dict) else {}
     rep = clean_templates(rep)
@@ -3172,31 +3245,53 @@ def render_templates(rep, profiles, q=None, note="", err="", insts=None):
     for x in rep["notes"]:
         out.append(f"<p class=warn>{_e(x)}</p>")
 
-    def chip(label, s, a, on):
-        # the source filter keeps the app chosen and the app filter keeps the source: the two filters combine
-        qs = "&".join(f"{k}={v}" for k, v in (("source", s), ("app", a)) if v)
+    # the libraries a template may be staged for (never a protected one), and the one picked
+    may = [lb for lb in (profiles or {}).get("libraries") or [] if lb.get("app") in APP_NAMES and not lb.get("protected")
+           and arrtool.INSTANCE_NAME_RX.match(str(lb.get("instance") or ""))]
+    one = next((lb for lb in may if lb["instance"] == q.get("lib")), may[0] if len(may) == 1 and not app else None)
+    lib = one["instance"] if one else ""
+    if one:
+        app, profiles = "", {"libraries": [one]}
+
+    def chip(label, s, a, on, n=""):
+        # the source filter keeps the library or app chosen and the other way round: the filters combine
+        qs = "&".join(f"{k}={v}" for k, v in (("source", s), ("app", a), ("lib", n)) if v)
         return (f"<a href='/templates{'?' + qs if qs else ''}'{' aria-current=page' if on else ''}>{_e(label)}"
                 "</a>")
     # §9.2: two segmented bars (which filter), as every list's filters, not green-filled chips
-    out.append("<div class=qfs><div class=qf aria-label='Source'>" + "".join(chip(lb, sv, app, src == sv) for lb, sv in (
-        ("All sources", ""), ("TRaSH", "TRaSH"), ("Dictionarry", "Dictionarry"))) + "</div><div class=qf aria-label='App'>" +
-        "".join(chip(lb, src, av, app == av) for lb, av in (("Both apps", ""), ("Radarr", "radarr"),
-                                                            ("Sonarr", "sonarr"))) + "</div></div>")
-    qs = "&".join(f"{k}={v}" for k, v in (("source", src), ("app", app)) if v)
+    out.append("<div class=qfs>" + (
+        "<div class=qf aria-label='Library'>" + "".join(
+            chip(lb["instance"], src, "", lib == lb["instance"], lb["instance"]) for lb in may) +
+        chip("Every library", src, "", not lib and not app) + "</div>" if len(may) > 1 else "") +
+        "<div class=qf aria-label='Source'>" + "".join(chip(lb, sv, app, src == sv, lib) for lb, sv in (
+            ("All sources", ""), ("TRaSH", "TRaSH"), ("Dictionarry", "Dictionarry"))) + "</div>" +
+        ("" if lib else "<div class=qf aria-label='App'>" + "".join(chip(lb, src, av, app == av) for lb, av in (
+            ("Both apps", ""), ("Radarr", "radarr"), ("Sonarr", "sonarr"))) + "</div>") + "</div>")
+    qs = "&".join(f"{k}={v}" for k, v in (("source", src), ("app", app), ("lib", lib)) if v)
     back = "/templates" + ("?" + qs if qs else "")
-    libs = {a: [lb["instance"] for lb in (profiles or {}).get("libraries") or []
-                if lb.get("app") == a and not lb.get("protected")] for a in ("radarr", "sonarr")}
+    libs = {a: [lb["instance"] for lb in ([one] if one else may) if lb["app"] == a] for a in ("radarr", "sonarr")}
     sel = [t for t in rep["templates"] if (not src or t["source"] == src) and (not app or t["app"] == app)]
+    if one:
+        every = [t for t in sel if t["app"] == one["app"]]
+        sel = [t for t in every if not t["unusable"] and (
+            not template_fit(t, lib, insts.get(lib)) or template_targets(profiles, t["app"], [lib]))]
+        left = len(every) - len(sel)
+        out.append(f"<p class=mut>What {_e(lib)} can take." + (
+            f" {plural(left, 'template')} left out: it can't be staged, or doesn't fit this library." if left == 1 else
+            f" {left} templates left out: they can't be staged, or don't fit this library." if left else "") + "</p>")
+    elif len(may) > 1:
+        out.append("<p class=mut>Pick a library to see only what fits it.</p>")
     if not sel:
         out.append("<p class=mut>No template matches.</p>")
     for (s, a) in (("TRaSH", "radarr"), ("TRaSH", "sonarr"), ("Dictionarry", "radarr"), ("Dictionarry", "sonarr")):
         grp = [t for t in sel if t["source"] == s and t["app"] == a]
         if not grp:
             continue
-        out.append(f"<section class=fold><details open><summary><h2>{_e(s)} <span class=mut>"
-                   f"{_e(APP_NAMES.get(a, a))} · {len(grp)}</span></h2></summary>"
-                   "<table><tr><th>template</th><th>allowed, highest first</th><th>upgrade until</th>"
-                   "<th>stage for</th></tr>")
+        out.append(f"<section class=fold><details{' open' if lib or src or app else ''}><summary><h2>{_e(s)} <span class=mut>"
+                   f"{_e(APP_NAMES.get(a, a))} · {len(grp)}</span></h2></summary>")
+        head = ("<table><tr><th>template</th><th>allowed, highest first</th><th>upgrade until</th>"
+                "<th>stage for</th></tr>")
+        trs = {False: [], True: []}                     # True: French and German releases only
         for t in grp:
             v = t["value"]
             flag = (" <span class='pill p-find'>changed</span>" if t["changed"] else
@@ -3230,15 +3325,21 @@ def render_templates(rep, profiles, q=None, note="", err="", insts=None):
                 stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button class=stg>Stage</button></form>"
                 if held:
                     stage += f"<div class=mut>Not for the 1080p profiles of {_e(', '.join(held))}: it {_e(why[held[0]])}.</div>"
-            out.append(f"<tr><td><span class=t>{name}</span>{flag}"
-                       f"{'<div class=mut>' + _e(t['about'].splitlines()[0][:140]) + '</div>' if t['about'] else ''}"
+            trs[bool(TEMPLATE_LANG_RX.search(t["name"]))].append(
+                       f"<tr><td><span class=t>{name}</span>{flag}"
+                       f"{'<div class=mut>' + _e(template_about(t['about'])) + '</div>' if t['about'] else ''}"
                        f"{'<div class=mut>Not staged: ' + '; '.join(kept) + '</div>' if kept else ''}</td>"
                        f"<td>{_e(', '.join(template_qualities_text(v)))}</td>"
                        f"<td>{_e(v.get('cutoff') or '-')}<div class=mut>upgrades "
                        f"{'on' if v.get('upgrade_allowed') else 'off'}"
                        f"{', language ' + _e(v['language']) if v.get('language') else ''}</div></td>"
                        f"<td>{stage}</td></tr>")
-        out.append("</table></details></section>")
+        if trs[False]:
+            out.append(head + "".join(trs[False]) + "</table>")
+        if trs[True]:
+            out.append(f"<details class=hfold><summary>For French or German releases ({len(trs[True])})</summary>"
+                       + head + "".join(trs[True]) + "</table></details>")
+        out.append("</details></section>")
     out.append("<p class=mut>The library and profile lists come from the Apps check's last read of your profiles "
                "(<a href='/profiles'>Profiles</a>). A quality name Radarr/Sonarr doesn't have stops the plan on Changes, "
                "before anything is changed.</p>")
@@ -3584,11 +3685,14 @@ WEBHOOK_SETTLE_JOB = {"plex-addedat": 300, "plex-check": 300,     # Plex scans t
                       "integrity-scan": 120}                         # the import finishes moving the file
 WEBHOOK_JOB_EVERY_JOB = {"import-check": 900, "fleet": 900, "plex-check": 3600, "media-check": 3600,
                          "watch-audit": 3600, "integrity-scan": 1800}
+WEBHOOK_LOOKS = (40, 100)            # early-fakes looks this many seconds after a grab, each time (1.3.0)
+WEBHOOK_LOOKS_APART = 15             # two looks closer than this are one
+WEBHOOK_LOOKS_MAX = 20
 WEBHOOK_EVENTS_KEEP = 50
 # queued only when service.jobs.<name>.enabled is true
 WEBHOOK_WRITERS = ("repair-imports", "plex-addedat", "media-addedat")
 WEBHOOK_JOBS = ("import-check", "upgrade-report", "fleet", "plex-check", "requests-audit", "queue-clean",
-                "media-check", "watch-audit", "integrity-scan") + WEBHOOK_WRITERS
+                "media-check", "watch-audit", "integrity-scan", "early-fakes") + WEBHOOK_WRITERS
 # an import also queues the Jellyfin/Emby date fix (a writer: only once its job is on, and only with a jellyfin or
 # emby block) as it does Plex's; a rename re-checks both media servers' paths. integrity-scan (read-only, only when
 # its schedule is on) probes new imports first, so an import is checked soon
@@ -3601,7 +3705,7 @@ _ARR_HOOK = {"Download": ("import-check", "upgrade-report", "repair-imports", "p
 _SEERR_MEDIA = ("MEDIA_PENDING", "MEDIA_APPROVED", "MEDIA_AUTO_APPROVED", "MEDIA_AUTO_REQUESTED", "MEDIA_AVAILABLE",
                 "MEDIA_DECLINED", "MEDIA_FAILED")
 WEBHOOK_EVENTS = {
-    "radarr": _ARR_HOOK, "sonarr": _ARR_HOOK,
+    "radarr": _ARR_HOOK, "sonarr": dict(_ARR_HOOK, Grab=("early-fakes", "queue-clean")),
     # Tautulli sends what its JSON Data template says: {"event": "{action}"}; "created" is Recently Added
     "tautulli": {"created": ("plex-addedat", "plex-check"), "test": ()},
     "seerr": dict({k: ("requests-audit",) for k in _SEERR_MEDIA}, ISSUE_CREATED=("import-check",),
@@ -3727,8 +3831,8 @@ def refusal_html(text):
 RECHECK_DEBOUNCE = 60            # seconds between a fix or a save and its re-check (later presses join it)
 UPDATE_STAGGER = 60              # seconds between the re-runs of the reports from before an update
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
-# while it is on), and the other three are not checks (a backup, posters, the template lists)
-RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates")
+# while it is on), three are not checks (a backup, posters, the template lists), and legacy-groups looks only when pressed
+RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates", "legacy-groups")
 # re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit,
 # and the Apps check, whose profile read Organize's cutoff lines and Profiles show: 1.1.1, so neither says "the next
 # Apply sets" a number the last Apply set)
@@ -3754,6 +3858,7 @@ _QUEUE_MARKS = "the Queue page marks the row at once. Queue cleaning, which list
 RECHECK_ACTS = {
     "cutoff-score": (("fleet",), ""), "proxy-host": (("fleet",), ""), "remuxlabel": (("audit",), ""),
     "remuxlabel-preview": ((), "a dry run"),
+    "legacygroup": ((), "it takes the files it changed off its own lists"), "legacygroup-preview": ((), "a dry run"),
     "apps-bulk": (("fleet",), ""), "apps-undo-all": (("fleet",), ""), "recommend-apply": (("fleet", "verify"), ""),
     "apps-bulk-preview": ((), "a preview only reads"),
     "search": ((), _ASKS_THE_ARR), "episode-search": ((), _ASKS_THE_ARR), "refresh": ((), _ASKS_THE_ARR),
@@ -3786,7 +3891,8 @@ RECHECK_ACTS = {
     "quarantine-expire": ((), "it empties dated quarantine folders; Storage reads the quarantine when it opens"),
     "replace-corrupt": ((), "the replacement is searched for. The integrity scan reads every file (slow) and checks "
                             "the new one at its next run"),
-    "force-import": (("import-check",), ""), "import": (("import-check",), ""),
+    "remove-fake": ((), "it takes its row out of the fake episode check's report itself"),
+    "lidarr-edition": ((), _QUEUE_MARKS), "force-import": (("import-check",), ""), "import": (("import-check",), ""),
     # the slow buttons act_start runs: the dry runs change nothing
     "undo-preview": ((), "a dry run"), "relabel-preview": ((), "a dry run"), "reslabel-preview": ((), "a dry run"),
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
@@ -3794,6 +3900,7 @@ RECHECK_ACTS = {
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit", "import-check"), ""),
+    "sweep-try-preview": ((), "a dry run"), "ls-preview": ((), "a dry run"),
     "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
@@ -3818,6 +3925,7 @@ _BLOCK = "block"                  # the card's own row in RECHECK_BLOCKS
 # a Settings save (its form's section): the checks it runs again, besides the config check every save runs
 RECHECK_SECTIONS = {
     "cloudflare": (("fleet",), ""), "mover_pause": (("torrent-audit",), ""),
+    "space_pause": ((), _SAVE_ONLY), "category_moves": ((), _SAVE_ONLY),
     "ignored_downloads": ((), "it only makes the jobs do less, from their next run"),
     "report_only": ((), _SAVE_ONLY),
     "schedule": ((), "it changes when jobs run. A job turned on runs at its time (or Turn on and run now)"),
@@ -3842,7 +3950,7 @@ _HIDES = "it hides a row. Nothing changed in an app"
 RECHECK_POSTS = {
     "/ui/width": ((), "a page preference cookie"),
     THEME_POST: ((), "a page preference cookie"),
-    "/fix/remux-label": ("act", ""),
+    "/fix/remux-label": ("act", ""), "/fix/legacy-group": ("act", ""),
     "/apps/apply-all": ("act", ""), "/apps/undo-all": ("act", ""), "/setup/recommended": ("act", ""),
     "/act": ("act", ""), "/act/search-now": ("act", ""), "/settings/config": ("section", ""),
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
@@ -3859,12 +3967,15 @@ RECHECK_POSTS = {
     "/settings/home-look": ((), "the page login"),
     "/settings/notify-mute": ((), "it mutes a push. Nothing changed in an app"),
     "/settings/rollback-moves": ((), "rank moves: Changes says to plan again"),
+    "/settings/rollback-lists": ((), _STAGES_ONLY),
     "/settings/webhook": ((), "it sets up incoming webhooks"),
     "/settings/import": ((), "it reads a file into a proposal"), "/settings/import/stage": ((), _STAGES_ONLY),
     "/status/hide-setup": ((), "it hides a banner"), "/login": ((), "the page login"), "/logout": ((), "the page login"),
     "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES), "/apps/recommendation": ((), _HIDES),
     "/jobs/run": ((), "it is a run itself"), "/api/stop-sweep": ((), "it stops the upgrade search"),
     PROBLEM_RECHECK_POST: ((), "a connection test only reads; the row clears at its job's next run"),
+    LS_PREVIEW_POST: ((), "it only reads: Leaving Soon's run without --apply"),
+    SWEEP_TRY_POST: ((), "it runs the upgrade search on the titles it names: that search looks at each one itself"),
     SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
@@ -4049,14 +4160,6 @@ def _batch_time(r):
     if r.get("took") not in (None, ""):
         return "took " + fmt_secs(r.get("took"))
     return ""
-
-
-def run_batch_html(rb, back="/system/tasks"):
-    """the last Run all on its own (kept for callers that show no queue): its line and each check, in order, with its
-    state and a rough time left from its last run"""
-    if not isinstance(rb, dict) or not rb.get("jobs"):
-        return ""
-    return run_queue_html([], rb, back, section=False)
 
 
 def run_queue_rows(live, rb):
@@ -4256,7 +4359,7 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
     title = f"Updated to {_e(au.get('version'))}" if updated else AFTER_UPDATE_RERUN_TITLE
-    out = [f"<h3>{title}</h3>"]
+    out = [f"<h2>{title}</h2>"]
     plan = bool(au.get("plan")) and not planned
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
@@ -4285,6 +4388,9 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
                    + (": its line says why" if lines else "") + ".</p><p class=mut>"
                    + update_when_words(total, len(au.get("due") or [])) + " Or now"
                    + (", one after another" if total > 1 else "") + f":</p>{lines}<div class=btnrow>{btn}</div>")
+    acts = acts_differently_html(au.get("version")) if updated else ""
+    if acts:                                    # 1.3.0 (U3-6): in the closed line as it is, in the amber card folded
+        out.append(acts if closed else f"<details class=hmore><summary>What acts differently</summary>{acts}</details>")
     wr = [n for n in (au.get("writers") or []) if isinstance(n, str)]
     if wr:
         # review 6 (F2 2): never a to-do. These run on their own schedule, the button leaves them out

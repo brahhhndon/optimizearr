@@ -175,7 +175,7 @@ class Locked(Base):
         words = (S.LOCKED_WORDS + "\n").encode()
         for path in get_paths():
             bare = path.partition("?")[0]
-            if bare in S.LOCKED_FILES or bare == "/healthz":
+            if bare in S.LOCKED_FILES or bare in ("/healthz", "/version"):      # /version: tests/test_version_address.py
                 continue
             for method in ("GET", "HEAD"):
                 for accept in ("text/html,*/*", "application/json", "text/event-stream", ""):
@@ -263,7 +263,7 @@ class Locked(Base):
         self.start()
         for name in S.UI_ICONS:
             self.assertEqual(self.req("GET", f"/ui/{name}.svg")[0], 200, name)
-        for path in ("/healthz", "/healthz?live=1", S.css_href(), "/ui/font.woff2", "/favicon.svg", "/icon.svg",
+        for path in ("/healthz", "/healthz?live=1", S.css_href(), *S.FONT_PATHS, "/favicon.svg", "/icon.svg",
                      "/logo.svg", "/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             self.assertEqual(self.req("GET", path)[0], 200, path)
 
@@ -485,7 +485,7 @@ class Kept(Base):
                         self.assertEqual((c, h["Location"]), (303, "/login?next=/queue"))
                         self.assertEqual(self.req("GET", "/api/status", hdr)[0], 401)
                         self.assertEqual(self.req("POST", "/jobs/run", dict(self.origin, **hdr), {"job": "audit"})[0], 401)
-                        self.assertEqual(self.req("POST", CHOICE, dict(self.origin, **hdr), OPEN)[0], 404)
+                        self.assertEqual(self.req("POST", CHOICE, dict(self.origin, **hdr), OPEN)[0], 401)
                         self.assertEqual(self.req("GET", "/login", hdr)[0], 200)
                         self.assertEqual(self.req("GET", "/ui/js/x/app.mjs", hdr)[0], 404)
 
@@ -686,11 +686,11 @@ CONFIG_SAVERS = {
     "_settings_post": ("a Settings card",), "stop_checking": ("Stop checking",),
     "stop_checking_undo": ("Stop checking's undo",), "config_rollback": ("Roll back",),
     "wizard_save": ("the setup wizard",), "recommend_apply": ("Recommended setup",),
-    "search_first_save": ("Searched first",),
+    "search_first_save": ("Searched first",), "naming_join_save": ("the Naming fix's libraries",),
     "keep_fixed_date_fix": None}                       # the Keep it fixed job: only after its own switch is on
 # the Handler methods that call one of them
 CONFIG_SAVE_HANDLERS = {"_settings_post", "_stop_checking_post", "_ops_post", "_wizard_post", "_bulk_setup_post",
-                        "_search_first_post"}
+                        "_search_first_post", "_naming_post"}
 
 
 class ConfigSaves(ST.D.HttpBase):
@@ -736,7 +736,7 @@ class ConfigSaves(ST.D.HttpBase):
         sv, no_check = S.Service, mock.Mock(return_value=None)
         return {
             "a Settings card": (S.CONFIG_POST, notify, ()),
-            "Stop checking": (S.CONFIG_POST, {"section": "stop_checking", "instance": lib, "understood": "1"},
+            "Stop checking": (S.CONFIG_POST, {"section": "stop_checking", "instance": lib},
                               ((sv, "stop_checking_check", no_check),)),
             "Stop checking's undo": (S.CONFIG_POST, {"section": "stop_checking_undo", "instance": lib, "backup": backup},
                                      ((sv, "_stop_backup", mock.Mock(return_value=old)),)),
@@ -746,6 +746,7 @@ class ConfigSaves(ST.D.HttpBase):
                                   (S, "wizard_forms", lambda *a: [notify]))),
             "Recommended setup": (S.RECOMMEND_POST, {"op": "apply", "picks": rec["id"], "understood": "1"},
                                   ((S, "recommend_pick", lambda *a: ([rec], [], [])),)),
+            "the Naming fix's libraries": (S.NAMING_POST, {"do": "join", f"lib_{lib}": "1"}, ()),
             "Searched first": (S.SEARCH_FIRST_POST, {"lib": lib, "do": "first", "seen": S.search_first_seen(svc.cfg)}, ()),
         }
 

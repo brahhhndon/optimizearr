@@ -797,6 +797,7 @@ class LeavingSoonMS(LS.Base):
         libs["radarr"]["server"] = self.KIND
         libs["sonarr"] = {"section": "Shows", "watched_more_than_days": 365, "server": self.KIND}
         self.write_cfg()
+        self.plex.movie("31", "Zulu", 199, last=NOW - 800 * DAY, section="3")               # no library on Plex is empty
         # the same titles as the Plex fake: Alpha watched 800 d ago, Bravo never, Charlie 10 d ago (excluded)
         for rk, tmdb, last in ((11, 101, NOW - 800 * DAY), (12, 102, None), (13, 103, NOW - 10 * DAY), (14, 104, None),
                                (15, 105, None), (16, 106, None), (17, 107, None), (18, 108, None), (20, 110, None)):

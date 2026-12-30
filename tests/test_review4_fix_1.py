@@ -116,7 +116,7 @@ class TrendsPicker(unittest.TestCase):
         track = CSS.split("html.js .tchart .tcbar:not(.tclegs){display:inline-flex;", 1)[1].split("}", 1)[0]
         self.assertIn("background:var(--surf2);border:1px solid var(--line);border-radius:12px", track)
         on = CSS.split("html.js .tchart .tcbar:not(.tclegs)>button[aria-pressed=true]{", 1)[1].split("}", 1)[0]
-        self.assertIn("inset 0 -3px 0 var(--accent)", on)
+        self.assertIn("box-shadow:0 0 0 1px var(--accent)", on)
         opt = CSS.split("html.js .tchart .tcbar:not(.tclegs)>button:is([aria-pressed]){", 1)[1].split("}", 1)[0]
         self.assertIn("border:0;", opt)              # never the dashed off look
         self.assertNotIn("dashed", CSS.split("/** B3", 1)[1].split("/** B4", 1)[0].split("*/", 1)[1])
@@ -127,13 +127,13 @@ class TrendsPicker(unittest.TestCase):
 class HeadButtons(unittest.TestCase):
     """B4"""
     def test_icon_and_label_centered(self):
-        self.assertIn("@media (min-width:761px){.toolbar .tb form.tba>button,.toolbar .tb form.tba>button:has(.wt),"
+        self.assertIn("@media (min-width:47.5625em){.toolbar .tb form.tba>button,.toolbar .tb form.tba>button:has(.wt),"
                       ".toolbar .tb a.tbact{\njustify-content:center;padding-top:0;padding-bottom:0}", CSS)
 
 
 class RowsAndColumns(unittest.TestCase):
     def test_b5_first_line(self):
-        self.assertIn("@media (min-width:761px){table.cards td.act.fx{vertical-align:top}", CSS)
+        self.assertIn("@media (min-width:47.5625em){table.cards td.act.fx{vertical-align:top}", CSS)
         self.assertIn("table.lsin div.tw>input.bsel{align-self:flex-start;margin-top:2px}", CSS)
 
     def test_b6_episodes(self):
@@ -150,25 +150,25 @@ class RowsAndColumns(unittest.TestCase):
     def test_b7_audio_and_queue(self):
         self.assertIn("table.tfiles td[data-label=Audio] div.v>div.mut::before{content:\" · \"}", CSS)
         self.assertIn("grid-template-columns:minmax(0,1.7fr)\nminmax(0,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)", CSS)
-        self.assertIn("@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:13em}}", CSS)
+        self.assertIn("@media (min-width:80em){col.qc-dl{width:17%}col.qc-st{width:13em}}", CSS)
 
     def test_b8_timeline_leaving_soon_tasks(self):
         self.assertIn("ol.chain span.cwhen{display:inline-block;min-width:7em}", CSS)
         self.assertIn("table.lsout{width:100%}", CSS)
         self.assertIn("table.tasks:not(.toff) th:nth-child(1){width:32%}", CSS)
-        self.assertIn("@media (max-width:760px){table.tasks span.jbadge[data-why]::after{content:\" (\" "
+        self.assertIn("@media (max-width:47.5em){table.tasks span.jbadge[data-why]::after{content:\" (\" "
                       "attr(data-why) \")\"}}", CSS)
 
     def test_b8_tasks_pill_is_short_and_says_why_in_more(self):
-        j = {"writes": False, "writes_off": "Report only is on"}
+        j = {"writes": False, "writes_off": "all changes are paused"}
         b = S.job_badge_html("queue-clean", j)
         self.assertIn(">Reports only for now</span>", b)            # review 5 (A2)
-        self.assertIn("title='Reports only for now: Report only is on.'", b)
-        self.assertIn("data-why='Report only is on'", b)
+        self.assertIn("title='Reports only for now: all changes are paused.'", b)
+        self.assertIn("data-why='all changes are paused'", b)
         jlog = "<div class=jlog><a href='/system/logs?job=queue-clean'>log</a></div>"
         h = S.task_name_html("queue-clean", jlog, j)
-        self.assertIn("<details class=jmore><summary>More</summary><div class=mut>Reports only for now: Report only is "
-                      "on."
+        self.assertIn("<details class=jmore><summary>More</summary><div class=mut>Reports only for now: all changes are "
+                      "paused."
                       "</div><div class=mut>", h)
         # a writer that changes things, and a job that only ever reads, say nothing more
         self.assertNotIn("Reports only for now", S.task_name_html("queue-clean", jlog, {"writes": True}))
@@ -177,7 +177,7 @@ class RowsAndColumns(unittest.TestCase):
     def test_b9_templates(self):
         self.assertIn("table.tfmt td form.ctl>button.stg{height:auto;min-height:32px;padding:6px 14px;font-size:14px;"
                       "line-height:1.3}", CSS)
-        self.assertIn("@media (min-width:761px){table.tfmt tr>:nth-child(2){padding-right:28px}}", CSS)
+        self.assertIn("@media (min-width:47.5625em){table.tfmt tr>:nth-child(2){padding-right:28px}}", CSS)
 
 
 if __name__ == "__main__":

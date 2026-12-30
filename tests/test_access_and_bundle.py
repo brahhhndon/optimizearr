@@ -438,6 +438,31 @@ class OtherArrs(unittest.TestCase):
         self.assertEqual(T.other_arrs(self.model, disc, skip={"readarr"}, make_client=mk).keys(),
                          {"binhex-lidarr", "whisparr"})
 
+    def test_one_no_longer_found_stays_as_not_found(self):
+        """1.3.0 (171e): a Lidarr discovery didn't find dropped out of the Apps check, as if it had been removed"""
+        was = {"at": "2026-12-01T04:00:00", "instances": {
+            "lidarr": {"app": "lidarr", "read_only": True, "version": "2.9", "ui": "http://h:8686", "settings": {"naming": {"renameTracks": False}},
+                       "findings": [T.finding("info", "naming", "renaming is off")]},
+            "readarr": {"app": "readarr", "read_only": True, "findings": []}, "radarr": {"app": "radarr", "findings": []}}}
+        missed = {}
+
+        def ask(prev, at, only=None, skip=()):
+            return T.other_arrs_not_found(prev, {"readarr": {}}, only, skip, at, missed)
+        got = ask(was, "2026-12-08T04:00:00")
+        self.assertEqual(list(got), ["lidarr"])                  # not a Radarr: connect() lists one it can't reach
+        f = got["lidarr"]["findings"][0]
+        self.assertEqual((f["check"], got["lidarr"]["not_found_since"]), ("not-found", "2026-12-08T04:00:00"))
+        self.assertIn("not found now (first missed 2026-12-08)", f["msg"])
+        self.assertNotRegex(json.dumps(f), r"\bgone\b|was removed")
+        T.keep_unread(got, was, missed)                          # what the last check found there is kept
+        self.assertIn("naming", [x["check"] for x in got["lidarr"]["findings"]])
+        later = {"instances": got}
+        self.assertEqual(ask(later, "2027-01-06T04:00:00")["lidarr"]["not_found_since"], "2026-12-08T04:00:00")
+        self.assertEqual(ask(later, "2027-01-08T04:00:00"), {})                          # over 30 days
+        self.assertEqual((ask(was, "2026-12-08T04:00:00", only=["radarr"]), ask(was, "2026-12-08T04:00:00", skip={"lidarr"})), ({}, {}))
+        self.assertIn("not-found", S.CHECK_WORDS)
+        self.assertIn("not-found", S.CHECK_MEANS)
+
     def test_wrong_app_and_errors_are_findings(self):
         r = T.other_arr_read("whisparr", "whisparr", "http://h/api/v3", "k",
                              lambda *a: FakeOther("whisparr", {"appName": "Radarr", "version": "5"}))

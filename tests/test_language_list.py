@@ -78,6 +78,17 @@ class Counts(RV.Base):
         two = {"audioStreams": [{"codec": "AC3", "language": "eng"}, {"codec": "AC3"}]}
         self.assertEqual(T.own_language({"mediaInfo": two}, ok), "unknown")
 
+    def test_a_known_commentary_leaves_no_unknown_track(self):
+        ok = T._lang_set(["German"])
+        rec = {"mediaInfo": {"audioCodec": "AC3", "audioLanguages": "eng/ger", "audioStreamCount": 2}}
+        judged = T.without_commentary(rec, {"audio": [{"lang": "eng"}, {"lang": "ger", "comment": True}]})
+        self.assertEqual(judged["mediaInfo"]["audioStreamCount"], 1)
+        self.assertEqual(T.own_language(judged, ok), "lacks")
+        self.assertEqual(rec["mediaInfo"]["audioStreamCount"], 2)               # the arr's own record stays as it was
+        # another track that names no language is still one that could be it
+        judged = T.without_commentary(rec, {"audio": [{"lang": "eng"}, {}, {"lang": "ger", "comment": True}]})
+        self.assertEqual(T.own_language(judged, ok), "unknown")
+
     def test_a_commentary_in_it_does_not_count(self):
         audio(self.radarr.files[1], "eng/ger")
         real = T.probed_tracks

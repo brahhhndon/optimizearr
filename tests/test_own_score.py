@@ -254,8 +254,9 @@ class Counts(OwnBase):
         arr = OwnArr("radarr", [movie(1, monitored=False), movie(2, pid=2), movie(3)],
                      [mfile(i, 0) for i in (1, 2, 3)], profiles=[profile(), profile(2, name="HD · Keep")])
         n = self.LIB
-        c = self.report(arr, {"skip_keep": True, "own_score_under": {n: 1600}})[n]["mine"]
-        self.assertEqual([t["id"] for t in c["titles"]], [3])
+        for skip in (True, False):                      # 1.3.0: a Keep copy with upgrades on, also with skip_keep off
+            c = self.report(arr, {"skip_keep": skip, "own_score_under": {n: 1600}})[n]["mine"]
+            self.assertEqual([t["id"] for t in c["titles"]], [3], skip)
 
     def test_a_library_that_does_not_answer_is_said_never_a_zero(self):
         arr = self.arr()

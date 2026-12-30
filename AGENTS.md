@@ -73,8 +73,8 @@ versions.
    `"enforce"`; **Password for me, home can look**, `home_look` in `secrets.json`: never turn it on);
    `plex.watch_history`, `jellyfin.watch_history` and `emby.watch_history` (never set one false: Leaving Soon can then delete
    what was watched only there);
-   and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
-   writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
+   and `report_only` (never turn it off: once **Pause all changes** on Settings → General is off, every writer that
+   is on sends again). A setting that no list names but that makes the tool send or change something is a writer too:
    when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every
    one.
 
@@ -94,14 +94,19 @@ versions.
   danger confirm, off until `integrity_scan.replace_corrupt`), **Leaving Soon Delete ticked…** (after the grace period, capped, every title re-checked), a torrent
   client's **Remove with files** (qBittorrent, Transmission, Deluge; rTorrent only into the quarantine; only payloads
   in a torrent folder nothing else uses), **Empty expired…** (only quarantined
-  files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days). **Quarantine** moves,
-  never deletes.
-  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. One may be
+  files whose dated quarantine folder is past `quarantine.expire_days`, never under 7 days), **Remove this fake…** (one episode file with its proof, through Sonarr).
+  **Quarantine** moves, never deletes.
+  Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. The one
+  exception for library files, which the owner approved with its card on 2026-12-29: `early-fakes` may remove a proven fake episode by itself, off until
+  `queue_clean.remove_imported_fakes`, at most 2 a day, only into Sonarr's Recycle Bin ([docs/write-gates.md](docs/write-gates.md),
+  Fake episodes). Never widen it. Another delete may be
   proposed for this project, with a card (Page writes, below); it is built only after the maintainer (the project's
   owner) said yes to that very card.
 - **A download's own files** (a torrent's, in the client; never a Usenet download's) go with these buttons too, each behind
   its confirm page: Queue's **Remove…** and **Remove the N flagged downloads…**, and **Undo this search run…**. Queue
-  cleaning removes them on its schedule only after the owner's standing yes (`service.jobs.queue-clean.apply`).
+  cleaning removes them on its schedule only after the owner's standing yes (`service.jobs.queue-clean.apply`). A stalled torrent it
+  once had to leave in qBittorrent it deletes itself only with `queue_clean.remove_left_behind` on too (the owner's yes of 2026-12-29,
+  off by default; [docs/write-gates.md](docs/write-gates.md)). Never widen it to another reason, client or caller.
 - **Usenet downloads.** Never delete, move or quarantine anything under `usenet/complete` or `usenet/incomplete`, and
   never make the tool delete a Usenet download's files from the download client: that includes blocklisting one,
   because a blocklisted download counts as failed and the arr's Remove Failed then deletes its data. The code
@@ -112,8 +117,8 @@ versions.
   can't be read, or the torrent isn't found, they fail safe the same way. Never weaken this guard.
   The owner approved two exceptions on 2026-12-27, for queue-clean and qBittorrent only (`queue_clean_shared_reason`;
   [docs/write-gates.md](docs/write-gates.md)): a torrent that never got a byte, when the client and the disk both say so and
-  `path_map` is proven right; and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
-  `never_above_percent`. Never widen them to another caller, client or case.
+  `path_map` is proven right (since 2026-12-29 by an unfinished torrent's data too); and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
+  `never_above_percent` (since 2026-12-29 also above it, after `give_up_days` without a new byte). Never widen them to another caller, client or case.
 - **Queue removal** (`queue-review --apply`, `queue-clean --apply`) only after the owner has seen the list from a run
   without `--apply`. `service.jobs.queue-clean.apply: true` is the owner's standing approval; never set it.
 - **Credentials and logins.** Never change download-client, indexer or Prowlarr credentials or any login or
@@ -204,13 +209,13 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   `understood`. A command that is already one click may join it in a reviewed change, one item at a time, except Grab,
   and one that changes no setting (test an indexer, refresh one item) may become one click; a command that has a
   confirm page, and any other write to an app, a client, a file or the config, never joins. Until such a change is
-  made, the tests hold `JS_POSTS` to today's list. In it today, approved by the owner on 2026-12-18: Search now's own
-  route (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act itself never
-  joins. Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place` (`RANK_PLACE_POST`: Up,
-  Down and Place of one x265 rank in one library, into the pending `instances.json`, never an app); its group move
-  `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. Also approved on
-  2026-12-21 (decision 5): Unstage in place (`UNSTAGE_POST`, `/changes/remove`, one staged change, always with its
-  digest; it only takes a change out of the pending files). CONTRIBUTING.md, "Page script", has the rules.
+  made, the tests hold `JS_POSTS` to today's list. That list, what script may send on each route and the owner's
+  approval are kept in one place, which binds like this file: read
+  [What page script may send](docs/write-gates.md#what-page-script-may-send) before you change what script sends. One route
+  in it reaches an app: Search now's own (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own
+  code); /act itself never joins. The others only stage a change, start a check that only reads, or change this tool's own state or a cookie. The Ladder's group move
+  `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. CONTRIBUTING.md, "Page script",
+  has the rules for writing script.
 
 ## Working on the code
 

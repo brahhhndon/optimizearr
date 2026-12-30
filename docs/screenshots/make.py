@@ -423,7 +423,7 @@ def write_audit_snapshot(sd, files):
         inst.setdefault(f["lib"], {"app": f["app"], "files": []})["files"].append(
             {"item": f["item"], "title": f["title"], "year": f.get("year"), "season": f.get("season"),
              "tvdbId": f.get("tvdb"), "tmdbId": f.get("tmdb"), "name": name, "scene": True,
-             "group": grp.group(1) if grp else "", "size": f["size"], "res": 2160 if "2160p" in name else 1080,
+             "group": grp.group(1) if grp else "", "size": f["size"], "hours": f.get("hours"), "res": 2160 if "2160p" in name else 1080,
              "codec": f["codec"], "monitored": True, "profile": "1080p"})
     with gzip.open(os.path.join(sd, "snapshot-files.json.gz"), "wb") as fh:
         fh.write(json.dumps({"at": at(0, 10), "instances": inst}).encode("utf-8"))
@@ -728,7 +728,42 @@ def demo_replace_label(args, rest):
                              "journal": f"replace-label-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
 
 
+def demo_legacy_groups(sd):
+    """DEMO_LEGACY_GROUPS=1 (1.3.0): legacy-groups' report, for To fix's two lists. Off by default: the check only looks when pressed"""
+    def row(k, mid, to, after, kind, **kw):
+        _, title, year, _t, _r = MOVIE[mid]
+        return dict({"file": 1000 + mid, "item": mid, "title": title, "year": year, "size": int((4.2 + k) * GB), "from": "LEGACY265",
+                     "name": f"{title} ({year}) [Bluray-1080p][x265]-LEGACY265.mkv", "to": to, "clue": ("grab", "scene", "import")[k % 3],
+                     "known": True, "score": 5600, "after": after, "until": 4100, "list": kind}, **kw)
+    ids = sorted(MOVIE)[:7]
+    rows = [row(k, m, "QxR", 5700, "safe") for k, m in enumerate(ids[:3])] + \
+        [row(3, ids[3], "Tigole", None, "unknown", why="Radarr gave no score")] + \
+        [row(k, m, "Vialle", 2900 if k > 4 else 4300, "lower") for k, m in enumerate(ids[4:])]
+    seen = dict({str(r["file"]): ["m", "sure"] for r in rows}, **{str(90000 + k): ["m", "none"] for k in range(12)})
+    wj(os.path.join(sd, "legacy-groups.json"), {"at": at(0, 3), "instances": {"radarr": {
+        "app": "radarr", "at": at(0, 3), "files": 40, "todo": 21, "not_read": 0, "done": False, "stopped": "time", "rows": rows,
+        "seen": seen}}})
+
+
+def demo_legacy_relabel(args, rest):
+    """legacy-relabel's page run (Give the real group…), from that report"""
+    ids = next((x[len("--files="):].split(",") for x in rest if x.startswith("--files=")), [])
+    apply = "--apply" in rest
+    try:
+        with open(os.path.join(DEMO[0].state_dir, "legacy-groups.json"), encoding="utf-8") as fh:
+            got = [r for r in json.load(fh)["instances"]["radarr"]["rows"] if str(r["file"]) in ids]
+    except (OSError, ValueError, KeyError, IndexError):
+        got = []
+    rows = [dict({k: r[k] for k in ("file", "title", "name", "from", "to", "clue", "size", "score", "after")},
+                 new=r["name"].replace(r["from"], r["to"]), result="done" if apply else "") for r in got]
+    return _json_done(args, {"ok": True, "library": "radarr", "list": "safe", "rows": rows, "refused": [], "more": 0, "first": None,
+                             "summary": [f"{len(rows)} file(s) " + ("changed (demo: nothing was sent)" if apply else "can get their real group")],
+                             "journal": f"legacy-group-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
+
+
 def write_groups(sd):
+    if os.environ.get("DEMO_LEGACY_GROUPS"):
+        demo_legacy_groups(sd)
     wj(os.path.join(sd, "groups-report.json"), {"at": at(0, 9), "days": 30, "new": ["PixelForge", "QuietStorm"],
                                                 "groups": [
         {"group": "PixelForge", "new": True, "known": ["TRaSH: web-tier-02"], "suggest": None, "grabs": 6,
@@ -887,7 +922,8 @@ def write_queue(sd):
         {"instance": "sonarr", "downloadId": "1F7B2D90AC55E4C1D3B8", "title": "The Expanse", "seriesId": 102,
          "queue_id": 418, "release": "The.Expanse.S03.1080p.BluRay.x265-SEV", "category": "stalled",
          "detail": "stalled for 9 h, 2 of 3 strikes", "protocol": "torrent", "status": "downloading",
-         "waiting": "strike 2 of 3", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82},
+         "waiting": "strike 2/3, 9/6 h", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82, "progress": 0.41},
+         "ends": {"client": True, "block": True, "search": True},
          "strikes": 2, "strikes_need": 3, "hours_need": 6, "first_seen": utc(0, 9),
          "strike_log": [[(NOW - datetime.timedelta(hours=9)).timestamp(), "stalled", 1],
                         [(NOW - datetime.timedelta(minutes=12)).timestamp(), "stalled", 2]]},
@@ -938,7 +974,24 @@ def write_queue(sd):
                                                              "errors": {}, "sections": {"notifications": {
                                                                  "3": {"name": "Cleanuparr", "implementation": "Webhook",
                                                                        "fields": {"url": "http://cleanuparr:11011"}}}}})
+    # 1.3.0: the rest of the Queue's one list: what goes fine, what is queued, and what only the client still has
+    def fine(i, title, item, release, left, qb, **kw):
+        return dict({"instance": "radarr", "title": title, "movieId": item, "release": release, "protocol": "torrent", "queue_id": i,
+                     "size": 9.4e9, "left": left, "timeleft": "01:12:00", "status": "downloading", "downloadId": f"{i:020X}",
+                     "added": utc(0, 5), "qb": dict(qb, private=False)}, **kw)
+    normal = [fine(341, "Heat", 21, "Heat.1995.1080p.BluRay.x265-TAoE", 3.1e9, {"state": "downloading", "num_seeds": 14, "progress": 0.67}),
+              fine(342, "Moon", 24, "Moon.2009.1080p.BluRay.x265-SEV", 9.3e9, {"state": "downloading", "num_seeds": 6, "progress": 0.01},
+                   added=utc(0, 0, 20))]
+    idle = [fine(343, "Gravity", 25, "Gravity.2013.1080p.BluRay.x265-SEV", 9.4e9, {"state": "queuedDL", "num_seeds": 3, "progress": 0}, status="queued",
+                 timeleft="")]
+    off = {"at": utc(2, 4), "by": "queue-clean", "left": True, "why": "nothing is downloaded yet, and no other torrent here shows that the folder is "
+           "mapped right", "category": "stalled", "instance": "radarr", "blocked": False, "searched": False}
+    left = [{"hash": "d" * 40, "name": "Sunshine.2007.1080p.BluRay.x265-SEV", "category": "radarr", "state": "stalledDL", "progress": 0,
+             "client": "qBittorrent", "took_off": off},
+            {"hash": "e" * 40, "name": "Contact.1997.1080p.BluRay.x265-SEV", "category": "radarr", "state": "stalledDL", "progress": 0.35,
+             "client": "qBittorrent", "took_off": dict(off, why="Prowlarr not readable")}]
     wj(os.path.join(sd, "queue-clean.json"), {"at": at(0, 0, 12), "applied": False, "rows": rows, "delayed": delayed,
+                                             "normal": normal, "idle": idle, "qb_only": left,
                                              "grab_loops": loops, "settings": {"grab_loop_days": 7, "categories": {
                                                  k: True for k in T.QUEUE_CATEGORIES}},
                                              "qbit": {"configured": True, "ok": True, "connection_status": "connected"}})
@@ -1137,6 +1190,9 @@ def write_scorecard(sd):
                       **({"stalls": {"seeders": {"radarr": 1, "sonarr": 1}, "grabs": b, "removed": g["stalled"], "now": 2}}
                          if g.get("stalled") else {})} for a, b, c, d, e, f, g, h, i in ix],
         "stalls_from": {"at": at(0, 5)[:19], "removes": True, "client": "", "unread": []},
+        "post_age": {"finished": 214, "worse_from": 1825, "rows": [
+            {"from": 0, "grabs": 131, "failed": 3}, {"from": 365, "grabs": 52, "failed": 2},
+            {"from": 1825, "grabs": 24, "failed": 7}, {"from": 3650, "grabs": 7, "failed": 3}]},
         "indexer_health": {"days": 7, "slow_ms": 4000, "fail_share": 0.25, "rows": [
             {"id": 1, "name": "UsenetPrime", "avg_ms": 610, "queries": 2410, "rss_queries": 803, "grabs": 96, "fail_share": 0.0,
              "flags": [], "enable": True},
@@ -1378,7 +1434,7 @@ def guards():
     why = ("static connection: this safety check can't run here (a free-space floor works with any connection: "
            "sweep.disk_guards in the config)")
     return [{"guard": g, "state": "n/a", "detail": why} for g in T.HOST_GUARDS] + \
-        [{"guard": "queue", "state": "ok", "detail": "11 downloads in the queues (limit 25)"}]
+        [{"guard": "queue", "state": "ok", "detail": "14 downloads in the queues (limit 25)"}]
 
 
 SNOOZED_UNKNOWN = ("sonarr", 950)       # a series id the demo's arr doesn't have: its title page says not found
@@ -2201,6 +2257,8 @@ def demo_act(args, timeout=None, stdin=None):
         return demo_res_label(args, rest)
     if cmd == "repair-quality" and "--page" in rest and "--undo" not in rest:
         return demo_repair_quality(args, rest)
+    if cmd == "legacy-relabel":
+        return demo_legacy_relabel(args, rest)
     if cmd == "relabel-replace":
         return demo_replace_label(args, rest)
     if cmd == "undo-search-run":
@@ -2240,9 +2298,11 @@ def _demo_your_file(app, live):
 
     class Cli:
         def get(self, path):
-            return [prof] if path == "/qualityprofile" else [{"id": 70, "quality": q, "customFormatScore": 1895}]
+            return [prof] if path == "/qualityprofile" else ep if path.startswith("/episode?") else [
+                {"id": 70, "quality": q, "customFormatScore": 1895}]
+    ep = [{"id": 5, "seriesId": 1, "episodeFileId": 70}]
     who = {"movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}} if app == "radarr" else {
-        "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"episodeFileId": 70}]}
+        "series": {"id": 1, "qualityProfileId": 1}, "episodes": ep}
     return T.explain_file(Cli(), app, dict(who, customFormatScore=live["score"], **{
         "parsedMovieInfo" if app == "radarr" else "parsedEpisodeInfo": {"quality": q}}))
 
@@ -2977,7 +3037,7 @@ def unraid_guards():
     return [{"guard": "cache", "state": "ok", "detail": f"cache is 41% full, {S.int_text(1123)} GB free", "free_bytes": int(1123 * GB)},
             mover,
             {"guard": "parity", "state": "ok", "detail": "idle"},
-            {"guard": "queue", "state": "ok", "detail": "11 downloads in the queues (limit 25)"}]
+            {"guard": "queue", "state": "ok", "detail": "14 downloads in the queues (limit 25)"}]
 
 
 BIG_REENCODED = []           # (library, id) of the LEGACY264 files re-encoded to HEVC under their old name (big_files)
@@ -3113,7 +3173,7 @@ def big_fleet_findings(sd):
     # V17: a Read only library's profile whose cutoff score its formats can never reach: Apps offers the one-setting
     # fix (Set it to what the formats reach…), as arrtool's fleet check words it
     insts["radarr-docs"]["findings"].append(T.finding(
-        "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
+        "warn", "cutoff-score", "profile 'HD-1080p': upgrade until score 9000 is above the 6200 its formats can reach "
         "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
     q_ = ((insts["radarr-docs"].get("profiles") or {}).get("quality") or [])
@@ -3449,7 +3509,7 @@ def _job(svc, name, hours, rc, summary, dur=30, runs=None, log_runs=None, log_li
     with open(os.path.join(svc.state_dir, "logs", f"{name}.log"), "w") as fh:
         for s in keep:
             fh.write(f"\n===== {s:%Y-%m-%d %H:%M:%S} arrtool {name} (demo: answered from memory)\n")
-            fh.write("\n".join(log_lines if (log_lines and s == t) else [summary]) + "\n")
+            fh.write("\n".join(stamped(log_lines if (log_lines and s == t) else [summary], s)) + "\n")
     return j
 
 
@@ -3658,7 +3718,7 @@ def big_import_check(sd):
     for i, r in enumerate(_big_titles("radarr-kids", "x264", 50)):
         g = ("LEGACY264", "LEGACY264", "LEGACY264HQ", "FLUX", "NTb")[i % 5]
         nm = os.path.basename(r["path"]).rsplit("-", 1)[0] + f"-{g}.mkv"
-        add("radarr-kids", r, [f"{1.1 + (i % 9) / 10:.2f} Mbit/s overall: small for 1080p, maybe too small: play a "
+        add("radarr-kids", r, [f"{0.35 + (i % 9) / 20:.2f} Mbit/s overall: small for 1080p, maybe too small: play a "
                                "minute of it"], name=nm)
     r = _big_titles("radarr-classics", "x265", 1)[0]
     add("radarr-classics", r, ["no runtime: the file may be unreadable"],
@@ -4709,6 +4769,11 @@ def make_empty(svc):
             j.update(rc=0, summary="nothing to look at", fails=0)
 
 
+def stamped(lines, at):
+    """a run's printed lines as the service's pump writes them: each with its time (one that has it already stays)"""
+    return [x if S.LOG_STAMP_RX.match(x) else f"{at:%H:%M:%S} {x}" for t in lines for x in str(t).split("\n")]
+
+
 def fill_job_logs(svc):
     """every job Tasks says ran has a log (its last run's summary), as the service's own runs leave one: the Logs list
     and a job's log link never say "nothing yet" for a job that ran (round 26)"""
@@ -4723,7 +4788,7 @@ def fill_job_logs(svc):
         t = S.parse_iso(j["last"]) or NOW
         with open(f, "w") as fh:
             fh.write(f"\n===== {t:%Y-%m-%d %H:%M:%S} arrtool {n} (demo: answered from memory)\n"
-                     f"{j.get('summary') or 'done'}\n")
+                     + "\n".join(stamped([j.get("summary") or "done"], t)) + "\n")
         ts = time.mktime(t.timetuple())
         os.utime(f, (ts, ts))                     # Logs' "Last written" is the run's time, as Tasks says it
 

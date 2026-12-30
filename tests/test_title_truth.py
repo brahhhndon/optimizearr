@@ -337,12 +337,14 @@ class ThreeAnswers(RV.Base, Quiet):
         skips, v, w = self.answers()
         self.assertEqual(skips, [""])
         self.assertIn("due in the missing lane", v)
-        self.sw["skip_keep"] = True
-        skips, v, w = self.answers()
-        self.assertEqual(skips, [])
-        self.assertNotIn("due", v)
-        self.assertIn("Keep", w)
-        self.no_promise(w)
+        for skip, allowed in ((True, False), (False, True)):    # 1.3.0: with upgrades on, also with skip_keep off
+            self.sw["skip_keep"] = skip
+            prof["upgradeAllowed"] = allowed
+            skips, v, w = self.answers()
+            self.assertEqual(skips, [])
+            self.assertNotIn("due", v)
+            self.assertIn("Keep", w)
+            self.no_promise(w)
 
     def show(self, *eps):
         """series 3 with these episodes: (season, has a file)"""

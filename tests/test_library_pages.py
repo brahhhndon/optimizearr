@@ -90,6 +90,17 @@ class Upgrades(unittest.TestCase):
         self.assertIn("href='/upgrades?show=grew&amp;lib=radarr#titles'", h)
         self.assertIn("Space saved by replacements: <b class=ok>12.0 GB</b>", self.page(saved=12_000_000_000))
 
+    def test_what_brought_the_upgrades_is_said(self):
+        rep = upgrades()
+        said = lambda: S.render_upgrades(rep, "", None, LIBS, "", "", {}, NOW)       # noqa: E731
+        self.assertNotIn("by RSS", said())                                             # a report from before 1.3.0
+        rep["instances"]["radarr"]["up_by"] = {"rss": 20, "search": 6, "hand": 3, "other": 0}
+        self.assertIn("<p class=mut>Upgrades in 30 days: 20 by RSS, 6 by searches, 3 by hand.</p>", said())
+        rep["instances"]["radarr"]["up_by"]["other"] = 1200
+        self.assertIn("3 by hand, 1,200 not known.</p>", said())
+        rep["instances"]["radarr"]["up_by"] = {"rss": 0, "search": 0, "hand": 0, "other": 9}
+        self.assertNotIn("by RSS", said())                                             # nothing known: no line
+
     def test_tiles_and_lanes(self):
         h = self.page(sweep={"searches": 400, "upgrades": 20, "saved": 5_000_000_000,
                              "lanes": {"cutoff": {"searches": 300, "earned": 3, "worked": 3, "rate": 0.01, "suggest": "slow it down"}}})

@@ -140,7 +140,18 @@ class NotChecked(unittest.TestCase):
         self.assertEqual(h.count("(no Plex library covers"), 0)           # per-row notes gone
         self.assertEqual(h.count("No Plex library covers"), 1)            # one line above
         self.assertEqual(h.count("not checked</span></span>"), 5)
+        self.assertIn("5 libraries, none compared", h)                    # 1.3.0 (F12-8): the table waits in a fold
+        self.assertLess(h.index("none compared"), h.index("<details"))
+        self.assertLess(h.index("<details"), h.index("<table>"))
         self.assertNotIn("<td class=num>0</td></tr>", h)
+
+    def test_the_libraries_that_differ_come_first(self):
+        """1.3.0 (F12-8)"""
+        ins = {"off": {"files": 5, "missing": 0, "in_plex_roots": False}, "same": {"files": 9, "missing": 0},
+               "few": {"files": 9, "missing": 2}, "many": {"files": 9, "missing": 7}, "same2": {"files": 9, "missing": 0}}
+        h = S.ms_check_table(ins, "Plex", "plex")
+        self.assertEqual(re.findall(r"<tr><td>(\w+)", h), ["many", "few", "same", "same2", "off"])
+        self.assertNotIn("<details", h)
 
     def test_one_uncovered_keeps_its_row_note(self):
         ins = {"a": {"files": 10, "missing": 1, "in_plex_roots": True},

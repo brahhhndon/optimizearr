@@ -1,7 +1,7 @@
 """The service's runtime under stress: config reloads, child processes, notifications, proxies, the page's commands.
 Each test is one failure mode from the deep review of f2f807c. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, http.client, io, json, os, subprocess, sys, threading, time, unittest, urllib.parse, urllib.request
+import ast, collections, datetime, http.client, io, json, os, re, subprocess, sys, threading, time, types, unittest, urllib.parse, urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -143,6 +143,61 @@ class Locks(C.ServiceBase):
             svc.save_config(lambda c: c.setdefault("sweep", {}).__setitem__("pause", 901), "test")
         self.assertEqual(held, [(True, True)])
 
+    def test_locks_are_taken_in_one_order(self):
+        """1.3.0 (C10-4): nothing takes a lock of ORDER while it holds a later one, directly or through the service's own
+        functions (found by name, so this can miss a call; it can't pass one it sees)"""
+        order = ["pending_lock", "config_write_lock", "lock"]
+        funcs = collections.defaultdict(list)                   # name -> [(locks taken, calls)], each with the locks held
+
+        def lock_of(e):
+            s = ast.unparse(e)
+            m = re.search(r"\b(pending_lock|config_write_lock|_quiet_lock|self\.lock|svc\.lock)\b", s)
+            return m and (m.group(1) if m.group(1) in order else "lock")
+
+        def walk(n, held, out):
+            if isinstance(n, (ast.FunctionDef, ast.Lambda)):
+                return                                          # its body runs elsewhere
+            if isinstance(n, ast.With):
+                for it in n.items:
+                    if got := lock_of(it.context_expr):
+                        out[0].append((got, held))
+                        held = held + (got,)
+                for b in n.body:
+                    walk(b, held, out)
+                return
+            if isinstance(n, ast.Call):
+                for f in [n.func, *n.args]:                     # self.x handed on (tick's _side) counts as a call
+                    if isinstance(f, ast.Attribute) and ast.unparse(f.value) in ("self", "svc", "self.service"):
+                        out[1].append((f.attr, held))
+            for c in ast.iter_child_nodes(n):
+                walk(c, held, out)
+        parts = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "service_parts")
+        for f in sorted(os.listdir(parts)):
+            if f.endswith(".py"):
+                with open(os.path.join(parts, f), encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read())
+                for fn in [x for x in ast.walk(tree) if isinstance(x, ast.FunctionDef)]:
+                    out = ([], [])
+                    for b in fn.body:
+                        walk(b, (), out)
+                    funcs[fn.name].append(out)
+        takes = {n: {k for o in v for k, _ in o[0]} for n, v in funcs.items()}
+        more = True
+        while more:
+            more = False
+            for n, v in funcs.items():
+                new = set().union(*(takes.get(c, ()) for o in v for c, _ in o[1])) - takes[n]
+                if new:
+                    takes[n] |= new
+                    more = True
+        self.assertIn("lock", takes["run_plan"])                 # the map sees through calls
+        self.assertIn("pending_lock", takes["tick"])
+        wrong = sorted({f"{n} holds {h} and takes {k}" + (f" in {c}" if c else "") for n, v in funcs.items() for o in v
+                        for k, held, c in [(k, held, "") for k, held in o[0]] +
+                        [(k, held, c) for c, held in o[1] for k in takes.get(c, ())]
+                        for h in held if h != k and order.index(h) > order.index(k) and k not in held})
+        self.assertEqual(wrong, [])
+
     def test_readers_get_copies(self):
         svc = self.service({"drift": {"enabled": False}})
         svc.problems["x"] = {"since": "2026-12-08T00:00:00", "msg": "m"}
@@ -167,6 +222,47 @@ class ChildProcess(unittest.TestCase):
         self.assertFalse(p.t.is_alive())
         self.assertTrue(p.p.stdout.closed)
         self.assertEqual(len(p.snapshot()), 400)
+
+    def test_the_searchs_end_waits_for_its_last_lines_and_holds_no_lock(self):
+        """1.3.0 (C10-3): the reader needs the service's lock for each line; the exit was taken while holding it"""
+        lock, seen, go = threading.RLock(), [], threading.Event()
+
+        def on_line(x):
+            go.wait(20)
+            with lock:
+                seen.append(x)
+        p = S.Proc([sys.executable, "-c", "print('one'); print('STOP: the reason')"], io.StringIO(), on_line)
+        p.p.wait(30)
+        with lock:
+            go.set()
+            t0 = time.monotonic()
+            self.assertIsNone(S.proc_ended(p))
+            self.assertLess(time.monotonic() - t0, 2)
+        p.t.join(20)
+        self.assertEqual((S.proc_ended(p), seen[-1]), (0, "STOP: the reason"))
+        # something keeps the pipe open: the exit counts after a minute
+        p.t = types.SimpleNamespace(is_alive=lambda: True)
+        self.assertIsNone(p.ended())
+        p.exit_at -= S.PROC_READ_END + 1
+        self.assertEqual(p.ended(), 0)
+
+    def test_the_service_takes_the_searchs_exit_on_a_later_tick(self):
+        c = C.ServiceBase()
+        c.setUp()
+        self.addCleanup(c.tearDown)
+        svc = c.service({})
+        p = C.FakeProc()
+        p.poll = lambda: self.fail("poll() waits for the reader")
+        p.lines, got = ["STOP: the reason"], [None, 2]
+        p.ended = lambda: got[0]
+        svc.sweep["proc"] = p
+        svc._sweep_poll(svc.clock())
+        self.assertIs(svc.sweep["proc"], p)
+        self.assertTrue(svc.sweep_alive())
+        got[0] = 2
+        svc._sweep_poll(svc.clock())
+        self.assertIsNone(svc.sweep["proc"])
+        self.assertIn("the reason", svc.sweep["blocked"])
 
     def test_an_abort_reaps_the_child_and_keeps_its_last_lines(self):
         r = S.Runner([sys.executable, "-c", "import sys, time; print('started', flush=True); time.sleep(60)"])

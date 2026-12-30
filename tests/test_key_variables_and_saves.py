@@ -466,6 +466,18 @@ class SettingsSaves(SCF.Base):
         with open(real, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), text)
 
+    def test_applys_copy_is_on_the_disk_before_it_takes_the_old_ones_place(self):
+        """1.3.0 (S9-7)"""
+        p, did = self.svc.config_path, []
+        staged = os.path.join(os.path.dirname(p), "staged.json")
+        self.svc._write_json(staged, {"a": 1})
+        fsync, replace = os.fsync, os.replace
+        with mock.patch.object(S.os, "fsync", lambda fd: (did.append(("flush", os.fstat(fd).st_ino)), fsync(fd))[1]), \
+                mock.patch.object(S.os, "replace", lambda a, b: (did.append(("rename", os.stat(a).st_ino)), replace(a, b))[1]):
+            self.svc._replace_file(staged, p)
+        ino = os.stat(p).st_ino
+        self.assertEqual(did, [("flush", ino), ("rename", ino)])
+
     def test_the_file_is_read_as_bytes_and_must_be_utf8(self):
         good = self.raw().replace(b'"schema":', b'"_c": "caf\xc3\xa9",   "schema":', 1)
         with open(self.svc.config_path, "wb") as fh:

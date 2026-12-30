@@ -112,7 +112,7 @@ class PlaceMath(unittest.TestCase):
         self.assertTrue(4099 < self.cut and 4200 - 4099 >= self.gap)
         self.assertGreaterEqual(4099 + ladder_bonus(), self.cut)
         # a label placed there before 1.2.10 has 4,100 saved: it was never replaced, it still isn't, and the page says so
-        self.assertEqual(w(4100), "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading")
+        self.assertEqual(w(4100), "never replaced: it is at the upgrade until score, where Radarr/Sonarr stops upgrading")
         pl = S.organizer_places(self.L)
         self.assertEqual([(t, sc) for t, _, sc in pl if 3700 < sc < 4200], [("never", 4100), ("above:qxr", 4099)])
         self.assertIn("between x265 Sartre and x265 QxR", next(x for t, x, _ in pl if t == "above:qxr"))
@@ -166,7 +166,7 @@ class WhereWords(unittest.TestCase):
                                          "x264 Tier 1 doesn't")
         self.assertEqual(w["legacy264hq"], f"has the same score as {S.LARGE264_LEVEL_NAME}: a release ranked x265 Tier 6 (Tigole, "
                                            f"DarQ, LSt, HONE) or higher replaces it; {S.LARGE264_LEVEL_NAME} doesn't")
-        self.assertEqual(w["legacy265"], "never replaced: it is over the cutoff, where Radarr/Sonarr stops upgrading")
+        self.assertEqual(w["legacy265"], "never replaced: it is over the upgrade until score, where Radarr/Sonarr stops upgrading")
         self.assertIn("x264 Tier 3 or higher", w["legacy264lo"])          # 1.0.9: Tier 3 is 1700
         self.assertEqual(S.legacy_where_words(5500, L["levels"], 5600, 100), "above every rank: no ranked release "
                                                                              "replaces it")
@@ -214,7 +214,7 @@ class Staging(CH.Base):
         c["instances"]["radarr"]["score_overrides"] = {"legacy264": 4100}
         with open(self.cpath, "w") as fh:
             json.dump(c, fh)
-        self.assertTrue(where().startswith("never replaced: it is at the cutoff"), where())
+        self.assertTrue(where().startswith("never replaced: it is at the upgrade until score"), where())
         self.svc.stage_legacy_step("legacy264", "radarr", "down")
         self.assertEqual(self.edits()[0]["value"], 4099)
         self.svc.stage_legacy_step("legacy264", "radarr", "up")

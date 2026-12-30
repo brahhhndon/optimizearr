@@ -16,7 +16,7 @@ login work with JavaScript off, every write behind its own exact-shape gate, fai
 arrtool is one module kept in several files (1.1.0):
 - `arrtool.py` holds the imports, `VERSION`, the loader and `run_script`. Owners still run `python3 arrtool.py`.
 - `arrtool_parts/*.py` hold the code, one file an area. `gates.py` holds the arr client's write gate, the version
-  gate, protect mode's refusals, Report only and the journal.
+  gate, protect mode's refusals, Report only (the page's Pause all changes) and the journal.
 - Each part runs in arrtool's own namespace, in the order of `PARTS`. So `arrtool.X` and
   `mock.patch("arrtool.X")` reach every call, as before.
 - A new part goes in `PARTS`. Code that runs at load time must come after the names it uses.
@@ -44,10 +44,11 @@ service.py is still the one module (`import service`, `service.X`, `mock.patch("
 ## Running the tests
 
 ```bash
-python3 -m unittest discover -s tests
+python3 tools/run_tests.py --jobs 3     # 3 processes side by side; one can take 1 GB, so not beside other heavy work
+python3 -m unittest discover -s tests   # the same tests in one process
 ```
 
-The suite is offline: fake arrs, no network. It takes about 25 minutes (CI's container runs it in 25 to 30). Every test module imports
+The suite is offline: fake arrs, no network. In one process it takes about 25 minutes. Every test module imports
 `tests/_testenv.py`, which starts each test clean (known secrets, environment, page hooks) and stops the run with a
 traceback if one test hangs; build clients that must never send with its `offline_client()`, and start test servers
 with its `serve()`. Run one class or test while you work:
@@ -56,13 +57,21 @@ with its `serve()`. Run one class or test while you work:
 python3 -m unittest tests.test_display -v
 ```
 
+`tests/test_random_apply_restore.py` makes random setups in memory, applies them, changes them by hand and restores them.
+The suite runs 48 of them, always the same. A change to plan, apply, restore or the owners file deserves more, with seeds
+the suite doesn't use (a second of work each):
+
+```bash
+python3 tests/test_random_apply_restore.py 9000 300
+```
+
 A change to a download-client reader or writer also needs the opt-in live tests against real clients in Docker
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
 CI runs the suite on Python 3.14 twice, the second time with `OPTIMIZEARR_STATE_DB=1` (the state database on,
-as an owner's container runs it), each leg in 4 shards (`tools/test_shards.py`, balanced by
-`tests/shard_times.json`; a module the file doesn't list still runs, weighed at the median). A final job fails
-unless every module in tests/ ran in exactly one shard and every shard passed. Refresh the timings after a big change
+as an owner's container runs it), each leg in 4 shards of 3 lanes side by side (`tools/run_tests.py`; `tools/test_shards.py` splits
+them by `tests/shard_times.json`; a module the file doesn't list still runs, weighed at the median). A final job fails
+unless every module in tests/ is in exactly one lane and every shard passed. Refresh the timings after a big change
 in the suite: each module on its own, at most two at once. It also checks the page script (below), lints and renders
 the Helm chart, and builds the image for amd64 and arm64 on every run, then starts it with no network (every module
 imports, a page renders, both entry points answer `--help`). Main publishes the image only after all of that passes.
@@ -90,8 +99,11 @@ filters, compares or draws may need script. Confirm, login and secret pages load
 
 **Where it lives**
 - First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
-  types and `// @ts-check` on the first line. No build step today: the browser loads the files as they are. One may be
-  proposed only with a comparison on a real page (AGENTS.md, "Page script").
+  types and `// @ts-check` on the first line. No build step today. The service joins them when it starts: a page loads
+  one file, every module in a block of its own, without the comments that stand on lines of their own (`js_joined`). It
+  reads `import "./x.mjs"`, `import { a, b as c }`, and `export` before a function, a class or one `const`. Any other
+  form, or two modules that import each other, and the browser loads the files as they are (a test fails). A build step
+  may be proposed only with a comparison on a real page (AGENTS.md, "Page script").
 - service serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
   goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
   (`./lib/net.mjs`), never a bare name.
@@ -123,8 +135,9 @@ only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts
 carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change. A command
 that is already one click may join, one item at a time, except Grab. Never a command that has a confirm page, a writer
 switch or a danger confirm, nor any other write to an app, a download client, a media server, a file or the config.
-Today the list holds one app write, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
-It takes only Search now of one title, one season or one episode in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
+Which routes are in it today, and the owner's approval of each, is one list:
+[What page script may send](docs/write-gates.md#what-page-script-may-send); a new route gets its row there. One of them writes to an app:
+Search now's own route. `/act` itself
 never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
 route that joins also gets its in-place shape in `script_form_refusal` (`service_parts/19_ui_extras.py`): the server refuses a script's
 request that doesn't fit it, and marks only the forms that fit with `data-inplace`, which `lib/dialog-inplace.mjs`
@@ -183,6 +196,19 @@ python3 tools/vendor_trash.py ../Guides --check   # exit 1 when the copy differs
 ```
 
 Read the diff, run the tests, and commit the file.
+
+Once before each round of score changes, look at what TRaSH changed since our copies:
+
+```bash
+python3 tools/trash_diff.py ../Guides             # writes nothing
+python3 tools/trash_diff.py ../Guides --check     # exit 1 when something is neither taken in nor kept on purpose
+```
+
+It lists the 4K and anime pack formats whose conditions, `trash_id` or TRaSH score differ, the two copied files that would
+change (`data/trash-formats.json`, and `data/trash-ids.json` from `tools/vendor_trash_ids.py`), and release groups none of our
+1080p lists has. Take in what fits by hand in `data/tiers.json`, each new group with a line in `tests/fixtures.json`, then run
+`tools/generate.py`, `tools/gen_docs.py` and `tools/gen_samples.py`. A difference we want goes in `tests/trash-kept.json` with its
+reason; an entry that no longer differs is an error. All copies name one TRaSH commit: refresh them together.
 
 ## Screenshots
 
@@ -366,7 +392,15 @@ the first public release:
   renamed without an alias, a different volume layout, a command that's gone), or a large rework. The maintainer
   decides when that is; a PR never bumps the major version on its own.
 
+**Ranks and scores change at most once every two to four weeks.** A new score can make Radarr and Sonarr replace files, and
+everyone has to read a plan and press Apply for it. So a change to `data/tiers.json` that moves a rank, a score or a format
+waits for the next round and ships together with the others. The exception is shipped data that does harm now, such as a
+blocked release that gets through: that fix goes out at once. Fixes in the code keep their own pace. Until the next round,
+anyone can block a bad group on their own server: **Move a release group** on the Ladder.
+
 Bump the version in the PR that should ship it. `tools/release.py` then heads its part of `CHANGELOG.md`.
+When something acts differently for someone who changed nothing, add up to three lines for the version to
+`ACTS_DIFFERENTLY` (`service_parts/08_setup_wizard.py`): Status shows them after the update, and About keeps them.
 A push to `main` with a version that isn't published yet tags the image `:vX.Y.Z` and makes the GitHub release.
 A fork kept private builds only `:latest` and the short-sha tag; it publishes versions once public.
 Changes merged without a bump ship in the next version.
@@ -376,8 +410,12 @@ Changes merged without a bump ship in the next version.
 ```bash
 # --rules changed or same, --apply needed or none; sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
 python3 tools/release.py --rules changed --apply needed
+python3 tools/release.py --checked layout --said "813 pages, 0 findings"   # and template, clients: one line each
 python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
 ```
+
+`--checked` writes down the three checks that nobody runs by itself: the full layout check, the Unraid template's and the live
+download-client tests. `--check` asks for all three. One that wasn't run says so, and why.
 
 `--rules` answers one question a release must not forget: did a check's rules change (what a check finds, or how it words
 a row)? `changed` makes every report from before the update run again after it. Without an answer the script stops, and

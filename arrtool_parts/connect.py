@@ -146,8 +146,21 @@ def relabel_names(model, n, undo=False):
 
 def lib_filter(model, a):
     """--exclude NAME and --app radarr|sonarr: connect() leaves those libraries out. They narrow a run like --only
-    but never widen one (a rename's default libraries stay the default)"""
+    but never widen one (a rename's default libraries stay the default). 1.3.0: a name in --only or --exclude that is no
+    library stops the run here, before a library is read (a misspelled --exclude was ignored, so that library was worked
+    on). Local and SSH discovery also know the ones they find that the config doesn't list, Lidarr among them"""
     ex = set(getattr(a, "exclude", None) or ())
+    named = [(k, n) for k in ("only", "exclude") for n in getattr(a, k, None) or ()]
+    known = [n for n, c in (model.c.get("instances") or {}).items() if isinstance(c, dict)]      # "_archive-…" is one too, a note isn't
+    if any(n not in known for _, n in named) and \
+            (model.c.get("connection") or {}).get("method") in ("local", "ssh-discovery"):
+        known += [n for n in discover(model) if n not in known]
+    for k in ("only", "exclude"):
+        wrong = list(dict.fromkeys(n for f, n in named if f == k and n not in known))
+        if wrong:
+            die(f"--{k}: there is no library called {', '.join(wrong)}. " +
+                (f"The libraries are: {', '.join(sorted(known))}" if known else "The config lists no library yet") +
+                ". Nothing was changed")
     both = ex & set(getattr(a, "only", None) or ())
     if both:
         die(f"--only and --exclude both name {', '.join(sorted(both))}")
@@ -165,16 +178,19 @@ def lib_skipped(model, n, app=None):
 
 
 class ReadAhead:
-    """reads sent before their answer is needed (1.2.9), at most `most` at once. Its threads are daemons: a run that ends,
-    fails or is stopped never waits for an app that is slow to answer"""
+    """reads sent before their answer is needed (1.2.9), at most `most` at once, and with `each` at most that many for one
+    app (1.3.0). Its threads are daemons: a run that ends, fails or is stopped never waits for an app that is slow to
+    answer"""
 
-    def __init__(self, most):
+    def __init__(self, most, each=None):
         self.most, self.jobs, self.running, self.lock = most, collections.deque(), 0, threading.Lock()
+        self.each, self.busy = each or most, collections.Counter()
 
-    def submit(self, fn, *args):
+    def submit(self, fn, *args, who=None):
+        """who: the app it asks; without one only `most` counts"""
         f = concurrent.futures.Future()
         with self.lock:
-            self.jobs.append((f, fn, args))
+            self.jobs.append((f, fn, args, who))
             start = self.running < self.most
             self.running += start
         if start:
@@ -182,12 +198,18 @@ class ReadAhead:
         return f
 
     def _work(self):
+        who = None
         while True:
             with self.lock:
-                if not self.jobs:
+                self.busy[who] -= who is not None
+                # a job whose app has its share waits: a read of that app is under way, and its thread looks again after it
+                i = next((i for i, j in enumerate(self.jobs) if self.busy[j[3]] < self.each), None)
+                if i is None:
                     self.running -= 1
                     return
-                f, fn, args = self.jobs.popleft()
+                f, fn, args, who = self.jobs[i]
+                del self.jobs[i]
+                self.busy[who] += who is not None
             try:
                 f.set_result(fn(*args))
             except BaseException as e:           # noqa: BLE001  whoever needs the answer gets it
@@ -222,7 +244,7 @@ class _ReadOnce:
         """send these now, on pool's threads: get() waits for that answer"""
         for p in paths:
             if p not in self._got and p not in self._early:
-                self._early[p] = pool.submit(self._ask_early, p)
+                self._early[p] = pool.submit(self._ask_early, p, who=id(self))
 
     def _ask_early(self, path):
         """asked once, with no retry wait; after one read that got no answer, the app isn't asked ahead again"""
@@ -249,6 +271,16 @@ class _ReadOnce:
                 got = self._cli.get(path)        # a background run waits and tries again, as without the early read
             self._got[path] = got
         return self._got[path]
+
+    def get_slim(self, path, drop):
+        """Client.get_slim, sent once too. The whole answer, when it was read already, serves as well"""
+        if path in self._got or path in self._early:
+            return self.get(path)
+        key = (path, frozenset(drop))
+        if key not in self._got:
+            slim = getattr(self._cli, "get_slim", None)
+            self._got[key] = slim(path, drop) if slim else self._cli.get(path)
+        return self._got[key]
 
 
 def probe_libraries(model, only, disc, retry_waits):
@@ -514,10 +546,39 @@ def other_arrs(model, disc, only=None, skip=(), make_client=None, missed=None):
     return out
 
 
-def connect_lidarr(model, only=None, missed=None):
+OTHER_NOT_FOUND_DAYS = 30
+
+
+def other_arrs_not_found(prev, found, only, skip, at, missed):
+    """1.3.0 (171e): {name: record} for each Lidarr, Readarr or Whisparr the last Apps check knew and discovery didn't find
+    now. Not found is not removed: its container may be stopped. It keeps its row, with what the last check found, for
+    OTHER_NOT_FOUND_DAYS. prev: the last report; at: this one's time; missed: as other_arrs"""
+    out = {}
+    for n, r in (prev.get("instances") if isinstance(prev.get("instances"), dict) else {}).items():
+        if n in found or n in skip or (only and n not in only) or not isinstance(r, dict) or \
+                r.get("app") not in OTHER_ARR_API or not r.get("read_only"):
+            continue
+        since = str(r.get("not_found_since") or at)[:40]
+        try:
+            if datetime.datetime.fromisoformat(at) - datetime.datetime.fromisoformat(since) > \
+                    datetime.timedelta(days=OTHER_NOT_FOUND_DAYS):
+                continue
+        except (TypeError, ValueError):
+            since = at                                       # a damaged date starts again
+        out[n] = {"app": r["app"], "version": r.get("version"), "protected": True, "read_only": True, "health": [],
+                  "settings": {}, "ui": r.get("ui"), "not_found_since": since, "findings": [
+                      finding("info", "not-found", f"not found now (first missed {since[:10]})",
+                              f"Start it if it is stopped. If you removed it, this row goes away {OTHER_NOT_FOUND_DAYS} days "
+                              "after it was first missed")]}
+        missed.setdefault(n, {}).update(OTHER_READS.values())
+    return out
+
+
+def connect_lidarr(model, only=None, missed=None, every=False):
     """{name: (client, "lidarr", version)} for queue-clean. Lidarr is never in the config, so it is protected:
     report only, unless queue_clean.protected_libraries lists it (then one queued download may be removed).
-    missed: a list that gets each Lidarr found but not reachable ("?" when discovery itself failed)."""
+    missed: a list that gets each Lidarr found but not reachable ("?" when discovery itself failed).
+    every: --exclude and --app don't count: for a check that must see every app before a torrent is called unowned"""
     out = {}
     if (model.c.get("connection") or {}).get("method") not in ("local", "ssh-discovery"):
         return out                       # a static config lists Radarr/Sonarr only: there is no Lidarr to find
@@ -530,7 +591,7 @@ def connect_lidarr(model, only=None, missed=None):
             missed.append("?")
         return out
     for n, (base, key) in sorted(disc.items()):
-        if "lidarr" not in n.lower() or (only and n not in only):
+        if "lidarr" not in n.lower() or (only and n not in only) or not every and lib_skipped(model, n, "lidarr"):
             continue
         cli = Client(re.sub(r"/api/v3$", "/api/v1", base), key, "lidarr", n, True,
                      allow_queue_delete=n in allowed)

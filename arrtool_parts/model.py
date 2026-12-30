@@ -136,6 +136,14 @@ def utc_from_ts(ts):
     return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).replace(tzinfo=None)
 
 
+def _cf_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _int0(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else 0
+
+
 def sha256_file(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -247,14 +255,15 @@ INSTANCE_NAME_RX = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\Z")
 # Radarr 7 (7.0.3, tested live): custom format, quality profile and quality definition resources and their PUT/POST
 # endpoints are unchanged from 6.4.4 apart from typed return values (source diff of src/Radarr.Api.V3); media info
 # gained audioStreams[]/subtitleStreams[] (read first by audio_info), and imports are scored on the renamed name
-# (doctor's naming line).
+# (doctor's naming line). 7.1.2.11103 (throwaway container, 2026-12-26): only the manual import and the indexer test
 # Lidarr: queue-clean's queue DELETE only (same parameters as Radarr/Sonarr in Lidarr 3.1.6's QueueController)
 # Prowlarr 3 (3.0 and 3.1.0.5799, stable since 2026-11-23): a .NET 10 bump and small fixes; the v1 provider routes
 # (ProviderControllerBase, IndexerController), /indexerstats, /indexer/schema and /command the fix buttons use have the
-# same routes and shapes as 2.x (source diff of src/Prowlarr.Api.V1)
+# same routes and shapes as 2.x (source diff of src/Prowlarr.Api.V1). 3.2.1.5871 ran beside Radarr for the indexer test
 # Sonarr 5 (5.0.0.3041 on a throwaway container, docs/sonarr-v5.md "Tested"): plan, apply (sizes set per
 # profile item, max/preferred and left-out keys kept), drift, verify's 53 parser checks and restore all ran clean. The
-# /qualitydefinition/update refusal below stays whatever this says.
+# /qualitydefinition/update refusal below stays whatever this says. Sonarr 4's newest run: 4.0.20.3014 (2026-12-26), the
+# manual import, and how it answers the indexer test
 TESTED_MAJOR = {"radarr": 7, "sonarr": 5, "lidarr": 3, "prowlarr": 3}
 # what decisions.allow_untested_arr_versions may list (the config check, and version_words' advice)
 ALLOW_VERSION_RX = re.compile(r"^(radarr|sonarr|lidarr|readarr|whisparr) \d+\Z")
@@ -282,6 +291,12 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     "library_priority",
                     # 1.2.0: search by the owner's own scores: a number per library (own_score.py)
                     "own_score_under",
+                    # 1.3.0: more searches a day for missing and cutoff when nothing else is left (20 unless set, 0: none)
+                    "extra_searches_per_day",
+                    # 1.3.0: the search waits while searches grabbed this many GB in the last 7 days (off unless set)
+                    "max_gb_per_week",
+                    # 1.3.0: the search and the file check wait while people are watching (off unless true)
+                    "wait_while_watching",
                     # 1.2.9: {library: true}: its files with HDR / lossless sound are left alone by the upgrade search
                     "hold_hdr", "hold_lossless"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
@@ -313,7 +328,8 @@ class Model:
         for g, t, why in self.moves_skipped:
             print(f"note: rank move {g} -> {t} in {self.moves_path} is not used: {why}", file=sys.stderr)
         self.c = load_json(self.config_path, "instance config")
-        add_secret((self.c.get("notify") or {}).get("ntfy_url") if isinstance(self.c, dict) else None)
+        nt = self.c.get("notify") if isinstance(self.c, dict) else None
+        add_secret(nt.get("ntfy_url") if isinstance(nt, dict) else None)       # another type: _validate names it
         try:
             self._validate()
         except (KeyError, TypeError, AttributeError) as e:      # a missing/mistyped section is a stop, not a traceback
@@ -363,6 +379,13 @@ class Model:
         badf = [k for k in (c.get("fleet") or {}) if not k.startswith("_") and k not in KNOWN_FLEET_KEYS]
         if badf:
             die(f"config: unknown fleet key(s) {sorted(badf)}")
+        # 1.3.0 (C9-4): null is "not set" for the keys read when the formats are built, and another type is refused by name
+        dec = c.get("decisions") or {}
+        if dec.get("season_pack_release_types", 0) is None:
+            del dec["season_pack_release_types"]
+        spt = dec.get("season_pack_release_types", [])
+        if not isinstance(spt, list) or not all(isinstance(x, int) and not isinstance(x, bool) for x in spt):
+            die("config: decisions.season_pack_release_types must be a list of whole numbers, e.g. [3] or [3, 4]")
         rb = (c.get("decisions") or {}).get("recycle_bin")
         if rb is not None and not isinstance(rb, dict):
             die('config: decisions.recycle_bin must be an object, e.g. {"manage": false}')
@@ -583,6 +606,14 @@ class Model:
                 for t in cfg.get("tiers", []):
                     if t not in d["cartoon_tiers"]:
                         die(f"config: instance {inst} names unknown ladder tier '{t}' (data/tiers.json cartoon_tiers)")
+            for k in ("features", "score_overrides", "delete_cfs"):
+                if k in cfg and cfg[k] is None:
+                    del cfg[k]
+            if not isinstance(cfg.get("features", {}), dict):
+                die(f'config: instance {inst} features must be an object, e.g. {{"file_marker": true}}')
+            dcf = cfg.get("delete_cfs", [])
+            if not isinstance(dcf, list) or not all(isinstance(k, str) and k for k in dcf):
+                die(f"config: instance {inst} delete_cfs must be a list of format names")
             feats = cfg.get("features") or {}
             badf = set(feats) - KNOWN_FEATURES
             if badf:
@@ -784,9 +815,10 @@ class Model:
         the original audio, so a block whatever the arr parses the language as"""
         return self.d["ai_dub_template"].format(codes=self.rx("lang_codes"))
 
-    def lang_named_re(self, template):
-        """a template of data/tiers.json with its language words, release words and sound formats filled in"""
-        return template.format(**{k: self.rx(v) for k, v in (
+    def lang_named_re(self, template, app=None):
+        """a template of data/tiers.json with its language words, release words and sound formats filled in. app: for
+        lang_tag_template, which also takes what may stand between the two in that app's names (lang_tag_between)"""
+        return template.format(between=self.d["lang_tag_between"][app] if app else "", **{k: self.rx(v) for k, v in (
             ("langs", "lang_words"), ("origs", "lang_dual_originals"), ("marks", "lang_marks"), ("tracks", "lang_mark_tracks"),
             ("sounds", "lang_mark_sounds"), ("track", "sound_track"), ("eng", "english_track"))})
 

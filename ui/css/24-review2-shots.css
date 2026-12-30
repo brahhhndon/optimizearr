@@ -17,4 +17,4 @@ html.js .tchart p.tcnone{margin:0 0 6px;font-size:13px}
 html.js .tchart p.tcnone[hidden]{display:none}
 /** B8: Space hogs' table fits its card when its rows have the Stage: Efficient button (the button's column is
     226 px): a file's folded path line gives up 10 characters, so the table no longer runs past the card's edge */
-@media (min-width:1280px){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}
+@media (min-width:80em){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}

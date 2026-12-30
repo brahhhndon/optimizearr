@@ -39,6 +39,60 @@ def blocked(i, msg, **kw):
                 trackedDownloadState="importBlocked", statusMessages=[{"title": "x", "messages": [msg]}], **kw)
 
 
+class ProfileBeingDeleted(unittest.TestCase):
+    """1.3.0 (opt-1000): a title whose profile the library's delete_profiles names is never searched; nor does queue cleaning
+    take its downloads off"""
+
+    def setUp(self):
+        self.m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        self.lib = next(n for n, x in self.m.c["instances"].items() if x.get("app") == "radarr" and x.get("mode") != "protect")
+        self.m.c["instances"] = dict(self.m.c["instances"], **{self.lib: dict(self.m.inst(self.lib), delete_profiles=["Old"])})
+        self.profiles, self.asked = [{"id": 1, "name": "Old"}, {"id": 2, "name": "New"}], []
+
+    def run_(self, msg="Not an upgrade for existing movie file(s)", profile=1, **kw):
+        rec = blocked(1, msg, **kw)
+        rec["movie"] = dict(rec["movie"], qualityProfileId=profile, monitored=True)
+
+        def get(p):
+            self.asked.append(p.split("?")[0])
+            if p.startswith("/queue?"):
+                return {"totalRecords": 2, "records": [rec, dict(rec, id=2, downloadId="D2")]}
+            if p == "/qualityprofile":
+                if isinstance(self.profiles, Exception):
+                    raise self.profiles
+                return self.profiles
+            return []
+        cli = type("Cli", (), {"get": staticmethod(get)})()
+        return T.queue_clean(self.m, self.lib, cli, "radarr", T.queue_clean_settings(self.m), {}, 1e6, {})[0]
+
+    def test_its_download_stays(self):
+        r = self.run_()
+        self.assertEqual((r["category"], r["act"]), ("not_upgrade", False))
+        self.assertIn("its profile 'Old' is in the library's delete_profiles", r["held"])
+        self.assertEqual(self.asked.count("/qualityprofile"), 1)                    # once a run, not once a download
+        r = self.run_(profile=2)
+        self.assertEqual((r["act"], r.get("held")), (True, None))
+
+    def test_not_known_is_never_fine(self):
+        for profiles, profile in ((RuntimeError("down"), 2), ({}, 2), ([], 2), (self.profiles, 9), (self.profiles, None)):
+            self.profiles = profiles
+            r = self.run_(profile=profile)
+            self.assertFalse(r["act"])
+            self.assertIn("its profile isn't known", r["held"])
+
+    def test_malware_goes_without_a_new_search(self):
+        r = self.run_("Caution: Found executable file with extension: '.exe'")
+        self.assertEqual((r["category"], r["act"], r.get("held")), ("malware", True, None))
+        self.assertIn("skipRedownload=true", T.queue_delete_path(r, T.queue_clean_settings(self.m), {}))
+        r = self.run_("Caution: Found executable file with extension: '.exe'", profile=2)
+        self.assertIn("skipRedownload=false", T.queue_delete_path(r, T.queue_clean_settings(self.m), {}))
+
+    def test_without_the_list_nothing_is_asked(self):
+        self.m.c["instances"][self.lib]["delete_profiles"] = []
+        self.assertTrue(self.run_()["act"])
+        self.assertNotIn("/qualityprofile", self.asked)
+
+
 class Classify(unittest.TestCase):
     def setUp(self):
         self.m = T.Model(config_path=I.CONFIG, need_overlay=False)
@@ -49,7 +103,7 @@ class Classify(unittest.TestCase):
 
     def test_categories(self):
         self.assertEqual(self.cat([blocked(1, "Caution: Found executable file with extension: '.exe'")]), "malware")
-        self.assertEqual(self.cat([qrec(2, "Movie.2020.1080p.WEB-DL.x264-GRP.lnk")]), "malware")
+        self.assertEqual(self.cat([qrec(2, "Movie.2020.1080p.WEB-DL.x264-GRP.lnk")]), "needs_you")      # its name alone (1.3.0)
         self.assertEqual(self.cat([blocked(3, "Not a Custom Format upgrade for existing movie file(s)")]),
                          "not_upgrade")
         self.assertEqual(self.cat([blocked(4, "No files found are eligible for import")]), "failed_import")
@@ -186,6 +240,24 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.cat([r]), "malware")
         self.assertEqual(self.cat([blocked(4, "Caution: Found potentially dangerous file with extension: .scr")]),
                          "malware")
+
+    def test_a_name_like_a_programs_needs_a_second_sign(self):
+        """1.3.0 (C9-3): a good release called The.Bell.Jar was taken out and blocklisted at first sight"""
+        for name in ("The.Bell.Jar", "The.Swear.Jar ", "The.Bat", "Movie.2020.1080p.WEB-DL.x264-GRP.exe"):
+            with self.subTest(name):
+                r = qrec(1, name)
+                cat, why = T.classify_download(self.m, "radarr", [r], self.cfg)
+                self.assertEqual(cat, "needs_you")
+                self.assertIn(f"its name ends in .{name.strip().rsplit('.', 1)[-1]}, like a program's", why)
+                r["statusMessages"] = [{"title": name.upper(), "messages": ["Unknown Movie"]}]          # the arr repeats it
+                self.assertEqual(self.cat([r]), "needs_you")
+                r["statusMessages"].append({"title": "setup.exe", "messages": ["x"]})                      # a file's name
+                self.assertEqual(self.cat([r]), "malware")
+                r["statusMessages"] = [{"title": name, "messages": ["Caution: Found executable file with extension: '.exe'"]}]
+                self.assertEqual(self.cat([r]), "malware")                                                # the arr's own words
+        r = qrec(1, "The.Bell.Jar", statusMessages=[{"title": "The.Bell.Jar", "messages": ["x"]}])
+        own = dict(self.cfg, malware_globs=T.extra_malware_rx([r".*bell.*"]))                  # your own pattern still counts
+        self.assertEqual(self.cat([r], cfg=own), "malware")
 
     def test_fake_needs_strikes_and_margin(self):
         self.assertTrue(T.QUEUE_CATEGORIES["fake"][2])               # never removed on one look
@@ -574,6 +646,45 @@ class TrashWatch(RV.Base):
             self.assertIn("ZZNEWER", out)
         finally:
             T.fetch_url = orig
+
+    def test_an_outage_keeps_the_differences(self):
+        """1.3.0 (F11-2): with a changed condition kept from an earlier run, a run that read nothing said "nothing new" and
+        lost every difference; one list that failed lost its own rows"""
+        def files(rx):
+            def get(url):
+                app, name = url.split("/json/")[1].split("/cf/")
+                specs = {"lq": [{"name": "ZZBAD", "implementation": "ReleaseGroupSpecification", "negate": False}],
+                         "upscaled": [{"name": "Upscaled", "implementation": "ReleaseTitleSpecification", "negate": False,
+                                       "fields": {"value": rx}}]}.get(name[:-5])
+                if specs is None:
+                    raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+                return json.dumps({"specifications": specs}).encode()
+            return get
+
+        def no_lq(url):
+            if url.endswith("/lq.json"):
+                raise OSError("no network")
+            return files("b")(url)
+
+        def down(url):
+            raise OSError("no network")
+
+        def rep():
+            with open(os.path.join(self.model.state_dir, "trash-watch.json")) as fh:
+                return json.load(fh)
+
+        def kinds():
+            return {r["group"]: r["kind"] for r in rep()["rows"] if r["kind"] in ("new_lq", "regex_changed")}
+        want = {"ZZBAD": "new_lq", "radarr/upscaled: Upscaled": "regex_changed", "sonarr/upscaled: Upscaled": "regex_changed"}
+        for fetch in (files("a"), files("b"), no_lq):
+            with mock.patch.object(T, "fetch_url", fetch):
+                rc, out = self.run_cmd(T.cmd_trash_watch)
+        self.assertEqual((rc, kinds()), (0, want), out)
+        self.assertIn("radarr/lq: no network (compared as last read)", rep()["notes"])
+        before = rep()
+        with mock.patch.object(T, "fetch_url", down), self.assertRaisesRegex(T.Abort, "could not read"):
+            self.run_cmd(T.cmd_trash_watch)
+        self.assertEqual(rep(), before)
 
     def test_unreachable_lists_stop(self):
         orig = T.fetch_url

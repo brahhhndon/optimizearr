@@ -188,7 +188,7 @@ class L7Links(unittest.TestCase):
         self.assertEqual(S.diag_link("held (see Diagnostics)."), "held (see <a href='#diag'>Diagnostics</a>).")
 
     def test_css(self):
-        self.assertIn("section.seasons .fp .pill{padding-inline:4px;font-size:11px}", S.CSS)
+        self.assertIn("section.seasons .fp .pill{padding-inline:4px;font-size:12px}", S.CSS)
         self.assertIn("p.swprog>.dbar{display:block;width:100%", S.CSS)
 
 
@@ -283,7 +283,7 @@ class R8Seasons(unittest.TestCase):
     def test_season_fold(self):
         h = page(DEMO, "/title?lib=sonarr&id=103")
         self.assertRegex(h, r"<details class=ssn-more><summary>Season \d+ actions</summary><div class=ssn-mb>")
-        self.assertIn("@supports selector(::details-content){@media (min-width:761px){details.ssn-more{display:"
+        self.assertIn("@supports selector(::details-content){@media (min-width:47.5625em){details.ssn-more{display:"
                       "contents}", S.CSS)
 
     def test_copies_stack(self):

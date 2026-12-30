@@ -695,8 +695,9 @@ class Turn(Home):
         self.assertIn("This connection counts as home.", page_)
         c, b, _ = self.req("POST", S.HOME_POST, own, {"on": "1"})
         self.assertEqual(c, 200)
+        said = re.sub(r"</p><p class=dlg-\w+>", " ", b.decode())              # a long line goes on in further paragraphs
         for words in (S.HOME_TICK, S.HOME_DOES, S.HOME_KEEPS, S.HOME_CANT_TELL):
-            self.assertIn(S._e(words), b.decode())
+            self.assertIn(S._e(words), said)
         for over in ({"understood": ""}, {"ctok": "x" * 32}, {"on": "yes"}, {"extra": "1"}):
             self.confirm(own, **over)
             self.assertFalse(self.svc.home_look(), over)

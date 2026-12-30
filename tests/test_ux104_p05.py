@@ -5,7 +5,7 @@
   sonarr-anime on plain Managed).
 - 4.21: Use the suggestions says what it sets and counts only what it changes; on a re-run a saved library (Read only
   or Managed) isn't suggested again, and step 3 says so when nothing is marked Suggested.
-- 4.F30 / 4.F31: the wizard's footer names the keys saved at once; the dubs choice names the two blocks that stay.
+- 4.F30 / 4.F31: the wizard's footer names the keys saved at once; the dubs choice names the blocks that stay.
 - 4.F19 / 4.F20: Remove… (a library) says its formats and scores stay in the arr; a type change says what happens to
   its per-title copies.
 - 4.19: the risk has its own "What can't be undone" line (Turn delete on…, Make / Rotate a viewer token); Turn delete
@@ -161,7 +161,7 @@ class Suggestions(unittest.TestCase):
         self.assertNotIn("Nothing is marked Suggested", h)
         cs = dict(c, _seeded_by="optimizearr 1.0.3")
         h = text(S._wiz_taste(S.wizard_draft_from_config(cs), W.ctx(cs)))
-        self.assertIn("Suggested marks the usual setup: Managed for your main Radarr and Sonarr", h)
+        self.assertIn("Suggested is the usual choice: Managed for your main Radarr and Sonarr", h)
         self.assertNotIn("Nothing is marked Suggested", h)
         self.assertEqual(S.wiz_taste_lead(0, True),
                          "Each library marked Suggested is already on its suggestion. Every library keeps its pick.")
@@ -252,9 +252,18 @@ class WizardWords(unittest.TestCase):
             self.assertIn("Nothing in the config changes until you press Save on the last step", h)
         self.assertNotIn("Keys you save", S._wiz_page(7, "x"))
 
-    def test_dubs_choice_names_the_two_blocks(self):
-        self.assertIn("two blocks stay (Polish voice-overs, and releases tagged with another language's code)",
-                      S.WIZ_LANG_YES[1])
+    def test_every_link_to_the_wizard_says_when_a_key_is_saved(self):
+        """1.3.0 (X10-4)"""
+        for h in (S.WIZARD_OFFER, S.SETUP_WIZARD_LINE, S.WIZARD_OFFER_LEAD, " ".join(S.PAGE_INTRO["Setup wizard"])):
+            self.assertIn("Settings are saved at the last step. An API key is saved as soon as you test or enter it.", h)
+            self.assertNotIn("Nothing is saved until", h)
+
+    def test_dubs_choice_names_every_block_that_stays(self):
+        self.assertIn("these blocks stay: Polish voice-overs, AI dubs, releases tagged with another language's code and, in "
+                      "Managed libraries, names with ITA, HIND or UKR right before ENG", S.WIZ_LANG_YES[1])
+        self.assertEqual(S.arrtool.ADDON_LANGUAGE_BLOCKS, ["Polish voice-over (block)", "Language code tag (not original)",
+                                                   "AI dub (block)"])              # a new one has to be named there too
+        self.assertIn(["ITA/HIND/UKR-ENG", r"\b(ITA|HIND|UKR)[ ._-]ENG\b"], S.tiers_data()["lq_title"])
 
 
 class LibraryConfirms(unittest.TestCase):
@@ -273,9 +282,9 @@ class LibraryConfirms(unittest.TestCase):
         c = demo_cfg()
         words = S.variants_left_words({"section": "general", "mode_radarr": "addon", "mode_sonarr": "protect"}, c)
         self.assertEqual(len(words), 2, words)
-        self.assertIn("radarr: its per-title copies (Keep, Lossless, Efficient) aren't built once it isn't Managed", words[0])
+        self.assertIn("radarr: its styles (Keep, Lossless, Efficient) aren't built once it isn't Managed", words[0])
         self.assertIn("stay in Radarr as they are", words[0])
-        self.assertIn("sonarr: its per-title copies (Keep, Efficient)", words[1])
+        self.assertIn("sonarr: its styles (Keep, Efficient)", words[1])
         lad = c["instances"]["radarr"]["ladder"]
         self.assertEqual(S.variants_left_words({"mode_radarr": f"tiered:{lad}"}, c), [])
 
@@ -289,7 +298,7 @@ class LibraryConfirmsServed(VR.Base):
             variants=["Keep"]), "test")
         form = {"section": "general", "tab": "libraries", "mode_radarr": "protect", "mode_sonarr": "tiered:tv"}
         page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()
-        self.assertIn("radarr: its per-title copies (Keep) aren&#x27;t built once it isn&#x27;t Managed", page)
+        self.assertIn("radarr: its styles (Keep) aren&#x27;t built once it isn&#x27;t Managed", page)
 
     def test_remove_confirm_says_the_formats_stay(self):
         self.go()
@@ -330,7 +339,7 @@ class RiskLine(unittest.TestCase):
         # Make has nothing that can't be undone (Remove ends the token): the copy warning is under What stays
         self.assertNotIn("class=dlg-risk", body)
         self.assertNotIn("What can't be undone", body)
-        keeps = re.search(r"<p class=dlg-keeps>(.*?)</p>", body).group(1)
+        keeps = " ".join(re.findall(r"<p class=dlg-keeps>(.*?)</p>", body))      # 1.3.0: a long one goes on in further paragraphs
         self.assertIn("Keep it off chats and screenshots", keeps)
         self.assertIn("every page except Settings", keeps)
         self.assertFalse(danger)
@@ -340,6 +349,16 @@ class RiskLine(unittest.TestCase):
         self.assertEqual(fields, {"action": "token-rotate"})                # the same POST
         self.assertEqual(label, "Replace the token")
         self.assertIn("the old token can&#x27;t be brought back".replace("&#x27;", "'"), body)
+
+    def test_a_long_line_goes_on_in_further_paragraphs(self):
+        """1.3.0: split between two sentences only, never inside a tag, and nothing is lost"""
+        a, b, link = "First made up sentence " * 6 + "ends.", "Second one " * 9 + "ends.", "See <b>one. Two " + "x " * 90 + "ends.</b>"
+        self.assertEqual(S.slot_html("does", "What happens:", "Short. Two."), "<p class=dlg-does><b>What happens:</b> Short. Two.</p>")
+        self.assertEqual(S.slot_html("does", "What happens:", f"{a} {b} {link}"),
+                         f"<p class=dlg-does><b>What happens:</b> {a}</p><p class=dlg-does>{b} {link}</p>")
+        self.assertEqual(S.sentence_lines("It is <x>. Then 5 GB. Next v1. 2", "q"),
+                         "<div class='q'>It is &lt;x&gt;. Then 5 GB. Next v1. 2</div>")
+        self.assertEqual(S.sentence_lines("One is done. Two is not.", "q"), "<div class='q'>One is done.</div><div class='q'>Two is not.</div>")
 
     def test_confirm_slots_order(self):
         self.assertEqual([k for k, _w in S.CONFIRM_SLOTS], ["does", "keeps", "risk", "undo"])

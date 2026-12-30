@@ -15,21 +15,23 @@ on one page and on your phone. Before any of it, **Estimate** works out from you
 ## Before you apply: Estimate
 
 **Changes to apply → Estimate** (`arrtool.py simulate`) takes the x264 files an x265 encode would replace and works
-out roughly how many GB that frees, from the median file sizes in your own library. It reads the last audit's
-snapshot, calls no API and changes nothing. It counts the files the upgrade search would take: monitored, under their own
+out roughly how many GB that frees, from your own files: GB per hour at the same resolution, so short films don't make
+long ones look small. It reads the last audit's snapshot, calls no API and changes nothing.
+It counts the files the upgrade search would take: monitored, under their own
 profile's line where upgrades stop, and either x264 or far enough under the best rank (`sweep.cf_score_min_gain`). The
 search's guards (a file you picked by hand, for one) aren't asked, so the search can take fewer. With fewer than 5
-files on either side it says "unknown" rather than guess, and the page labels every number an estimate.
+files of a known running time on either side it says "unknown" rather than guess (the audit notes running times since
+1.3.0, so run one after the update), and the page labels every number an estimate.
 Under each library, **What really happened here** (1.1.9) checks the estimate: how many of its searches for a better copy
 brought one (from 50 known results), and what the x264 files x265 replaced in the last 30 days weighed before and after
-(from 20 files). Until then it says it is too early.
+(from 20 files; from then on it stands above the estimate). Until then it says it is too early.
 Points of your own formats that are only in Radarr or Sonarr count too: from the last plan, or from the last audit when the
 config changed since that plan.
 
 ## Trends
 
 **Trends** (`/trends`, Library in the sidebar) follows each library through its nightly audits (kept in
-`state/history/`, up to 90 days, and copied into the [state database](safety.md#the-state-database); Read only libraries aren't drawn, and the page says "Not checked" for them). It
+`state/history/`, up to 90 days; Read only libraries aren't drawn, and the page says "Not checked" for them). It
 says how much history there really is (the Per library heading: "since Dec 9 · as of Dec 15", the history's last point
 said once there), and its Libraries tile counts the libraries scored and the Read only ones ("4 scored · 1 Read only").
 The Library audit card's age is the one Mis-scored files gives the same audit. Until a forecast can be drawn it says
@@ -49,12 +51,16 @@ them for every library; it opens on the x265 share:
   still get better* (the Estimate's own numbers), and *left alone* (on profiles with upgrades off, not monitored, or specials
   the search skips). It counts the files of the last audit with the scores of the last plan, so it needs a plan.
   - Once the upgrade search has made its list (1.2.11) the table also says why files wait. *Asked 3 times or more*: the last three
-    searches or more found nothing better, and the search asks again after a longer rest. *Waits*: a safety check holds the file, its
+    searches or more took no better copy, by their own results, and the search asks again after a longer rest. *Waits*: a safety check holds the file, its
     kind of search is off, or it isn't in the search's list yet. *Left alone* then also has what you skipped or picked by hand.
   - A file that Radarr or Sonarr want in a better quality isn't done, whatever it scores. An audit from before 1.2.11 doesn't know
     these; the page says so.
-- **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
-- **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.
+- **x265 and x264 on your players** (1.3.0): how often each player had the picture converted when it played an x265 file, beside
+  the same for x264. It needs Tautulli and at least 10 plays of each on that player. Only a converted picture counts, not
+  converted sound. A play counts only when the file it played is still there. The Estimate shows the same numbers for up to 5 players.
+- **Free space,** over up to 90 days, with the [disk forecast](#disk-forecast).
+
+The upgrade search's searches and grabs per library are on its own page, **Upgrade search**; Trends links to it.
 
 With the page script on, the chart adds more:
 
@@ -62,7 +68,10 @@ With the page script on, the chart adds more:
 - A larger chart sits above the table, with a toggle for each measure and each library. Tap it, slide a finger or point at it to
   read a day; with the keyboard, Tab to it and use the arrow keys, Home and End (1.2.10).
 - Each library's button shows its line's color and dash, so lines don't rely on color alone.
-- The chart shows its top and bottom values, its first and last day and a caption of what it plots.
+- The chart shows its top and bottom values and its first and last day. A sentence says which library moved most and least since
+  the first day (1.3.0), and for a count the total then and now. It gives no reason, as the numbers don't hold one.
+- A count starts at 0. The x265 share and free space don't, so the chart says where their scale starts. Free space spans at least a
+  tenth of the most free, so a small change looks small.
 - A library with no data for a chart is listed as "No data yet", never drawn as 0. One with no audit on a day is left
   out of that day's values.
 
@@ -106,7 +115,8 @@ disk, so its size isn't known: then the line is 10 GB, or 5% of the most free sp
 days is pushed only with under 7 days left, or clearly worse than its last push said: a quarter of the time less, or
 days left after only "nearly full" or the other way round. Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
 The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
-because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
+because a reading is missing. One about days left ends only when they are clearly over the limit (a quarter more:
+17.5 days for 14), so a forecast that swings around the limit doesn't alert and end again and again. Until then every page says "nearly full" too, with the time left when that is two weeks
 or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
 **Clean-ups that keep a disk steady.** The forecast starts again after each clean-up, so it sees what is used and not what
 comes back. When the last 30 days show at least two clean-ups, and the free space before each one is no lower than
@@ -127,7 +137,8 @@ The upgrade report pairs every import with the file it replaced and takes both s
 
 - **Upgrades** (Library) has a line per library: space saved by upgrades in 7 and 30 days. Upgrades that made a
   file bigger (lossless audio, a larger encode) are counted apart and shown in amber, with a **File grew** filter,
-  and the total can go negative. A strip shows the GB saved by imports the upgrade search earned. **Every import**
+  and the total can go negative. A strip shows the GB saved by imports the upgrade search earned: what the
+  RSS feed brought isn't counted there. A line says how many upgrades came by RSS, by searches and by hand. **Every import**
   lists each import with its own size change, with CSV and JSON.
 - **Status** has a **Space saved** tile (30 days).
 
@@ -139,6 +150,7 @@ The upgrade report pairs every import with the file it replaced and takes both s
   replaced or wiped in that time, every disk is counted from after it, and the line says so. The disks of Read only
   libraries aren't read.
 - **What the Recycle Bins hold,** from the last Storage check (it needs `storage.path_map`), with its date.
+  A file counts once. One with a hardlink outside the bins is said apart, because emptying the bin frees none of it.
 
 Free space can go down even though replacements saved space: a replaced file takes up room until it leaves the
 Recycle Bin and stops seeding, and new downloads fill the disk too.
@@ -146,8 +158,8 @@ Recycle Bin and stops seeding, and new downloads fill the disk too.
 ## Weekly report
 
 **Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago (one
-number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades the
-upgrade report counted (its own window, 30 days by default, and said so), what needs you on To fix (and how much is
+number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades of
+the last 7 days (with the upgrade report's own window, 30 days by default, in small print), what needs you on To fix (and how much is
 new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved by replacements in 7 days (the
 upgrades and the other replacements apart, with the change in free space and the Recycle Bins),
 the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported (one
@@ -159,14 +171,17 @@ history yet", "not filling up" or "no free-space reading" (no root folder report
 The week runs Monday to Sunday in the container's time zone (with no `TZ` set that is UTC, and the page says so).
 
 The tabs at the top go to the week before and the week after, back to the first week with audit history and no
-further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
+further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), and what
+needed you and what the jobs did as that week's report said it (weeks reported since 1.3.0), Read
 only libraries left out as this week (a week where the audit saw only Read only libraries says so instead), or "No
-audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`.
+audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`,
+as a small JSON file since 1.3.0 (a web page before, which nothing opened).
 
 A library that wasn't read in the shown week says when it was last read. It has no "vs last week" and is left out of the
 totals, the x265 share and the push's headline, which says how many weren't read lately (1.2.7).
 
-It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
+It is also pushed at `notify.weekly_at` (`"Sun 09:00"`; one sent from Monday to Wednesday is about the week before,
+which its link opens): the headline and what needs you, with a link when
 `notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.
 
 ## Indexers

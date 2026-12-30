@@ -5,7 +5,9 @@ Run: python3 -m unittest discover -s tests -v"""
 import copy
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -155,12 +157,14 @@ class Links(unittest.TestCase):
     def test_the_search_box(self):
         for q in ("stop upgrading", "upgrades stop", "until", "cutoff", "upgrade until"):
             self.assertIn("/ladder?th=1#lband", [u for _t, u in S.jump_match(q)][:3], q)
-        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Report only")
+        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Pause all changes")
 
 
 class Facts(unittest.TestCase):
     def ours(self, profile, mode="tiered"):
         model = T.Model(config_path=I.CONFIG)
+        model.state_dir = tempfile.mkdtemp()                   # never ~/arrtool-state
+        self.addCleanup(shutil.rmtree, model.state_dir, True)
         model.c["instances"]["radarr"]["mode"] = mode
         p = dict({"id": 4, "cutoffFormatScore": 3700, "upgradeAllowed": True}, **profile)
         cli = type("Cli", (), {"get": staticmethod(lambda path: {"id": 1, "title": "Oak Tree", "year": 2020, "qualityProfileId": 4}
@@ -187,7 +191,7 @@ class Look(unittest.TestCase):
     def test_a_phone_leaves_the_long_words_out(self):
         for step in ("planning", "applying"):
             self.assertIn("<span class=lrx>", S.staged_run_plan_html(state={"step": step}))
-        self.assertTrue(css_has_rule(".lstagedp .lrx", "display", media="(max-width:760px)"))
+        self.assertTrue(css_has_rule(".lstagedp .lrx", "display", media="(max-width:47.5em)"))
 
 
 if __name__ == "__main__":

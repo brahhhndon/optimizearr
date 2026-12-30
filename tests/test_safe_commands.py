@@ -1076,11 +1076,14 @@ class ActConfirmed(Act):
         recs = {"/queue/details?movieId=12": [rec], "/queue/details": [rec]}
         c._send = lambda m, p, d: c.sent.append((m, p, d)) or (recs.get(p) if m == "GET" else {})
         res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, blocklist=True)
-        self.assertIn("stays in SABnzbd", res["message"])
+        self.assertIn("stays in the download client: remove it there", res["message"])
         self.assertEqual([x[1] for x in c.sent if x[0] == "DELETE"],
                          ["/queue/3?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false"])
         with self.assertRaises(T.Abort):
             self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, item=13)
+        rec["downloadClient"] = "NZBGet"                        # 1.3.0 (words-10): by the name the app has for it
+        self.assertIn("stays in NZBGet: remove it there",
+                      self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)["message"])
 
 
 class OldButton(Act):

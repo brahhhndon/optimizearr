@@ -187,6 +187,8 @@ class BulkRename(unittest.TestCase):
     def test_pick_round_trip(self):
         self.assertEqual(S.parse_rename_pick(S.rename_pick(("sonarr", 5, 2), [7, 8])), ("sonarr", "5", "2", "7,8"))
         self.assertEqual(S.parse_rename_pick("radarr|5|"), ("radarr", "5", "", ""))
+        key = S.arrtool.rename_key([{"file": 7, "new": "a"}])
+        self.assertEqual(S.parse_rename_pick(S.rename_pick(("sonarr", 5, 2), [7], key)), ("sonarr", "5", "2", "7", key))
         for bad in ("radarr|0|", "radarr|5|\n", "../x|5|", "radarr|5||", "radarr|5|1|a"):
             with self.assertRaises(ValueError):
                 S.parse_rename_pick(bad)
@@ -230,7 +232,9 @@ class BulkRename(unittest.TestCase):
                 raise BlockingIOError("wait")
             return {"ok": True}
         sv.act = act
-        msg = sv.bulk_rename([("radarr", "1", "", "3"), ("radarr", "2", "", "4"), ("radarr", "9", "", "")])
+        msg = sv.bulk_rename([("radarr", "1", "", "3", "k" * 16), ("radarr", "2", "", "4"), ("radarr", "9", "", "")],
+                             understood=True)
+        self.assertEqual([f["key"] for f in sent], ["k" * 16, ""])
         self.assertEqual([f["files"] for f in sent], ["3", "4"])
         self.assertTrue(all(f["do"] == "rename" for f in sent))
         self.assertIn("Renamed 1 title", msg)

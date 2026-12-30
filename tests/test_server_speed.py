@@ -81,7 +81,7 @@ class PageMemo(C.ServiceBase):
         self.assertEqual(self.build.n, 6)
 
     def test_the_state_database_counts_its_shared_memory_file_does_not(self):
-        """optimizearr.db (statedb) holds journals and state: a write changes it or its -wal; the -shm file changes
+        """optimizearr.db (statedb) holds Find's titles: a write changes it or its -wal; the -shm file changes
         when a reader only reads, so it is left out"""
         self.svc.page_cache = True
         db = os.path.join(self.sd, "optimizearr.db")
@@ -226,7 +226,7 @@ class EarlyEtag(C.ServiceBase):
         self.svc = self.service()
         self.svc.page_cache = True
         self.sd = self.cfg["state_dir"]
-        # as the service's start does (service_parts/23_main.py, drop_old_snapshots on the main thread): the state
+        # as the service's start does (service_parts/23_main.py, at_start on the main thread): the state
         # database opened from a thread that lives as long as the page. Without it every connection is a request
         # thread's, and on Linux SQLite folds its -wal into the file and deletes it when the last one closes, which
         # the ETag key (a state-folder listing) sees as a change between two asks (macOS's SQLite keeps the -wal)

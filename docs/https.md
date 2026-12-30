@@ -8,7 +8,7 @@ reverse proxy you already run in front of it: SWAG, Nginx Proxy Manager, Caddy o
 
 ## Why HTTPS
 
-Plain HTTP on your LAN works, and every button still has its confirm page. HTTPS adds two browser safeguards:
+Plain HTTP on your LAN works, with the same confirm pages. HTTPS adds two browser safeguards:
 
 - **Fetch Metadata.** The browser tells the page whether a person opened it or another site sent the request. Browsers
   send it only to HTTPS addresses and `localhost`, never to `http://192.168.x.x:8484`.

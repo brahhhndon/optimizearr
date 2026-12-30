@@ -183,14 +183,14 @@ class HeldBack(unittest.TestCase):
         held = h[h.index("<div class=heldmoves"):]
         # what, why and until when: a line each (1.0.10)
         self.assertIn("<span class=ln><b>binhex-radarr</b>: Moves out of Keep or Efficient are held back:</span>"
-                      "<span class=ln>2 titles on its Keep / Efficient lists were not found in the library (deleted or "
+                      "<span class=ln>2 titles on its style lists were not found in the library (deleted or "
                       "renamed): A Film (1999), B Film (1965).</span>", held)
         self.assertIn("<b>To fix it:</b>", held)
         self.assertIn("<a href='#plan'>run plan again</a>", held)
         self.assertNotIn("⚠", held)
         fold = held[held.index("<details class=hfold>"):]
         self.assertIn("<code>overlay.json</code>", fold)
-        self.assertIn("python3 arrtool.py overlay-pin", fold)
+        self.assertRegex(fold, r"arrtool\.py[^<]* overlay-pin")
 
     def test_a_library_fold_names_what_is_held(self):
         h = nothing_page(HELD)

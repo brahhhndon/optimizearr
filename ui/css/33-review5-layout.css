@@ -4,38 +4,44 @@
 /** B1: Queue's Download column gets its room back on a wide screen (about 225 px at 1440; round 4 gave Why so much
     that release names ran to four lines). Why gives it: State still holds "held by the delay profile" (13em, part
     30). A name breaks only between its parts, never inside "H.264" or "DDP5.1" (_wb in the page code) */
-@media (min-width:1400px){col.qc-dl{width:20%}}
+@media (min-width:87.5em){col.qc-dl{width:20%}}
+/** 1.3.0: the Queue's one list: what comes next under a row's pill, and Left behind's three columns (no buttons there) */
+div.qnext{margin-top:4px}
+b.qnow{font-weight:600}
+@media (min-width:47.5625em){col.qc-ldl{width:30%}col.qc-lnow{width:42%}}
+/** Titles in a grab loop on a tablet: the button's words take two lines there, so the row's words start 4 px lower, beside them */
+@media (min-width:47.5625em) and (max-width:79.9375em){#q-grab-loops table tr:has(>td.act.fx)>td:not(.act){padding-top:12px}}
 /** B2: To fix: every group's What to do in a section is the one tinted box with the left rule, not only the first
     (Downloads that need you's second block, 4K HDR's later groups were plain text under a rule). The box keeps the
     rule over it that parts the groups */
 table.fixt tr.grp>td{padding:12px 0 10px;border-left:0;background:transparent}
 table.fixt tr.grp div.bgrp{padding:8px 12px;background:var(--surf2);border-left:3px solid var(--line2)}
-@media (max-width:760px){table.fixt.cards tr.grp>td{padding:12px 0 10px}}
+@media (max-width:47.5em){table.fixt.cards tr.grp>td{padding:12px 0 10px}}
 /** B2: 4K HDR's Set all N to 1080p… and its Keep it fixed sit in the What to do box of the rows they set, beside
     Select these N (they were in the section's bar, under the last group's rows) */
 table.fixt tr.grp span.bwhole{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none}
 table.fixt tr.grp span.bwhole>a.kfl{margin:0 4px}
-@media (max-width:760px){table.fixt tr.grp span.bwhole{flex:1 1 100%}}
+@media (max-width:47.5em){table.fixt tr.grp span.bwhole{flex:1 1 100%}}
 /** B3: To fix's one-row section pills on a wide screen (part 31) fade their right edge while more pills are off to
     the right, as a phone's strips do (part 25): a cut pill with no fade read as the end of the row. The strip ends
     in 64 px of room, so its last pill, scrolled to, is clear of the fade; a strip that fits shows no fade */
-@media (min-width:1024px) and (min-height:501px){div.sidx{padding-right:64px;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px))}}
-@supports (animation-timeline:scroll()){@media (min-width:1024px) and (min-height:501px) and (prefers-reduced-motion:no-preference){div.sidx{-webkit-mask-image:none;mask-image:none;animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)}}}
+@media (min-width:64em) and (min-height:31.3125em){div.sidx{padding-right:64px;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px))}}
+@supports (animation-timeline:scroll()){@media (min-width:64em) and (min-height:31.3125em) and (prefers-reduced-motion:no-preference){div.sidx{-webkit-mask-image:none;mask-image:none;animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)}}}
 /** B4: a phone's link inside a sentence ("… on Changes.") keeps its tap box (part 31's padding) without the gaps it
     put around the word: an equal negative margin, so the text sits where it did */
-@media (max-width:760px){ul.alist a{margin-inline:-3px}}
+@media (max-width:47.5em){ul.alist a{margin-inline:-3px}}
 /** B7: a To fix section whose rows start right under its heading draws one rule there, the heading's (the first
     row's top border made a second one 13 px under it: Duplicates and disk used twice) */
 section.fold>details>:is(summary,summary+form.fxchkf)+div.bx>table.fixt tr:first-child+tr:not(.grp)>td{border-top:0}
 /** B7: Changes' What Apply changes: Profiles and Other hold a short count on one line ("1 delay profile" wrapped
     while Formats had 200 px to spare) */
-@media (min-width:1100px){table.applytab col.c-lib{width:22%}table.applytab col.c-fm{width:16%}table.applytab col.c-pr{width:7em}
+@media (min-width:68.75em){table.applytab col.c-lib{width:22%}table.applytab col.c-fm{width:16%}table.applytab col.c-pr{width:7em}
 table.applytab col.c-ot{width:8.5em}table.applytab col.c-up{width:19%}
 table.applytab td:is(:nth-child(3),:nth-child(4)){white-space:nowrap}}
 /** B7: Storage's Space hogs: a 4K file's video and audio line stays one line (it ran to three); the Title column,
     whose path is already cut with "…", gives the width */
-@media (min-width:1400px){table.hogs td[data-label=Quality] div.mut{white-space:nowrap}}
+@media (min-width:87.5em){table.hogs td[data-label=Quality] div.mut{white-space:nowrap}}
 /** B7: Help → Where is what: the longest page names keep clear of their description */
-@media (min-width:761px){dl.where>dt{padding-right:28px}}
+@media (min-width:47.5625em){dl.where>dt{padding-right:28px}}
 /** B7: the phone header's Menu sits in the middle of its box, as the badge's count beside it does */
-@media (max-width:1023px){nav label.mbtn{display:flex;align-items:center;justify-content:center;padding-block:0}}
+@media (max-width:63.9375em){nav label.mbtn{display:flex;align-items:center;justify-content:center;padding-block:0}}

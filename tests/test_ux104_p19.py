@@ -315,7 +315,14 @@ class ReleaseOverFile(unittest.TestCase):
         self.assertEqual(self.ask(side(7, 4000), side(7, 10, version=2), "preferAndUpgrade"), (False, "proper"))
         self.assertEqual(self.ask(side(7, 4000), side(7, 10, version=2)), (True, "score"))
         self.assertEqual(self.ask(side(7, 0, real=1), side(7, 10, version=3), "preferAndUpgrade"), (True, "proper"))
-        self.assertEqual(self.ask(new, side(7, 10), "doNotUpgrade"), (False, "propers off"))
+        self.assertEqual(self.ask(new, side(7, 10), "doNotUpgrade"), (True, "propers off"))         # a search takes it
+        self.assertEqual(self.ask(dict(new, repack=True), side(7, 10), "doNotUpgrade"), (False, "repack off"))
+        # 1.3.0 (C5-5): a new version of an anime episode only from the very same group
+        for mine, theirs, want in (("NOVA", "NOVA", (True, "proper")), ("NOVA", "nova", (False, "anime")), ("", "", (False, "anime")),
+                                   ("NOVA", "ORBIT", (False, "anime"))):
+            got = self.ask(dict(side(7, 9000, version=2, group=mine), anime=True), side(7, 10, group=theirs), "preferAndUpgrade")
+            self.assertEqual(got, want, (mine, theirs))
+        self.assertEqual(self.ask(dict(side(7, 4000, version=2, group="X"), anime=True), side(7, 10)), (True, "score"))
         # another quality of the same group isn't "the same release again": the setting doesn't stop it
         self.assertEqual(self.ask(side(3, 0, version=2), side(15, 10), "doNotUpgrade"), (True, "proper"))
         # seen on a real Radarr 7.1.2: a repack counts only from the file's own group
@@ -348,16 +355,18 @@ class YourFile(unittest.TestCase):
         live = {"movie": {"id": 7, "qualityProfileId": 1, "hasFile": has}, "customFormatScore": score,
                 "parsedMovieInfo": {"quality": self.quality(q, version)}}
         if files is None:
-            files = [{"id": 70, "quality": self.quality(fq), "customFormatScore": fscore}] if fq else []
+            files = [{"id": 70, "quality": self.quality(fq), "customFormatScore": fscore,
+                      "dateAdded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}] if fq else []
         cli, self.log = self.cli({"/qualityprofile": [dict(ReleaseOverFile.PROF, **(prof or {}))], "/moviefile": files,
                                   "/config/mediamanagement": mm})
         return T.explain_file(cli, "radarr", live)
 
     def show(self, score, files, eps, full=False):
-        live = {"series": {"id": 9, "qualityProfileId": 1}, "episodes": [{"id": i, "episodeFileId": e} for i, e in enumerate(eps)],
+        live = {"series": {"id": 9, "qualityProfileId": 1}, "episodes": [{"id": i, "seriesId": 9, "seasonNumber": 1, "episodeFileId": e, "airDateUtc": "2020-01-01T00:00:00Z"} for i, e in enumerate(eps)],
                 "customFormatScore": score, "parsedEpisodeInfo": {"quality": self.quality(7), "fullSeason": full}}
         cli, self.log = self.cli({"/qualityprofile": [ReleaseOverFile.PROF], "/episodefile": files if isinstance(files, Exception)
-                                  else [{"id": i, "quality": self.quality(7), "customFormatScore": s} for i, s in files.items()]})
+                                  else [{"id": i, "quality": self.quality(7), "customFormatScore": s} for i, s in files.items()],
+                                  "/episode": live["episodes"]})
         return T.explain_file(cli, "sonarr", live)
 
     def test_the_sentences_for_a_movie(self):
@@ -398,7 +407,8 @@ class YourFile(unittest.TestCase):
         self.assertNotIn("is set not to", got["words"])
         got = self.movie(7, 0, 7, 4000, version=2, mm={"downloadPropersAndRepacks": "doNotUpgrade"})
         self.assertEqual((got["upgrade"], got["words"]), (
-            False, "This is a newer proper or repack of what you have, but Radarr is set not to upgrade to those by itself."))
+            False, "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores. Radarr is set "
+                   "not to upgrade to propers by itself, but a search can still take it."))
         self.assertIn("This is a repack from A, your file is from an unknown group: Radarr takes a repack only from the same group.",
                       T._explain_file_words("Radarr", {}, side(7, 1), side(7, 1, group=""), False, "repack"))
         got = self.movie(7, 0, 7, 4000, version=2, mm=RuntimeError("500"))
@@ -407,7 +417,7 @@ class YourFile(unittest.TestCase):
     def test_one_episode(self):
         got = self.show(4860, {90: 1895}, [90])
         self.assertEqual(got["words"], "Your file scores 1,895. This release scores 4,860, so it counts as an upgrade.")
-        self.assertEqual(self.log, ["/qualityprofile", "/episodefile?episodeFileIds=90"])
+        self.assertEqual(self.log, ["/qualityprofile", "/episodefile?episodeFileIds=90", "/episode?episodeFileId=90"])
         self.assertEqual(self.show(20, {}, [0])["words"], "You have no file for this yet.")
         self.assertEqual(self.log, ["/qualityprofile"])
         # absolute numbers Sonarr can't place, and a file it names but doesn't give
@@ -416,6 +426,7 @@ class YourFile(unittest.TestCase):
         self.assertEqual(self.show(20, RuntimeError("500"), [90])["words"], "Can't tell: Sonarr didn't give the file.")
 
     def test_a_season_pack(self):
+        # every episode has aired (without its date Sonarr says no)
         got = self.show(3000, {90: 100, 91: 4000, 92: 100}, [90, 91, 92, 0], True)
         self.assertEqual(got["words"], "Counts as an upgrade for 3 of 4 episodes. You have no file for 1 of those. Because of the "
                          "others Sonarr may refuse the whole pack: that depends on its version and settings.")
@@ -457,6 +468,210 @@ class YourFile(unittest.TestCase):
             self.assertEqual("your file Can't tell" in out.getvalue(), len(titles) == 1)
 
 
+class WhatStopsIt(unittest.TestCase):
+    """1.3.0 (C5): what Radarr and Sonarr refuse whatever the scores, by their own specifications"""
+    YES = "Your file scores 1,895. This release scores 4,860, so it counts as an upgrade."
+
+    def quality(self, i=7, **rev):
+        return {"quality": {"id": i, "name": "Bluray-1080p"}, "revision": {"version": 1, "real": 0, "isRepack": False, **rev}}
+
+    def ask(self, app, live, fscore=1895, mm=None, prof=None, version="4.0.20", frev=None, file=None, held=None):
+        """explain_file over one file (id 70 and up) for each of the title's files; held: Sonarr's rows for /episode"""
+        self.log = []
+        n = len({e["episodeFileId"] for e in live.get("episodes") or []}) or 1
+        files = [dict({"id": 70 + i, "quality": self.quality(**(frev or {})), "customFormatScore": fscore}, **(file or {})) for i in range(n)]
+
+        def get(path):
+            self.log.append(path)
+            got = {"/qualityprofile": [dict(ReleaseOverFile.PROF, **(prof or {}))], "/config/mediamanagement": mm,
+                   "/episode": live.get("episodes") if held is None else held}.get(path.split("?")[0], files)
+            if isinstance(got, Exception):
+                raise got
+            return got
+        return T.explain_file(type("Cli", (), {"get": staticmethod(get), "version": version})(), app, live)
+
+    def movie(self, score=4860, info=None, **it):
+        return {"movie": dict({"id": 7, "qualityProfileId": 1, "hasFile": True, "monitored": True}, **it), "customFormatScore": score,
+                "parsedMovieInfo": dict({"quality": self.quality()}, **(info or {}))}
+
+    def show(self, n=1, score=4860, info=None, eps=None, **it):
+        """n episodes, a file each; eps: what each episode has besides"""
+        return {"series": dict({"id": 9, "qualityProfileId": 1, "monitored": True, "seriesType": "standard"}, **it), "customFormatScore": score,
+                "episodes": [dict({"id": 100 + i, "seriesId": 9, "seasonNumber": 1, "episodeNumber": 1 + i, "monitored": True,
+                                   "episodeFileId": 70 + i, "airDateUtc": "2020-01-01T00:00:00Z"}, **(eps or {}).get(i, {}))
+                             for i in range(n)],
+                "parsedEpisodeInfo": dict({"quality": self.quality()}, **(info or {}))}
+
+    def test_packs_sonarr_never_takes(self):
+        alone = " By quality and score alone it would count as an upgrade."
+        for info, words, why in (({"fullSeason": True, "isMultiSeason": True}, "This pack holds several seasons, and Sonarr refuses those.",
+                                  "several seasons"),
+                                 ({"isSplitEpisode": True}, "This is only a part of an episode, and Sonarr refuses those.", "part of an episode")):
+            for ver in ("4.0.20", "5.0.0", None):
+                got = self.ask("sonarr", self.show(2, info=info), version=ver)
+                self.assertEqual((got["upgrade"], got["why"], got["words"]), (False, why, words + alone))
+            self.assertEqual(self.ask("sonarr", self.show(1, info=info, eps={0: {"episodeFileId": 0}}))["words"], words)
+            self.assertIn(why, T.EXPLAIN_REFUSED)
+        # said for an open answer too, never over a plain no
+        self.assertIs(self.ask("sonarr", self.show(2, info=info), None)["upgrade"], False)
+        self.assertEqual(self.ask("sonarr", self.show(2, info=info), 4900)["words"], "It isn't an upgrade for any of its 2 episodes.")
+
+    def test_the_file_holds_an_episode_the_release_does_not(self):
+        live = self.show(1)
+        mine = live["episodes"]
+        other = [dict(mine[0], id=200 + i, episodeNumber=n) for i, n in enumerate((2, 3, 4, 5))]
+        got = self.ask("sonarr", live, held=mine + other[:1])
+        self.assertEqual((got["upgrade"], got["why"], got["words"]), (
+            False, "more episodes", "Your file also holds S01E02, so Sonarr refuses a release without it. By quality and score alone it "
+                                    "would count as an upgrade."))
+        self.assertEqual(self.log[-1], "/episode?episodeFileId=70")
+        self.assertIn("also holds S01E02, S01E03, S01E04 and more, so", self.ask("sonarr", live, held=mine + other)["words"])
+        got = self.ask("sonarr", live)
+        self.assertEqual((got["upgrade"], got["words"]), (True, self.YES))
+        # not read, or an answer that isn't about this file: can't tell, never a yes
+        for held in (RuntimeError("500"), [], {}, "x", other[:1], [dict(mine[0], seriesId=8)], [None]):
+            got = self.ask("sonarr", live, held=held)
+            self.assertIsNone(got["upgrade"], held)
+            self.assertIn("Can't tell if your file holds other episodes too", got["words"])
+        # read only for a yes that is no season pack, and once for several files
+        for live, score, pack in ((self.show(1), 4900, False), (self.show(2), 1895, True), (self.show(1, eps={0: {"episodeFileId": 0}}), 0, False)):
+            live["parsedEpisodeInfo"]["fullSeason"] = pack
+            self.ask("sonarr", live, score)
+            self.assertFalse([p for p in self.log if p.startswith("/episode?")], (score, pack))
+        two = self.show(2)
+        self.assertIs(self.ask("sonarr", two)["upgrade"], True)
+        self.assertEqual([p for p in self.log if p.startswith("/episode?")], ["/episode?seriesId=9&seasonNumber=1"])
+        third = [dict(two["episodes"][1], id=300, episodeNumber=3), dict(two["episodes"][1], id=301, episodeNumber=4, episodeFileId=99)]
+        self.assertIn("also holds S01E03, so", self.ask("sonarr", two, held=two["episodes"] + third)["words"])
+
+    def test_a_proper_by_itself_and_in_a_search(self):
+        def added(days):
+            return {"dateAdded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400 - 60))}
+        on, off = {"downloadPropersAndRepacks": "preferAndUpgrade"}, {"downloadPropersAndRepacks": "doNotUpgrade"}
+        fix = {"quality": self.quality(version=2)}
+        for app, live in (("radarr", self.movie(0, fix)), ("sonarr", self.show(1, 0, fix))):
+            for days, up in ((0, True), (6, True), (7, None), (8, False), (30, False)):
+                got = self.ask(app, live, mm=on, file=added(days))
+                self.assertIs(got["upgrade"], up, (app, days))
+                self.assertEqual(f"only for a file added in the last 7 days (yours: {days} days ago). A search can still take it."
+                                 in got["words"], up is not True)
+            for file in ({}, {"dateAdded": "x"}):
+                got = self.ask(app, live, mm=on, file=file)
+                self.assertIsNone(got["upgrade"])
+                self.assertIn("it didn't say when yours was. A search can", got["words"])
+            got = self.ask(app, live, mm=off, file=added(0))
+            self.assertEqual((got["upgrade"], got["stops"]), (False, ["propers off"]))
+            self.assertTrue(got["words"].endswith("not to upgrade to propers by itself, but a search can still take it."))
+            # by its score it is no proper to the app: neither the setting nor the age counts
+            self.assertIs(self.ask(app, dict(live, customFormatScore=4860), mm={"downloadPropersAndRepacks": "doNotPrefer"}, file=added(30))[
+                "upgrade"], True)
+        # a repack: refused in a search too
+        got = self.ask("radarr", self.movie(0, {"quality": self.quality(version=2, isRepack=True), "releaseGroup": "A"}), mm=off, file={
+            "releaseGroup": "A", **added(0)})
+        self.assertEqual((got["upgrade"], got["why"]), (False, "repack off"))
+        self.assertNotIn("can still take it", got["words"])
+        # one episode of two is no proper and no upgrade: no search takes it, so none is promised
+        two = self.show(2, 0, fix)
+        rows = [{"id": 70, "quality": self.quality(), "customFormatScore": 9, "dateAdded": added(30)["dateAdded"]},
+                {"id": 71, "quality": self.quality(version=3), "customFormatScore": 9}]
+        cli = type("Cli", (), {"get": staticmethod(lambda p: {"/qualityprofile": [ReleaseOverFile.PROF], "/config/mediamanagement": on}.get(
+            p, rows)), "version": "4.0.20"})()
+        got = T.explain_file(cli, "sonarr", two)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Counts as an upgrade for only 1 of its 2 episodes, so Sonarr refuses it."))
+
+    def test_a_new_version_of_an_anime_episode(self):
+        on = {"downloadPropersAndRepacks": "preferAndUpgrade"}
+        fix = {"quality": self.quality(version=2), "releaseGroup": "NOVA"}
+        file = {"releaseGroup": "ORBIT", "dateAdded": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        got = self.ask("sonarr", self.show(1, 900, fix, seriesType="anime"), mm=on, file=file)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "This is a newer version from NOVA, your file is from ORBIT: for an anime "
+                                                                 "series Sonarr takes one only from the same group."))
+        self.assertIs(self.ask("sonarr", self.show(1, 900, fix), mm=on, file=file)["upgrade"], True)
+        self.assertIs(self.ask("sonarr", self.show(1, 900, fix, seriesType="anime"), mm=on, file=dict(file, releaseGroup="NOVA"))["upgrade"], True)
+
+    def test_the_language_of_a_radarr_profile(self):
+        def ask(want, langs, own=(1, "English"), title="", app="radarr"):
+            say = lambda x: {"id": x[0], "name": x[1]} if x else None                                       # noqa: E731
+            live = self.movie(originalLanguage=say(own)) if app == "radarr" else self.show(1, originalLanguage=say(own))
+            got = self.ask(app, dict(live, languages=[say(x) for x in langs], title=title), prof={"language": say(want)})
+            self.assertIs(got["upgrade"], got["why"] != "language")
+            return got["words"] if got["why"] == "language" else None
+        en, de, fr, orig = (1, "English"), (4, "German"), (2, "French"), (-2, "Original")
+        alone = " By quality and score alone it would count as an upgrade."
+        self.assertEqual(ask(orig, [de]), "By its name this release is in German, and this profile wants English, the original language of the "
+                                          "movie, so Radarr refuses it." + alone)
+        self.assertEqual(ask(en, [de, fr]), "By its name this release is in German and French, and this profile wants English, so Radarr "
+                                            "refuses it." + alone)
+        # the right one, any, or something that wasn't read: nothing is said
+        for want, langs, own in ((orig, [en], en), (orig, [de, en], en), (orig, [de], de), (en, [en], de), ((-1, "Any"), [de], en), (None, [de], en),
+                                 (orig, [], en), (orig, [(0, "Unknown")], en), (orig, [de, None], en), (orig, [de], None), (orig, [de], (0, "Unknown"))):
+            self.assertIsNone(ask(want, langs, own), (want, langs, own))
+        self.assertIsNone(ask(orig, [de], app="sonarr"))                    # Sonarr's profiles have no language
+
+    def test_a_multi_name_may_hold_more_languages(self):
+        live = dict(self.movie(originalLanguage={"id": 1, "name": "English"}), languages=[{"id": 2, "name": "French"}])
+        prof = dict(ReleaseOverFile.PROF, language={"id": -2, "name": "Original"})
+        file = {"id": 70, "quality": self.quality(), "customFormatScore": 1895}
+        cli = type("Cli", (), {"get": staticmethod(lambda p: [prof] if p == "/qualityprofile" else [file])})()
+        self.assertIs(T.explain_file(cli, "radarr", live, "A.Film.2020.FRENCH.1080p.BluRay-X")["upgrade"], False)
+        self.assertIs(T.explain_file(cli, "radarr", live, "A.Film.2020.MULTi.FRENCH.1080p.BluRay-X")["upgrade"], True)
+
+    def test_a_refusal_waits_for_no_apply_but_the_language_can(self):
+        model = T.Model(config_path=I.CONFIG)
+        b = T.Builder(model, "radarr")
+        R = dict(b.build(), profile_language_any=True)
+        prof = dict(copy.deepcopy(ReleaseOverFile.PROF), name="HD Bluray + WEB", language={"id": -2, "name": "Original"}, formatItems=[
+            {"format": i, "name": n, "score": s} for i, (n, s) in enumerate(R["scores"].items())])
+        self.assertTrue(T.explain_waits(b, R, prof, "language"))
+        self.assertFalse(T.explain_waits(b, dict(R, profile_language_any=False), prof, "language"))
+
+    def test_a_season_that_has_not_all_aired(self):
+        def day(hours):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + hours * 3600))
+        for at, late in ((day(30), True), (None, True), (day(20), False), (day(-30), False), ("soon", False)):
+            for ver, up in (("4.0.20", False), ("5.0.0", None), (None, None)):
+                got = self.ask("sonarr", self.show(3, info={"fullSeason": True}, eps={2: {"airDateUtc": at}}), version=ver)
+                self.assertIs(got["upgrade"], up if late else True, (at, ver))
+                self.assertEqual("1 of the 3 episodes in this season pack has not aired yet or has no date" in got["words"], late)
+                self.assertEqual("refuses the pack." in got["words"], late and up is False)
+        # not a pack: Sonarr doesn't look at the date
+        self.assertIs(self.ask("sonarr", self.show(1, eps={0: {"airDateUtc": day(99)}}))["upgrade"], True)
+
+    def test_a_mixed_season_pack_by_version(self):
+        live = self.show(4, 3000, {"fullSeason": True}, eps={3: {"episodeFileId": 0}})
+        def ask(version, *scores):
+            files = [{"id": 70 + i, "quality": self.quality(), "customFormatScore": s} for i, s in enumerate(scores)]
+            return T.explain_file(type("Cli", (), {"version": version, "get": staticmethod(
+                lambda p: [ReleaseOverFile.PROF] if p == "/qualityprofile" else files)})(), "sonarr", live)
+        got = ask("4.0.20", 100, 4000, 100)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Counts as an upgrade for only 3 of its 4 episodes, so Sonarr refuses "
+                                                                 "the whole pack."))
+        for ver in ("5.0.0", None, ""):                                     # 5 has a setting, and a version not read may be 5
+            got = ask(ver, 100, 4000, 100)
+            self.assertIsNone(got["upgrade"])
+            self.assertIn("may refuse the whole pack: that depends on its version and settings", got["words"])
+        # an episode that can't be told isn't one that stops the pack
+        got = ask("4.0.20", 100, None, 100)
+        self.assertEqual((got["upgrade"], got["words"]), (None, "Counts as an upgrade for 3 of 4 episodes. You have no file for 1 of those. "
+                                                                "Can't tell for 1 of them."))
+
+    def test_not_monitored(self):
+        self.assertEqual(self.ask("radarr", self.movie()), {"upgrade": True, "why": "score", "words": self.YES, "read_at": mock.ANY})
+        got = self.ask("radarr", self.movie(monitored=False))
+        self.assertEqual((got["upgrade"], got["words"], got["stops"]), (
+            False, self.YES + " This movie isn't monitored, so Radarr won't take it by itself.", ["monitored"]))
+        self.assertIn(" This series isn't monitored, so Sonarr", self.ask("sonarr", self.show(monitored=False))["words"])
+        self.assertIn(" This episode isn't monitored, so Sonarr", self.ask("sonarr", self.show(eps={0: {"monitored": False}}))["words"])
+        got = self.ask("sonarr", self.show(3, info={"fullSeason": True}, eps={1: {"monitored": False}}))
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Counts as an upgrade for all 3 episodes. 1 of its 3 episodes is not "
+                                                          "monitored, so Sonarr won't take it by itself."))
+        # a plain no needs no second reason, and a title that doesn't say is not called unmonitored
+        self.assertNotIn("monitored", self.ask("radarr", self.movie(monitored=False), 4900)["words"])
+        self.assertIs(self.ask("radarr", self.movie(monitored=None))["upgrade"], True)
+        # an open answer stays open
+        self.assertIsNone(self.ask("radarr", self.movie(monitored=False), None)["upgrade"])
+
+
 class YourFileAndSize(unittest.TestCase):
     """1.2.5, after review: /parse scores a name as if the release had no size, but a profile can give points for size.
     With the shipped formats an unknown x264 Blu-ray scores 75 by name and 1,365 at 9 GB; DON's 1,875 can be 1,815"""
@@ -478,7 +693,7 @@ class YourFileAndSize(unittest.TestCase):
         info = {"releaseGroup": ctx["group"], "quality": {"quality": {
             "id": i, "name": "x", "source": src, "resolution": ctx["resolution"], "modifier": "none"}, "revision": {"version": 1}}}
         who = {"movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}, "parsedMovieInfo": info} if app == "radarr" else {
-            "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"episodeFileId": 70}],
+            "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"id": 5, "seriesId": 1, "episodeFileId": 70}],
             "parsedEpisodeInfo": dict(info, releaseType="seasonPack" if ctx["release_type"] == 3 else "singleEpisode")}
         return dict(who, title=title, customFormats=[{"name": n} for n in got],
                     customFormatScore=sum(R["scores"].get(n, 0) for n in got), **more)
@@ -497,6 +712,8 @@ class YourFileAndSize(unittest.TestCase):
                 if isinstance(cfs, Exception):
                     raise cfs
                 return cfs
+            if path == "/episode?episodeFileId=70":
+                return live["episodes"]
             return [prof] if path == "/qualityprofile" else [
                 {"id": 70 + i, "quality": q, "customFormatScore": s} for i, s in enumerate(files)]
         return T.explain_file(type("Cli", (), {"get": staticmethod(get)})(), app, live)
@@ -682,7 +899,7 @@ class ExplainPage(unittest.TestCase):
             h = S.render_explain(self.one(tier, 75, True), "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
             self.assertIn("no rank matched", h, tier)
             self.assertIn("href='/what-if?group=NOBODY'>place it in What if →</a>", h, tier)
-            self.assertNotIn("scores a name only", h)
+            self.assertNotIn("A name gets a score", h)
 
     def test_a_ranked_answer_says_its_rank(self):
         h = S.render_explain(self.one("x265 SEV", 4700, True), "A.Film.2020.1080p.BluRay.x265-SEV", None, ["radarr"])
@@ -691,7 +908,7 @@ class ExplainPage(unittest.TestCase):
 
     def test_zero_from_the_arr_is_explained(self):
         h = S.render_explain(self.one("", 0, False), "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
-        self.assertIn("Radarr scores a name only for a title that is in the library. This name isn't tied to one of "
+        self.assertIn("A name gets a score in Radarr only for a title that is in the library. This name isn't tied to one of "
                       "the titles in radarr, so it says 0", html.unescape(text(h)))
         self.assertIn("(Radarr says 0: the title isn't in this library)", h[h.index("<p class=verdict>"):])
 
@@ -701,10 +918,15 @@ class ExplainPage(unittest.TestCase):
         res["instances"].append(dict(res["instances"][0], instance="radarr-uhd",
                                      live=dict(res["instances"][0]["live"], score=75, matched_title=True)))
         h = S.render_explain(res, "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
-        self.assertEqual(h.count("scores a name only"), 1)
+        self.assertEqual(h.count("A name gets a score"), 1)
+        self.assertIn("A name gets a score in Radarr only", text(h))
         self.assertIn("the titles in 3 libraries (radarr, radarr-kids, radarr-4k), so they say 0", text(h))
         self.assertEqual(h.count("(Radarr says 0: the title isn't in this library)"), 3)
-        self.assertLess(h.index("scores a name only"), h.index("<h2>radarr</h2>"))
+        self.assertLess(h.index("A name gets a score"), h.index("<h2>radarr</h2>"))
+
+    def test_two_apps_in_one_sentence(self):
+        rows = [dict(self.one("", 0, False)["instances"][0], app=a, instance=a) for a in ("radarr", "sonarr")]
+        self.assertIn("A name gets a score in Radarr and Sonarr only for", text(S.explain_unscored_note(rows)))
 
     def test_your_file_first_and_the_other_libraries_folded(self):
         """1.2.5 (F9-7)"""
@@ -713,14 +935,12 @@ class ExplainPage(unittest.TestCase):
         res["instances"] += [dict(self.one("", 0, False)["instances"][0], instance=n) for n in ("radarr-kids", "sonarr")]
         t, libs = "A.Film.2020.1080p.BluRay.x265-SEV", ["radarr", "radarr-kids", "sonarr"]
         h = S.render_explain(res, t, None, libs)
-        self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>By quality and score only. Size can add or "
-                      "take points, so it can make an upgrade or stop one: the answer says when it could. Size limits, language, "
-                      "delays and the blocklist can still stop it.</p>", h)
+        self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>" + S.EXPLAIN_FILE_ONLY + "</p>", h)
         fold = h.index("<details class=hfold id=elsewhere><summary>2 other libraries: the title isn't there</summary>")
         self.assertLess(h.index("class=yourfile"), h.index("class=verdict"))
         self.assertLess(h.index("<h2>radarr</h2>"), fold)
         self.assertLess(fold, h.index("<h2>radarr-kids</h2>"))
-        self.assertLess(fold, h.index("scores a name only"))                  # their reason is in the fold with them
+        self.assertLess(fold, h.index("A name gets a score"))                  # their reason is in the fold with them
         self.assertEqual(h.count("<details"), h.count("</details>"))
         # a library picked by you, or the title in none of them: nothing is folded
         self.assertNotIn("id=elsewhere", S.render_explain(res, t, "radarr", libs))
@@ -913,7 +1133,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("radarr", heads)
         self.assertIn("This looks like a movie release", h)
         # 1.F52: the other Radarr libraries don't hold it and say 0, with the reason
-        self.assertIn("scores a name only for a title that is in the library", h)
+        self.assertIn("only for a title that is in the library", h)
         # 1.2.5 (F9-7): those are folded, under the one that says what the release means for your file
         self.assertIn(f"{held.count(False)} other libraries: the title isn't there</summary>", h)
         self.assertEqual(h.count("class=yourfile"), held.count(True))

@@ -17,7 +17,7 @@ ahead. (If the owner's config already exists and `doctor` passes, start at step 
      from `config/examples/extra-libraries.json`
    - what they want: the best encoders, still small (x265-first, this repo's default), the smallest
      files (picture quality goes down), or keep big x264/lossless audio (the
-     `Lossless` / `Keep` variants), and whether non-English originals matter (anime, K-drama)
+     `Lossless` / `Keep` styles), and whether non-English originals matter (anime, K-drama)
    - whether the server is Unraid. If not, keep `"connection": {"method": "static"}`: the cache, mover and parity
      guards then don't run, so say so before any sweep
 3. **Write `config/instances.json`** from `config/instances.example.json` with their URLs. Delete the instance they

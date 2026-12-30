@@ -42,11 +42,16 @@ async function copy(el, text) {
   range.selectNodeContents(el);
   sel.removeAllRanges();
   sel.addRange(range);
+  let ok = false;
   try {
-    return document.execCommand("copy");
+    ok = document.execCommand("copy");
   } catch {
-    return false;
+    // the text stays selected for Ctrl+C
   }
+  if (ok) {
+    sel.removeAllRanges(); // C11-6: selected text holds the page's own reload (live-pulse.mjs)
+  }
+  return ok;
 }
 
 /** @param {Element} el */

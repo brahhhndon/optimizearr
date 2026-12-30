@@ -7,7 +7,7 @@ LIBRARIES_SAVE_WORDS = ("Save… changes nothing in Radarr or Sonarr. Read only 
                         "the other writers stop using the library at their next run, and its formats stay as they "
                         "are. Every other type (Managed, Managed (4K), Managed (anime), Language guards only) is "
                         "staged on Changes and takes effect when you plan and Apply there. Profiles, language guards "
-                        "and per-title copies are saved at once and used at the next plan. After Save, the message at "
+                        "and styles are saved at once and used at the next plan. After Save, the message at "
                         "the top says what changed for each library.")
 # live review (system-17): the one line over the libraries table (LIBRARIES_SAVE_WORDS and the rest fold under it)
 LIBRARIES_SAVE_LEAD = ("How saving works: Read only saves at once. Every other type is staged on Changes and takes "
@@ -114,7 +114,7 @@ def libraries_profiles_cell(n, m, live):
             # ticked (it already carries scores) leaves its copy out
             if v in used and nm not in cur_sp and not p.get("scored") and not p.get("uhd") and not ro and copy_of not in cur_sp and \
                     any(q.get("scored") for q in live if q["name"] == copy_of):
-                warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (per-title copies: {_e(v)}) but has no "
+                warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (styles: {_e(v)}) but has no "
                         "format scores yet and isn't ticked: tick it so the next plan scores it.</span>")
             return (f"<div class=vcopy title='{_e(f'a copy of {copy_of}, scored with it')}'>{lbl} "
                     f"<span class=mut>{_e(COPY_WORDS.get(v, 'copy'))}</span>{warn}{nh}</div>")
@@ -204,7 +204,7 @@ def libraries_saved_words(before, after):
             said.append("language guards " + ("on" if lg else "off"))
         v, v0 = _wiz_variants(feats(x)), _wiz_variants(feats(y))
         if v != v0:
-            said.append("per-title copies: " + (", ".join(v) if v else "none"))
+            said.append("styles: " + (", ".join(v) if v else "none"))
         for k in ("url", "discovery_url"):
             if (x.get(k) or "") != (y.get(k) or ""):
                 said.append(f"address: {x.get(k)}" if x.get(k) else "address: the one found")
@@ -301,6 +301,29 @@ def read_only_now_words(n, cfg):
             f"formats stay in {app} as they are.")
 
 
+def switch_price_words(edits, svc):
+    """1.3.0 (S14-4): Settings → Libraries' Save… confirm: what each library this makes Managed could download and free
+    (price_words), from the last audit's files. Ranks are worked out by the plan, so this goes by codecs and says so"""
+    cfg = svc.cfg or {}
+    new = [e["instance"] for e in edits if e.get("mode") == "tiered" and
+           ((cfg.get("instances") or {}).get(e["instance"]) or {}).get("mode") != "tiered"]
+    if not new:
+        return []
+    try:
+        snap = arrtool.read_snapshot(svc.state_dir, "snapshot-files.json.gz")
+    except arrtool.SNAPSHOT_READ_ERRORS:
+        snap = None
+    out = []
+    for n in new:
+        got = arrtool.switch_price(snap, n)
+        said = price_words(got, None, cfg.get("sweep")) if got else []
+        out.append(f"{n}: " + (f"by the last audit, counting only its x264 files: {' '.join(said)} The plan's Estimate counts by "
+                               "rank." if said else "no x264 file in the last audit that x265 could replace." if got else
+                               "how many files can be replaced, and how much that downloads, isn't known: the last audit has no list "
+                               "of its files. The plan's Estimate says it once the library is Managed and audited."))
+    return out
+
+
 def variants_left_words(f, cfg):
     """Settings → Libraries' Save… confirm: for each Managed library with per-title copies (Keep, Efficient, Lossless)
     that this form gives a type that builds none, what happens to them, in words. The config keeps features.variants
@@ -316,9 +339,9 @@ def variants_left_words(f, cfg):
         if not want or want[0] == "tiered" or not have:
             continue
         app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
-        out.append(f"{n}: its per-title copies ({', '.join(have)}) aren't built once it isn't Managed. The "
-                   f"setting stays saved, and the copies' quality profiles (and any title on one) stay in {app} as they "
-                   "are. The copies are used again if it turns Managed.")
+        out.append(f"{n}: its styles ({', '.join(have)}) aren't built once it isn't Managed. The "
+                   f"setting stays saved, and the quality profiles made for them (and any title on one) stay in {app} as they "
+                   "are. The styles are used again if it turns Managed.")
     return out
 
 
@@ -395,6 +418,8 @@ SAVE_CONFIRM_WORDS = {
     "connection": ("Save the connection?", "Save the connection"),
     "storage_folders": ("Save the folders?", "Save the folders"),
     "mover_pause": ("Save mover pause's settings?", "Save mover pause's settings"),
+    "space_pause": ("Save space pause's settings?", "Save space pause's settings"),
+    "category_moves": ("Save the category rules?", "Save the category rules"),
     "cloudflare": ("Change the Cloudflare cache?", "Save the Cloudflare cache"),
     "start_jobs": ("Start the jobs?", "Start the jobs"),
     "sweep_on": ("Turn the upgrade search on?", "Turn it on"),
@@ -450,6 +475,45 @@ def remove_library_keeps(name, cfg):
     return (f"{_e(name)}'s formats and scores stay in {_e(app)} and keep working: Optimizearr only stops looking "
             "after them. To roll them back first, press Restore… for this library on <a href='/backups'>Undo an "
             "apply</a> (its confirm shows what it changes), then remove the library.")
+
+
+def page_host_lost_html(host, cfg, mutate):
+    """1.3.0 (F17-4): the confirm's red line when this save makes the page refuse the address it was opened at (host: the
+    request's Host header), with the way back in; "" when it doesn't"""
+    def names(c):
+        sv, con = c.get("service"), c.get("connection")
+        con = str((con if isinstance(con, dict) else {}).get("host") or "").lower()
+        hosts = (sv if isinstance(sv, dict) else {}).get("allowed_hosts")
+        hosts = [str(h).strip().lower().rstrip(".") for h in hosts if h] if isinstance(hosts, list) else []
+        return {"localhost", *hosts, *([con] if con else [])}, con
+    new = copy.deepcopy(cfg or {})
+    try:
+        mutate(new)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return ""                                    # the save itself says what is wrong
+    if not host_allowed(host, names(cfg or {})[0]) or host_allowed(host, names(new)[0]):
+        return ""
+    con = names(new)[1]
+    try:
+        at = f" ({ipaddress.ip_address(con)})"
+    except ValueError:
+        at = ""
+    return (f"<section class=bad id=host-lost><p><b>You have this page open at {_e(urllib.parse.urlsplit('//' + host).hostname)}. After "
+            f"this save it no longer opens there.</b> Open it at your server's IP address{_e(at)} with the page's port instead. "
+            "To keep this address, press Cancel and leave its name in Other host names.</p></section>")
+
+
+def bulk_remove_starts(cfg, mutate):
+    """1.3.0 (F17-5): the confirm's line when this save writes the first queue cleaning rule, which also offers the Queue
+    page's bulk Remove (Service.queue_bulk_off); [] when it doesn't"""
+    new = copy.deepcopy(cfg or {})
+    try:
+        mutate(new)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        return []
+    return ["The Queue page then also offers its bulk button, Remove the flagged downloads…: it comes with the first rule "
+            "you save. It removes nothing by itself and asks first, each time."] \
+        if new.get("queue_clean") and not (cfg or {}).get("queue_clean") else []
 
 
 def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
@@ -549,7 +613,7 @@ def notify_add_words(kind, t, household, details):
 # The form carries sched_seen, the fingerprint of the keys it shows (schedule_seen): a config changed since (another
 # tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
 SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
-SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
+SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "extra_searches_per_day", "max_gb_per_week", "wait_while_watching", "skip_file_only", "library_priority",
                        "lanes", "own_score_under", "root_free_margin_gb", *arrtool.SWEEP_HOLDS.values())
 SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
                   "file). Nothing was saved: open Settings → Schedule again and make your change there.")
@@ -703,6 +767,20 @@ def config_mutation(f, cfg):
             raise ValueError("digest: a time like 0800 or 08:00 (24-hour clock)")
         if qh and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z", qh):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
+        if quiet_never(qh) and qh != str((cfg.get("notify") or {}).get("quiet_hours") or ""):
+            raise ValueError(f"quiet hours: {QUIET_NEVER_WORDS}")
+
+        dig_off = f.get("digest_shown") == "1" and f.get("digest_on") != "on"
+        if f.get("digest_shown") == "1" and not dig_off and not dig:
+            raise ValueError("digest: type a time like 08:00, or untick Send a daily digest")
+        # 1.3.0 (F17-8): the weekly report's day and time, checked by the sender's own rule (weekly_when_words)
+        week = ""
+        if "weekly_day" in f or "weekly_time" in f:
+            day, at = str(f.get("weekly_day") or "").lower(), typed_hhmm(f.get("weekly_time", ""))
+            if day or at:
+                if day not in WEEKDAY_WORDS or not _HHMM.match(at):
+                    raise ValueError("weekly report: pick a day and type a time like 0900 or 09:00 (24-hour clock)")
+                week = f"{day.title()} {at}"
 
         def mutate(c):
             # only what the owner changed: a field equal to what the file already says (or to its default, when
@@ -713,8 +791,13 @@ def config_mutation(f, cfg):
                 want["base_url"] = base
             if qh != str(cur.get("quiet_hours") or ""):
                 want["quiet_hours"] = qh
-            if dig and dig != str(cur.get("digest_at") or "08:00"):
+            if dig_off:
+                if cur.get("digest_at") != DIGEST_OFF:
+                    want["digest_at"] = DIGEST_OFF
+            elif dig and dig != str(cur.get("digest_at") or "08:00"):
                 want["digest_at"] = dig
+            if week and weekly_when_words(week) != weekly_when_words(cur.get("weekly_at")):
+                want["weekly_at"] = week
             if want:
                 if not isinstance(c.get("notify"), dict):       # a hand-edited "notify": null starts fresh
                     c["notify"] = {}
@@ -902,16 +985,16 @@ def config_mutation(f, cfg):
             if f.get(f"vkshown~{n}") == "1" and not vwhy:
                 got = [str(f.get(f"vk~{n}~{k}") or "") for k in range(len(VARIANT_BOXES))]
                 if any(x and x not in VARIANT_BOXES for x in got):
-                    raise ValueError(f"{n}: per-title copies are Keep and Efficient")
+                    raise ValueError(f"{n}: styles are Keep and Efficient")
                 vks[n] = [v for v in VARIANT_BOXES if v in got]
             if f.get(f"llshown~{n}") == "1":
                 # the wizard's Lossless tick box, for a managed non-4K library
                 if i.get("mode") != "tiered":
-                    raise ValueError(f"{n}: the Lossless copy is set for a managed library only")
+                    raise ValueError(f"{n}: the Lossless style is set for a managed library only")
                 if i.get("features") is not None and not isinstance(i.get("features"), dict):
                     raise ValueError(f"{n}: its features block is changed in the file only")
                 if f.get(f"ll~{n}") == "on" and library_is_4k(n, i):
-                    raise ValueError(f"{n}: a 4K library gets no Lossless copy")
+                    raise ValueError(f"{n}: a 4K library gets no Lossless style")
                 lls[n] = f.get(f"ll~{n}") == "on"
             if f.get(f"lgshown~{n}") == "1":
                 if not lg_settable(i):
@@ -1037,6 +1120,10 @@ def config_mutation(f, cfg):
         return storage_folders_mutation(f, cfg)
     if sec == "mover_pause":
         return mover_pause_mutation(f, cfg)
+    if sec == "space_pause":
+        return space_pause_mutation(f, cfg)
+    if sec == "category_moves":
+        return category_moves_mutation(f, cfg)
     if sec == "cloudflare":
         return cloudflare_mutation(f, cfg)
     if sec == "connection":
@@ -1525,7 +1612,8 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     if tab not in ("keys", "login"):
         out.append(render_config_tab(tab, view or {}, auth))
         if tab == "integrations" and hooks is not None and auth:
-            out.append(render_webhooks(hooks, auth))
+            out.append(render_webhooks(hooks, auth, list((view or {}).get("blocks"))
+                                       if isinstance((view or {}).get("blocks"), dict) else None))
         return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     if tab == "keys":
         if auth is None:
@@ -1755,12 +1843,14 @@ def backup_now_html(job):
             "It only reads Radarr and Sonarr.</span></p>" if on else "")
 
 
-def restore_button(name, inst, protected=(), label=None):
+def restore_button(name, inst, protected=(), label=None, back=""):
     """Restore…: one backup, one library. Its confirm page shows the dry run first. label: the button's words where
-    it is an Apply's undo ("Undo this Apply…", decision 13 of 2026-12-21): the same form, the same confirm"""
+    it is an Apply's undo ("Undo this Apply…", decision 13 of 2026-12-21): the same form, the same confirm. back: the Undo list, where Cancel and
+    a refusal go when it was pressed there (UNDO_BACKS only)"""
     if inst in protected:
         return "<span class=mut>Read only</span>"              # a status word: capital R (E36)
     return (f"<form class=inline method=post action='{RESTORE_POST}'><input type=hidden name=backup value='{_e(name)}'>"
+            + (f"<input type=hidden name=back value='{_e(back)}'>" if back in UNDO_BACKS else "") +
             f"<input type=hidden name=instance value='{_e(inst)}'><button class=sm "
             f"aria-label='Restore {_e(inst)} from {_e(name)}'>{_e(label or 'Restore…')}</button></form>")
 
@@ -1948,9 +2038,6 @@ def naming_diff_html(diff):
     return out
 
 
-# a media server's address from Settings → Integrations, the whole value: scheme://host[:port] and an optional path
-MS_BASE_RX = re.compile(r"https?://[^/\s'\"<>]+(?:/[^\s'\"<>?#]*)?\Z")
-
 NAMING_KEY_WORDS = {"standardMovieFormat": "Movie file name", "movieFolderFormat": "Movie folder",
                     "standardEpisodeFormat": "Episode file name", "dailyEpisodeFormat": "Daily episode file name",
                     "animeEpisodeFormat": "Anime episode file name", "seriesFolderFormat": "Series folder",
@@ -1983,7 +2070,7 @@ def render_naming(st, err="", note=""):
     if run.get("kind") == "rename-plan" and run.get("rc") == 0 and not busy:
         pw = ""
     out = [flash_html(note, err), f"<p class=pans>{lead} This renames them so Radarr/Sonarr score them right. Your "
-           "media server keeps watch history (the pilot in step 3 checks it). Every step after the first asks "
+           "media server usually keeps watch history: check it on the pilot (step 3). Every step after the first asks "
            "first, and nothing is renamed in bulk before you tick that you checked the pilot.</p>", pw]
     if not st.get("auth_on"):
         out.append("<section class=warn><p>These steps need a login: set a page password on <a href='/settings?tab=login'>"
@@ -2030,6 +2117,7 @@ def render_naming(st, err="", note=""):
                           "why each one scores wrong.</p>" if n_named else "") + naming_scope_html(rp) + "".join(
             f"<div class='warn errbox'>{_e(n)} was not read: {error_fix_html(w, None, n)}</div>"
             for n, w in sorted(unread.items())[:10] if isinstance(w, str))
+    b1 += naming_join_html(st.get("join"), wait if st.get("auth_on") else " disabled")
     out.append(step(0, "Preview the renames", b1 + f"<div class=pline>{form('plan', 'Preview again' if rp else 'Preview the renames', cls='' if rp else 'pri', dis=wait)} "
                     "<span class=mut>only reads</span></div>"))
     # 2. the format
@@ -2062,8 +2150,13 @@ def render_naming(st, err="", note=""):
         # the pilot renames with the format the arr has now: until step 2 sets the new one it would use the old names
         b3.append("<p class=mut>After step 2: the pilot uses the new format.</p>")
     elif pick_ok:
-        opts = "".join(f"<option value={i}>{'(suggested) ' if k == 0 else ''}{_e(t.get('title'))} "
-                       f"({_e(t.get('instance'))})</option>" for k, (i, t) in enumerate(pick_ok))
+        # 1.3.0 (F7-8): the smallest title first, as one title is what the owner checks by hand: in a library with no
+        # checked pilot yet, monitored, with the fewest files (a preview from before 1.3.0 has no counts: the first one)
+        best = min(pick_ok, key=lambda x: (x[1].get("instance") in ok, not x[1].get("monitored"),
+                                           _int(x[1].get("files")) or 10 ** 6, x[0]))
+        opts = "".join(f"<option value={i}>{'(suggested) ' if (i, t) == best else ''}{_e(t.get('title'))} "
+                       f"({_e(t.get('instance'))}" + (f", {plural(_int(t['files']), 'file')}" if _int(t.get("files")) else "")
+                       + ")</option>" for i, t in [best] + [x for x in pick_ok if x != best])
         pick = f"<select name=i aria-label='Title to rename first'>{opts}</select> "
         b3.append(f"<div class=pline>{form('pilot', 'Rename this one…', pick, dis=off)}</div>")
         cut = [(n, k) for n, k in sorted(order_n.items()) if k > NAMING_ORDER_MAX]
@@ -2092,8 +2185,13 @@ def render_naming(st, err="", note=""):
     # 4. batches
     if ok:
         sel = "<select name=limit aria-label='Titles in this batch'>" + "".join(f"<option>{b}</option>" for b in NAMING_BATCHES) + "</select> titles "
+        # after a batch the preview ran again by itself (run_page_write): what it found is what is left
+        after = run.get("kind") == "rename-plan" and run.get("rc") == 0 and not busy and (run.get("meta") or {}).get("after")
+        n_left = sum(_int(order_n.get(n)) for n in ok) if order_n else n_order
         b4 = (f"<div class=pline>In {_e(', '.join(sorted(ok)))}: {form('batch', 'Rename the next batch…', sel, 'danger', off)}</div>"
-              + (f"<p class=mut>{plural(n_order, 'title')} in the last preview.</p>" if order else "")
+              + (f"<p class=ok>The last batch is done. {plural(n_left, 'title')} left"
+                 + (f" in {_e(', '.join(sorted(ok)))}" if n_left != n_order else "") + ".</p>" if after else
+                 f"<p class=mut>{plural(n_order, 'title')} in the last preview.</p>" if order else "")
               + "<p class=mut>Each batch renames the next titles that still have files to rename. Press it again "
               "for the next. <a href='/mismatches'>Mis-scored files</a> shows what is left after the next audit.</p>")
     else:
@@ -2174,10 +2272,24 @@ def naming_scope_html(rp):
         out.append("".join(f"<p class=mut>Left out, {_e(NAMING_SKIP_WORDS.get(w, w))}:</p>{sc_chips(ns, cap=40)}"
                            for w, ns in by.items()))
         if "not_primary" in sk.values():
+            out.append("<p class=mut>Tick a library below to add it.</p>")
             out.append("<details class=cmdfold><summary>Config file</summary><p>A library is covered when its block in "
                        "config/instances.json has <code>\"primary\": true</code> (your main Movies and TV pair) or "
                        "<code>\"rename\": true</code>.</p></details>")
     return "".join(out)
+
+
+def naming_join_html(join, dis=""):
+    """1.3.0 (F7-8): step 1's tick per library that isn't in by itself (Service.naming_join). '' with none"""
+    if not join:
+        return ""
+    return ("<details class=hfold" + (" open" if any(join.values()) else "") + "><summary>Add another library</summary>"
+            f"<form method=post action='{NAMING_POST}'><input type=hidden name=do value=join>" + "".join(
+                f"<label class=tick><input type=checkbox name='lib_{_e(n)}' value=1{' checked' if on else ''}> {_e(n)}</label> "
+                for n, on in sorted(join.items())) + f"<button class=small{dis}>Save</button></form>"
+            "<p class=mut>A ticked library is in the next preview. None of its files is renamed before its own format is set "
+            "and its own pilot is checked. For a Read only library: "
+            "<a href='/settings?tab=libraries'>Settings → Libraries</a>, Renames.</p></details>")
 
 
 def naming_undo_html(old, libs, inline=False):
@@ -2213,21 +2325,16 @@ def pilot_find_html(title, bases):
     plain words when none is. The link uses the address Optimizearr reaches the server on, which may not open from
     the owner's browser (a container name), so the title is always in the text to search by hand"""
     t = str(title or "")[:200]
-    links = []
-    for name, url in bases or []:
-        url = str(url or "")
-        if not MS_BASE_RX.match(url):
-            continue
-        q = urllib.parse.quote(t)
-        href = (f"{url}/web/index.html#!/search?query={q}" if name == "Plex" else
-                f"{re.sub(r'/emby$', '', url, flags=re.I)}/web/index.html#!/search.html?query={q}" if name == "Emby"
-                else f"{url}/web/#/search.html?query={q}")
-        links.append((name, f"<a href='{_e(href)}' target=_blank rel=noopener>search for it in {_e(name)} ↗</a>"))
+    links = [(name, f"<a href='{_e(href)}' target=_blank rel=noopener>search for it in {_e(name)} ↗</a>")
+             for name, href in ms_search_links(t, bases)]
     if not links:
         return f"Search for <b>{_e(t)}</b> in Plex, Jellyfin or Emby and open it there first."
     names = " or ".join(_e(n) for n, _ in links)
     return ("Open it in your media server first: " + " · ".join(a for _, a in links)
             + f" (if the link doesn't open, open {names} yourself and search for <b>{_e(t)}</b>).")
+
+
+NAMING_FILES_SHOWN = 50          # the pilot's confirm lists this many of the title's files, and says so when there are more
 
 
 def naming_confirm_text(kind, st, meta):
@@ -2254,7 +2361,9 @@ def naming_confirm_text(kind, st, meta):
         if files:
             table = ("<table class=tfiles><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class=rnow><code>{wrap_name(x.get('old'))}</code></td><td><code>{wrap_name(x.get('new'))}"
-                "</code></td></tr>" for x in files) + "</table>")
+                "</code></td></tr>" for x in files[:NAMING_FILES_SHOWN]) + "</table>")
+            if len(files) > NAMING_FILES_SHOWN:
+                table += f"<p class=mut>{NAMING_FILES_SHOWN} of {len(files):,} files listed; all of them are renamed.</p>"
         elif files == []:
             table = "<p class=mut>Radarr/Sonarr's rename preview lists no file for it: its names already match.</p>"
         return (f"<h2>Rename {_e(t.get('title'))}?</h2><p>In <b>{_e(t.get('instance'))}</b>: its files get the new "
@@ -2271,8 +2380,7 @@ def naming_confirm_text(kind, st, meta):
            if first else "")
     return (f"<h2>Rename up to {meta['limit']} titles?</h2><p>In <b>{_e(libs)}</b>: the next {meta['limit']} titles "
             "from the rename plan that still have files to rename. Only libraries whose pilot you checked under this "
-            "format. <a href='/naming'>Naming</a> lists the plan.</p><p><b>What can go wrong:</b> a media server may "
-            "treat a renamed file as new, and lose its watched mark or date added.</p>" + confirm_lines(
+            "format. <a href='/naming'>Naming</a> lists the plan.</p><p>" + RENAME_RISK + "</p>" + confirm_lines(
                 does=f"Radarr/Sonarr renames the files of those {meta['limit']} titles on disk to the new naming format "
                      "(the same change you checked on the pilot title).",
                 keeps="The files' contents and folders, and every title after these (press again for the next "
@@ -2600,14 +2708,14 @@ def overnight_window(now):
     return start, end
 
 
-def night_job_rows(n, j, rec):
+def night_job_rows(n, j, rec, libs=()):
     """1.1.3 (STATUS-2): one job's Last night rows from its night record (night_add): each failed run, then one row for
     the runs that worked, one for those that found something and one for those that need a setting, with how many and
     the last one's time"""
     label, last = job_label(n)[0], str((j or {}).get("last") or "")
     base = {"kind": "job", "pill_whole": True, "log": n}
     out = [dict(base, at=str(r.get("at")), what=f"{label} ran", bad=True, pill="", run_at=r.get("at"),
-                change=run_why_words(n, r), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
+                change=run_why_words(n, r, libs), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
            for r in rec["failed"] if local_dt(r.get("at"))]
     more = _int((rec["n"].get("failed") or [0])[0]) - len(rec["failed"])
     if more > 0 and out:
@@ -2630,10 +2738,33 @@ def night_job_rows(n, j, rec):
     return out
 
 
-def overnight_events(ev, jobs, upgrades, now, searches=None):
+def job_run_row(n, j, r, libs=()):
+    """one of a job's kept runs (the ones Tasks' dots show) as an Activity log row"""
+    kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
+    # live re-check system-14/15: a run's result is the pill every row has; its last run says what it
+    # found in its own words under the name, not "found something"
+    said = (summary_text((j or {}).get("summary") or "")
+            if kind == "findings" and str(r.get("at")) == str((j or {}).get("last") or "") else "")
+    return {"at": str(r["at"]), "kind": "job", "what": f"{job_label(n)[0]} ran", "bad": kind == "failed",
+            "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
+            "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
+            "pill_whole": True,
+            "change": run_why_words(n, r, libs) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]}
+
+
+def failed_runs_beside(jobs, night, libs=()):
+    """1.3.0 (F16-5): the failed runs outside last night's hours that Tasks still shows as dots, for All entries: a job that
+    fails by day showed on no list. Last night's own are in its rows"""
+    start, end = night[1], night[2]
+    return [job_run_row(n, j, r, libs) for n, j in (jobs or {}).items() for r in (j or {}).get("runs") or []
+            if isinstance(r, dict) and r.get("kind") == "failed" and (t := local_dt(r.get("at"))) is not None
+            and not start <= t <= end]
+
+
+def overnight_events(ev, jobs, upgrades, now, searches=None, libs=()):
     """Overnight: the Activity log's entries in the last night, merged with each job's runs (Tasks' history), the
     imports the upgrade report saw and the upgrade search's night (searches: recent_searches, newest first: one
-    summary row, then a row per grab), newest first"""
+    summary row, then a row per grab), newest first. libs: the config's library names (run_why_words)"""
     start, end = overnight_window(now)
 
     def inside(at):
@@ -2659,21 +2790,12 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
         nights = (j or {}).get("night")
         rec = nights.get(night_key) if isinstance(nights, dict) else None
         if night_ok(rec):
-            out += night_job_rows(n, j, rec)
+            out += night_job_rows(n, j, rec, libs)
             continue
         # no record of that night (its runs are from before 1.1.3 kept one): the runs Tasks' dots hold
         for r in (j or {}).get("runs") or []:
             if isinstance(r, dict) and inside(r.get("at")):
-                kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
-                # live re-check system-14/15: a run's result is the pill every row has; its last run says what it
-                # found in its own words under the name, not "found something"
-                said = (summary_text((j or {}).get("summary") or "")
-                        if kind == "findings" and str(r.get("at")) == str((j or {}).get("last") or "") else "")
-                out.append({"at": str(r["at"]), "kind": "job", "what": f"{job_label(n)[0]} ran", "bad": kind == "failed",
-                            "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
-                            "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
-                            "pill_whole": True,
-                            "change": run_why_words(n, r) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]})
+                out.append(job_run_row(n, j, r, libs))
     for u in upgrades or []:
         if inside(u.get("date")):
             word = {"up": "upgraded", "down": "downgraded"}.get(u.get("change"), "imported")
@@ -2700,6 +2822,7 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
     at = local_dt((rep or {}).get("at")) if isinstance(rep, dict) else None
     if at is None or at < end:
         out["files_at"] = at
+        out["files_old"] = at is not None and at < start         # F1-2 (1.3.0): it saw nothing of this night
     insts = rep.get("instances") if isinstance(rep, dict) else None
     unread = sorted(n for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict) and v.get("not_read"))
     if unread:
@@ -2718,6 +2841,8 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
     if (len(searches) >= NIGHT_SEARCHES or size > NIGHT_SEARCH_TAIL) and inside(x.get("at") for x in searches):
         cut.add("searches")
     if (len(rows) >= NIGHT_JOURNAL_ROWS or len(files) >= NIGHT_JOURNALS) and inside(x.get("at") for x in rows):
+        cut.add("writes")
+    if any(f.get("more") and (local_dt(f.get("from")) or start) >= start for f in files):       # 1.3.0: one journal too long to read
         cut.add("writes")
     return dict(out, cut=cut)
 
@@ -2818,7 +2943,10 @@ def night_lines(rows, href, only="", reads=None, filtered=False):
     parts = [a(k, f"{lines[k]:,} {k}") for k in ("upgraded", "imported", "downgraded") if lines[k]]
     files = (least("files", n) + a("files", plural(n, "file")) + " came in: " + ", ".join(parts)) if n else \
         none("file", "No file came in")
-    if "files_at" in reads:
+    if "files_at" in reads and reads.get("files_old") and not n:
+        at = reads["files_at"]
+        files = f"Files not known yet <span class=mut>(the last upgrade report is from {at:%b} {at.day} {at:%H:%M})</span>"
+    elif "files_at" in reads:
         at = reads["files_at"]
         files = (files + f" <span class=mut>(files as of {at:%a %H:%M}, the last upgrade report)</span>") if at else \
             files if n else "Files: no upgrade report yet"
@@ -3336,7 +3464,6 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                               [n for n in (libs or {}) if FIX_LIB_RX.match(str(n))],
                               keep=dict({"kind": kind, "only": only}, **({"sort": sort, "dir": d} if sort else {})),
                               placeholder="filter by what, type or result"))
-    lead_in = ""                          # a line inside the rows' card, above the table (Overnight's window)
     if kind == "overnight" and n_start:
         z = zone_name()
         # 1.0.10 (36): the window, what it holds and how it differs from All entries: a line each
@@ -3350,7 +3477,9 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                    f"{(' ' + _e(z)) if z else ''}: what this list holds</summary><p class=mut><span class=ln>This tool's own entries, plus each job's runs, "
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
                    "<span class=ln>A job's runs that worked are one row each night. All entries holds these rows "
-                   "too.</span></p></details>")
+                   "too, and the runs that failed at other hours.</span></p></details>")
+        # 1.3.0 (X1-5): the answer first, then the tabs and the filter
+        out.insert(0, "<section id=night><h2>Last night</h2>" + lead_in + "</section>")
         out.append(zone_note("These hours"))
     if kind == "write":
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
@@ -3379,13 +3508,13 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
                        "be put back.</p></section>")
     elif not shown and (q or lib or only):
         none = nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""), f" in {lib}" if lib and q else "")
-        out.append("<section class=hist>" + lead_in + none + "</section>" if lead_in else none)
+        out.append(none)
     elif not shown:
         h2, words = HISTORY_EMPTY.get(kind, HISTORY_EMPTY[""])
         out.append(f"<section class=empty><h2>{_e(h2)}</h2><p>{words if isinstance(words, Html) else _e(words)}</p>"
-                   + lead_in + "</section>")
+                   "</section>")
     else:
-        out.append("<section class=hist>" + lead_in + "<table><tr>" + sort_th("when", "when", sort or "when", d, href)
+        out.append("<section class=hist><table><tr>" + sort_th("when", "when", sort or "when", d, href)
                    + sort_th("type", "type", sort, d, href) + "<th>what</th><th>result</th></tr>"
                    + "".join(history_unit_html(u, now, libs, runs_listed) for u in shown) + "</table>")
         out.append(pager(lambda n: page_url("/activity", kind=kind, page=n, **keep), pg, pages))
@@ -3407,7 +3536,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         for i, f in enumerate(files):
             if i == HISTORY_RUNS_SHOWN and kind != "undo":
                 runs.append(f"</table><details class=hmore><summary>Older runs ({len(files) - i})</summary>{th}")
-            warn = f" <span class=bad>{f['unknown']} without a result</span>" if f["unknown"] > 0 else ""
+            warn = f" <span class=bad>{'at least ' * bool(f.get('more'))}{f['unknown']} without a result</span>" if f["unknown"] > 0 else ""
             undo = journal_undo(f["journal"], f["path"])
             btn = undo_button(f["journal"], back="/activity", path=f["path"])
             show = undo_cmd(cmd(undo), "a dry run. Add --apply to do it", HISTORY_CMD_FOLD) if undo else ""
@@ -3421,7 +3550,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
             else:
                 cell = f"<span class=mut>{_e(journal_undo_words(f['journal'], by_journal.get(f['journal'])))}</span>"
             runs.append(f"<tr id={run_row_id(f['journal'])}><td>{journal_html(f['journal'])}{warn}</td>"
-                        f"<td>{f.get('writes', f['rows'])}</td><td>{cell}</td></tr>")
+                        f"<td>{'at least ' * bool(f.get('more'))}{f.get('writes', f['rows'])}</td><td>{cell}</td></tr>")
         runs.append("</table>" + ("</details>" if len(files) > HISTORY_RUNS_SHOWN and kind != "undo" else "")
                     + ("</section>" if kind == "undo" else "</details></section>"))
         if kind == "undo":
@@ -3465,10 +3594,10 @@ def render_find_pages(rows):
         f"<li><a href='{_e(u)}'>{_e(t)} →</a></li>" for t, u in rows) + "</ul></section>")
 
 
-def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=()):
+def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit_at=None, pages_=(), unread=False):
     """/find: one title across the reports. counts: {page: (label, href, n)} from the pages' own filters; titles:
     (hits, total) from every library the audit read; others: titles the audit doesn't hold that the queue, upgrades,
-    To fix or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
+    To fix, Storage or Wanted name (Service.find_other_titles); pages_: the pages and settings that match (jump_match)"""
     q = (q or "").strip()[:FIND_Q_MAX]
     out = [render_find_pages(pages_)]
     if not q:
@@ -3478,10 +3607,10 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
                             "setting, a movie or a series'> <button class=pri>Find</button></form>"
                             "<p>Type a page, a setting, a movie or a series. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "
-                            "upgrades, Wanted and mismatches, and offers Why not. Paste a release name to have it "
-                            "explained.</p></section>")
+                            "upgrades, Wanted and mismatches, and offers Why not.</p><p>Paste a release name to have it "
+                            "explained, or a title's address from Radarr or Sonarr.</p></section>")
     if titles is not None:
-        out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others)))
+        out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others), unread=unread))
     if others:
         out.append(render_find_others(others, libs))
     # every query word somewhere in the row: its title, details or library ("dune pixel" finds Dune grabbed from
@@ -3504,7 +3633,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
               ("Open", f"<a href='{_e(href)}'>Open →</a>", "act")] for lbl, href, n in found]) + "</section>")
     if none:
         # read: an audit has written its file list (find_titles answers ([], 0) without one, so titles can't tell)
-        read = bool(audit_at or (titles and titles[0]))
+        read = bool(audit_at or (titles and titles[0])) and not unread
         out.append(f"<p class=mut>{find_none_words(q, none, bool(found or hits), read=read, known=bool(others or (titles and titles[0])))}</p>")
 
     def why(i):
@@ -3650,6 +3779,7 @@ def indexer_flags_html(flags):
                     for f in flags)
 
 
+IX_FEW_WORDS = "too new to judge"        # a flag that waits for more queries (arrtool INDEXER_MIN_QUERIES)
 IX_FLAG_WORDS = {"SLOW": "slow", "ZERO-YIELD": "nothing grabbed", "FAILING": "failing", "DISABLED": "backed off by Prowlarr"}
 
 
@@ -3683,12 +3813,6 @@ def indexers_fleet_filtered(fleet, q):
     return dict(fleet, prowlarr=pr), had
 
 
-def indexer_health_html(fleet, q=""):
-    """Indexers → Prowlarr's indexer health (from the Apps check): the one copy of that table, then Prowlarr's sync
-    against each arr. q: only the indexers (and sync rows) whose name holds it; a section left empty says so"""
-    return "".join(indexer_health_parts(fleet, q))
-
-
 def proxy_point_html(fleet, back):
     """Point Prowlarr's proxy here… (Indexers and Apps' Cloudflare card): one line per Prowlarr FlareSolverr proxy
     the Apps check found sending elsewhere, with the proxy-host button (fleet_acts: the id from the report, never
@@ -3710,9 +3834,11 @@ def proxy_point_html(fleet, back):
 
 
 def indexer_health_parts(fleet, q="", suggested=None):
-    """indexer_health_html as (the health section or "", the sync section or ""): the scorecard's All indexers fold
-    goes inside the first. suggested: {indexer name: suggested priority} for the indexers Set the suggested
-    priorities… sets (scorecard_suggested_numbers): their health rows name that number instead of offering 50"""
+    """Indexers → Prowlarr's indexer health (from the Apps check): the one copy of that table, then Prowlarr's sync
+    against each arr, as (the health section or "", the sync section or ""): the scorecard's All indexers fold goes
+    inside the first. q: only the indexers (and sync rows) whose name holds it. suggested: {indexer name: suggested
+    priority} for the indexers Set the suggested priorities… sets (scorecard_suggested_numbers): their health rows name
+    that number instead of offering 50"""
     fleet, had = indexers_fleet_filtered(fleet, q)
     body = render_fleet_indexers(fleet, had.get("health"), suggested) if isinstance(fleet, dict) else ""
     if q and had.get("health") and not fleet["prowlarr"]["indexer_health"]["rows"]:
@@ -3913,6 +4039,27 @@ def _dicts(x):
     return [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
 
 
+POST_AGE_WORDS = {0: "Under 1 year", 365: "1 to 5 years", 1825: "5 to 10 years", 3650: "Over 10 years"}
+
+
+def post_age_html(t):
+    """1.3.0 (M3-3): Usenet grabs and failures by the age of the post (arrtool.post_age_table), from POST_AGE_MIN finished
+    ones. The advice only when an older post fails more often by more than chance, and it is the owner's to set"""
+    rows = [r for r in _dicts((t or {}).get("rows")) if r.get("from") in POST_AGE_WORDS] if isinstance(t, dict) else []
+    if not rows or _int(t.get("finished")) < arrtool.POST_AGE_MIN:
+        return ""
+    worse = t.get("worse_from")
+    advice = (f"<p><b>Posts older than {plural(worse // 365, 'year')} fail more often</b>, by more than chance. Your Usenet "
+              "provider may no longer have them. To skip posts older than it keeps, set <b>Retention</b> (Usenet, in days) in "
+              "Radarr and Sonarr: Settings → Indexers.</p>") if worse in POST_AGE_WORDS and worse else ""
+    return ("<section id=ix-age><h2>Usenet: failures by age of the post</h2><p class=mut>Finished grabs of the same report. "
+            "The age is the post's when it was grabbed. Nothing is changed from here.</p>" + advice +
+            "<table><tr><th>age of the post</th><th class=num>grabs</th><th class=num>failed</th></tr>" + "".join(
+                f"<tr><td>{POST_AGE_WORDS[r['from']]}</td><td class=num>{g:,}</td><td class=num>{f:,}"
+                f"{f' ({round(100 * f / g)}%)' if g else ''}</td></tr>"
+                for r in rows for g, f in ((_int(r.get("grabs")), _int(r.get("failed"))),)) + "</table></section>")
+
+
 def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     health, sync = indexer_health_parts(fleet, q, scorecard_suggested_numbers(rep))
     if not isinstance(rep, dict) or not isinstance(rep.get("indexers"), list):
@@ -3928,7 +4075,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     grabs_p = (f"<p class=mut>From the last Indexers report, counted {_when(rep.get('at'))}: "
                f"{plural(rep.get('grabs'), 'grab')} Radarr and Sonarr recorded in the last "
                f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported. "
-               "Failed and removed ones count against it. Ones still downloading don't count yet. Prowlarr's own grab "
+               "Failed and removed ones count against it. A removal that isn't the indexer's fault doesn't: an unmonitored "
+               "title, your own rules, a deleted title, or files the download client lost. Ones still downloading don't count yet. Prowlarr's own grab "
                "count, in its indexer health table, also holds grabs Radarr and Sonarr didn't record, so the two differ.</p>")
     out = []
     ix = [r for r in rep["indexers"] if isinstance(r, dict)]
@@ -3955,11 +4103,11 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                + ("<p class=mut>No grab was removed by queue cleaning or by hand, so there is no removed column."
                   "</p>" if not rem_col and not none_shown and len(ix) > 1 else "")
                + ("" if none_shown else "<div class=ixsort><table><tr>" + sort_th("indexer", "indexer", sort, d, href) +
-                  sort_th("grabs Radarr and Sonarr recorded", "grabs", sort, d, href, "num") +
+                  sort_th("grabs Radarr and Sonarr recorded", "grabs", sort, d, href, "num", "desc") +
                   sort_th("imported OK", "ok", sort, d, href, "num") +
                   "<th class=num>hours to import (typical / slowest 10%)</th>" +
-                  sort_th("x265", "x265", sort, d, href, "num") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
-                  + sort_th("priority (lower is tried first)", "priority", sort, d, href) + "</tr>"))
+                  sort_th("x265", "x265", sort, d, href, "num", "desc") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
+                  + sort_th("priority (lower wins a tie)", "priority", sort, d, href) + "</tr>"))
     # Prowlarr's own ids, by indexer name, from the same report (never from a request): "Set priority to 50 (lowest)…" is the
     # Apps page's indexer-priority gate (it sets the lowest priority, 50, behind its confirm page)
     ih_ = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
@@ -3981,7 +4129,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         pr = r.get("priority")
         sug = r.get("suggest")
         # the suggestion in the page's neutral accent: a move up (a smaller number) and a move down look alike on
-        # purpose, neither is a problem; the header says lower is tried first
+        # purpose, neither is a problem; the header says lower wins a tie
         lw = left_by.get(str(r.get("indexer")))
         arrow = (f" <span class='mut sugoff' title='{_e(lw)}'>→ {_e(sug)} <span class=nw>(left out)</span></span>"
                  if lw else f" <b class=sugp>→ {_e(sug)}</b>")
@@ -4004,7 +4152,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(f"<tr><td>{_e(r.get('indexer'))}</td><td class=num>{_int(r.get('grabs'))}</td>"
                    f"<td class='num {cls}'>{_e(ok if ok is not None else '-')}{'%' if ok is not None else ''}</td>"
                    f"<td class=num>{_h(r.get('median_h'))} / {_h(r.get('p90_h'))}</td><td class=num>{_int(r.get('x265'))}%</td>"
-                   + (f"<td class=mut>{rem}</td>" if rem_col or len(ix) < 2 else "") + f"<td>{prs}</td></tr>")
+                   + (f"<td class=mut>{rem}</td>" if rem_col or len(ix) < 2 else "")
+                   # the priority now: the cell's text goes on ("25 → 10"), and the page script would read it as no number
+                   + f"<td data-sort='{_e(pr) if isinstance(pr, (int, float)) else '-'}'>{prs}</td></tr>")
     if not none_shown:
         out.append("</table></div>")
     # the page shows a priority button when a row of this table has one, or the health rows below do
@@ -4043,13 +4193,14 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
               "an indexer that is off in Prowlarr or whose definition is gone." if batch else None),
              ("It shows each change and asks first. Apps → Changed from this page undoes them." if batch
               else "Its button sets 50, the lowest, in Prowlarr (it asks first). Any other number you set yourself: "
-              "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
-              "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
-              "first).")],
+              "Prowlarr → Indexers → edit → Priority (lower wins a tie)." if btn else
+              "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower wins a "
+              "tie).")],
             lead="The suggested priorities run from 10, for the indexer whose grabs most often import, to 40, for "
                  "the one whose grabs most often fail."))
     out.append("</section>")
     out.append(indexer_stalls_html(ix_shown, rep.get("stalls_from")))
+    out.append("" if q else post_age_html(rep.get("post_age")))
     ih = rep.get("indexer_health")
     # the Apps check really has health rows (not just an error box or a "Nothing matches" line): only then are the
     # flags and backoffs left to its table; otherwise the scorecard's copy keeps them, so they show somewhere
@@ -4063,7 +4214,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(f"<details class=hfold{' open' if q else ''}><summary>All indexers: speed, queries and Cloudflare"
                    "</summary>" if health
                    else "<section><h2>Prowlarr indexer health</h2>")
-        if ih.get("error"):
+        if str(ih.get("error") or "").startswith("no Prowlarr found"):
+            out.append(PROWLARR_NOT_SET_UP)                 # an optional app: the words Apps has for it
+        elif ih.get("error"):
             out.append(f"<div class='warn errbox'>{error_fix_html(ih['error'], 'prowlarr')}</div>")
         rows_all = [r for r in ih.get("rows") if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
         rows = row_filter(rows_all, q, ("name",))
@@ -4093,7 +4246,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                        + ("<th>Cloudflare cache</th>" if cf_col else "") + "</tr>")
             for r in rows:
                 flags = [str(f) for f in r["flags"]] if isinstance(r.get("flags"), list) else []
-                fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
+                fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else
+                                                   f"<span class=mut>{IX_FEW_WORDS}</span>" if r.get("few") is True else "-")
                 if r.get("disabled_till"):
                     fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
@@ -4147,9 +4301,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                    + ("" if grem or (q and not grp_shown) else "<p class=mut>No grab from these groups was removed, "
                       "so there is no removed column.</p>")
                    + ("" if q and not grp_shown else "<div class=ixsort><table><tr>" + sort_th("group", "group", gsort, d, ghref)
-                      + sort_th("grabs Radarr and Sonarr recorded", "ggrabs", gsort, d, ghref, "num")
+                      + sort_th("grabs Radarr and Sonarr recorded", "ggrabs", gsort, d, ghref, "num", "desc")
                       + sort_th("imported OK", "gok", gsort, d, ghref, "num")
-                      + "<th class=num>typical hours to import</th>" + sort_th("x265", "gx265", gsort, d, ghref, "num")
+                      + "<th class=num>typical hours to import</th>" + sort_th("x265", "gx265", gsort, d, ghref, "num", "desc")
                       + ("<th>removed</th>" if grem else "") + "</tr>"))
         for r in grp_shown[:200]:
             ok = r.get("success")
@@ -4589,7 +4743,7 @@ def unread_logs_link(n, err, cfg, ui=""):
     """Apps → Couldn't read: a library that answered with an error of its own gets "Open <name>'s logs ↗" (its address
     from the config, else the address the app check tried it at (the fleet report's unreachable_ui, for an Unraid
     connection whose config has no url); never from the error or a request); "" otherwise"""
-    if error_words(err, lib=str(n)).kind != "apperror":
+    if error_words(err, lib=str(n)).kind not in ("apperror", "appdb", "applocked", "appdisk"):
         return ""
     inst = ((cfg or {}).get("instances") or {}).get(n) if isinstance((cfg or {}).get("instances"), dict) else None
     url = str((inst or {}).get("url") or "").strip() if isinstance(inst, dict) else ""
@@ -4967,6 +5121,12 @@ def fleet_tasks_note(rep, libs):
             + (f" ({_e(tw)})" if tw else "") + "</div>")
 
 
+PROWLARR_NOT_SET_UP = ("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
+                       "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
+                       "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
+                       "here.</p>")
+
+
 def prowlarr_set_up(rep):
     """the fleet report's Prowlarr block, or {} when Prowlarr isn't set up at all (an optional app that isn't
     there is not a thing to look at, nor an error)"""
@@ -5273,7 +5433,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
     # 1.0.10 (16): the count links to the list it counts, just under it
     tw = apps_tally_words(apps_tally(rep, libs))
     summ = (f" <span class=nw>· <a href='#look'>{plural(look_count(probs, rep.get('unreachable')), 'thing')} to look "
-            "at ↓</a></span>" + (f" <span class=mut>(each app counts once · inside them: {_e(tw)})</span>" if tw else "")
+            "at ↓</a></span>" + (f" <span class=mut>(one per app. Inside them: {_e(tw)})</span>" if tw else "")
             if probs else "" if _ix else " <span class=nw>· <span class=ok>nothing to look at</span></span>")
     summ += (f"<span class=dsep> · </span><a class='warn nw' href='/indexers#health'>{plural(_ix, 'indexer')} to look at</a>"
              if _ix else "")
@@ -5499,10 +5659,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
             # the section is "Prowlarr" whatever its container is called: the container's name is never a label
             if pr.get("error") and str(pr["error"]).startswith("no Prowlarr found"):
                 # an optional app that isn't set up is not an error
-                body.append("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
-                            "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
-                            "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
-                            "here.</p>")
+                body.append(PROWLARR_NOT_SET_UP)
             elif pr.get("error"):
                 body.append(f"<div class='bad errbox'>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</div>")
             prows = prowlarr_display_rows(pr)
@@ -5798,8 +5955,8 @@ def whole_days(d):
 
 # C23 (1.0.8): what a left-out column said, once, above its table (any other column: "<heading>: <value> for each")
 IX_SAME_WORDS = {"enable": lambda v: "all enabled" if v == "yes" else "all turned off",
-                 "till": lambda v: "no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)" if v == "-" else f"disabled till {v}",
-                 "flags": lambda v: "no flags" if v == "-" else f"flags: {v}",
+                 # 1.3.0 (X3-6): how long Prowlarr has one switched off is a flag on its row, no column of its own
+                 "flags": lambda v: "no flags, and no indexer is backed off by Prowlarr (Prowlarr switches an indexer off for a while after failures)" if v == "-" else f"flags: {v}",
                  "fails": lambda v: "no failed queries" if v.startswith("0") else f"failed queries: {v} each",
                  "avg": lambda v: "no answer times" if v == "-" else f"average answer time: {v} each",
                  "grabs": lambda v: "no grabs" if v == "0" else f"{v} grabs each",
@@ -5854,7 +6011,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                + ".</p>")
     # C23 (1.0.8): each row as its cells by column, so a column that says the same for every indexer is left out
     # and said once above the table
-    cols = (("name", "<th>indexer</th>"), ("enable", "<th>enabled</th>"), ("till", "<th>disabled till</th>"),
+    cols = (("name", "<th>indexer</th>"), ("enable", "<th>enabled</th>"),
             ("fails", "<th class=num>failed queries</th>"), ("queries", "<th class=num>queries (including RSS)</th>"),
             ("grabs", "<th class=num>grabs Prowlarr counted</th>"), ("avg", "<th class=num>average answer time</th>"),
             ("flags", "<th>flags</th>"), ("act", "<th class=act><span class=sr>actions</span></th>"))
@@ -5868,6 +6025,9 @@ def render_fleet_indexers(rep, total=None, suggested=None):
         warn = fails and "FAILING" in fl and _indexer_needs_look(r)
         since = (f"<div class=mut>failing since {_when(r['failing_since'])}</div>"
                  if r.get("failing_since") else "")
+        # a backoff on an indexer that is turned off is history, not a problem: gray
+        till = _when(r.get("disabled_till"), True) if r.get("disabled_till") else ""
+        till = f"<div class={'bad' if r.get('enable') else 'mut'}>off until {till}</div>" if till else ""
         acts = indexer_health_acts(r) if _indexer_needs_look(r) else []
         sug_n = suggested.get(str(r.get("name")))
         had_pri = any(a.get("do") == "indexer-priority" for a in acts)
@@ -5889,9 +6049,6 @@ def render_fleet_indexers(rep, total=None, suggested=None):
         return rid, {
             "name": f"<td>{_e(r.get('name'))}</td>",
             "enable": f"<td>{'<span class=ok>yes</span>' if r.get('enable') else '<span class=mut>no</span>'}</td>",
-            # a backoff on an indexer that is turned off is history, not a problem: gray
-            "till": f"<td{(' class=bad' if r.get('enable') else ' class=mut') if r.get('disabled_till') else ''}>"
-                    f"{_when(r.get('disabled_till'), True) or '-'}{since}</td>",
             "fails": f"<td class='num{' warn' if warn else ''}'>"
                      f"{'<span aria-hidden=true>⚠ </span><span class=sr>failing: </span>' if warn else ''}"
                      f"{ix_fail_cell(fails, _int(r.get('queries')) + _int(r.get('rss_queries')))}</td>",
@@ -5900,7 +6057,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                      + (f" <span class=mut>({_int(r['failed_grabs']):,} failed)</span>" if _int(r.get("failed_grabs")) else "")
                      + "</td>",
             "avg": f"<td class=num>{answer_time(r.get('avg_ms'))}</td>",
-            "flags": f"<td>{indexer_flags_html(fl) or '<span class=mut>-</span>'}</td>",
+            "flags": f"<td>{indexer_flags_html(fl) + till + since or f'<span class=mut>{IX_FEW_WORDS if r.get("few") is True else "-"}</span>'}</td>",
             "act": f"<td class='act ixact'>{btns}</td>"}
     every = [cells(r) for r in ixs]
     keys, same = same_columns([k for k, _ in cols], [c for _, c in every], keep=("name", "queries"),
@@ -5936,14 +6093,19 @@ def render_fleet_indexers(rep, total=None, suggested=None):
     ui = str(pr.get("ui") or "")
     opn = _open_a(ui.rstrip("/") + "/indexers", "prowlarr") if ui else ""
     # the buttons are named only when a row shows them (each the Apps page's own, behind its confirm page)
+    # 1.3.0 (X11-5): one without "…" (Retest) is sent at once, so it is not said to ask
+    now_, labels_ = [x for x in labels if not x.endswith("…")], labels
+    labels = [x for x in labels if x.endswith("…")]
     btn_words = (", ".join(labels[:-1]) + " and " + labels[-1]) if len(labels) > 1 else (labels[0] if labels else "")
-    out.append("<p class=mut>" + (f"{_e(btn_words)} on a row {'shows' if len(labels) == 1 else 'show'} what "
+    one_press = f"{_e(' and '.join(now_))} on a row tests the indexer at once and changes nothing. " if now_ else ""
+    out.append("<p class=mut>" + one_press + (f"{_e(btn_words)} on a row {'shows' if len(labels) == 1 else 'show'} what "
                                   f"{'it changes' if len(labels) == 1 else 'they change'} and "
                                   f"{'asks' if len(labels) == 1 else 'ask'} first (the same buttons as on Apps). "
-                                  "Anything else: " if labels else "To change an indexer: ")
+                                  "Anything else: " if labels else "Anything else: " if labels_ else "To change an indexer: ")
                + "Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
-               + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit), <b>nothing grabbed</b> "
-                  "(queried, but no grabs), <b>failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
+               + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit: a priority makes no search faster, "
+                  "only turning it off does), <b>nothing grabbed</b> "
+                  "(queried, but no grabs).</p><p class=mut><b>Failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
                   "(Prowlarr has switched it off for a while).</p>" if "flags" in keys else ""))
     return "".join(out)
 
@@ -5966,7 +6128,7 @@ def indexer_health_acts(r):
             if a.get("target") != "all" and a["do"] not in seen:
                 seen.add(a["do"])
                 out.append(a)
-    order = {"prowlarr-retest": 0, "indexer-priority": 1, "indexer-disable": 2}
+    order = {"prowlarr-retest": 0, "indexer-disable": 1, "indexer-priority": 2}
     return sorted(out, key=lambda a: order.get(a["do"], 9))
 
 
@@ -6084,7 +6246,7 @@ def cutoff_unused_note(f, matrix):
     """1.1.3 (APPS-7): a report from before the check counted a profile's titles: a cutoff-score warning on a profile
     that no monitored title uses (the matrix: all of them are on another one) is a note, as the check now says it"""
     ref = f.get("ref") if isinstance(f.get("ref"), dict) else {}
-    m = re.match(r"profile '(.+)': cutoff score \d+ is above ", str(f.get("msg") or "")) \
+    m = re.match(r"profile '(.+)': (?:upgrade until|cutoff) score \d+ is above ", str(f.get("msg") or "")) \
         if f.get("check") == "cutoff-score" and "titles" not in ref and f.get("sev") == "warn" else None
     # the share is rounded: 100% of more than 100 titles could leave one out
     if not m or not isinstance(matrix, dict) or matrix.get("profile_share") != 100 or not matrix.get("profile") or \
@@ -6177,7 +6339,7 @@ def clean_report(kind, rep):
     if kind in ("queue", "trash"):
         rep["rows"] = [r for r in rep.get("rows") or [] if isinstance(r, dict)] \
             if isinstance(rep.get("rows"), list) else []
-        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "early_imports"):
+        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "idle", "early_imports"):
             rep[k] = [r for r in rep.get(k) or [] if isinstance(r, dict)] if isinstance(rep.get(k), list) else []
         for x in rep["grab_loops"]:
             # why each grab left the queue ([text, count] pairs), the arr's own messages, one hint
@@ -6189,7 +6351,7 @@ def clean_report(kind, rep):
             x["hint"] = str(x.get("hint") or "")[:400]
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
-        for k in ("rows", "delayed", "normal"):
+        for k in ("rows", "delayed", "normal", "idle"):
             # the rows are grouped by library and reason: a damaged one of these is none, and the page still opens
             rep[k] = [plain_protocol(dict(r, **{x: _key(r[x]) for x in ("instance", "category") if x in r})) for r in rep[k]]
     else:

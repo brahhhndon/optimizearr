@@ -1,0 +1,11 @@
+/** Optimizearr's stylesheet, part 92 (1.3.0): Tasks. The counts fold on a phone, and a job that needs a look comes before the
+    cards that only tell. A wide window shows the counts open; a browser without ::details-content keeps the fold. */
+details.tcounts>summary{color:var(--mut);margin-top:4px}
+@supports selector(::details-content){@media (min-width:48em){
+details.tcounts>summary{display:none}
+details.tcounts::details-content{content-visibility:visible;height:auto}
+}}
+@media (max-width:47.9375em){
+.content:has(>section#jobs.tfirst){display:flex;flex-direction:column}
+.content>section#jobs.tfirst~*{order:2}.content:has(>section#jobs.tfirst)>:is(#job-sweep,#run-all,#run-queue){order:1}
+}

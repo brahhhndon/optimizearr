@@ -1,7 +1,7 @@
 """1.0.4 UX, package P18: Changes page and Profiles.
 
 - 1.17: "What Apply printed" shows only the last run; an earlier run is its own closed fold, after it.
-- 1.19: with 0 changes the Estimate is "what the upgrade search will do with today's scores"; plurals; upgrades off
+- 1.19: with 0 changes the Estimate is "what the upgrade search is looking for with today's scores"; plurals; upgrades off
   links Profiles; How much space? links its section; the small-sample paragraph is folded.
 - 1.20: a plan's note lines are sentences; a library with notes says "no changes · 1 thing held back"; held-back
   Keep / Efficient moves are a warning at the top with where the lists are fixed.
@@ -90,21 +90,30 @@ class Estimate(unittest.TestCase):
 
     def test_nothing_planned_says_todays_scores(self):
         h = S.render_simulate(self.SIM, nothing=True)
-        self.assertIn("<b>Estimate</b>: what the upgrade search will do with today's scores, per library", h)
+        self.assertIn("<b>Estimate</b>: what the upgrade search is looking for with today's scores, per library", h)
         self.assertIn("with the scores that are live now (this plan changes none of them)", h)
         self.assertNotIn("what this plan would do", h)
         self.assertIn("what this plan would do", S.render_simulate(self.SIM))
 
     def test_plural_links_and_fold(self):
         h = S.render_simulate(self.SIM)
-        self.assertIn("1 x264 file would upgrade", h)
+        self.assertIn("1 x264 file could upgrade", h)
         self.assertNotIn("1 x264 files", h)
         self.assertIn("<a href='/profiles?lib=radarr#lib-radarr'>profiles with upgrades off</a>", h)
         self.assertIn("#how-much-space' target=_blank rel=noopener>How much space? ↗</a>", h)
         self.assertIn("<details class=planlib><summary>Why unknown?</summary>", h)
 
+    def test_the_size_is_an_upper_limit(self):
+        """1.3.0 (X10-2): most searches find nothing, so never "would upgrade, about 3.2 TB smaller\""""
+        def head(files, saved, size):
+            sim = {"instances": {"a": {"mix": [], "lanes": {"x264": {"files": files, "size_gb": size, "est_saved_gb": saved}}}}}
+            return text(S.render_simulate(sim))
+        self.assertIn("524 x264 files could upgrade. Up to about 3.2 TB smaller if each found a copy", head(524, 3200.0, 9000.0))
+        self.assertIn("1 x264 file could upgrade. About 5.0 GB larger if it found a copy", head(1, -5.0, 9.0))
+        self.assertIn("2 x264 files could upgrade. About the same size if each found a copy", head(2, 0.1, 9.0))
+
     def test_big_demo_title(self):
-        self.assertIn("what the upgrade search will do with today's scores", text(changes()))
+        self.assertIn("what the upgrade search is looking for with today's scores", text(changes()))
 
 
 class PlanNotes(unittest.TestCase):
@@ -118,8 +127,8 @@ class PlanNotes(unittest.TestCase):
             "not deleted (decisions.delete_unmanaged_formats is off): 1 format(s) the tool doesn't use: 'Old One'",
             "kept (keep_formats): 'Mine'", "Read only: no changes planned", "!! something odd"])
         self.assertEqual([k for k, _ in items], ["held", "held", "info", "warn"])
-        self.assertTrue(items[0][1].startswith("Moves out of Keep or Efficient are held back: 2 titles on its Keep / "
-                                               "Efficient lists were not found in the library (deleted or renamed): "
+        self.assertTrue(items[0][1].startswith("Moves out of Keep or Efficient are held back: 2 titles on its style "
+                                               "lists were not found in the library (deleted or renamed): "
                                                "A Film (1999), B Film (1965)."))
         self.assertIn("1 format this tool doesn't use was left in place, because deleting unused formats is off: "
                       "Old One.", items[1][1])
@@ -138,7 +147,7 @@ class PlanNotes(unittest.TestCase):
         self.assertIn("<h3>Held back until you fix it</h3>", top)
         self.assertIn("<b>radarr</b>: Moves out of Keep or Efficient are held back:</span><span class=ln>2 titles",
                       top)                                  # what, why: a line each
-        self.assertIn("<b>To fix it:</b> correct your Keep / Efficient lists", top)                 # what to do
+        self.assertIn("<b>To fix it:</b> correct your style lists", top)                 # what to do
         self.assertIn("<a href='#plan'>run plan again</a>", top)
         fold = top[top.index("<summary>Where the lists are, and the command line</summary>"):]
         self.assertIn("href='/system/about'", fold)                # where the lists are kept, folded
@@ -209,9 +218,9 @@ class Bands(unittest.TestCase):
     """2.15"""
 
     def test_group_band_spans_the_row_on_a_wide_screen(self):
-        self.assertIn("@media (min-width:761px){table.cards tr.tsub th{display:table-cell}}", S.CSS)
+        self.assertIn("@media (min-width:47.5625em){table.cards tr.tsub th{display:table-cell}}", S.CSS)
         self.assertLess(S.CSS.index("table.cards tr.tsub th{display:block}"),
-                        S.CSS.index("@media (min-width:761px){table.cards tr.tsub th{display:table-cell}}"))
+                        S.CSS.index("@media (min-width:47.5625em){table.cards tr.tsub th{display:table-cell}}"))
 
 
 def scored_lib(**kw):
@@ -325,7 +334,7 @@ class LidarrTab(unittest.TestCase):
         st, h = get(DEMO.port, "/profiles/lidarr")
         self.assertEqual(st, 200)
         self.assertIn("<details class=intro><summary><b>About this page</b></summary>", h)
-        self.assertIn("It only reads: Optimizearr never changes Lidarr.", h)
+        self.assertIn("This page only reads.", h)
         self.assertIn("<div class=tb>", h)
         self.assertIn("href='/system/logs?job=lidarr-report'", h)
         self.assertEqual(S.PAGE_ACTIONS["Lidarr"], (("job", "lidarr-report", "Check again", "refresh"),))

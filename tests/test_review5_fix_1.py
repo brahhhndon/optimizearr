@@ -46,7 +46,7 @@ class ReleaseNames(unittest.TestCase):
         self.assertEqual(S.wrap_name("<b>.H.264"), "&lt;b&gt;.<wbr>H.264")
 
     def test_queue_download_column_at_1400(self):
-        self.assertIn("@media (min-width:1400px){col.qc-dl{width:20%}}", CSS)
+        self.assertIn("@media (min-width:87.5em){col.qc-dl{width:20%}}", CSS)
         self.assertNotIn("qc-st", CSS)                         # State keeps its 13em (part 30)
 
 
@@ -57,7 +57,7 @@ class WhatToDo(unittest.TestCase):
         self.assertIn("table.fixt tr.grp div.bgrp{padding:8px 12px;background:var(--surf2);"
                       "border-left:3px solid var(--line2)}", CSS)
         self.assertIn("table.fixt tr.grp>td{padding:12px 0 10px;border-left:0;background:transparent}", CSS)
-        self.assertIn("@media (max-width:760px){table.fixt.cards tr.grp>td{padding:12px 0 10px}}", CSS)
+        self.assertIn("@media (max-width:47.5em){table.fixt.cards tr.grp>td{padding:12px 0 10px}}", CSS)
 
 
 class SetAllInItsGroup(P6.All):
@@ -96,7 +96,7 @@ class SetAllInItsGroup(P6.All):
 
 class Strip(unittest.TestCase):
     def test_wide_strip_fades_while_it_scrolls(self):
-        self.assertIn("@media (min-width:1024px) and (min-height:501px){div.sidx{padding-right:64px;", CSS)
+        self.assertIn("@media (min-width:64em) and (min-height:31.3125em){div.sidx{padding-right:64px;", CSS)
         self.assertIn("animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)}}}", CSS)
         self.assertIn("@keyframes oa-edge2", S.CSS)
 
@@ -107,7 +107,7 @@ class PhoneLinks(unittest.TestCase):
 
     def test_padding_and_margin_pair(self):
         self.assertIn("ul.alist a{padding:6px 3px}", PHONE4)
-        self.assertIn("@media (max-width:760px){ul.alist a{margin-inline:-3px}}", CSS)
+        self.assertIn("@media (max-width:47.5em){ul.alist a{margin-inline:-3px}}", CSS)
         pads = re.findall(r"ul\.alist a\{padding:[^}]*\}", S.CSS)
         self.assertEqual(pads, ["ul.alist a{padding:6px 3px}"])
 
@@ -117,8 +117,8 @@ class Smaller(unittest.TestCase):
         self.assertIn("section.fold>details>:is(summary,summary+form.fxchkf)+div.bx>table.fixt "
                       "tr:first-child+tr:not(.grp)>td{border-top:0}", CSS)
         self.assertIn("table.applytab td:is(:nth-child(3),:nth-child(4)){white-space:nowrap}", CSS)
-        self.assertIn("@media (min-width:1400px){table.hogs td[data-label=Quality] div.mut{white-space:nowrap}}", CSS)
-        self.assertIn("@media (min-width:761px){dl.where>dt{padding-right:28px}}", CSS)
+        self.assertIn("@media (min-width:87.5em){table.hogs td[data-label=Quality] div.mut{white-space:nowrap}}", CSS)
+        self.assertIn("@media (min-width:47.5625em){dl.where>dt{padding-right:28px}}", CSS)
         self.assertIn("nav label.mbtn{display:flex;align-items:center;justify-content:center;padding-block:0}", CSS)
 
     def test_templates_one_format_group_has_one_stage(self):

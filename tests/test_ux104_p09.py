@@ -281,10 +281,10 @@ class Rows(C.ServiceBase):
         self.assertEqual(rows[0]["detail"], "Low quality in TRaSH, in none of your lists: listed as LQ")
         self.assertEqual(rows[0]["link"], "/trash?open=t-new_lq#t-new_lq")
         rep = {"at": AT, "rows": [{"kind": "new_lq", "group": "GrpB"}, {"kind": "conflict", "group": "GrpC"}]}
-        h = S.render_trash(rep, open_kind="t-new_lq")
+        h = S.render_guides(rep, None, open_kind="t-new_lq")
         self.assertIn("id='t-new_lq'><details open>", h)
         self.assertIn("id='t-conflict'><details open>", h)                # the first one opens as before
-        self.assertNotIn("<details open>", S.render_trash(rep, open_kind="t-new_lq'x").split("t-new_lq")[1][:20])
+        self.assertNotIn("<details open>", S.render_guides(rep, None, open_kind="t-new_lq'x").split("t-new_lq")[1][:20])
 
     def test_media_server_rows_carry_a_library_the_file_and_the_title(self):
         svc = self.svc()

@@ -231,7 +231,7 @@ class LidarrReport(unittest.TestCase):
         m.state_dir = tmp
         cli = FakeLidarr(fail=("/wanted/cutoff",))
         out = io.StringIO()
-        with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {"lidarr": (cli, "lidarr",
+        with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {"lidarr": (cli, "lidarr",
                                                                                                       "2.9.6")}), \
                 mock.patch.object(T, "state_path", lambda model, *p: os.path.join(tmp, *p)), redirect_stdout(out):
             self.assertEqual(T.cmd_lidarr_report(m, type("A", (), {"only": None})()), 0)
@@ -256,6 +256,13 @@ class LidarrReport(unittest.TestCase):
         self.assertNotIn("<b>x", h)
         self.assertTrue(S.turn_on_ok("lidarr-report"))
         self.assertIn("No Lidarr report yet", S.render_lidarr_report(None, {"enabled": False}))
+        # 1.3.0 (F11-4): with an address for each app no Lidarr is ever found: said, with no job to turn on
+        for r in (None, {"at": "2026-12-09T07:50:00", "instances": {}}):
+            h = S.render_lidarr_page(r, {"enabled": False}, True)
+            self.assertIn("read on this setup", h)
+            self.assertNotIn("No Lidarr report yet", h)
+        self.assertIn("Lossless", S.render_lidarr_page(rep, {"enabled": True}, True))
+        self.assertIn("No Lidarr report yet", S.render_lidarr_page(None, {"enabled": False}))
 
 
 class LidarrFlacProbe(unittest.TestCase):

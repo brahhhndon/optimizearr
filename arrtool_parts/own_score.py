@@ -189,7 +189,7 @@ def own_score_read(model, n, cli, app, sw, index, only=None, look=False):
         if leaving_profile(model.inst(n), (pfull.get(it.get("qualityProfileId")) or {}).get("name")):
             leaving.append(it)
             continue
-        if sw.get("skip_keep") and variant_of((pfull.get(it.get("qualityProfileId")) or {}).get("name") or "") == "Keep":
+        if keep_left_alone(pfull.get(it.get("qualityProfileId")), sw):
             continue
         items.append(it)
     if only is None:

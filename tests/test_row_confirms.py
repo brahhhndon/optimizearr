@@ -39,6 +39,10 @@ def act_cases():
              ({"do": "import", "instance": "radarr", "title": "Heat"},
               "IMPORT /d/a.mkv (3.0 GB, x) Heat (1995) -> Heat (1995)"),
              ({"do": "replace-corrupt", "instance": "radarr", "title": "Heat"}, {"file": "a.mkv", "recycle": "/bin"}),
+             ({"do": "remove-fake", "instance": "sonarr", "title": "Quiet Pines S02E05"},
+              {"fname": "a.mkv", "size": 3e8, "verdict": "certain", "why": "it is small", "recycle": "/bin", "blocks": True}),
+             ({"do": "lidarr-edition", "instance": "lidarr", "title": "Quiet Engines"},
+              {"new": "the 5-track edition", "old": "the 7-track edition", "files": [{"file": "a.flac", "track": "A", "size": 3000000}]}),
              ({"do": "add-title", "instance": "radarr"}, {"app": "radarr", "arr_path": "/m/x", "root": "/m",
                                                             "files": 2, "gb": 3, "term": "x"}),
              ({"do": "unblock", "instance": "radarr", "title": "Heat"}, {"release": "r", "date": "2026-12-01"}),
@@ -240,7 +244,7 @@ class QueueUsenetNeedsYou(unittest.TestCase):
         self.assertEqual(S.queue_noimport_note(r, libs), "")
         self.assertIn("title='Import it there: Activity → Queue → Manual Import (opens in a new tab)'", cell)
         note = S.queue_noimport_note(r, {"radarr": {"app": "radarr", "mode": "tiered"}})   # no address: the line
-        self.assertIn("No Import… here: import it in Radarr", note)
+        self.assertIn(">Import it in Radarr: Activity → Queue → Manual Import.<", note)      # 1.3.0: no button it lacks
         self.assertIn("its Remove Completed setting", note)                  # the hover says why
         self.assertNotIn("known off", note)
 

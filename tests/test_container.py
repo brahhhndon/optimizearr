@@ -412,7 +412,8 @@ class ServiceBase(unittest.TestCase):
             # the report jobs stay out of the scheduler tests unless a test names them
             jobs = dict({k: {"enabled": False} for k in ("queue-clean", "upgrade-report", "import-check",
                                                           "trash-watch", "fleet", "search-report", "dict-watch",
-                                                          "hdr-audit", "group-audit", "scorecard", "plex-check")}, **jobs)
+                                                          "hdr-audit", "group-audit", "scorecard", "plex-check",
+                                                          "early-fakes")}, **jobs)
             self.cfg["service"] = {"jobs": jobs}
         I.wjson(self.cpath, self.cfg)
         self.runner = FakeRunner(rcs)
@@ -614,10 +615,10 @@ class Scheduler(ServiceBase):
         self.assertIn(svc.stop_file, S.STATE_WRITE_ERRORS)
         S.STATE_WRITE_ERRORS.pop(svc.stop_file, None)
 
-    def test_alerts_at_most_once_per_24h(self):
+    def test_alerts_at_most_once_a_day(self):
         svc = self.service()
         self.assertTrue(svc.alert("new release groups", "x"))
-        self.clock.advance(hours=23)
+        self.clock.advance(hours=19)                             # 1.3.0 (C12-5): a day is 20 hours or more, it was 24
         self.assertFalse(svc.alert("new release groups", "x"))
         self.assertTrue(svc.alert("job failed: audit", "y"))     # another alert is its own key
         svc = self.service()                                     # survives a restart
@@ -677,7 +678,8 @@ class StatusServer(ServiceBase):
                                            "posters", "backup-check", "profile-templates", "hygiene-audit",
                                            "backup", "arr-settings", "mover-pause", "lidarr-report", "qbit-tag",
                                            "qbit-signals", "qbit-category", "space-pause", "load-report",
-                                           "blocklist-report", "removal-regret", "keep-fixed", "indexer-retest"})
+                                           "blocklist-report", "removal-regret", "keep-fixed", "indexer-retest",
+                                           "early-fakes", "legacy-groups"})
         for j in st["jobs"].values():
             self.assertTrue({"last", "rc", "duration", "summary", "next", "log", "enabled"} <= set(j), j)
         self.assertEqual(st["audit"]["libraries"]["radarr"]["misscored"], 12)

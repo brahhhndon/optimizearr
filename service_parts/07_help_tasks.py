@@ -17,7 +17,7 @@ HELP_PAGE_WORDS = {
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
     "/ladder": "One library's ranks, best first: move a rank, type its score, set where upgrades stop. Its tabs: each "
                "rank's release groups, your own ranks and formats, What if, Explain a release, other guides.",
-    "/styles/about": "The lists a title can be on (Standard, Keep, Efficient, Lossless and your own styles), what each "
+    "/styles/about": "The styles a title can have (Standard, Keep, Efficient, Lossless and your own), what each "
                      "does, its titles, and the upgrade search's guards.",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles.",
     "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match Radarr and Sonarr.",
@@ -56,12 +56,13 @@ def render_help():
     return page("Help", "<section id=start><p class=pans><b>New here?</b> <a href='/setup'>Setup</a> walks you "
                 "through it. The words every page uses are explained below.</p>"
                 "<p><b>Buttons:</b> a button whose name ends in … shows what it will do on the next page and asks "
-                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
-                "nothing. A gray button is off: the line at the top of its page says why. "
+                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days). It deletes "
+                "nothing itself, but a search may bring a better copy that replaces your file. A gray button is off: the line at the top of its page says why. "
                 "<a href='#buttons'>More under Buttons</a>.</p>"
                 # B11 (1.1.0 review): the keys, which only the page script adds
                 "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need JavaScript).<br>"
-                "<kbd>/</kbd> goes to the box at the top, which jumps to a page or a title.</p></section>" + where +
+                "<kbd>/</kbd> goes to the box at the top, which jumps to a page or a title. On To fix, <kbd>j</kbd> and "
+                "<kbd>k</kbd> move from row to row.</p></section>" + where +
                 "<section id=words><h2>Words, A–Z</h2>" + help_index() + glossary_html() + "</section>"
                 "<p class=mut>Stuck, or found a bug? <a href='/system/about#help'>About and support → Get help</a>.</p>")
 
@@ -83,8 +84,8 @@ def known_groups():
 WHATIF_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
 WHATIF_INTRO = ("<p class=mut>Pick a release group and a rank to see which files would score up or down, before "
                 "staging anything.</p>"
-                "<p class=mut>To see a library's whole ladder with your legacy labels, your own ranks and the cutoff, "
-                "and to move ranks: <a href='/ladder'>Ladder →</a></p>")
+                "<p class=mut>To see a library's whole ladder with your legacy labels, your own ranks and the upgrade "
+                "until score, and to move ranks: <a href='/ladder'>Ladder →</a></p>")
 
 
 def whatif_options(tiers, cur="", now="", by_lib=None):
@@ -139,7 +140,7 @@ ONE_LIBRARY_MOVE_NOTE = ("To move the group in one library only, pick it in the 
 OWN_ARR_NOTE = ("A library here is one whole Radarr or Sonarr. A studio such as Disney can have its own ranks only "
                 "when it is its own Radarr (its own entry in your config). Disney titles inside a Radarr you share "
                 "with other titles use that Radarr's formats, so they can't rank a group differently. Give them "
-                "their own Radarr, or use a per-title copy (Keep, Efficient) instead.")
+                "their own Radarr, or use a style (Keep, Efficient) instead.")
 
 
 def whatif_lib_select(libs, lib="", name="lib", here=""):
@@ -182,32 +183,11 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
                 if by_lib else "") + "</ul></details></section>")
 
 
-# review 2 (19): What if's read-only line, the same words on the What if tab and in Ranks' in-place card
+# review 2 (19): What if's read-only line
 WHATIF_READ_ONLY = "<p class=mut>It only reads: nothing is changed.</p>"
-# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and the Ladder's card)
+# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
                   "or down.<br>Example answer (not a real result): movies: 0 files would score up and 4 down (of 12).</p>")
-
-
-def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None, group="", tier="", one=None):
-    """the What if preview on the Ladder's Groups tab (1.1.0 PR 8, on Ranks until 1.1.5): the What if form, kept hidden in
-    the page; the page script shows it and answers it in place from GET /api/what-if (power-whatif.mjs), read only.
-    group, tier: what Move a release group is filled in with, here too. Without script What if is its own tab, and a link
-    under that form. "" when no rank can be picked. PIC-20: with several libraries, the same library list as that form
-    (one: the library picked there, "" every library; None: lib), its button plain, so Stage move is the page's one green
-    button"""
-    if not tiers:
-        return ""
-    keep = whatif_lib_select(libs, lib if one is None else one, here=lib) if lib in (libs or ()) else ""
-    # B12 (1.1.0 review): the same name and button word as the What if tab's form
-    return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
-            "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
-            "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
-            f"pattern='[A-Za-z0-9._+\\-]+' size=14 value='{_e(group)}'> <span class=wto>to</span> "
-            f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, tier, '', by_lib)}"
-            f"</select> {keep}<button class=sec>Show</button></form>"
-            + WHATIF_READ_ONLY +
-            "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 
 
 CODEC_RX = {"x265": re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I), "x264": re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)}
@@ -262,17 +242,101 @@ LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b
                     "groups, best first. Each rank is a custom format worth more points the better the group.</p>")
 
 
-def whatif_line_html(res):
+def search_days_words(by_lane, sw):
+    """1.3.0 (M5-5): how long the upgrade search takes to ask once for so many titles and seasons: by_lane {its kind: how
+    many}, by the limits in sw (the sweep config). "At least", since everything else on its list shares those limits; it says
+    how long searching takes, never when something is done. "" with nothing to search for or no config"""
+    if not isinstance(sw, dict):
+        return ""
+    p, by = sweep_pace(sw), {k: n for k, n in (by_lane or {}).items() if _int(n) > 0}
+    off, on = ({k: n for k, n in by.items() if (p["caps"].get(k) == 0) is x} for x in (True, False))
+    out, most = [], min([p["turns"], *([p["searches"]] if p["searches"] is not None else [])])
+    n = sum(on.values())
+    if n and most > 0:
+        days = max([-(-n // most), *(-(-k // p["caps"][x]) for x, k in on.items() if p["caps"].get(x))])
+        out.append(f"Asking for {'it' if n == 1 else 'each'} once is {plural(n, 'search', 'searches')} (one a movie or a season): by "
+                   f"searching, at least {plural(days, 'day')} at the limits you set.")
+    out += [f"The search for {sweep_lane_words(k)} is off, so {plural(m, 'title or season', 'titles and seasons')} of these "
+            f"{'waits' if m == 1 else 'wait'} for Radarr's or Sonarr's own feed." for k, m in off.items()]
+    return " ".join(out)
+
+
+def players_html(p, short=False):
+    """1.3.0 (I5-2): how often each player had the picture converted, x265 beside x264 on the same player (arrtool
+    player_codecs). "" with no player that played enough of both. short: the Estimate's one line"""
+    p = p if isinstance(p, dict) else {}
+    two = lambda r, c: isinstance(r.get(c), list) and len(r[c]) == 2 and _int(r[c][0]) > 0             # noqa: E731
+    rows = [r for r in (p.get("players") if isinstance(p.get("players"), list) else []) if isinstance(r, dict) and two(r, "x265") and two(r, "x264")]
+    if not rows:
+        return ""
+    if short:
+        said = "".join(f"<li>{_e(r.get('player'))}: {_int(r['x265'][1]):,} of {_int(r['x265'][0]):,} x265 plays, "
+                       f"{_int(r['x264'][1]):,} of {_int(r['x264'][0]):,} x264 plays</li>" for r in rows[:5])
+        return f"<p class=mut>Plays here whose picture was converted (<a href='/trends#players'>all players →</a>):</p><ul class=mut>{said}</ul>"
+    cell = lambda r, c: f"<td class=num>{_int(r[c][1]):,} of {_int(r[c][0]):,}</td>"                      # noqa: E731
+    wait = _int(p.get("waiting"))
+    return ("<section id=players><h2>x265 and x264 on your players</h2><table><tr><th>player</th><th class=num>x265 plays converted</th>"
+            "<th class=num>x264 plays converted</th></tr>"
+            + "".join(f"<tr><td>{_e(r.get('player'))}</td>{cell(r, 'x265')}{cell(r, 'x264')}</tr>" for r in rows[:50]) + "</table>"
+            f"<p class=mut>From your own plays of the last {_int(p.get('days'))} days in Tautulli. Only a converted picture counts, not converted sound. "
+            f"A player shows here from {arrtool.PLAYER_LEAST} plays of each. A play counts only when the file it played is still there."
+            + (f" {plural(wait, 'player')} not shown yet: some of the plays are still to be looked up at the next watch history check." if wait else "")
+            + "</p></section>")
+
+
+def price_words(lanes, got=None, sw=None):
+    """1.3.0 (S14-4, M5-5): what a library's upgrades would cost, as sentences, for the Estimate and for the confirm that makes
+    a library Managed: its files that can be replaced, what that downloads and frees when every one finds a copy, the same by
+    how often a search here found one so far, and the days of searching. A number that isn't known says so, with the counts.
+    lanes: {kind of search: arrtool.lane_price}. got: the library's part of estimate_beside. sw: the sweep config"""
+    ls = {k: v for k, v in (lanes or {}).items() if isinstance(v, dict) and _int(v.get("files")) > 0}
+    n, gb = sum(_int(v["files"]) for v in ls.values()), sum(_num(v.get("size_gb")) for v in ls.values())
+    if not n:
+        return []
+    good = [v for v in ls.values() if isinstance(v.get("est_saved_gb"), (int, float)) and not isinstance(v["est_saved_gb"], bool)]
+    size = lambda v: size_text(abs(v) * 1e9)                      # noqa: E731
+    files = f"{plural(n, 'file')} ({size(gb)} now) can be replaced."
+    if not good:
+        have = max((_int(v.get("target_files")) for v in ls.values()), default=0)
+        out = [files + f" How much that downloads and frees isn't known: {plural(have, 'file')} to measure by, and it takes "
+               f"{arrtool.SIMULATE_MIN_SAMPLE} with a known running time on each side."]
+    else:
+        had = sum(_num(v.get("est_size_gb") if "est_size_gb" in v else v.get("size_gb")) for v in good)
+        k = sum(_int(v.get("est_files") if "est_files" in v else v.get("files")) for v in good)
+        saved = sum(v["est_saved_gb"] for v in good)
+        down, near = max(0.0, had - saved), abs(saved) < max(1.0, 0.02 * had)
+        out = [files + f" If {'it finds' if n == 1 else 'every one finds'} a copy, that is about {size(down)} to download"
+               + (", for files of about the same size." if near else f", to free about {size(saved)}." if saved > 0 else
+                  f", and the files are about {size(saved)} larger in all.")
+               + (f" That counts {k:,} of the {n:,}: the others can't be measured." if k < n else "")]
+        c = arrtool.found_counts(got.get("results"), tuple(ls)) if isinstance(got, dict) else None
+        if c and c["judged"] >= arrtool.FIND_RATE_MIN:
+            part = c["better"] / c["judged"]
+            out.append(f"So far {c['better']:,} of {c['judged']:,} searches here found one. At that rate, asking once downloads "
+                       + (f"about {size(down * part)}." if c["better"] else "nothing.")
+                       + (" The two are far apart, so go by neither." if part < 0.25 else ""))
+        elif c:
+            out.append(f"How many would find one can't be said yet: {c['judged']:,} of {arrtool.FIND_RATE_MIN} searches here have a "
+                       "known result.")
+    days = search_days_words({k: v.get("searches") for k, v in ls.items()}, sw)
+    return out + [days] * bool(days)
+
+
+def whatif_line_html(res, sw=None):
     """1.1.9: how many of a library's files cross the line where their own profile's upgrades stop with the move ("" when
-    none does), and the formats of the owner's the scores leave out"""
+    none does), and the formats of the owner's the scores leave out. 1.3.0 (M5-5): what they weigh now, and the searches and
+    days those that can be replaced take (sw: the sweep config)"""
     c, out = res.get("counts") or {}, []
     a, b = _int(c.get("files_start")), _int(c.get("files_stop"))
+    gb = lambda k: f" ({size_text(c['bytes_' + k])} now)" if _int(c.get("bytes_" + k)) > 0 else ""      # noqa: E731
     if a:
-        out.append(f"better releases can replace {plural(a, 'more file')}")
+        out.append(f"better releases can replace {plural(a, 'more file')}" + gb("start"))
     if b:
-        out.append(f"{plural(b, 'file')} can no longer be replaced by a better score")
+        out.append(f"{plural(b, 'file')}{gb('stop')} can no longer be replaced by a better score")
     left = [str(x[0]) for x in res.get("own_missing") or () if isinstance(x, (list, tuple)) and x]
+    days = search_days_words(res.get("searches"), sw) if a else ""
     return (f"<p{data_counts(start=a, stop=b)}>With the move, {_e(' and '.join(out))}.</p>" if out else "") + (
+        f"<p class=mut>{_e(days)}</p>" if days else "") + (
         f"<p class=mut>Scored without {_e(own_missing_words(left))}.</p>" if left else "")
 
 
@@ -336,7 +400,7 @@ def whatif_stacked(r):
                if isinstance(res, dict) for k in ("files_stacked", "grabs_stacked"))
 
 
-def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None):
+def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None, sw=None):
     data = bool(r.get("files_at") or r.get("grabs_at"))
     same = bool(now) and now == tier
     where_ = f" in {lib}" if lib else ""
@@ -396,7 +460,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    f"{tone_n(c['files_up'], 'up', 'ok')}, "
                    f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group"
                    f"<span class=fixline>Grabs: {tone_n(c['grabs_up'], 'up', 'ok')}, "
-                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res))
+                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res, sw))
         for kind, rows, key in (("Files on disk", res["files"], "files"), ("Recent grabs", res["grabs"], "grabs")):
             if not rows:
                 continue
@@ -441,7 +505,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
 # 1.0.5: a report job's Schedule row links to where its results are read (its findings page, or the whole comparison)
 SCHEDULE_RESULTS_PAGE = {"dict-watch": "/dict", "audit": "/mismatches", "import-check": "/fix?area=import",
                          "search-report": "/fix?area=search", "hdr-audit": "/fix?area=hdr",
-                         "group-audit": "/fix?area=group", "scorecard": "/indexers", "backup": "/backups",
+                         "group-audit": "/fix?area=group", "legacy-groups": "/fix?area=legacy-group", "scorecard": "/indexers", "backup": "/backups",
                          "backup-check": "/backups", "arr-settings": "/fix?area=settings",
                          "lidarr-report": "/profiles/lidarr", "queue-clean": "/queue",
                          "leaving-soon": "/leaving-soon", "plex-addedat": "/media?server=plex",
@@ -490,9 +554,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.2.11"
+RESULTS_CHANGED_IN = "1.3.0"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.12"
+RESULTS_ASKED_IN = "1.3.0"
 
 
 def results_revision():
@@ -573,12 +637,14 @@ def local_dt(s):
     s = s[:-1] + "+00:00" if s.endswith("Z") else s
     try:
         d = datetime.datetime.fromisoformat(s)
-    except ValueError:
+        if d.year == 1:
+            return None                 # 1.3.0 (C9-2): .NET's empty date is no date; west of UTC it raised, and the page with it
+        if d.tzinfo:
+            return d.astimezone().replace(tzinfo=None)
+        # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
+        return arrtool.zone_local(d) if ":" in s else d
+    except (OverflowError, OSError, ValueError):
         return None
-    if d.tzinfo:
-        return d.astimezone().replace(tzinfo=None)
-    # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
-    return arrtool.zone_local(d) if ":" in s else d
 
 
 # a past time (a run, a check) up to this far ahead of the clock is "just now" (another process's clock, a slow page)
@@ -952,12 +1018,19 @@ def _night_count(rec, run):
         rec["failed"] = (rec["failed"] + [dict({"at": str(run["at"]), "rc": run.get("rc")}, **why)])[-NIGHT_FAILED_KEPT:]
 
 
-def run_why_words(n, r):
-    """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7)"""
+def run_why_words(n, r, libs=()):
+    """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7). libs: the
+    config's library names: one its reason names is said instead of "It" (169e, 1.3.0)"""
     why = str(r.get("why") or "") if isinstance(r, dict) else ""
     ew = last_run_words(n, {"summary": why, "rc": r.get("rc")}) if why else None
     if ew and ew.kind == "unknown":                     # no words for it: the reason itself, which was redacted when it was kept
         return re.sub(r"^\s*(?:STOP:\s*)+", "", why)[:RUN_WHY_MAX] or ew.said
+    if ew and ew.kind in ERROR_WORDS and ew.head.startswith("It "):
+        text = re.sub(r"https?://\S+", "", why)                # a host's name in an address isn't a library
+        named = [str(x) for x in libs or () if _lib_named(x, text)]
+        if named:
+            more = "" if len(named) == 1 else f" (and {named[1] if len(named) == 2 else f'{len(named) - 1} more'})"
+            return f"{named[0]}{more} {ew.said[3:]}"[:RUN_WHY_MAX]
     return ew.said[:RUN_WHY_MAX] if ew else ""
 
 
@@ -1359,8 +1432,6 @@ def waiting_app_words(n):
     return "waiting for " + INTEGRATION_EDITORS.get(need[0], (need[0],))[0]
 
 
-TASKS_SORTS = ("job", "result", "last", "took", "next")
-TASKS_SHOWS = ("findings", "failed", "ood", "overdue", "missed", "writers", "off")
 TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
 TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|overdue|missed|writers|off|all)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
@@ -1425,12 +1496,15 @@ def job_every_hours(spec):
 
 def job_overdue(n, j, now=None):
     """R2 S05-16: a job that is on and whose last finished run is older than twice its schedule (every_h, set by
-    Service.status): its result is old and a run or more was missed (the container was stopped, say). Not while it
+    Service.status; a cron line's: than the due time before its last one, due_before): its result is old and a run or more was missed (the container was stopped, say). Not while it
     runs or waits in the queue, nor one that never ran (that is "not run yet")"""
     if not isinstance(j, dict) or not j.get("enabled") or j.get("running") or j.get("queued"):
         return False
     every = j.get("every_h")
     last, now_ = local_dt(j.get("last")), local_dt(now) if now else None
+    before = local_dt(j.get("due_before"))
+    if before and last:
+        return last < before
     if not isinstance(every, (int, float)) or every <= 0 or not last:
         return False
     now_ = now_ or datetime.datetime.now(last.tzinfo)
@@ -1446,7 +1520,7 @@ MISSED_RUN_H = 48              # an hourly check after a night's restart has mis
 def job_missed(n, j, configured=None, now=None):
     """1.2.10 (X1-1): job_overdue, and its last run is over MISSED_RUN_H old. Counted from its new schedule when that was
     changed since (sched_at: a job just turned back on missed nothing). Not one due again in a moment, nor one whose app
-    isn't set up. A cron line's job is never counted: how often it runs isn't known"""
+    isn't set up"""
     if not job_overdue(n, j, now) or j.get("due_again") or job_missing_app(n, configured):
         return False
     last, sched = local_dt(j.get("last")), local_dt(j.get("sched_at"))
@@ -1565,11 +1639,11 @@ def job_write_state(n, cfg):
     things when it runs; (False, why) for a writer that only reports now (its writing switch is off, or Report only is
     on). Read from the config only"""
     cfg = cfg if isinstance(cfg, dict) else {}
-    if not (n in APPLY_JOBS or n == "keep-fixed" or n in SCHEDULE_WRITERS):
+    if not (n in APPLY_JOBS or n in ("keep-fixed", "early-fakes") or n in SCHEDULE_WRITERS):
         return None, ""
     try:
         if arrtool.report_only_conf_on(cfg):
-            return False, "Report only is on"
+            return False, "all changes are paused"
     except (TypeError, ValueError, AttributeError):
         pass
     jobs = ((cfg.get("service") or {}).get("jobs") or {}) if isinstance(cfg.get("service"), dict) else {}
@@ -1581,7 +1655,11 @@ def job_write_state(n, cfg):
             return False, "not set up yet"
         return True, ""
     if n == "keep-fixed":
-        return (True, "") if keep_fixed_any_on(cfg) else (False, "its switches for changes are off")
+        return (True, "") if keep_fixed_any_on(cfg) else (False, "its switches are off")
+    if n == "early-fakes":
+        on = queue_removals_on(cfg) or (cfg.get("queue_clean") or {}).get("remove_imported_fakes") is True \
+            if isinstance(cfg.get("queue_clean") or {}, dict) else False
+        return (True, "") if on else (False, "its switches are off")
     if n in ("mover-pause", "space-pause") and not writer_setup_state(cfg).get(n):
         return False, "not set up yet"
     return True, ""
@@ -1715,7 +1793,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                f"<span class=mut>{REPAIRS_BY_SWEEP[j['by_sweep']]}</span>" if j.get("by_sweep") in REPAIRS_BY_SWEEP else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
-        act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on else "")
+        act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on or n in PRESS_ONLY_JOBS else "")
         if is_on and not miss and not act and n not in RUN_NOW:
             # a job that can write has no Run now (never: RUN_NOW is for jobs that only read): said, not a blank cell
             # I5: two words in the narrow last column; why on hover
@@ -1777,7 +1855,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
            f"{tally}</p>"
-           + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"{ood_line}</div>"
+           # 1.3.0 (F16-7): on a phone the lines fold, so the rows that need a look come sooner (92-tasks-phone.css)
+           + (f"<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'>{tally_ul}</ul>{ood_line}"
+              "</details>" if tally_ul else ood_line) + "</div>"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
@@ -1860,6 +1940,8 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
     if show != "off":
         html_, n = body(on, True, 6)
         needs_n = n
+        if needs_view and n:                # a phone puts this card before the upgrade search's (F16-7)
+            out[0] = out[0].replace("<section id=jobs>", "<section id=jobs class=tfirst>", 1)
         if needs_view and not n:
             out.append("<p class='mut tneeds'>Nothing to look at yet: the jobs start once the setup wizard is saved.</p>"
                        if any(x[4] == "presetup" for x in on) else
@@ -1955,9 +2037,11 @@ def _tied_name(key):
     return ALERT_NOUN.get(key) or alert_fix(key)[0]
 
 
-def _also_failing(tied, jobs=None):
+def _also_failing(tied, jobs=None, many=False):
     """the checks that failed because an app is down, said under its row (their own rows are left out). Every key
-    folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself"""
+    folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself. many: the row is for
+    several apps (apps_down_row)"""
+    it, once = ("them", "Once they answer") if many else ("it", "Once it answers")
     names = sorted({_tied_name(p["key"]) for p in tied if p["key"] not in ("fleet problems", APP_DOWN_ALERT)})
     if not names:
         return ""
@@ -1971,14 +2055,46 @@ def _also_failing(tied, jobs=None):
     late = [p["key"] for p in later if p["key"] not in back]
     if back:
         own = (("Check apps again runs the config check and Check for edits again. " if n else "") +
-               f"Once it answers, {'these run' if len(back) > 1 else 'this runs'} again by "
+               f"{once}, {'these run' if len(back) > 1 else 'this runs'} again by "
                f"{'themselves' if len(back) > 1 else 'itself'}: {', '.join(sorted(_tied_name(k) for k in back))}. ")
-        return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
+        return (f"<span class='fixline mut vnames'>Failed because of {it} too: {name_chips(names)}</span>"
                 f"<span class='fixline mut'>{_e((own + (again_words(late, jobs or {}, True) if late else '')).strip())}</span>")
-    return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
+    return (f"<span class='fixline mut vnames'>Failed because of {it} too: {name_chips(names)}</span>"
             "<span class='fixline mut'>" + ("Check apps again runs them again." if not later else
                                             ("Check apps again runs the config check and Check for edits again. " if n else "")
                                             + _e(again_words([p["key"] for p in later], jobs or {}, n > 0))) + "</span>")
+
+
+APPS_DOWN_OPEN = 2          # apps that can't be read whose words show open in their one row; more are one press away
+BROKEN_WHOLE = 3            # Broken now rows Status shows whole; the others are named in a fold (X1-3, the owner's yes)
+
+
+def apps_down_row(down, jobs):
+    """1.3.0 (X1-3): the apps that can't be read as one Broken now row's text. down: [(name, its error as html, the
+    problems tied to it)]. One app: its own words, as before. Several: their names, what each said with its fix and its
+    exact error in one fold, and what failed because of them, once"""
+    if len(down) == 1:
+        return down[0][1] + _also_failing(down[0][2], jobs)
+    return (f"<b>{len(down)} apps can't be read</b>: {_e(', '.join(n for n, _h, _t in down))}"
+            "<span class=fixline>If they went away together, look first at what they share: the server, the network or a "
+            f"proxy.</span><details class=appsaid{' open' if len(down) <= APPS_DOWN_OPEN else ''}><summary>What each one said, and "
+            "where to fix it</summary>" + "".join(f"<div>{h}</div>" for _n, h, _t in down) + "</details>"
+            + _also_failing([p for _n, _h, t in down for p in t], jobs, True))
+
+
+def broken_rows_html(red):
+    """1.3.0 (X1-3): Status' Broken now rows: the first BROKEN_WHOLE whole, the others by name in one fold, whole inside it
+    with their buttons and exact errors. The number beside Broken now still counts every one"""
+    rest = red[BROKEN_WHOLE:]
+    if not rest:
+        return "".join(red)
+    names = []
+    for r in rest:
+        # the apps' one row by its apps too, never only how many
+        m = re.search(r"<b>(\d+ apps can't be read</b>: [^<]*|.*?</b>)", r, re.S)
+        names.append(re.sub(r"<[^>]*>", "", m.group(1)).strip().rstrip(":") if m else "one more")
+    return "".join(red[:BROKEN_WHOLE]) + (f"<li class='bad brest'><details id=broken-rest><summary><b>{len(rest)} more broken now</b>: "
+                                          f"{' · '.join(names)}</summary><ol class=todo>{''.join(rest)}</ol></details></li>")
 
 
 def was_down_row(lib, keys, jobs):
@@ -2253,6 +2369,7 @@ def status_lists(st):
     # one app down is one row: the Apps check, the config check and Check for edits that failed because of it go
     # under it, with one Check again for all three
     errs = fl.get("connect_errors") or {}
+    down = []           # 1.3.0 (X1-3): every app that can't be read, libraries first, is one row (apps_down_row)
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
         err = errs.get(lib) or ""
@@ -2264,11 +2381,10 @@ def status_lists(st):
         used.update(f"job:{p['key'][len('job failed: '):]}" for p in tied if p["key"].startswith("job failed: "))
         if any(p["key"] == "verify failed" for p in tied):
             used.add("job:verify")
-        also = _also_failing(tied, jobs)
         # the plain words lead in bold ("radarr isn't answering"), the fix and the exact error after them
         detail = error_html(error_words(err, lib=lib), strong=True) if err else (
             f"<b>{_e(lib)} isn't answering</b><span class=fixline>{unreachable_links([lib])}</span>")
-        broken.append(row("bad", detail + also, recheck_form()))
+        down.append((lib, detail, tied))
     if any(p["key"] == APP_DOWN_ALERT for p in problems):
         used.update(f"job:{n}" for n, j in jobs.items() if down_mark(j, back=False))
     for c in list(fl.get("clients_down") or [])[:10]:
@@ -2287,9 +2403,10 @@ def status_lists(st):
         ew = ew if err else ew._replace(detail="")
         if ew.kind not in ERROR_WORDS:
             ew = ew._replace(head=f"{name} isn't answering", tail=": " + said_mid(ew.said) if err else "")
-        broken.append(row("bad", error_html(ew._replace(head=ew.head.replace("It ", f"{name} ", 1) if
-                                                         ew.head.startswith("It ") else ew.head), strong=True) +
-                          _also_failing(tied, jobs), recheck_form()))
+        down.append((name, error_html(ew._replace(head=ew.head.replace("It ", f"{name} ", 1) if ew.head.startswith("It ")
+                                                  else ew.head), strong=True), tied))
+    if down:
+        broken.append(row("bad", apps_down_row(down, jobs), recheck_form()))
     ap = st.get("apply_failed")
     if not ap and st.get("apply_checked"):
         used.add("apply from the page failed")      # an older version's row for a check that failed (H-03)
@@ -2727,7 +2844,9 @@ def press_cut_html(rows):
         t = _e(e.get("title") or "")
         t = f"<a href='{_e(page_url('/title', lib=n, id=i))}'>{t or 'its title'}</a>" if n and i else t
         out.append(f"<li><b>{_e(e.get('name') or 'A button')}</b>{' of ' + t if t else ''} was cut off when Optimizearr stopped "
-                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
+                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again. "
+                   + post_form("/fix/ignore", {"id": press_cut_id(e), "days": "forever"}, "Hide", "small",
+                               aria=f"Hide this line: {str(e.get('name') or 'a button')[:80]}") + "</li>")
     return "".join(out)
 
 
@@ -2840,7 +2959,7 @@ def needs_you_html(st, hide=False):
         ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
-            ["{} saved in 30 days (free space: {}, Recycle Bins: {})".format(
+            ["{} saved in 30 days (change in free space: {}, Recycle Bins: {})".format(
                 saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
             if strip.get("saved_gb_30d") else [])
         # 1.2.9 (X1-2): last night in one sentence, with Last night's words; the space saved has its own tile
@@ -2855,7 +2974,7 @@ def needs_you_html(st, hide=False):
     if st.get("press_cut"):
         items.append(press_cut_html(st["press_cut"]))
     if red:
-        items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
+        items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + broken_rows_html(red))
     if amber:
         # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
         items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
@@ -3093,7 +3212,7 @@ def status_tiles(st):
     elif sweep_report_only_now(sw):
         # Report only first: a check that isn't set up or a failed config check comes after writers are back on
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))
-        tile("/search#sweep", "Upgrade search", word, "Report only is on", "warn", plain)
+        tile("/search#sweep", "Upgrade search", word, "All changes are paused", "warn", plain)
     elif sw.get("blocked"):
         # one state (sweep_now): the tile, its line under the tiles, Tasks and Upgrade search say the same
         sn = sweep_now(st)
@@ -3249,7 +3368,9 @@ def status_tiles(st):
         # 1.1.8: the free space over the same days and the Recycle Bins beside it, and why on hover
         sb = st.get("space_beside")
         free_, bins_ = arrtool.space_beside_short(sb, 30)
-        sub_ = f"in the last 30 days. Free space: {free_}. Recycle Bins: {bins_}"
+        # 1.3.0 (U8-8): "Free space: not known" stood beside Disk's "4.1 TB free": it is the change that isn't known
+        sub_ = "in the last 30 days. " + (f"Free space: {free_}" if free_[:3] != "not" else
+                                          "Change in free space: not known yet") + f". Recycle Bins: {bins_}"
         hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), sub_, "", hint_, whole=True)
     return "<div class=tiles>" + "".join(tiles) + "</div>"
@@ -3336,7 +3457,9 @@ def sweep_next_words(st, sn, back, run=True):
             f": next one {_e(rel_time(vn, now, future=True) or when_plain(vn))}" if vn and not vj.get("queued")
             else ": it is queued" if vj.get("queued") or vj.get("running") else "")
         if sn["unset"] and word not in ("held", "error"):
-            nxt += ", then once that check is set up"     # R2 S05-04: both holds, in the order they clear
+            # R2 S05-04: both holds, in the order they clear. 1.3.0 (U6-6): each named, "that check" was neither
+            nxt = ("after two things: the config check passes" + nxt[len("after the config check passes"):]
+                   + f", and the {GUARD_WAIT_NAMES.get(sn['unset'], sn['unset'])} check is set up")
         if sn["check_config"] and run:
             nxt += " " + run_now_cell("verify", vj, back, "Check config now", "small")
     elif state == "paused":
@@ -3346,6 +3469,8 @@ def sweep_next_words(st, sn, back, run=True):
         m = re.search(r"(?:at|until) (\d{1,2}:\d{2})", plain)
         nxt = (f"at {_e(m.group(1))}" if m and word in ("between runs", "quiet hours") else
                "as older searches age out" if word in ("limit reached", "making room") else
+               "as older downloads age out" if word == "weekly limit" else
+               "when nobody is watching, or after 4 hours" if word == "people watching" else
                "once that check is set up" if sweep_wait_unset(sw.get("reason")) else
                "when the check clears" if word == "waiting on a safety check" else "by itself")
     elif st.get("sweep_quiet"):
@@ -3443,11 +3568,15 @@ def search_end_words(end):
     if word == "better":
         return f"better copy, {size}" if end.get("gb_was") and size else \
             "a better or first copy came in" + (f", {size}" if size else "")
+    if word == "other" and end.get("up"):
+        return "a better copy came in, still x264" + (f": {size}" if size else "")
     if word == "lost":
         return "grabbed, but the download failed" if end.get("failed") else "grabbed, but nothing came in for 4 days"
     if word == "unknown":
         why = str(end.get("why") or "")
         return "no known result" + (f": {SEARCH_WHY_WORDS.get(why, why)}" if why else "")
+    if word == "nothing" and end.get("why"):
+        return f"nothing grabbed: {end['why']}"
     return {"other": "a copy came in, but no better", "coming": COMING_WORDS[bool(end.get("old"))],
             "nothing": "nothing grabbed"}.get(word, "")
 
@@ -3480,7 +3609,7 @@ _SWEEP_PAUSE_REASONS = {
     "nightly verify": "Paused while the nightly config check runs.",
     "a plan is being applied from the page": "Paused while a plan is applied from the page.",
     "a restore or rename runs from the page": "Paused while a restore or rename runs from the page.",
-    "Report only is on (Settings → General)": "Paused: Report only is on (Settings → General). It starts again when "
+    "Report only is on (Settings → General)": "All changes are paused (Settings → General). It starts again when "
                                               "writers are turned back on there."}
 SWEEP_REPORT_ONLY = "Report only is on (Settings → General)"
 
@@ -3566,6 +3695,14 @@ def sweep_reason_words(state, reason):
             per = "a day" if m.group(2) == "24 h" else "an hour"
             return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
                     "older searches age out.", "")
+        m = re.fullmatch(r"([\d,]+) GB grabbed by searches in the last 7 days \(limit ([\d,]+) GB, sweep\.max_gb_per_week\)", raw)
+        if m:
+            return ("weekly limit", f"Weekly download limit reached: searches grabbed {m.group(1)} GB in the last 7 days, of {m.group(2)} "
+                    "GB. It goes on by itself as older downloads age out.", "")
+        m = re.fullmatch(r"(\d+) streams? playing \(sweep\.wait_while_watching\)", raw)
+        if m:
+            return ("people watching", f"Waiting while people are watching ({plural(_int(m.group(1)), 'stream', 'streams')} playing). It goes "
+                    "on by itself when nothing plays, or after 4 hours.", "")
         m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)"
                          r"(?:, for (.+))?", raw)
         if m:
@@ -3874,7 +4011,8 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room", "plan first",
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching",
+                     "plan first",
                      "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
@@ -3940,6 +4078,29 @@ def about_days(d):
     """a time to go: "under a day", "about 40 days", past 60 days "about 5 months" """
     return "under a day" if d < 1 else f"about {plural(round(d), 'day')}" if d <= 60 else \
         f"about {round(d / 30.4)} months"
+
+
+def sweep_extra_now(sw, state):
+    """1.3.0 (M6-4): the extra searches: how many a day, how many of the last 24 h, the kinds that may get them and the
+    titles each got. state: sweep-state.json"""
+    used, turns = arrtool.extra_used(state)
+    sw = sw if isinstance(sw, dict) else {}
+    return {"per_day": arrtool.extra_per_day(sw), "used": used, "kinds": arrtool.extra_lanes(sw), "turns": turns}
+
+
+def sweep_extra_words(x):
+    """whether the extra searches may be used and were, in a sentence or two (escaped), "" when not known"""
+    if not isinstance(x, dict):
+        return ""
+    n, kinds, used = _int(x.get("per_day")), x.get("kinds") or [], _int(x.get("used"))
+    was = f"{plural(used, 'extra search', 'extra searches')} {'was' if used == 1 else 'were'} used in the last 24 hours" if used else \
+        "No extra search was used in the last 24 hours"
+    if not n:
+        return "Extra searches are off." + (f" {was}." if used else "")
+    if not kinds:
+        return "No kind may get extra searches: each has a daily number of your own, or is off." + (f" {was}." if used else "")
+    return (f"{was}, of up to {n}. They go to {_e(and_words([sweep_lane_words(k) for k in kinds]))}, only when no other kind has a "
+            "title left and their own daily number is used up.")
 
 
 def sweep_finish_words(sw):
@@ -4374,6 +4535,12 @@ def retest_lines_html(sw):
                    "</p>" for x in (lines if isinstance(lines, list) else [])[:20])
 
 
+def mover_job_hidden(static, on, ran, block):
+    """1.3.0 (U2-6): the job that pauses torrents for Unraid's mover isn't listed on a static connection (no Unraid)
+    while nobody set it up: off, never run, and nothing saved in Mover pause (Settings → Rules → Torrent jobs)"""
+    return bool(static) and not on and not ran and not any(v for k, v in (block or {}).items() if not str(k).startswith("_"))
+
+
 def render_safety(guards, sw):
     """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 not running (cache, mover, parity): a static connection can't
     run them") with the
@@ -4424,9 +4591,15 @@ def render_safety(guards, sw):
     rows = "".join(f"<tr{' class=gok' if g.get('state') in ('ok', 'n/a') and not fix(g) else ''}><td>{_e(g['guard'])}</td>"
                    f"<td>{pill(g)}</td>"
                    f"<td class=mut>{_e(when(g))}</td>"
-                   f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards)
+                   f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards
+                   if not (static and str(g.get("detail") or "").startswith("static connection")))
+    if static:
+        # 1.3.0 (U2-6): one line for the checks only Unraid has, not a row each
+        rows += ("<tr class=gok><td>" + _e(", ".join(str(g["guard"]) for g in guards if str(
+            g.get("detail") or "").startswith("static connection"))) + f"</td><td>{guard_pill('n/a')}</td>"
+            "<td class=mut>never here</td><td>needs Unraid: can't run here</td><td></td></tr>")
     if sweep_report_only_now(sw):
-        rows += ("<tr><td colspan=5 class=warn>upgrade search paused: Report only is on (Settings → General)</td></tr>")
+        rows += ("<tr><td colspan=5 class=warn>upgrade search paused: all changes are paused (Settings → General)</td></tr>")
     elif sw.get("waiting_on"):
         # 1.1.2 live review (library-3, mobile-2): a check the search waits on that has no row above (the indexer
         # check, Radarr/Sonarr health, …) is a row of its own, its reason whole; one with a row says so in it
@@ -4456,7 +4629,10 @@ def render_safety(guards, sw):
         note += (f"<p>A check it can't read keeps the search waiting: <a href='{GUARD_SETUP_HREF}'>set the cache, mover and "
                  "parity checks on Settings → General → Safety checks →</a></p>")
     used = [g for g in guards if g.get("state") != "n/a"]
-    if used and all(g.get("state") == "ok" for g in used) and not sw.get("waiting_on"):
+    # 1.3.0 (S2-3): quiet hours, a limit, making room or the plan first is no check that says no: one line then too
+    calm = not sw.get("waiting_on") or not sweep_wait_list({"sweep": sw}) and sweep_reason_words(
+        "waiting", str(sw.get("reason") or ""))[0] in SWEEP_NORMAL_WAITS
+    if used and all(g.get("state") == "ok" for g in used) and calm:
         brief = " · ".join(f"{str(g['guard'])[:1].upper() + str(g['guard'])[1:]} OK"
                            + (f" ({guard_brief(g)})" if g.get("detail") else "") for g in used)
         na = len(guards) - len(used)
@@ -4604,7 +4780,7 @@ def guard_gaps_card(gaps, report_only=False, first=""):
     if report_only:
         title = ("Not set up: the " + " and ".join(named) + (" checks" if len(named) > 1 else " check") if named
                  else (cf[:1].upper() + cf[1:]) if cf else "A safety check can't be read")
-        body.append("<p>The upgrade search is paused first by Report only (Settings → General). Once writers are "
+        body.append("<p>The upgrade search is paused first by Pause all changes (Settings → General). Once writers are "
                     "back on, it waits for this too:</p>")
     for g in gaps:
         name = str(g.get("guard") or "")
@@ -4693,7 +4869,7 @@ def render(st, libs=None):
                 and gone_ else
                 # no cause here: Broken now says each one's (a refused key is not an app that is down)
                 f"{_e(', '.join(str(x) for x in down[:3]))} can't be read: "
-                f"{'its row is' if len(down) == 1 else 'their rows are'} under Broken now. "
+                f"{'its row is' if len(down) == 1 else 'their row is'} under Broken now. "
                 if nxt[0] == "every library reachable" and down else
                 f"next, <a href='{_e(SETUP_STEP_PAGE.get(nxt[0], '/setup'))}'>"
                 f"{_e(SETUP_STEPS.get(nxt[0], (nxt[0],))[0])} →</a> ")
@@ -4831,6 +5007,8 @@ def sweep_status_line(st, back="/"):
 # the private trackers question in one sentence: Setup's step and the wizard's step 5 say the same (J17)
 PRIVATE_TRACKERS_ASK = ("If you use private trackers, list them: queue cleaning never removes their torrents, so your "
                         "ratio is safe. (Ones qBittorrent or Prowlarr already mark private are kept anyway.)")
+# 1.3.0 (M6-5): the number itself is on Schedule with the other pace numbers, off until it is set
+WEEK_GB_ASK = "Is your ratio tight? How many GB may the upgrade search download in a week? No limit unless you set one."
 SETUP_STEPS = {
     "page password": ("Set a page password", "It takes the one-time setup code from the container's log "
                       "(docker logs optimizearr). You then log in once, as in Radarr and Sonarr. The risky buttons "
@@ -4979,7 +5157,9 @@ def setup_action(key, st):
     if key == "private trackers":
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list private trackers →</a> " +
-                post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
+                post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers")
+                + f"<div class='mut fhelp'>{WEEK_GB_ASK} <a href='/settings?tab=schedule&amp;open=sweep#job-sweep-pace'>Set the limit "
+                "on Settings → Schedule</a>.</div>")
     if key == "phone alerts":
         return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "
                 + post_form("/fix/ignore", {"id": PHONE_ALERTS_ID, "days": "forever"}, "No thanks"))
@@ -5079,6 +5259,33 @@ SETUP_NA_PILL = "not needed here"
 SETUP_NA_FOLD = "Not needed here"
 
 
+UNNAMED_VOLUME_RX = re.compile(r"/volumes/[0-9a-f]{64}/_data\Z")
+
+
+def config_volume_unnamed(d, mountinfo="/proc/self/mountinfo"):
+    """1.3.0 (S16-6): is the folder d on a volume Docker made by itself, with 64 hex digits for a name, because no folder
+    was mounted there? A new container gets a new, empty one. False when the mount table can't be read (not Linux)"""
+    d, best = os.path.abspath(d), ("", "")
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                a = ln.partition(" - ")[0].split()
+                if len(a) < 5:
+                    continue
+                root, mnt = (x.replace("\\040", " ") for x in a[3:5])
+                if (d == mnt or d.startswith(mnt.rstrip("/") + "/")) and len(mnt) >= len(best[0]):
+                    best = (mnt, root)                  # the mount d is really on: the longest, the last one made
+    except OSError:
+        return False
+    return bool(UNNAMED_VOLUME_RX.search(best[1]))
+
+
+CONFIG_UNNAMED = ("No folder of yours is mounted at /config. The settings, the history and the Undo backups are in a volume "
+                  "without a name, and an update that makes a new container can start empty.")
+CONFIG_UNNAMED_DO = ("Before you update: copy /config out of the container (docker cp), then make the container again with a "
+                     "folder mounted at /config (-v /your/folder:/config).")
+
+
 def render_setup(st):
     cl = st.get("checklist") or []
     na = st.get("setup_na") or {}
@@ -5173,6 +5380,8 @@ def render_setup(st):
     # early on the wizard is the page's lead; later a quiet line
     # J18: later, a line that names the Setup wizard tab above (no second button to the same place)
     offer = (WIZARD_OFFER_LEAD if done <= 2 and not all_done else SETUP_WIZARD_LINE)
+    if st.get("config_unnamed"):
+        warn = f"<section class=warn id=setup-volume><p><b>{CONFIG_UNNAMED}</b></p><p>{CONFIG_UNNAMED_DO}</p></section>" + warn
     vs_ = ((st.get("jobs") or {}).get("verify") or {}).get("summary")
     if update_waiting_words(vs_):
         # 1.1.6 (S3-4): setup stays done: only this version's own changes are left to apply

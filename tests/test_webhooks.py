@@ -28,8 +28,8 @@ class Rules(unittest.TestCase):
         for j in S.WEBHOOK_JOBS:
             self.assertIn(j, S.JOB_ARGS)
             self.assertNotIn(j, ("apply", "plan", "sweep", "verify"))
-            # read-only jobs, or a scheduled writer the owner must have turned on (queue-clean: its own apply)
-            self.assertTrue(j in S.RUN_NOW or j in S.WEBHOOK_WRITERS or j == "queue-clean", j)
+            # read-only jobs, or a scheduled writer the owner must have turned on (queue-clean: its own apply; early-fakes: early_fakes_args)
+            self.assertTrue(j in S.RUN_NOW or j in S.WEBHOOK_WRITERS or j in ("queue-clean", "early-fakes"), j)
             if j not in S.WEBHOOK_WRITERS:
                 self.assertNotIn("--apply", S.JOB_ARGS[j], j)
 
@@ -310,6 +310,13 @@ class Http(D.HttpBase):
         self.assertEqual(self.hook(path, {"eventType": "Grab"})[0], 429)
         self.clock.advance(seconds=S.WEBHOOK_RATE[1] + 1)
         self.assertEqual(self.hook(path, {"eventType": "Test"})[0], 200)
+
+    def test_a_whole_seasons_imports_in_a_minute_are_taken(self):
+        """F18-8: 48 episodes at once, a Grab and an import each"""
+        self.start()
+        path, _ = self.make(self.login(), "sonarr")
+        codes = {self.hook(path, {"eventType": e})[0] for _ in range(48) for e in ("Grab", "Download")}
+        self.assertEqual(codes, {200})
 
     def test_token_for_all_and_unreadable_store(self):
         self.start(token=D.TOKEN, token_for="all")

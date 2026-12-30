@@ -83,7 +83,7 @@ class Copies(unittest.TestCase):
         self.assertNotIn("Delete the radarr-b copy", h)                      # a fact, not a button's words
 
     def test_one_list_per_width(self):
-        self.assertIn("@media (max-width:760px)", S.CSS)
+        self.assertIn("@media (max-width:47.5em)", S.CSS)
         self.assertIn("table.cpsum{display:none}", S.CSS)
         self.assertIn("section.fold.copies:not(:has(>details[open])){display:none}", S.CSS)
 

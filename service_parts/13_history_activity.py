@@ -26,9 +26,7 @@ def _history_month(state_dir, f):
     """every good line of one month's file, its "at" and numbers made plain"""
     out = []
     try:
-        got = statedb.read_lines(state_dir, f"history/{f}")     # 1.1.0: the database's rows, else the file
-        with contextlib.nullcontext(got) if got is not None else open(os.path.join(state_dir, "history", f),
-                                                                      errors="replace") as fh:
+        with open(os.path.join(state_dir, "history", f), encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     r = json.loads(line)
@@ -69,7 +67,8 @@ def x265_share(line):
 def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None, least=0):
     """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
     days: each value's day (YYYY-MM-DD): the line has one point a day (that day's last value), placed by its date, and
-    a gap where a day has none. least: the smallest span its height stands for, so a small move stays small. key: the
+    a gap where a day has none. least: the smallest span its height stands for, so a small move stays small (1.3.0:
+    a count starts at 0 and free space spans a tenth of the most free, as in the large chart). key: the
     series' name (x265, misscored, cutoff, free): with both the SVG carries its numbers
     as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
     dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
@@ -89,6 +88,9 @@ def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None, least=0):
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
+    if key in ("misscored", "cutoff"):
+        lo = min(0, lo)
+    least = max(least, hi / 10) if key == "free" else least
     if least > hi - lo:
         lo, hi = (lo + hi - least) / 2, (lo + hi + least) / 2
     steps = [k - at[0] for k in at] if at else list(range(len(v)))
@@ -529,13 +531,13 @@ def fold_night_runs(night):
     return out, start, end
 
 
-def activity_all_events(ev, night):
+def activity_all_events(ev, night, failed=()):
     """R19-10: the All entries list holds last night's job runs, searches and imports too (the Last night list's
-    rows that aren't Activity log entries), so All can never count less than Last night"""
+    rows that aren't Activity log entries), so All can never count less than Last night. failed: failed_runs_beside's"""
     rows = night[0] if isinstance(night, tuple) and night else []
     have = {id(e) for e in ev or ()}
     extra = [e for e in rows if isinstance(e, dict) and id(e) not in have and e.get("kind") in
-             ("job", "import", "upgrade search")]
+             ("job", "import", "upgrade search")] + list(failed)
     if not extra:
         return ev
     every = list(ev or ()) + extra
@@ -586,6 +588,7 @@ def weekly_numbers(state_dir, now, only=None, soon=DISK_SOON):
         eta = (tr.get("burn") or {}).get("eta_days") if isinstance(closing, int) and isinstance(cut_now, int) \
             and closing > cut_now else None
         out[n] = {"at": last.get("at"), "x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
+                  "files_4w": w4.get("files") if w4 is not None and w4 is not last else None,
                   "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
                   "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"), "kind": tr.get("kind"),
@@ -615,6 +618,29 @@ def history_weeks_back(state_dir, now=None, skip=(), only=None):
     first = min(ats).date()
     mon = lambda d: d - datetime.timedelta(days=d.weekday())        # noqa: E731
     return max(0, (mon(now.date()) - mon(first)).days // 7)
+def week_name(t):
+    """"2026-W50": the Monday-to-Sunday week of a moment"""
+    y, w, _ = t.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def week_end(t):
+    """the last second (Sunday 23:59:59) of a moment's Monday-to-Sunday week"""
+    return datetime.datetime.combine(t.date() + datetime.timedelta(days=6 - t.weekday()), datetime.time(23, 59, 59))
+
+
+def weeks_since(week, now):
+    """how many weeks before now's the week "2026-W50" is; 0 when it is this one, can't be read, or the report has no page
+    for it (over WEEKS_AGO_MAX)"""
+    m = re.match(r"^(\d{4})-W(\d{2})\Z", str(week or ""))
+    try:
+        mon = datetime.date.fromisocalendar(int(m.group(1)), int(m.group(2)), 1) if m else now.date()
+    except ValueError:
+        return 0
+    n = (now.date() - datetime.timedelta(days=now.weekday()) - mon).days // 7
+    return n if 0 < n <= WEEKS_AGO_MAX else 0
+
+
 WEEKS_AGO_RX = re.compile(r"^(?:[1-9]|1[0-2])\Z")       # 1..WEEKS_AGO_MAX
 
 
@@ -695,7 +721,11 @@ def render_weekly(d, ago=0):
     back = ((d["weeks_back"] if d["weeks_back"] is not None else 0) if "weeks_back" in d else None)
     # one heading (the page's own: "Week of …"); the headline line only where the tiles don't already say it
     out = [weekly_pager(ago, d.get("week"), back), zone_note("The week and its days")]
-    if d.get("past"):
+    kept = d.get("past") and parse_iso(d.get("kept_at"))          # 1.3.0 (F1-6): what that week's own report said besides
+    if kept:
+        out.append(f"<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said "
+                   f"on {_e(when_plain(d['kept_at']))}.</p>")
+    elif d.get("past"):
         out.append("<p class=mut>An earlier week shows the library numbers from the audit history only: what needed "
                    "you and what the jobs did are kept for the current week.</p>")
     elif d.get("headline") and not d["libraries"]:
@@ -714,13 +744,15 @@ def render_weekly(d, ago=0):
                  "no 4-week point yet" if fresh else "no library read this week")
         tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
                   else "titles to upgrade") if fresh else ("Below your quality", "-", "no library read this week")]
-        if not d.get("past"):
+        if not d.get("past") or kept:
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
             oldp = set(d.get("old_problem_areas") or ())             # from before the update: not counted
             ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in oldp}
                              if isinstance(d.get("to_fix"), dict) else {})
             ups = _int((d.get("upgrades") or {}).get("up")) if isinstance(d.get("upgrades"), dict) else 0
-            # the one tile that isn't this week: its label says its span
+            # 1.3.0 (F1-5): the last 7 days, with the report's own 30 days as the small print; a report from before 1.1.3
+            # has no week's count: then the one tile that isn't this week, and its label says its span
+            ups7 = d.get("upgrades_7d") if isinstance(d.get("upgrades_7d"), dict) else None
             # I22: short enough for one line on a phone tile ("Upgrades, last 30 days" left "days" alone)
             # R19-04: Status' own split (broken now, more problems, to decide), so both pages say one number
             sp = d.get("needs_split") if isinstance(d.get("needs_split"), dict) else None
@@ -737,8 +769,10 @@ def render_weekly(d, ago=0):
                 dec_ = decide_count(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {}, old_)
                 need_n = ftc["problems"] + dec_
                 sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
-            tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),
-                      ("Needs you", f"{need_n:,}", sub)]
+            span = _int(d.get("upgrades_days")) or 30
+            tiles += [(f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
+                      ("Upgrades, 7 days", f"{_int(ups7.get('up')):,}", f"better copies imported; {ups:,} in {span} days"),
+                      ("Needed you" if kept else "Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
                                                   cls="share", under=under)
                    + "<div class=wtiles>" + "".join(
@@ -752,7 +786,9 @@ def render_weekly(d, ago=0):
         same_as = {n_: ns[0] for _f, ns in disks for n_ in ns[1:]} if not one_share else {}
         first = next(iter((fresh or lv).values()))
         # the shared forecast is the Libraries card's own first line, not a line floating between the cards
-        disk1 = (f"<p class=mut>Disk full in <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
+        # "Disk full in" only before a time: "Disk full in not enough history yet" is no sentence (F1-8)
+        full_in = "Disk full in" if forecast_shown(first).get("days_left") is not None and not disk_low_shown(first) else "Disk:"
+        disk1 = (f"<p class=mut>{full_in} <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
                  if one_share else "")
         out.append(f"<section><h2>Libraries</h2>{disk1}<table><tr><th>library</th><th>x265 share</th><th>vs 4 weeks ago</th>"
                    "<th>below your quality</th><th>vs last week</th>" + ("" if one_share else "<th>Disk full in</th>")
@@ -782,6 +818,9 @@ def render_weekly(d, ago=0):
         out.append("<section><h2>Libraries</h2><p class=mut>Not checked: "
                    f"{_e(', '.join(str(n) for n in d['not_checked'][:20]))} (Read only). {RO_NOT_SCORED_HTML}</p>"
                    "</section>")
+    if kept:                                   # no links: they lead to what stands there today
+        out += [f"<section><h2>{t}</h2><ul>" + ("".join(f"<li>{_e(sentence_case(x))}</li>" for x in d[k]) or "<li class=ok>nothing</li>")
+                + "</ul></section>" for t, k in (("Needed you", "needs_you"), ("What the jobs did", "robots"))]
     if not d.get("past"):
         areas = d.get("needs_areas") or []
 
@@ -842,18 +881,33 @@ def weekly_so_far(d):
     return f"{max(1, int(h))} h" if h < 24 else plural(int(h // 24), "day")
 
 
-def tail_lines(path, limit, max_bytes=1 << 20):
-    """the last `limit` lines of a file, reading at most its last max_bytes: a journal that grew for years is not
-    read whole on every page view"""
+# 1.3.0: how much of a journal one page view reads: a step at a time from its end, at most so much of one file and of all
+TAIL_STEP, TAIL_MOST, JOURNALS_MOST = 1 << 20, 8 << 20, 32 << 20
+
+
+def tail_read(path, limit, max_bytes=TAIL_MOST, step=TAIL_STEP):
+    """(the last `limit` whole lines of a file, oldest first; whether it holds more before them; the bytes read): a journal
+    that grew for years is not read whole on every page view"""
+    parts, found = [], 0
     with open(path, "rb") as fh:
-        fh.seek(0, os.SEEK_END)
-        size = fh.tell()
-        fh.seek(max(0, size - max_bytes))
-        data = fh.read()
-    lines = data.decode("utf-8", errors="replace").splitlines(True)
-    if size > max_bytes and lines:
+        pos = size = fh.seek(0, os.SEEK_END)
+        floor = max(0, size - max_bytes)
+        while pos > floor and found <= limit:             # one line end more than asked: then the first line is whole
+            n = min(step, pos - floor)
+            pos -= n
+            fh.seek(pos)
+            b = fh.read(n)
+            found += b.count(b"\n")
+            parts.append(b)
+    lines = b"".join(reversed(parts)).splitlines(True)    # bytes: text would also split at U+2028 and the like
+    if pos > 0 and lines:
         lines = lines[1:]                      # the first one is cut in two
-    return lines[-limit:]
+    return [x.decode("utf-8", errors="replace") for x in lines[-limit:]], pos > 0 or len(lines) > limit, size - pos
+
+
+def tail_lines(path, limit, max_bytes=1 << 20):
+    """the last `limit` lines of a file, reading at most its last max_bytes"""
+    return tail_read(path, limit, max_bytes)[0]
 
 
 # the same word list as the settings diff's mask (arrtool.SECRET_FIELD_WORDS), never a narrower one (N4)
@@ -927,7 +981,13 @@ def queue_removal_row(name, r):
     """1.1.3 (OPS-5): a queue cleaning journal row's {title, item, change, alarm} from the names and reason it keeps
     ("Quiet Pines S04E06", "Queue cleaning's removal: malware, …"): never only an entry number. {} for any other row,
     or one that names no title"""
-    o = r.get("old") if isinstance(r.get("old"), dict) else {}
+    o, left = (r.get(k) if isinstance(r.get(k), dict) else {} for k in ("old", "qbit"))
+    if str(name).startswith("queue-clean-") and left.get("do") == "left-behind" and isinstance(left.get("title"), str):
+        # 1.3.0: a torrent it had to leave in qBittorrent, removed there by a later run
+        return {"title": arrtool.redact(left["title"])[:200], "instance": str(left.get("instance") or ""),
+                "change": arrtool.app_words(f"Queue cleaning's removal: {left.get('why') or 'left behind'}; deleted with its data")[:400]}
+    if str(name).startswith("queue-clean-") and str(r.get("path") or "").startswith("/history/failed/"):
+        return {"change": "Queue cleaning's failed mark for the torrent it just deleted: blocklisted and searched again"}
     if not str(name).startswith("queue-clean-") or r.get("method") != "DELETE" or not isinstance(o.get("title"), str):
         return {}
     ep = QC_EP_RX.search(str(o.get("release") or "")) if o.get("seriesId") else None
@@ -963,9 +1023,11 @@ def journal_titles(rows, index):
 
 
 def journal_rows(state_dir, limit=200):
-    """the newest rows across every journal, newest first, plus the list of journals"""
+    """the newest rows across every journal, newest first, plus the list of journals, each read from its own file (1.3.0;
+    never the database's copy). A journal's "more": the file holds earlier rows that weren't read, so its numbers are "at
+    least"; "from": the time of the first row read"""
     d = os.path.join(state_dir, "journals")
-    rows, files = [], []
+    rows, files, left = [], [], JOURNALS_MOST
     try:
         names = sorted(os.listdir(d), key=lambda f: os.path.getmtime(os.path.join(d, f)), reverse=True)
     except OSError:
@@ -973,13 +1035,12 @@ def journal_rows(state_dir, limit=200):
     for f in [x for x in names if x.endswith(".jsonl")][:40]:
         path = os.path.join(d, f)
         try:
-            # 1.1.0: the state database's newest rows of the file (caught up from it first), else the file's tail
-            lines = statedb.read_lines(state_dir, f"journals/{f}", limit)
-            if lines is None:
-                lines = tail_lines(path, limit)
+            # newest file first, so the newest get the room; an older one still gets one step
+            lines, more, used = tail_read(path, limit, max(TAIL_STEP, min(TAIL_MOST, left)))
         except OSError:
             continue
-        kinds = collections.Counter()
+        left -= used
+        kinds, first = collections.Counter(), ""
         for seq, line in enumerate(lines):
             try:
                 r = json.loads(line)
@@ -988,6 +1049,7 @@ def journal_rows(state_dir, limit=200):
             if not isinstance(r, dict):
                 continue
             kinds[r.get("phase") or "write"] += 1
+            first = first or str(r.get("at") or "")
             rows.append({"journal": f, "seq": seq, "at": str(r.get("at") or ""), "instance": str(r.get("instance") or ""),
                          "method": str(r.get("method") or ""), "path": str(r.get("path") or "")[:120],
                          "phase": str(r.get("phase") or ""), "error": arrtool.redact(str(r.get("error") or ""))[:200],
@@ -1001,7 +1063,7 @@ def journal_rows(state_dir, limit=200):
             rows[-1].update(queue_removal_row(f, r))
         # an "attempt" row with no ok/error/unknown row after it: the process died mid-write
         done = kinds.get("ok", 0) + kinds.get("error", 0) + kinds.get("unknown", 0)
-        files.append({"journal": f, "path": path, "rows": sum(kinds.values()),
+        files.append({"journal": f, "path": path, "rows": sum(kinds.values()), "more": more, "from": first,
                       "unknown": kinds.get("unknown", 0) + max(0, kinds.get("attempt", 0) - done),
                       # C1 (1.0.8): the writes it made, an attempt and its outcome counted once
                       "writes": sum(kinds.values()) - kinds.get("attempt", 0) + max(0, kinds.get("attempt", 0) - done)})
@@ -1108,7 +1170,7 @@ def codec_bar(codec):
 
 # what "cutoff unmet" means, said once under Trends' table (round 2)
 CUTOFF_UNMET_LINE = ("<p class=mut>Below your quality: files still below the quality cutoff (Cutoff unmet in "
-                     "Radarr and Sonarr). The Ladder counts something else: files below a score cutoff.</p>")
+                     "Radarr and Sonarr). The Ladder counts something else: files below their upgrade until score.</p>")
 
 
 def burn_text(b):
@@ -1138,10 +1200,13 @@ def libs_x265_share(libs):
 
 def x265_share_change(libs):
     """(the x265 share four weeks ago, how many points it moved since) over the libraries with a point back then, on both
-    sides: a library added since is no drop. (None, None) with none"""
+    sides: a library added since is no drop. Then is weighed by the files of then (1.3.0, F1-8), so a library that grew
+    moves the share as it did. (None, None) with none"""
     lv = {n: v for n, v in (libs or {}).items() if isinstance(v, dict) and isinstance(v.get("x265_4w"), (int, float))
           and isinstance(v.get("x265_now"), (int, float))}
-    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"]) for n, v in lv.items()})
+    by_then = all(isinstance(v.get("files_4w"), int) and v["files_4w"] > 0 for v in lv.values())
+    then = libs_x265_share({n: dict(v, x265_now=v["x265_4w"], files=v["files_4w"] if by_then else v.get("files"))
+                            for n, v in lv.items()})
     return (then, round(libs_x265_share(lv) - then, 1)) if then is not None else (None, None)
 
 
@@ -1236,7 +1301,7 @@ def what_is_left_table(rows):
     return "".join(out) + "</table>"
 
 
-def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False):
+def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False, players=None):
     """/trends: the last audit (audit: render_status_audit's section), then each library over 90 days. sweep is no
     longer shown here: the upgrade search's days are on Upgrade search. read_only: the Read only libraries the audit
     skips (named as not checked, never counted as 0); none_managed: every library is Read only. estimate:
@@ -1361,6 +1426,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                + ro_p + "</section>")
     if estimate is not False:
         out.append(what_is_left_html(estimate, libs))
+    out.append(players_html(players))
     if (sweep or {}).get("libraries"):
         out.append("<p class=mut>The upgrade search's searches and grabs per library: <a href='/search#searches-30d'>"
                    "Upgrade search →</a></p>")
@@ -1407,10 +1473,14 @@ def journal_undo(name, path):
         return None
     if name.startswith("cross-seed-"):          # only webhook calls asking cross-seed to look: nothing to undo
         return None
-    if name.startswith("quality-undo-") or name.startswith("res-label-undo-"):
+    if name.startswith(("quality-undo-", "res-label-undo-", "labels-undo-")):
         return None
     if name.startswith("res-label-"):                            # Set to 1080p…: its own undo
         return ["fix-resolution-label", "--undo", path]
+    if name.startswith("legacy-group-undo-"):
+        return None
+    if name.startswith("legacy-group-"):                           # Give the real group…: group and name together
+        return ["legacy-relabel", "--undo", path]
     if name.startswith("replace-real-undo-"):
         return None
     if name.startswith("replace-real-"):                           # the real-group low score: its own undo
@@ -1459,6 +1529,16 @@ def undo_spec(name):
         # quality back and is renamed; at most REMUX_LABEL_MAX a press
         return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"],
                 "job": "repair-quality", "back": "/activity?kind=undo"}
+    if LABELS_JOURNAL_RX.match(name):
+        # 1.3.0 (M7-2): Relabel… and the label commands; the upgrade search's import repairs. The old release group of each
+        # file still as the run left it, at most RELABEL_MAX a press. job: a day's journal is still written while the search runs
+        sw = name.startswith("sweep-")
+        return {"label": "the release groups", "argv": ["undo-labels"], "job": "sweep" if sw else "relabel-files",
+                "back": "/activity?kind=undo"}
+    if SWEEP_QUALITY_JOURNAL_RX.match(name):
+        # 1.3.0 (M7-2): the upgrade search's quality repairs, undone as a repair-quality run is
+        return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"], "job": "sweep",
+                "back": "/activity?kind=undo"}
     if REPLABEL_JOURNAL_RX.match(name):
         # Let the upgrade search replace… (1.0.6): each file still at LEGACYREPLACE gets its old label back
         return {"label": "the release group labels", "argv": ["relabel-replace", "--undo"],
@@ -1468,6 +1548,10 @@ def undo_spec(name):
         # old release group back, exactly as the journal holds it
         return {"label": "the release groups", "argv": ["relabel-real", "--undo"],
                 "job": "relabel-real", "back": "/activity?kind=undo"}
+    if LEGACYGROUP_JOURNAL_RX.match(name):
+        # Give the real group… (1.3.0): each file still as that run left it gets its old group and its old name back
+        return {"label": "the release groups and names", "argv": ["legacy-relabel", "--undo"],
+                "job": "legacy-relabel", "back": "/activity?kind=undo"}
     return None
 
 
@@ -1484,7 +1568,7 @@ def undo_cmd(cmd, note="", summary="Show the command"):
             + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</details>")
 
 
-UNDO_EXTRA_BACKS = frozenset({"/activity"})     # an Undo pressed elsewhere than its own page comes back here
+UNDO_EXTRA_BACKS = frozenset({"/activity"}) | UNDO_BACKS   # an Undo pressed elsewhere than its own page comes back here
 UNDO_NOTHING_LS = "It only changed the collection, so there is nothing to undo."
 UNDO_JOURNAL_READ_MAX = 4 << 20                 # a bigger journal is never called empty (its button stays)
 
@@ -1634,6 +1718,7 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"no file", "no file yet"),
     (r"in Keep", LS_REASON_WORDS["in Keep"]),
     (r"kept \(Keep on the Leaving Soon page\)", "kept on this page"),
+    (r"held out \(.+\)", "held out: taken out of the collection, or its run was undone"),
     (r"tagged .+ in Radarr/Sonarr", "has a tag that keeps it"),
     (r"it has a tag Radarr/Sonarr gives no name for, so a keep tag can't be ruled out",
      "has a tag Radarr/Sonarr gives no name for, so it may be one that keeps it"),
@@ -1646,9 +1731,11 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"added .+", "added too recently"),
     (r"its file came N d ago .+", "its file came too recently"),
     (r"played, date unknown", "played, but the media server keeps no date"),
+    (r"played since it entered Leaving Soon", "played after it entered"),
     (r"played .+", "played recently"),
     (r"requested in Seerr, date unknown", "requested in Seerr, but the date isn't known"),
     (r"requested in Seerr N d ago", "requested recently"),
+    (r"requested in Seerr since it entered Leaving Soon", "requested after it entered"),
     (r"requested by .+", "requested by someone whose requests stay"),
     (r"size unknown \(min_size_gb\)", "its size isn't known"),
     (r"N GB, under min_size_gb N", "smaller than your smallest size"),
@@ -2069,7 +2156,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         out.append(f"<section class=warn><p>{_e(ls_uncounted_words(d['uncounted']))}</p></section>")
     j = d.get("job") or {}
     _, pill = job_pill("leaving-soon", j)
-    out.append(ls_summary_html(d))
+    out.append(ls_summary_html(d) + ls_came_back_html(d.get("came_back"), libs))
     out.append("<section><h2>How it works</h2>" + help_list(
         [Html("After that, the next plan on <a href='/changes'>Changes</a> lists them to be unmonitored" +
               ("" if d.get("unmonitor") else " (unmonitoring is off in the Leaving Soon rules)") +
@@ -2080,7 +2167,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          (d.get("delete") or {}).get("enabled") else
          "Nothing is deleted while Delete is off (it's off now). With Delete on, you still delete each title "
          "yourself, on a confirm page, after its grace period. The collection itself is never deleted.",
-         "Watching or requesting a title takes it out again at the next sync" + (
+         ("Watching a title, or requesting it in Seerr, takes it out again at the next sync" if d.get("seerr") else
+          "Watching a title takes it out again at the next sync") + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
              if d.get("plex_owner_plays_only") else
              " (a play on a server whose watch history isn't read doesn't count, see above)." if d.get("uncounted") else "."),
@@ -2261,13 +2349,15 @@ def ls_preview_html(d, libs=None):
     ready = bool(d.get("libraries")) and not d.get("needs_server")
     cmd = ("<details class='cmd lsdry'><summary>Preview command (changes nothing)</summary>"
            f"<code class=cmd>{_e(d['dry_run'])}</code></details>") if ready and d.get("dry_run") else ""
+    # 1.3.0 (M1-4): the same command from the page; the service adds nothing to it
+    now_ = f"<p>{post_form(LS_PREVIEW_POST, {}, 'Preview again' if pv else 'Preview now', 'small')}</p>" if cmd else ""
     if not pv:
         return ("<section id=ls-preview><h2>See who would enter first</h2><p>A preview lists the titles your rules "
-                "would pick, and why. It only reads: nothing goes into a collection. Run it on the server, then open "
-                f"this page again.</p>{cmd}</section>") if cmd else ""
+                "would pick, and why. It only reads: nothing goes into a collection.</p>"
+                f"{now_}{cmd}</section>") if cmd else ""
     out = ["<section id=ls-preview><h2>Preview: who would enter</h2>"
            f"<p>This is a preview, made {_when(pv.get('at'))}. These titles are in no collection, no days are "
-           "counted, and nothing was changed.</p>"]
+           f"counted, and nothing was changed.</p>{now_}"]
     if pv.get("error"):
         out.append(f"<div class='bad errbox'>The preview stopped: {_e(plain_error(pv['error']))}</div>")
     elif not pv["libraries"]:
@@ -2296,6 +2386,23 @@ def ls_preview_html(d, libs=None):
                  for w, v in ls_skip_rows(lb["skipped"], rules.get(lb["instance"]))]) + "</details>")
         out.append("</details>")
     return "".join(out) + cmd + "</section>"
+
+
+def ls_preview_run(svc):
+    """Preview now (LS_PREVIEW_POST): exactly `leaving-soon`, never --apply, and only while Leaving Soon is off -> {"message"}"""
+    if arrtool.leaving_soon_conf(type("M", (), {"c": svc.cfg or {}})())["enabled"]:
+        raise ValueError("Leaving Soon is on, so its daily run makes this list. Nothing was run.")
+    if getattr(svc, "config_error", None):
+        raise ValueError("The settings can't be read now. Nothing was run.")
+    if not svc.ls_preview_lock.acquire(blocking=False):
+        raise BlockingIOError("A preview is running already. Its result shows on this page.")
+    try:
+        r = svc.act_runner([sys.executable, ARRTOOL] + svc.flags() + ["leaving-soon"], JOB_TIMEOUT_MIN["leaving-soon"] * 60)
+    finally:
+        svc.ls_preview_lock.release()
+    if r.returncode != 0:
+        raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="leaving-soon"))
+    return {"ok": True, "message": "The preview is ready. Nothing was changed."}
 
 
 def ls_off_steps(d):
@@ -2364,6 +2471,21 @@ def ls_summary_html(d):
     tail = (f" {plural(past, 'title')} past the grace period: see below." if past else
             " Nothing to do, unless you want to keep one: press <b>Stage: Keep this copy</b> on its row.")
     return f"<p class=pans><b>{plural(len(rows), 'title')} in {_e(d.get('collection') or 'Leaving Soon')}.</b>{when}{tail}</p>"
+
+
+def ls_came_back_html(b, libs=None):
+    """1.3.0 (I4-5): one line: how many titles Leaving Soon deleted are in the library again, and after how many days. "Back"
+    says nothing of why: a restore or an import list looks the same as a request"""
+    if not isinstance(b, dict) or not _int(b.get("deleted")):
+        return ""
+    back, unsure = [r for r in b.get("back") or [] if isinstance(r, dict)], _int(b.get("unsure"))
+    names = ", ".join(f"{_e(title_words(r.get('title'), r.get('year')))} ({_e(r.get('instance'))}, after "
+                      f"{plural(_int(r.get('days')), 'day') if _int(r.get('days')) else 'less than a day'})" for r in back[:20])
+    n = _int(b["deleted"])
+    return (f"<p id=came-back><b>{len(back):,} of {plural(n, 'deleted title')} {'is' if len(back) == 1 else 'are'} back in the library.</b>"
+            + (f" {names}{f' and {len(back) - 20:,} more' if len(back) > 20 else ''}." if back else "")
+            + f" <span class=mut>Whole titles deleted from Leaving Soon in the last {arrtool.LS_FORGET_DAYS} days, by the last library audit."
+            + (f" {unsure:,} can't be told yet: no audit has looked since." if unsure else "") + "</span></p>")
 
 
 def ls_why_rows(lines):
@@ -2555,7 +2677,7 @@ def restore_dry_run_html(text, inst):
              f"<p>{said} Nothing has been restored yet.</p>") + titles + restore_again_html(text)
             + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
-            + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
+            + "<details open><summary>What the restore would change (the box below says you read this)</summary>"
             + f"<pre>{_e(text)}</pre></details>")
 
 
@@ -2578,6 +2700,7 @@ NAMING_BATCHES = arrtool.RENAME_BATCHES        # titles per confirmed batch (the
 NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "rename-pilot", "batch": "rename-batch"}
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",
                "pilot": "The pilot rename is queued", "batch": "The batch rename is queued",
+               "join": "Saved. Preview again to see the renames of these libraries",
                "checked": "Pilot marked as checked: batches may run in that library"}
 LS_DELETE_TIMEOUT = 900
 
@@ -2757,9 +2880,10 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         # gone by then (a collection that couldn't be read just now), and nobody confirmed that one
         sels = [f"{r['instance']}:{r['key']}" for r in p.get("rows") or [] if r.get("instance") and r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
-    if op != "seerr":           # and of a title kept by season only the seasons listed here, of a whole one its size
+    sizes = lambda r: {str(k): str(v)[5:] for k, v in (r.get("season_sizes") or {}).items()}         # noqa: E731  (JSON's keys are text)
+    if op != "seerr":           # and of a title kept by season only the seasons listed here, each with its size, of a whole one its size
         inputs += "".join(f"<input type=hidden name=seasons value='{_e(r['instance'])}:{_e(r['key'])}="
-                          + (",".join(str(_int(s)) for s in r["seasons"]) if r.get("seasons") else arrtool.ls_size_shown(r.get("size")))
+                          + (",".join(f"{_int(s)}:{sizes(r).get(str(s)) or 'unknown'}" for s in r["seasons"]) if r.get("seasons") else arrtool.ls_size_shown(r.get("size")))
                           + "'>" for r in p.get("rows") or [] if r.get("instance") and r.get("key"))
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"
@@ -2836,7 +2960,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                       "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
                       + "</label> ")
         label = f"Delete {what}"
-    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
+    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True, deletes=op != "seerr",
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 
 
@@ -2867,7 +2991,7 @@ QUARANTINE_UNDERSTOOD = "I understand the Quarantine buttons move library files 
 
 
 def quarantine_on_mutation(f, cfg):
-    """Settings → General → Quarantine: Turn quarantine on… / Turn off. Only quarantine.enabled; the confirm, backup
+    """Settings → Rules → Quarantine rules: Turn quarantine on… / Turn off. Only quarantine.enabled; the confirm, backup
     and model check are the usual config save's. Never cleanup_enabled (Empty expired… is a switch of its own)"""
     want = f.get("enabled")
     if want not in ("on", "off"):
@@ -2918,7 +3042,8 @@ WRITER_ON_BTN = "small amber"
 
 
 def render_quarantine_switch(v, auth):
-    """Settings → General: the quarantine switch, its state and the one button (on is a danger confirm)"""
+    """Settings → Rules → Quarantine rules: the quarantine switch, its state and the one button (on is a danger confirm);
+    1.3.0 (F17-8): with its limits, not on General"""
     q = v.get("quarantine") or {}
     on = q.get("enabled") is True
     btn = ("" if not auth else post_form(CONFIG_POST, {"section": "quarantine_on", "enabled": "off" if on else "on"},
@@ -2928,14 +3053,12 @@ def render_quarantine_switch(v, auth):
     first = ("<p class=warn><b>Fill in Folders first:</b> quarantine needs to know where your media folders are. "
              "<a href='/settings?tab=general#folders'>Settings → General → Folders</a></p>" if no_roots and not on
              else "")
-    return ("<section id=quarantine><h2>Quarantine</h2><p>Quarantine is " + _e(QUARANTINE_WHAT) + ".</p>"
+    return ("<div class=wswitch id=quarantine><p>Quarantine is " + _e(QUARANTINE_WHAT) + ".</p>"
             "<p>Quarantine is <b>" + ("on" if on else "off") + "</b>: "
             + ("untracked and orphaned library files can be moved into a dated quarantine folder, one confirm at a "
                "time. " if on else "the Quarantine… buttons on To fix and Storage are hidden. ")
             + "<a href='/storage?view=quarantine'>Storage → Quarantine</a> lists what is in it.</p>"
-            + "<p class=mut>How many files a press may move, how long they wait, and Empty expired…: <a href='/settings?"
-              "tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p>" + first
-            + (f"<div>{btn}</div>" if btn else "") + "</section>")
+            + first + (f"<div>{btn}</div>" if btn else "") + "</div>")
 
 
 MOVER_PREVIEW_TIMEOUT = 90

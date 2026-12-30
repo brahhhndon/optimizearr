@@ -54,6 +54,21 @@ class StartsInSafeMode(SafeBase):
                 self.assertTrue(all(t is None for t in svc.next.values()), svc.next)
                 self.assertFalse(svc.sweep["enabled"])
 
+    def test_without_a_backup_it_doesnt_say_roll_back(self):
+        """1.3.0 (S9-4): a first start cut off halfway has nothing to roll back to"""
+        svc = self.safe("{")
+        # no state_dir can be read from that file, so it is the one in the test home: other tests expect none there
+        self.assertEqual(svc.state_dir, os.path.join(os.environ["_OPTIMIZEARR_TEST_HOME"], "arrtool-state"))
+        self.addCleanup(shutil.rmtree, svc.state_dir, True)
+        h = S.safe_mode_html()
+        self.assertNotIn("Roll back…", h)
+        self.assertIn("delete the file and restart the container", h)
+        d = os.path.join(svc.state_dir, "config-backups")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "instances-20261201-040000.json"), "w") as fh:
+            fh.write("{}")
+        self.assertIn("Roll back…", S.safe_mode_html())
+
     def test_a_good_config_never_starts_safe_mode(self):
         self.write(self.cfg)
         svc = S.Service(self.cpath, runner=C.FakeRunner(), clock=self.clock, safe_mode_ok=True)
@@ -187,7 +202,8 @@ class SafeModePage(SafeBase, D.HttpBase):
             self.assertIn("restarts itself", page, path)
         ck = self.login()
         body = self.req("GET", "/login?r=1", self.html())[1].decode()
-        self.assertIn("id=safe-mode", body)                        # the bare login page too
+        self.assertIn("Safe mode: the settings file can't be read", body)     # the bare login page too, in one line
+        self.assertNotIn("id=safe-mode", body)
         self.assertIn(self.backup, self.req("GET", "/settings?tab=general", self.html(ck))[1].decode())
         st = json.loads(self.req("GET", "/api/status", ck)[1])
         self.assertIn("sweep", st["safe_mode"])

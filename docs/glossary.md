@@ -20,7 +20,7 @@ Short for Radarr and Sonarr (and Lidarr, Prowlarr): the apps that find, download
 
 ## Below your quality
 
-What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: files below a score cutoff.
+What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: files below their upgrade until score.
 
 ## Blocklist
 
@@ -28,7 +28,7 @@ Radarr/Sonarr's list of releases it must not grab again.
 
 ## Buttons (… asks first)
 
-A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
+A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
 
 ## Config check
 
@@ -48,7 +48,7 @@ A custom format is a rule in Radarr/Sonarr that matches release names (a group, 
 
 ## Cutoff
 
-The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it.
+The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it. The score where upgrades stop has a name of its own: Upgrade until score (cutoff score before 1.3.0).
 
 ## Decision
 
@@ -110,9 +110,9 @@ A site Radarr and Sonarr search for releases (a Usenet indexer or a torrent trac
 
 Radarr/Sonarr's own list of every release its indexers have for one title, with its score and why it would or wouldn't grab each. Opening it searches the indexers once. Nothing is grabbed until you press Grab on a release.
 
-## Keep this copy and Efficient (per-title exceptions)
+## Keep this copy and Efficient (two styles)
 
-Keep this copy: never replace the file you have. Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in the profile you set in Radarr or Sonarr (on Radarr from 1.1.1, when the library's per-title copies list them). The list only adds: a title Radarr or Sonarr already holds in Keep or Efficient stays there when the list doesn't name it. To move one back, set its profile in Radarr or Sonarr, or list it under `Standard` in the overlay file. A movie named in Keep or Efficient goes there even when its file would take it to Lossless.
+Keep this copy: never replace the file you have. Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in the profile you set in Radarr or Sonarr (on Radarr from 1.1.1, when the library's styles list them). The list only adds: a title Radarr or Sonarr already holds in Keep or Efficient stays there when the list doesn't name it. To move one back, set its profile in Radarr or Sonarr, or list it under `Standard` in the overlay file. A movie named in Keep or Efficient goes there even when its file would take it to Lossless.
 
 ## Keep this copy and Hold out (Leaving Soon)
 
@@ -144,7 +144,7 @@ A collection in your media server of titles your rules say nobody watches. After
 
 ## Legacy import (LEGACY264, LEGACY265)
 
-A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title. The number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an x264 file small for its run time (an old one, or a big one whose bitrate is low). LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it. Its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score.
+A label Optimizearr gives a file in place of a release group, so the file scores as the kind of file it is. LEGACY264 and LEGACY265: the file had no release group when it was labeled (an old import, or one renamed by hand), or its group was really a piece of the episode title. The number says its codec (x264 or x265). LEGACY264HQ: an x264 file big enough for its run time to count as a Large x264 file, so no other x264 copy replaces it. LEGACY264LO: an x264 file small for its run time (an old one, or a big one whose bitrate is low). LEGACYREPLACE: an old file with a problem a new copy would fix (its audio starts in, or is only in, a language you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search replaces it. Its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label only sets their score. To fix → Legacy files with a known group lists the group some of them really came from.
 
 ## Level (on the Ladder)
 
@@ -156,7 +156,7 @@ One Radarr or Sonarr app, for example radarr or radarr-4k.
 
 ## Lossless audio
 
-TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless variant keeps them. The default ranks prefer smaller files.
+TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless style keeps them. The default ranks prefer smaller files.
 
 ## Low quality (LQ)
 
@@ -196,11 +196,15 @@ A Setup step any server may skip, such as phone alerts. It has no number and isn
 
 ## Organize
 
-The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Each move is staged on Changes.
+The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score (this tool's ranks, your legacy labels, your own ranks and the upgrade until score), with the files on each. Each move is staged on Changes.
 
 ## Overlay
 
-This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. Radarr and Sonarr never see it directly.
+The file (overlay.json) with your list of titles for each style, such as Keep and Efficient. Staged changes are added to it. Radarr and Sonarr never see it directly.
+
+## Pause all changes
+
+One switch on Settings → General that stops every writer at once. While it is on, nothing is changed, sent or deleted in your apps by Optimizearr: jobs run as reports, the upgrade search waits, and buttons that change things are refused, except Skip in upgrade search. Alerts and checks that only read still run, and so does Interactive Search, which asks your indexers when you press it. Radarr, Sonarr and your download clients go on with what they do by themselves. Each job keeps its own setting. The config file and the logs call it report only.
 
 ## Plan and Apply
 
@@ -252,7 +256,7 @@ Titles Radarr/Sonarr replaced with a lower-scoring copy, or swapped back and for
 
 ## Report only
 
-A job that lists what it would do and changes nothing. It changes things only after you tick its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry run.
+A job that lists what it would do and changes nothing. It changes things only after you tick its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry run. To stop every job and button at once, see Pause all changes.
 
 ## Reverse proxy
 
@@ -292,7 +296,7 @@ Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes
 
 ## State database
 
-One SQLite file in the state folder (optimizearr.db). It holds the journals, the Trends history and Find's title index, so pages read them faster. Every line is still kept in its own file first, so nothing is lost if the database is missing. A copy is made each night in db-backups. Keep /config on a local disk, not a network share.
+One SQLite file in the state folder (optimizearr.db). It holds Find's title index and nothing else: every page and every Undo reads the log files themselves. Nothing is lost without it, and Find builds it again. Keep /config on a local disk, not a network share.
 
 ## Stop line
 
@@ -302,21 +306,21 @@ The line across the Ladder where upgrades stop, a profile's upgrade until score.
 
 One failed check on a stuck or stalled download. After the number of strikes the queue rules allow (3 by default), it may be removed, and only when removals are on.
 
+## Styles (Standard, Efficient, Lossless, Keep)
+
+What you pick for a title: how its files are chosen. Standard is the library's own ladder. In Radarr and Sonarr each other style is a copy of the quality profile. Efficient prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, and Keep never replaces what you have. You can add styles of your own. Before 1.3.0 the pages also called them variants or per-title copies.
+
 ## TRaSH Guides
 
 A popular community set of custom formats and scores. TRaSH compare (Ladder → Other guides) compares its lists with this tool's. Nothing is copied from the network.
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced to lower the risk of an indexer limit or ban. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 
 Searching: it is searching now. Between runs: the last round finished and it starts again by itself at the time shown. Quiet hours: it goes on by itself when they end. Limit reached: it has used its searches for the hour or the day and goes on as older ones age out. Waiting on a safety check: a check says wait (the page names it) and the search goes on when it clears. Paused: the nightly config check is running, a plan is being applied, or the settings file has an error. Held: the config check failed, so the search waits until it passes. Finishing its batch: a stop was asked for (by you, or for the nightly config check) and the current batch ends first. Stopped on an error: the last run hit an error, the page says which, and it starts again after the next config check passes. Stopped by you: you pressed Stop upgrade search. It starts again after the next nightly config check passes. Off: turn it on under Settings → Schedule.
-
-## Variants (Standard, Efficient, Lossless, Keep)
-
-Copies of each quality profile with different taste: Efficient prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, the Keep profile never replaces what you have.
 
 ## Wanted
 

@@ -1,7 +1,7 @@
 """Group 3 queue-clean slow rules: speed averaged between runs, time since the grab, a pause while qBittorrent's
 speed is capped, never_above_percent and min_progress_reset_pct. Read-only classification; removal is unchanged.
 Offline. Run: python3 -m unittest discover -s tests -v"""
-import datetime, glob, json, os, sys, time, unittest
+import datetime, glob, json, os, re, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -582,6 +582,12 @@ class WholeRuns(RV.Base):
             self.assertIn("stopped it with an error: www", self.rows[0]["detail"])
             with open(T.state_path(self.model, "queue-clean.json"), encoding="utf-8") as fh:
                 kept = fh.read() + self.out
+            # the run's first lines name the program, its data, the config and their checksums, and the test's folder has a random
+            # name: any of these can hold four of the key's signs by chance
+            kept, heads = re.subn(r"(?m)^  (?:tool|data|config) .* sha [0-9a-f]{12,64}\b", "", kept)
+            self.assertGreaterEqual(heads, 3)
+            kept = kept.replace(os.path.dirname(os.path.dirname(T.state_path(self.model, "x"))), "")
+            self.assertNotIn(tempfile.gettempdir(), kept)
             self.assertEqual([key[i:i + 4] for i in range(29) if key[i:i + 4] in kept], [], pad)
 
     # ------------------------------------------------------------ N11-2: what the removals brought

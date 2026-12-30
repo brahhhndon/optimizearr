@@ -44,7 +44,7 @@ class BulkRename(Base):
         self.previewed, self.renamed = [], []
         self.svc.bulk_rename_preview = lambda picks: (self.previewed.append(picks) or (
             [(("radarr", 1, None), "CleanTree Film", [{"file": 3, "old": "a.mkv", "new": "b.mkv"}])], []))
-        self.svc.bulk_rename = lambda picks: (self.renamed.append(picks) or "Renamed 1 title")
+        self.svc.bulk_rename = lambda picks, understood=False: (self.renamed.append((picks, understood)) or "Renamed 1 title")
 
     def test_select_then_confirm_renames_once(self):
         code, body, _ = self.post(S.BULK_RENAME_POST, [("sel", "radarr|1|")])
@@ -53,8 +53,9 @@ class BulkRename(Base):
         self.assertIn("CleanTree Film", page)
         self.assertIn("name='t0'", page.replace('"', "'"))
         self.assertEqual(self.renamed, [])                     # the confirm page sends nothing
-        code, _, h = self.post(S.BULK_RENAME_POST, {"t0": "radarr|1||3", "confirmed": "1"})
+        code, _, h = self.post(S.BULK_RENAME_POST, {"t0": "radarr|1||3", "confirmed": "1", "understood": "1"})
         self.assertEqual(code, 303)
+        self.assertIs(self.renamed[0][1], True)                # 1.3.0: the tick reaches bulk_rename
         self.assertIn("msg=", h["Location"])
         self.assertEqual(len(self.renamed), 1)
 
@@ -216,8 +217,10 @@ class GetRoutes(Base):
         return code, body, h
 
     def test_the_font(self):
-        code, body, h = self.get("/ui/font.woff2")
-        self.assertEqual((code, h.get("Content-Type")), (200, "font/woff2"))
+        for path in S.FONT_PATHS:
+            code, body, h = self.get(path)
+            self.assertEqual((code, h.get("Content-Type"), body), (200, "font/woff2", S.font_bytes(path)))
+        self.assertEqual(self.get("/ui/font.woff2")[0], 404)         # the old whole one: no page names it
         self.assertEqual(body[:4], b"wOF2")
 
     def test_act_wait_unknown_token(self):

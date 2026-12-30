@@ -3,6 +3,571 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.3.0 (2026-12-30)
+
+More control over what is searched, clearer lists and safer clean-ups. The upgrade search can use up to 20 extra searches a day, try ten titles first and stay under a limit in GB a week. Fake episodes are found sooner, and one that was imported has a button. Queue says what each download waits for. Leaving Soon keeps every title that somebody watched or requested. The database's second copy of the logs is gone. New rules for release names are in the next plan.
+
+After the update: read the plan, then press Apply. Until you do, the upgrade search waits, and Radarr and Sonarr score as before.
+
+**Status**
+
+- **A bad day is shorter to read.** Broken now shows its first three rows whole and names the others in a fold, one press away with
+  their buttons. All apps that can't be read are one row, with what each one said. The count is still every row.
+
+**Mis-scored files**
+
+- **Both rename pages say what can go wrong.** They are amber now, and say when you haven't checked a renamed title of that library
+  yet. Rename selected…, and a rename of more than 20 files, need a tick: no button puts the old names back.
+
+**To fix**
+
+- **Several titles can stop being skipped at once.** Tick skipped rows on To fix and press Stop skipping the ticked… (at most 40).
+  It has the same confirm page and tick box as Skip.
+- **Looks fine is on the row.** A file you should play first has Looks fine and Replace file… beside each other, and a link that finds it in Plex, Jellyfin or Emby.
+- **Hide selected has an Undo,** and the Hidden view can show several rows again at once.
+- **A filtered list stays filtered** after Hide selected and the other buttons for ticked rows.
+- **Hide is for the files you saw.** An Audio language row or an untracked folder comes back when a new file joins it. What you hid before stays hidden.
+- **Two movies with the same name are two rows** under 4K HDR.
+- **The import check says how many files look broken and how many may be fine.**
+- **Review one by one follows the page's order,** and a tab with over 100 rows offers its first list.
+- **Dubbed rows name the title's own original language.**
+- **Had a better copy before.** A new suggestion lists titles whose file scores lower than one they had before, with both files and both scores.
+- **Shows still downloading that nobody watches.** Another lists monitored shows with new files from the last 90 days that nobody has played since the first came in, a month ago or more, with their GB. It says "never" only when your watch history covers the show's whole time in the library.
+- **Both only show.** Neither sends an alert or changes anything.
+- **Find the real group of legacy files.** Press Run now on Tasks → **Real groups of legacy files**. It looks in what Radarr and Sonarr recorded about files labeled LEGACY264 or LEGACY265, or with no group, and only reads. A group counts only when it is certain.
+- **Give the real group…** puts that group in Radarr or Sonarr and in the file name, for the files you tick. It asks first, and a library's first press does one title. If anything is off, the title gets its old group and name back.
+- **Files that score lower afterwards have their own list.** A real group rarely scores higher than LEGACY265, so the gain is a true name. Some files score lower, and some of those could be replaced. Nothing is ticked, the confirm is red, and it says how many could be replaced, with their size.
+
+**Apps and media servers**
+
+- **Testing an indexer is one press.** Retest, Retest all and Retest indexers no longer ask first: a test changes nothing. Every
+  button that changes an app still asks.
+- **Refresh in Jellyfin or Emby is one press for one title.** For several ticked titles the confirm page and its tick box stay.
+- **Stop checking… and Remove… have the same amber confirm page.** Stop checking a library that is gone no longer needs a tick:
+  a config backup brings it back. Both pages name the saved key that goes and say that no job reads the library again.
+
+**Storage**
+
+- **Tick boxes on the list of biggest files.** With 25 rows a page, tick rows and press Stage selected: Efficient. It is only
+  staged: nothing changes before you run the plan and Apply on Changes.
+- **A file two libraries share counts once.** The numbers above the biggest files and copies added such a file up twice.
+- **The biggest files come first on their page.** The bars with the space each library uses moved below the list.
+- **Delete this copy… works from the list of unplayed 4K movies.** One file at a time, with the same checks and confirm page as on Copies. A row where anything is unsure has no button.
+- **A disk with libraries has a size and a bar.** It turns amber only when the disk is nearly full, as on Trends.
+- **No Hours column in the list of biggest files.** The CSV and a file's details on a phone still have it.
+
+**Settings**
+
+- **The viewer token shows the day it was last used.** Only the day is kept, not who used it or for what. A new token starts
+  without one.
+- **Copies of the style lists are under Config backups.** Diff shows each title whose list differs. Roll back…
+  stages those titles on Changes, and nothing is put back before the plan and Apply.
+- **Pause all changes can remind you.** Pick a day and you get one notice if it is still on. It never turns a writer back on.
+- **Space pause and Category moves have cards.** Settings → Rules → Torrent jobs has their fields, which were only in the config
+  file. Before you turn one on, its confirm shows a dry run, with a reason for each torrent it leaves alone. Both stay off.
+- **Category moves need a rule first.** Without one there is no button to turn them on, for they would move nothing. Do you use
+  category moves? Tell us in an issue: with nobody using them, they may go in a later version.
+- **Your numbers beside the defaults.** A changed number on Rules, and a changed time on Schedule, names its default. A card says
+  Custom only when a value differs, with how many.
+- **See what you changed.** Settings → General → Config backups starts with the number of settings that differ from their
+  defaults. Show lists each one, now and by default. Addresses, keys and libraries are left out.
+- **What acts on its own, in one place.** The Pause all changes card lists the jobs that change things without a press, each a link to
+  its row on Schedule.
+- **Jobs that belong together are one entry on Schedule.** The date snapshot sits with the date fix it is for, and the two
+  tagging jobs are together. Each keeps its own tick and time.
+- **Both other limits for slow downloads are fields.** Queue cleaning has Slow: under (KB/s) and Slow: not done after (hours).
+  Slow can't be turned on without a limit, because it would never find one.
+- **More of the notification times are yours.** The weekly report's day and time are fields, and the daily digest can be turned
+  off.
+- **The quarantine switch is with its limits.** Its card on Rules turns quarantine on and off. A job that needs two switches
+  says on one line which of them is on.
+- **Saves that would lock you out or do nothing are caught.** A confirm names an address the page would stop answering, and a
+  cron line or quiet hours that could never act are refused.
+- **Mover pause warns about a short lead.** With a lead time shorter than the time between two looks, a mover start can pass
+  unseen. The form says so, and the log names a start that passed.
+
+**Everywhere**
+
+- **A confirm page's heading has no gaps around a name.** "Remove the library radarr from Optimizearr?" reads as one line again.
+
+**The plan and Apply**
+
+- **The plan reads in words.** Values, names and settings have their page names, the same change is listed once with its libraries, and what you staged comes first. The confirm of an Apply reads the same.
+- **An Apply names the libraries it left out**, instead of "APPLY OK" for all of them.
+- **A renamed format is explained.** When you renamed one of Optimizearr's formats in the app, the plan says so before it makes a new one.
+- **A title that is back in your library stays on your list.** Taking a missing title off a list is planned again when the library could be read, and only what is still missing goes.
+- **Asking for the file name switch works on a format that is already there.** If your config asks for it, the next plan has one change.
+- **A failed Apply and the plan beside it agree.** It no longer says "run plan again" and "the plan is current" in one box.
+- **A failed config check after an old update says why.** It may only be the update: make a plan and look.
+- **Two libraries with one address are on To fix**, and in `doctor`.
+
+**Undo**
+
+- **All undos comes first**, before Undo an apply, and Cancel on a button you pressed there goes back to it. An Apply of more than 12 libraries lists them all.
+- **A cut line in a journal no longer blocks an undo.** It is left out and named; the rest is put back. Other damage still stops it.
+- **A restore says when it can't tell** what an Apply stopped monitoring.
+
+**The Ladder**
+
+- **One form to move a release group.** **What would change** shows the effect, **Stage move** stages it. The What if tab is gone; its page still opens from there and from search.
+- **A misspelled group is noticed.** The field offers the known names, and staging a name nobody knows says so, with the nearest one.
+- **A staged group is marked** in its old rank and shown in its new one.
+- **The counts agree.** A rank shows one number from today to after Apply, and says which files stay targets.
+- **Notes about a rank's order have This is on purpose**, and they now look at last-resort groups, re-posts, legacy labels and the Efficient and Lossless copies too.
+- **A score may have a comma** (3,200), and a refused one names its limit.
+
+**Queue**
+
+- **Recheck… on a torrent in error**, a search for a series that is grabbed again and again, and the download client by its own name. The weekly reports share one fold.
+- **Queue cleaning waits for a library whose setup isn't applied yet**, and the edits check says that instead of "found edits".
+
+**Commands**
+
+- **Commands you are shown can be pasted as they are**, with the config, files and `docker exec` they need. `--help` says what each command does.
+- **`--only` and `--exclude` take commas**, and an undo command finds a journal by its name alone.
+- **A misspelled library after `--exclude` stops the command** and names the libraries there are. Before, it was ignored and that library was worked on. `--exclude` leaves out a Lidarr too.
+- **Wrong types in the config are refused by name**: five settings that were read wrong before.
+- **A proxy's error page is called that**, not another app.
+
+**Queue cleaning**
+
+- **A film called *The.Bell.Jar* isn't malware.** A release whose name only ends like a program's needs a second sign: a file inside, or the warning of Radarr or Sonarr. Without one it is listed as needs you, and nothing is removed.
+- **Titles in a profile you are deleting are left alone.** While a library's `delete_profiles` names a title's profile, or the profile can't be read, its downloads stay and the row says why. Malware still goes, without a new search.
+- **Stalled Lidarr torrents that belong to no title are listed.** They are only shown: no strike, no button and no removal.
+- **More unfinished files count.** A file ending in `.part` under a torrent's name now keeps a torrent that never got a byte, as one ending in `.!qB` did.
+- **Nearly finished torrents that stopped now go after 3 days.** Only if you set Leave alone past: a stalled one over it without a new byte for 3 days is removed with its data, blocklisted and searched again. To keep them, set Give up on those after (days) to 0 on Settings → Rules.
+- **It can clean up what it left in qBittorrent.** Turn removing leftovers on… (Settings → Rules, off) deletes a stalled torrent it takes off a queue from this version on but has to leave, once nothing keeps it there. Then its release is blocklisted and searched again.
+- **More empty torrents can go.** A stalled torrent at 0 bytes used to stay when no finished torrent shared its folder. Now an unfinished one with data there shows that the folder is right.
+- **RARBG_DO_NOT_MIRROR.exe is no malware.** That marker file, under 1 KB and beside a real video, no longer has a good release removed. Any other program file still does.
+
+**Torrent clients**
+
+- **An unfinished Transmission file no longer holds back a finished torrent.** Transmission adds `.part` to a file it is still writing. Such a file counts as there now, so another torrent with a file of the same size can be removed without waiting for it. A shared or linked file still keeps both.
+- **A lost connection tags nothing as dead.** While no torrent of a client has a peer or any speed, `qbit-signals` counts no stalled torrent there, and its log says why. Before, three such runs tagged them all.
+- **What a client doesn't say is said.** Transmission doesn't tell whether peers have a full copy, so the log counts the stalled torrents left out.
+- **Seeding time goals work in Transmission and rTorrent.** More torrents can show as done seeding, with Remove…. A Transmission
+  torrent's own idle limit is its goal, unless its indexer wants a ratio alone. rTorrent's time counts from when it finished.
+- **An unknown seeding goal keeps the torrent.** So does a grab from more than 120 days ago, when the torrent has only its own
+  idle limit.
+
+**Indexers**
+
+- **A removal counts only in its own library.** The same torrent in two libraries, removed from one, counted in both. An indexer's share can go up, and suggested Prowlarr priorities can change: in a made-up example 60% became 75%, and two indexers that looked alike got different numbers.
+- **The automatic indexer test waits with the search.** It sends nothing while you have stopped the upgrade search, or
+  while the search waits for a config check that passes.
+- **An indexer that Prowlarr backs off has a way out.** The page says to turn that one off in Prowlarr, so that the
+  others can be tested.
+
+**Jobs and alerts**
+
+- **A check on a cron line that missed its time runs once after the start.** It used to wait for its next time. Jobs that are never caught up, such as the backup, still wait.
+- **The weekly report on Monday is about the week that ended.** It counts that week's own upgrades, not 30 days, and past weeks keep what needed you and what the jobs did.
+- **Daily news is a push every day.** When a check ended a little earlier than the day before, it went to the digest instead.
+- **One push for a setting changed in Radarr or Sonarr,** not two about the same change.
+- **The low space alert no longer comes and goes.** It ends only when the forecast is clearly over your limit.
+- **Wrong passwords leave a line in the service log,** with how many and from which address.
+- **A whole season's import webhooks are taken.** Up to 200 in one minute, it was 30.
+
+**Status, Activity and Find**
+
+- **The notice after an update says what acts differently.** Up to three lines, each with a link. About keeps them.
+- **All entries lists runs that failed by day,** with the reason, for as long as Tasks shows their dot.
+- **Find knows more.** Titles without a file from Wanted lists you opened, titles from the storage report, and a title's pasted Radarr, Sonarr, TMDb or TVDb address.
+- **A title page that is refused because another one is loading tries again by itself.**
+- **Someone who can only look no longer uses up a message meant for the owner,** and can't start an undo's dry run.
+- **A staged change that was cut off halfway no longer blocks Apply,** and no command puts an old file back.
+- **A damaged list of muted alerts is kept** beside a new one, and Status says so.
+
+**Dashboards**
+
+- **Unknown is empty, not 0.** In `/api/summary`, `misscored`, `cutoff_unmet`, `queue_needs_you`, `upgrades_7d` and `to_fix` are null until their check has run, and `/metrics` leaves them out. New: `queue_at`, `upgrades_at` and `audit_at`.
+- **One sentence for a voice or a tile.** `/api/summary` has `say`, and the dashboards guide has a recipe for an iPhone shortcut.
+
+**Container**
+
+- **It says when no folder is mounted at /config.** Setup and the log warn before an update can lose the settings and Undo backups.
+- **A /config it can't write is explained.** The log says who the program runs as, who owns the folder and what to set.
+- **The Cloudflare cache's port has limits.** 256 connections at once, 128 from one address, 20 seconds to send a request. How long a solve takes doesn't count.
+- **A clock set back an hour runs no job twice.**
+
+**Why not, Explain and the Estimate**
+
+- **Explain knows more reasons for a no.** It now says so when a title isn't monitored, and when a release is a pack of several seasons, a season that hasn't all aired, part of an episode, or lacks an episode your file also holds.
+- **Explain tells a search from the app's own pick.** A proper is taken by itself only for a file added in the last 7 days, and only when the app upgrades to propers. A search can still take it.
+- **Explain checks the profile's language in Radarr.** A release in another language than the profile wants is a no, when both languages are known.
+- **Explain gives a clear no for a mixed season pack on Sonarr 4.** When one episode of the pack is no upgrade, Sonarr 4 refuses the whole pack.
+- **Why not says what to do.** A title that isn't on the search's list now gets a next step, and one in line says when its turn comes at the earliest.
+- **The search report counts each refused release once.** The same reason with other numbers in it is now one reason, and a search that finds nothing clears the old entry.
+- **The Estimate no longer mixes short and long files.** It compares GB per hour at the same resolution, so it can be much lower than before. It says "unknown" until the next audit has noted the running times.
+- **Real swaps come before the Estimate.** Once x265 has replaced 20 x264 files here in 30 days, what they really saved stands first.
+- **Not in your language finds more files.** A commentary track the tool knows about no longer makes a file's language unknown.
+
+**Upgrade search**
+
+- **An update can search more: up to 20 extra searches a day for missing titles and titles below their cutoff, together.** Only when
+  no other kind has a title left, and only where that kind's daily number is still the shipped 2. Set Extra searches a day to 0 on
+  Settings → Schedule to turn it off.
+- **Try 10 titles.** While the upgrade search is off, it names the ten titles that are first in line, searches each once after you
+  confirm, and shows what came of it, with the sizes. It stays off.
+- **A limit in GB a week for what the upgrade search downloads**, off until you set one on Settings → Schedule. Setup asks for it.
+- **It can wait while somebody watches** Plex, Jellyfin or Emby, at most four hours, and so can the integrity scan. Off until you
+  tick it.
+- **Without Tautulli, titles played lately in Plex are searched first.** It asks Plex for its last plays.
+- **It says when searches brought no better copy.** A title's page, Why hasn't this title upgraded? and To fix give the number of searches since the file came in and the day of the last one. A search with no known result says so.
+- **A small daily limit reaches every kind.** Each run starts with the kind searched longest ago. Before, the first kinds
+  could use up the limit each day and the last ones never got a search.
+- **New missing titles go first.** Of the missing titles never searched, the newest release goes first, and one place a
+  day goes to the oldest.
+- **Retry after release works during a long run.** A title whose digital or disc release was in the last days goes
+  before the other missing titles, and new ones are looked for each hour. Its searches use the missing files' daily limit.
+- **A Keep title is left alone even when its profile allows upgrades**, also with "Leave Keep titles alone" off. And a
+  title whose profile was set to allow no upgrades after the run began is no longer searched for a better copy.
+- **The same release isn't grabbed twice.** With a minimum rank set, or for a season pack, the search grabs nothing
+  when the best release is the one your files came from, and says so. The grab history must show it for each file.
+- **Dates on Skipped are right.** A title is searched 30 days after its last search at the earliest. The list and
+  **Stop skipping** now name that date when it is later than the end of the rest.
+- **A wrong clock no longer stops searches for long.** Searches stamped in the future count from now, so the limits are
+  free again a day later.
+- **"No better" is only said when it is true.** A copy that scores higher but is still x264 now says so.
+- **Less work before each search.** What this tool works out itself is worked out once per library, not before each search. The
+  last check of a title still reads it from Radarr or Sonarr.
+
+**Buttons**
+
+- **Tick titles on Wanted and search them together**, at most 10 a press and inside your searches a day.
+- **Undo this run… for Relabel… and the upgrade search's two repair jobs.** It needed the command line before.
+- **Lidarr: the Queue page says which edition of an album a download is** when Lidarr expects another one, and **Import this
+  edition…** picks it in Lidarr and imports it. It asks first, takes one album a press, and has no Undo here. When two editions
+  fit, it suggests none.
+- **An undo goes on without a library that can't be reached or is no longer in the config**, and names it with its number of
+  skipped files. The whole undo was refused before.
+- **Leaving Soon has Preview now while it is off.** It shows who would enter, and changes nothing.
+
+**Checks**
+
+- **The integrity scan can read old files again**, off until you set Old files read again, a run on Settings → Rules. It lists a file
+  that changed on the disk while its size and date didn't. It compares samples only: most small damage is missed.
+- **The integrity scan gets past files it can't open.** They took each run's whole share. Now they come last, and get a tenth
+  of it when there are other files to read.
+- **A file that opens on the disk but isn't a video on two nights says so**, with Rescan and the advice to look at it yourself.
+- **The integrity scan is lighter on the disks.** Files it knows are asked for once a week, so a file changed outside the app is
+  noticed up to a week later.
+- **Transcoded 4K titles are listed for the picture only.** Optimizearr asks Tautulli, and leaves out a title when only its sound
+  was converted. When Tautulli doesn't say, the row tells you to look there first.
+- **The Plex check no longer counts Plex's optimized copies as second versions**, and knows titles matched by the older agents.
+- **A subtitle tagged only "hi" counts as Hindi.** Next to another language it still means hearing impaired.
+
+**Your own rules**
+
+- **Keep and Efficient rules can ask for ended series, a codec and the day a title was added** (`ended`, `codec`, `added_before`).
+
+**Fake episodes**
+
+- **A proven fake leaves the queue at once.** An episode that airs over a day from now, and whose file is far smaller than the indexer said or has exactly the size of another episode, needs no strikes any more. It is blocklisted and not searched again. Only while queue cleaning removes downloads.
+- **It looks right after a grab.** The new job `early-fakes` (Fake episode check) looks every half hour. With Sonarr's webhook set to On Grab it also looks 40 and 100 seconds after each grab.
+- **Imported fakes have a button.** To fix shows both sizes and what is really in the file. **Remove this fake…** deletes that one file after a red confirm and blocklists its release.
+- **Imported fakes can go by themselves. This is off.** Settings → Rules → Queue cleaning rules turns it on. At most two a day, each with a notification, into Sonarr's Recycle Bin. Without a Recycle Bin nothing goes, and never a movie.
+
+**Files and labels**
+
+- **Optimizearr notices when Radarr or Sonarr was rebuilt.** Its titles have new numbers then, so skips, hidden rows and the Undo
+  of older label runs could hit other titles. They are held for that library, and To fix lists the skips to set again.
+- **The Undo of a label leaves a file alone when its number belongs to another title now**, and says so. Monitor and Unmonitor
+  change nothing in that case either.
+- **Keep it fixed leaves a label alone that you put back, also when a restart had cut its run off.**
+- **The Undo of a delay profile refuses when another profile has its number now.** A profile is named with its delays and tags.
+- **Rename checks the new names again.** When they changed since the confirm page, nothing is renamed. Reload a confirm page
+  that was open during the update.
+- **A title deleted while a batch is renamed is skipped.** It stopped the whole batch before.
+
+**Storage and imports**
+
+- **The Recycle Bins' size counts each file once**, also when two apps share a bin. Files that are also linked elsewhere are said
+  apart, because emptying the bin frees none of them.
+- **A journal stays while a file it moved is in the quarantine**, so Empty expired… and Move back… still know it.
+- **Media servers lists the libraries that differ first.** When none could be compared, it says that once.
+- **The Cleanuparr import names three more things it leaves out**: the malware blocker's ignored downloads, the internet check, and
+  the seeding rules for Deluge and Transmission.
+
+**Confirm pages**
+
+- **Every confirm that deletes files shows the bin sign.** Quarantine and Relabel are amber now, because they can be put back. Their tick box is the same.
+
+**Status, Queue and Tasks**
+
+- **A download that waits for you names its own app,** Lidarr too, and mentions Import… only when it has that button.
+- **An app's error gets fitting advice.** A damaged database, a locked one and a full disk each say what to do.
+- **The line about a press that was cut off has a Hide.**
+- **On a phone Tasks starts with the jobs that need a look.**
+- **Without Unraid, its three safety checks are one line,** and the mover's job isn't listed until you use it.
+- **The menu's Library section stays open** on a wide screen that has room for it.
+- **A search is said to be able to replace a file,** also for a Read only library, and several lines on Status, Changes, Apps and the reports read more plainly.
+- **Remove… names your own Usenet client,** not always SABnzbd, and three messages about profiles say which setting is in the config file.
+- **An empty date from an app no longer breaks a page** in time zones west of UTC.
+- **Staged changes that no list names are kept aside.** A plan used to delete them. The newest five sets stay in the state folder.
+
+**Indexers and Apps**
+
+- **A removal that isn't the indexer's fault no longer counts against it.** Unmonitored titles, your own rules, deleted titles and
+  files the download client lost stay in the removed column, but not in the share or the suggested priority.
+- **Too new to judge.** An indexer is called failing or nothing grabbed only after enough queries, not after one or two.
+- **A priority only decides ties.** The page now says so. For a slow indexer it offers Disable first, because a priority makes
+  no search faster.
+- **Usenet: failures by age of the post.** From 50 finished grabs, Indexers shows how often old posts fail. When that is more
+  than chance, it points to Retention in Radarr and Sonarr.
+- **Sorting by priority works.** Indexers with a suggestion went last, whatever their number was.
+- **Buttons come back to where you pressed them.** Point Prowlarr's proxy here… and Interactive Search under Titles in a grab loop
+  ended on To fix.
+- **A Lidarr that isn't found is said to be.** It stays on Apps as Not found for 30 days with its last findings, instead of
+  dropping out of the check.
+- **Do not Prefer for Propers and Repacks** is advised only where a profile in use scores a Repack format.
+- **SABnzbd behind a proxy.** When SABnzbd refuses a call through a proxy, the page names the setting to change there. A refused host name
+  is no longer called a refused key.
+- **Only the apps you have.** Queue's setup blocks are of the download clients Radarr and Sonarr list. Indexers says Prowlarr is
+  optional and links to its form.
+
+**Ladder**
+
+- **One page for TRaSH and Dictionarry.** Their lists are together under Ladder → Other guides, with the guide named on each row.
+  Both old addresses still work, and their jobs share one entry on Schedule.
+- **An outage no longer empties TRaSH compare.** A list that can't be read is compared as last read, and with none read the last
+  report stays.
+- **Templates start with your library.** Pick one to see only what it can take. French and German sets are folded, descriptions
+  are whole, and TRaSH's test profile is gone.
+- **Lidarr says when it can't be read.** With an address for each app no Lidarr is found, so the page offers no job there.
+
+**Changes and ranks**
+
+- **What a change costs, before you make it.** The Estimate and a library's own confirm say how many files could be replaced, the GB to download, the GB that could come back, the searches and the days they take. What if says how many files, their size now, the searches and the days.
+- **A style you choose keeps its day,** and your reason if you type one. Titles by style can list the old choices that are worth a second look.
+
+**Storage, Trends and Leaving Soon**
+
+- **Hard to get again** is a new list on Storage: files you imported or picked by hand, or keep in Keep. You can download it as a list for your backup.
+- **Free up space counts the requested titles nobody has played,** without saying who asked. It needs Seerr.
+- **Trends compares x265 and x264 on each player:** how often the picture was converted. It needs Tautulli.
+- **Leaving Soon says how many deleted titles are back in the library,** and after how many days.
+
+**Activity and Undo**
+
+- **Activity, Trends and every Undo read the log files themselves.** Until now a damaged database could show wrong rows there,
+  while the files were right. Nothing to do.
+- **"At least" stands before a count when a log is too long to read whole**, in Activity's runs, Last night and All undos.
+- **The docs no longer say to restore a nightly copy of the database.** If it is damaged, stop the app and delete it: it is
+  built again from the files. [How](docs/safety.md#the-state-database)
+
+**Command line**
+
+- **One command for the four label jobs.** `label-files small`, `high-bitrate`, `no-group` or `title-piece` does what
+  `relabel-lo`, `relabel-hq`, `label-imports` and `label-fragments` do. The older names still work.
+- **`--help` starts with the commands you may need.** The eleven only the page runs are listed last, apart from the others.
+
+**Words on the pages**
+
+- **Report only is now called Pause all changes.** The switch on Settings → General that stops every writer at once has a name
+  of its own. Report only stays the word for a job that only lists what it would do. The config file and the logs still say
+  report only.
+- **A score is no longer called a cutoff.** Cutoff is the quality at which upgrades stop, as in Radarr and Sonarr. The score at
+  which they stop is the upgrade until score, on every page.
+- **Keep, Efficient and Lossless are styles.** The pages also called them variants, per-title copies, exceptions and lists.
+  Settings → Libraries now says Styles, the word the Styles page uses.
+- **Pause all changes says what goes on while it is on.** Alerts, checks that only read and Interactive Search still run, and
+  Radarr, Sonarr and your download clients go on with what they do by themselves. That was so before; the page now says it.
+
+**The state folder**
+
+- **The app no longer keeps a second copy of its logs and Trends in the database.** The first start empties that copy and makes
+  `optimizearr.db` smaller. The log files stay as they are, and every page and Undo reads them. An earlier version copies them
+  in again, so you can still go back.
+- **The old nightly copies of the database go too.** Earlier versions kept the newest three in `state/db-backups`. No new ones are
+  made, and the nightly cleanup removes each old one 30 days after its date. They are the app's own copies: no log, setting or
+  backup of your apps is in question.
+- **A damaged database is noticed and put right.** Each start checks `optimizearr.db`. A damaged one is kept beside the new one as
+  `optimizearr.db.damaged`, and Find builds its title list again. The app never deletes a damaged one.
+
+**Phones**
+
+- **Nothing is cut off.** Long names on a confirm page break, Setup's format map is cards, Renaming's button has its own line, Indexers' Show more folds again, and a ticked row's edge no longer covers its words.
+- **Titles by style has To fix's bar on a phone.** One button and More, so it no longer covers the list.
+- **More room to search.** The gear left the header on a phone. Settings is in the More menu.
+
+**Pages**
+
+- **A calmer look.** Three text sizes where five hardly differed, one weight for bold, one ring on the filter you picked, even space above the first card and one size for a card's own buttons.
+- **Trends says what moved.** A sentence over the chart names the library that moved most and least, and says where the scale starts. A small change now looks small, and the 7th to 12th library have their own colors.
+- **A run's dot has a shape on Tasks.** A filled dot worked, a ring needs a look, a square failed.
+- **Pages print.** Black on white, without the menu and the tools. An empty tick box prints empty.
+- **Windows' high contrast** shows the icons, the bars, and the page or tab you are on.
+- **Storage's headings stay in view** on a long list, and Leaving Soon's "apply on Changes before" date is no longer cut off.
+- **Large browser text gets the narrower layout,** as zooming in does, so tables and buttons no longer run off the side.
+
+**Queue page**
+
+- **Queue is one list.** Each download stands there once: Needs you, Stuck, Left behind, Downloading, Just added, each with its count. Now is what the client says. Next says what happens and about when: "Removed about 17:44 if nothing comes in. Strike 2 of 3".
+- **It says why a torrent stays.** "Nothing is downloaded yet" instead of "its files aren't readable here", and for one left in the client what took it off, and whether it was blocklisted and searched again.
+- **The same release again is no regret.** A removal is not listed as a mistake when the same release came in later, or one that only scored lower for sound or a season pack.
+- **Names with an apostrophe read right**, without `&#039;`.
+
+**Guides**
+
+- **The guides say how to try a change in one library first.** From a terminal, plan, Apply and check one library, look at the
+  result, then do the rest. The upgrade search waits until all are done ([docs/tiers.md](docs/tiers.md)).
+- **Still on Sonarr 4? There is a short list for the move to 5.** Back up first, because there is no way back without it. Basic
+  login goes, and quality sizes move into the profiles ([docs/sonarr-v5.md](docs/sonarr-v5.md)).
+- **The Unraid app page has a shorter description.** It starts with what the tool does and which tools it covers.
+- **The README starts with five steps** and says who makes this and how. Is it for you, Quick start and Is it safe come first. All
+  the safety answers are in [docs/safety.md](docs/safety.md#questions-people-ask-first).
+- **There is a guide for moving, and for starting again**: another server, last week's folder, or a rebuilt Radarr or Sonarr
+  ([docs/install.md](docs/install.md#moving-or-starting-again)).
+- **The install guide says that Windows needs Docker Desktop**, and gives Docker its own last steps. The FAQ has a list of its
+  questions and shorter paragraphs.
+
+**The image**
+
+- **The health check is lighter.** It asks with the image's small `wget` instead of starting Python every minute, and no longer
+  asks through a proxy set for the container.
+
+**Scores**
+
+- **The next plan has score and format changes in every managed library**, also when you changed nothing. They come from the entries below. Read the plan before you press Apply.
+- **HDR and Dolby Vision names in one word count.** `DVHDR10`, `HDRDV`, `DVP5`, `HDRVivid` and `PQ10` are read like `DV.HDR10`: refused in a 1080p library, scored in the 4K pack. Dolby Vision alone (`DVP5`, `DoVi5`) from the web is now refused there: its colors are wrong on many screens.
+- **More German dubs are refused in an English library.** Other words may stand after the language: `German.DC.1080p`, `German.REAL.PROPER`, `German.READ.NFO`, `German.DTSX`. A title such as *The German Doctor* and a name that says `German.Subbed` stay fine.
+- **Russian and Ukrainian films in their own language aren't refused.** `RUS` and `UKR` in a name count only where the title's own language is another one. The anime pack takes `MULTi`. Everywhere else `MULTi` stays refused.
+- **A tag after the group's name costs nothing.** `[ UIndex.org ]` behind a name hid its group, so the release scored 0 and its file did not. Both score the same now.
+- **A `UTR` re-post scores the same every time.** One that names two encoders could change its rank when the list of names grew.
+- **`RePACKPOST` counts as a re-post** and loses 25 points like the others.
+- **`Audio.Described` and `AD.INTERNAL` count as audio description.** They are refused as `Audio.Description` is.
+- **Two more TRaSH groups in the 4K pack for movies.** ATELiER is in UHD Bluray Tier 01, CHORTLE in WEB Tier 02.
+- **Explain and Test names score a movie release as Radarr does.** Radarr leaves the movie's name out, so a word in the title counts only for the file.
+- **Long release names are read quickly.** A made-up name could keep a language check busy for seconds.
+- **The Ladder answers sooner.** Its trial builds work out the shared lists of groups once.
+
+**Keyboard and focus**
+
+- **`j` and `k` reach every row of To fix.** A closed section opens when the keys come to it.
+- **Tick a run of rows:** `Shift+x` ticks every row from the last ticked one to this one.
+- **Ctrl+Enter or Cmd+Enter opens in a new tab,** in the header's search box and on a To fix row.
+- **Arrow keys on a list's filter no longer leave the page at the first step** on Windows and Linux. The view opens with
+  Enter or when you leave the filter. A mouse or touch pick still opens it at once.
+- **A page that reloads itself keeps your place for the keyboard too,** not only its scroll position.
+- **Undo gives the focus back** to the row it brings back, and closing a message gives it back to where you were.
+
+**Lists and filters**
+
+- **The filter typed on a list and its library stay** when you act on a row, sort, or turn the page.
+- **A hidden row is no longer ticked,** so the next press for all ticked rows leaves it out.
+- **Undo after Hide puts the counts right at once.**
+
+**Messages and live updates**
+
+- **Check again says what it is doing:** "Checking…" while it waits or runs, then "Checked just now", also when nothing
+  changed. It said "Updated: reload" before anything had run.
+- **A short message on Changes stays 3 seconds before the page reloads,** and longer while you point at it. The page
+  no longer waits for it to go.
+- **A Settings card with a changed field says "Not saved yet"** by its Save button and on its closed line.
+- **The schedule preview never shows an old answer beside a new time,** and says so when it can't check.
+
+**Search box**
+
+- **The header's search box finds pages by everyday words,** and shows the word that matched when it isn't in the page's
+  name.
+
+**Checks and reports**
+
+- **The audit clears old state.** It removes what this tool kept of titles that a library no longer lists: their import
+  history, search rests and posters. Your skips stay, and a library that didn't answer loses nothing.
+
+**Setup and logs**
+
+- **The setup wizard explains its choices.** Step 3 has one plain sentence per preset and says when to pick Suggested or Read
+  only. The dubs choice names every block that stays. It also says that an API key is saved as soon as you test it.
+- **Step 2 is quicker and says more.** Keys are tested side by side. When no library could be read at the server's address, it
+  says so once. Up to 40 libraries can be added by hand.
+- **Logs search everything.** A search and Errors only read the whole log and its older copies, and one box searches every log.
+  Real failures are red, healthy lines and titles are not.
+
+**Last night and confirm pages**
+
+- **Last night starts with the answer.** Its four lines come before the filters. A failed job names the library that didn't
+  answer, and a night the upgrade report hasn't seen yet says so instead of "No file came in".
+- **Shorter words.** Four long sentences on confirm and help pages are short now, and Restore's confirm says what happens and what
+  stays, as every other confirm does.
+
+**Leaving Soon**
+
+- **Watching or requesting a title always takes it out again.** Until now a tag schedule ignored plays, and a request counted
+  only with a rule about requests. With Seerr set up, every sync and every delete reads it, and stops when it can't.
+- **One empty library on another media server stops the sync and the delete.** Its disk may be away, so its plays aren't known.
+  The message names the library. If it is meant to be empty, add a title to it or remove the library there.
+- **Two libraries on one Plex library each have their own titles and days.** With an HD and a 4K Radarr there, the second one's
+  title was shown as put in by you. A title leaves the collection when neither has it in any more.
+- **Disk tiers no longer empty the collection over a small change in free space.** A title stays, with its date, until free space
+  is 2 points over the line, or while it can't be read. It is unmonitored or deleted only when today's rules match it.
+- **A title Leaving Soon unmonitored stays under Past the grace period while its file exists.** It dropped off after 60 days.
+- **Delete ticked… skips a season whose size changed while the confirm page was open**, as it does for a whole title. Reload a
+  confirm page that was open during the update.
+- **A title you took out stays out when the server's clock runs ahead for a while**, also after two syncs.
+- **A delete refused because Radarr or Sonarr runs on Windows says so.** Jobs that work on files need Unix paths.
+
+**Speed**
+
+- **The first visit loads faster.** The page script comes as one file instead of 28, at less than half the size. The styles are
+  smaller too, and the browser loads only the part of the font it needs.
+- **Slow Radarr or Sonarr? You wait less.** A title's page, Explain for every library and Setup's step 2 ask their questions side
+  by side. With an app that takes 0.8 seconds for each answer, they took a third to a half of the time.
+- **Status and Storage open faster with several tabs.** What Status shows is worked out once for all of them, and again as soon as
+  something changes. An age such as "5 min ago" can be up to 30 seconds behind.
+- **Large libraries need less memory.** A plan and the upgrade search leave out pictures, plots and other fields they never use, and
+  Why not no longer reads all your libraries at once. The install guide says how much memory to expect.
+- **The audit reads a Read only library once,** not once for each check.
+
+**Upgrades and Wanted**
+
+- **Upgrades says what brought them.** One line counts the last 30 days by RSS, by searches and by hand. An upgrade that RSS brought no longer counts for the upgrade search.
+- **Lost lossless sound is shown.** A new copy without the lossless sound the old one had gets its own mark and filter.
+- **The page shows a new read by itself.** Wanted reads in the background, and the page now shows the result without a reload. While you are using the page, it offers a link instead.
+- **Shorter tops.** The numbers behind the headline on Upgrades and Wanted are folded under it.
+- **The newest seasons come first** where Wanted shows a series with many seasons.
+- **The first press on a heading sorts the useful way.** Dates, sizes and counts start with the newest or the biggest.
+
+**Titles and To fix**
+
+- **A title's page shows what Jellyfin and Emby have wrong,** with Refresh beside it, as it did for Plex.
+- **Refresh up to 20 titles in Jellyfin or Emby at once.** Tick them on To fix. A confirm page lists each one first.
+- **10-bit x264 is named.** A title's page says it, and To fix has one note a library about it, and one about HDR that file names leave out. Notes only: no score changes.
+- **Back to the review.** Set to 1080p…, its related buttons and a title's link now lead back to the card you came from.
+- **Torrents that are the last seed say so,** and they are listed last among the ones to remove.
+
+**Naming, styles and indexers**
+
+- **Naming goes on by itself.** After a batch, the preview runs again and suggests the title with the fewest files. A library that is not your main one can be ticked in on the page.
+- **An empty style says why it is empty,** and which edit still waits.
+- **No suggested file size with Smallest files.** There the smaller file wins, so the advice was wrong.
+- **An indexer that is off says until when,** or since when it fails.
+
+**Dashboards and exports**
+
+- **`/version` says which version runs.** It needs no login and returns only `{"version": "…"}`, so another tool on your network
+  can read it. A public or Tailscale address, a proxy or a tunnel gets nothing from it.
+
+**The page**
+
+- **Error answers without a login are plain now.** They are words only, and the login page is shorter while the settings file
+  can't be read. Once you are logged in, every page looks as before.
+
+**For contributors**
+
+- **What page script may send is one list** in docs/write-gates.md, with the approval of each route. A new route needs its
+  row there, and a new page command needs its row in `WRITE_TABLE` or in tests/test_page_commands.py.
+- **The release has its own job on GitHub.** Only that job may write to the repository. It stops when the version's image was
+  built from another commit, and the release page now shows the version's own words.
+- **A release needs a line for three checks nobody runs by itself**: the layout check, the Unraid template's and the live
+  client tests (`tools/release.py --checked`).
+- **`tools/run_tests.py` can run the suite in several processes.** `--jobs` says how many; GitHub runs three on each machine.
+- **Once a week GitHub looks for newer packages than the published image has.** It only reports.
+- **Ranks and scores change at most once every two to four weeks**, unless the shipped ones do harm. Fixes in the code don't wait.
+- **There is a "Question or idea" form** beside the ones for bugs and scores.
+
 ## Version 1.2.12 (2026-12-28)
 
 Small fixes to the page: Changes, Status and Tasks are easier to read. Nothing about scores, checks or what is sent changed.

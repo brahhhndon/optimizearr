@@ -262,7 +262,7 @@ class Pages(CH.Base):
         self.assertEqual(self.svc.pending_edits(), [])
         L = Ladder(self.get("/ladder?lib=sonarr"))
         self.assertEqual({f.labels["value"].get("pattern") for f in L.forms_to("/changes/score")},
-                         {"-?(?:[0-9]{1,4}|1[0-9]{4}|20000)?"})
+                         {"-?(?:[0-9]{1,4}|1[0-9]{4}|20000|1?[0-9],[0-9]{3}|20,000)?"})
         self.assertTrue(re.fullmatch(S.LADDER_SCORE_PATTERN, "-20000"))
         self.assertFalse(re.fullmatch(S.LADDER_SCORE_PATTERN, "20001"))
 

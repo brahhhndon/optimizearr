@@ -151,7 +151,7 @@ class Run(F.Base):
             out = self.run_ls(apply=True)[1]
         films, shows = said(out, "DUE")
         self.assertEqual(films, f"2 titles in 'Leaving Soon' in Movies leave soon, after {T._day(NOW + DAY)}: Bravo; after "
-                                f"{T._day(NOW + 2 * DAY)}: Alpha. A title someone watches before that stays. Nothing is deleted.")
+                                f"{T._day(NOW + 2 * DAY)}: Alpha. A title someone watches or requests in Seerr before that stays. Nothing is deleted.")
         self.assertIn("1 title in 'Leaving Soon' in TV Shows leaves soon, after", shows)
         self.assertIn(": Show One (season 1).", shows)
         self.cfg["leaving_soon"]["delete"] = {"enabled": True}
@@ -174,12 +174,14 @@ class Words(unittest.TestCase):
         self.assertTrue(got.startswith(f"after {T._day(NOW + DAY)}: T00; after {T._day(NOW + 14 * DAY)}: T01, "), got)
         self.assertTrue(got.endswith("; and 2 more"), got)
 
-    def test_when_a_play_saves_it(self):
-        for lib, rule, want in (({}, "watched_more_than_days", True), ({}, "never_played_added_more_than_days", True),
-                                ({"tag_schedules": {"7d": 7}}, "tag_schedules: 7d", False),
-                                ({"tag_schedules": {"7d": 7}}, "", False), ({"watched_more_than_days": 9}, "", True),
-                                ({"exclude_played_within_days": 9}, "tag_schedules: 7d", True)):
-            self.assertEqual(T.ls_play_saves(lib, [{"rule": rule}]), want, (lib, rule))
+    def test_what_saves_a_title_that_is_in(self):
+        """1.3.0 (F13-2): a play or a request after it entered, whatever its rules look at"""
+        e = {"entered": NOW - 5 * DAY}
+        for d, want in (({"last": NOW - DAY}, "played since it entered Leaving Soon"),
+                        ({"last": NOW - 6 * DAY}, ""), ({"last": None, "asked": None}, ""),
+                        ({"asked": NOW - DAY}, "requested in Seerr since it entered Leaving Soon"),
+                        ({"asked": NOW - 6 * DAY}, ""), ({"asked": 0}, "requested in Seerr, date unknown")):
+            self.assertEqual(T.ls_saved_since(e, d), want, d)
 
     def test_the_requesters_notice(self):
         comps = {"radarr": {"app": "radarr", "items": {"tmdb:101": F.movie(1, "Alpha", 101, 9),
@@ -191,10 +193,7 @@ class Words(unittest.TestCase):
                                    "rule": "watched_more_than_days"}]}}
         ((_, text),) = T.ls_requester_lines(["Ann"], {"collection": "Leaving Soon"}, rep, comps, seerr)
         self.assertIn(f"after {T._day(NOW + DAY)}: Bravo; after {T._day(NOW + 14 * DAY)}: Alpha.", text)
-        self.assertIn("is watched before that stays", text)
-        self.assertNotIn("requested again", text)                   # no rule here looks at requests
-        conf = {"collection": "Leaving Soon", "libraries": {"radarr": {"not_requested_within_days": 90}}}
-        self.assertIn("is watched or requested again before", T.ls_requester_lines(["Ann"], conf, rep, comps, seerr)[0][1])
+        self.assertIn("is watched or requested again before that stays", text)         # with any rule (ls_saved_since)
 
 
 class Told(C.ServiceBase):

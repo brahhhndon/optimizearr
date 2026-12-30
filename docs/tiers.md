@@ -27,7 +27,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 3. **Keep what's already good, and rank new releases on merit.** A big x264 *file* you already own from a group the lists don't know keeps Large x264 (2450), above x265 Tier 7, so a 12 GB encode isn't swapped for a mid-tier 2 GB x265. A listed x264 *file* you own counts as if it were in the size sweet spot (`x264 kept`), so it is not swapped for another listed group's. A new *release* from an unknown group is ranked on merit: one fixed lift (1200), under every listed group and over Tier 8. Owned files never score lower than before, except a file whose extension `File on disk` does not list (for example `.mts`): it scores as a release would. The Lossless profile variant goes further.
 4. **Block, don't just lower.** Wrong-language dubs, 3D, Hi10P x264 and known-bad groups get −10000 (HDR/DV on 1080p −20000), so they are never grabbed. The language guards assume an English library: `features.language_guards: false` turns them off for one that isn't (docs/FAQ.md).
 5. **Files must carry codec and group in their names.** Otherwise files can't be scored like releases. See diagnostics.md.
-6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by the id tag of a file name format (`[tmdbid-…]`, `{imdb-…}`, `{tvdb-…}`) and by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
+6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by the id tag of a file name format (`[tmdbid-…]`, `{imdb-…}`, `{tvdb-…}`) and by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, `[ UIndex.org ]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
 
 ## x265 ladder
 
@@ -47,7 +47,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 | `megusta` | x265 MeGusta | 650 | MeGusta | any | - |
 | `fallback` | x265 fallback | 650 | UTR | any | - |
 
-`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient variant raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200). It refuses AI upscales and extra-language dual audio in full (-10000): at 2200 their usual -2000 and -3000 left a release above the -1000 minimum, so the arr took one when nothing better was on offer. A UTR re-post that names its encoder QxR's way ("(1080p Bluray x265 ... Tigole) [UTR]") scores as that encoder's tier; any other UTR title ("... Tigole-UTR", a REUP) is `fallback`.
+`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient style raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200). It refuses AI upscales and extra-language dual audio in full (-10000): at 2200 their usual -2000 and -3000 left a release above the -1000 minimum, so the arr took one when nothing better was on offer. A UTR re-post that names its encoder QxR's way ("(1080p Bluray x265 ... Tigole) [UTR]") scores as that encoder's tier; any other UTR title ("... Tigole-UTR", a REUP) is `fallback`.
 
 ## x264 tiers
 
@@ -220,14 +220,25 @@ With the `size_floor` feature, minimum sizes for HDTV-1080p, WEBDL-1080p, WEBRip
 
 ## Legacy labels
 
-Files imported before you had tiers carry no group. `relabel-lo`, `label-imports` and `label-fragments` write a group label so they score as `LEGACY264`, `LEGACY264LO` or `LEGACY265` (`relabel-hq` and `relabel-replace` give the two below):
+Files imported before you had tiers carry no group. `label-files small`, `label-files no-group` and `label-files title-piece` write a group label so they score as `LEGACY264`, `LEGACY264LO` or `LEGACY265` (`label-files high-bitrate` and `relabel-replace` give the two below):
 
 - `LEGACY264` scores 1990 (just under plain Tier 7 once the +90 `x264 kept` bonus moved listed x264 files up; a big legacy file still totals 2450 through `Large x264 (legacy import)`, 460).
-- `LEGACY264LO` scores 1050. It's for files under 2.0 GB per hour. From 1.1.0 `relabel-lo` also gives it to a named group's x264 1080p file that the arr scores Large x264 by size but that is under 2.0 GB per hour for its runtime (a 6.5 GiB file over 4 hours): Large x264 kept that starved encode from ever being replaced. Turning this on makes those files replaceable, so run the dry run first; it labels at most 50 of them a run in a library (`lo_label_cap`, 1 to 500, in the library's config), and says up to how many more wait; `audit` counts them (up to N) ("files score Large but are under 2 GB/h").
+- `LEGACY264LO` scores 1050. It's for files under 2.0 GB per hour. From 1.1.0 `label-files small` also gives it to a named group's x264 1080p file that the arr scores Large x264 by size but that is under 2.0 GB per hour for its runtime (a 6.5 GiB file over 4 hours): Large x264 kept that starved encode from ever being replaced. Turning this on makes those files replaceable, so run the dry run first; it labels at most 50 of them a run in a library (`lo_label_cap`, 1 to 500, in the library's config), and says up to how many more wait; `audit` counts them (up to N) ("files score Large but are under 2 GB/h").
 - `LEGACY265` scores 5600, over the until score (3700; 4100 for movies), so it's never replaced.
 - `LEGACY264` or `LEGACY265` remux files score 3150 (`legacy_remux`), against the −3000 every remux gets (`remux_block_new`), on a Radarr library with `"remux": "replace"`: kept until a new release replaces them, while new remux releases are blocked (`remux_block_new`).
-- `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour), at any size from 1.1.0 (before, only under the Large x264 size), when the instance sets `features.hq_label`. Above the Large size this lifts a big listed file (a 15.8 GiB CtrlHD at 6 GB/h, about 1965) to 2450, so plain Tier 7 x265 no longer replaces it; Tier 6 and up still do. The label replaces the file's real group name (undo-labels puts it back). `audit` counts these files ("listed files are over the HQ rate above the Large size"). No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
+- `LEGACY264HQ` scores 2450, like a Large x264 file. `label-files high-bitrate` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour), at any size from 1.1.0 (before, only under the Large x264 size), when the instance sets `features.hq_label`. Above the Large size this lifts a big listed file (a 15.8 GiB CtrlHD at 6 GB/h, about 1965) to 2450, so plain Tier 7 x265 no longer replaces it; Tier 6 and up still do. The label replaces the file's real group name (undo-labels puts it back). `audit` counts these files ("listed files are over the HQ rate above the Large size"). No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
 - `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Files far smaller than usual: **Let the upgrade search replace…**) gives it to a legacy-labeled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
+
+### Giving legacy files their real group
+
+From 1.3.0 Optimizearr can look for the group a legacy file really came from. It reads what Radarr and Sonarr recorded about the
+file: press **Run now** on Tasks → **Real groups of legacy files**. To fix then lists what it is sure of, and **Give the real
+group…** puts the group in Radarr/Sonarr and in the file name.
+
+- The gain is a true name. A real group rarely scores higher than `LEGACY265` (5600).
+- Files whose score drops are in a list of their own, **Legacy files that score lower after a fix**, with nothing ticked. One that falls under
+  the score where upgrades stop can be replaced afterwards. Leave them as they are unless you want that.
+- A file with no sure group keeps its label. So does `LEGACYREPLACE`.
 
 ### Moving a legacy label
 
@@ -239,14 +250,14 @@ that library's ladder in words: which rank's releases replace a file with that l
 **Rank it like** picks the place, and the score is worked out from that library's own ladder (its score overrides
 included):
 
-- **never replaced**: the cutoff (3700 from 1.1.1; 4100 for movies from 1.2.10: a movie label placed here before is still at 3700, so place it again). The arr stops upgrading a file there. A label already over the
-  cutoff (`LEGACY265`, 5600) isn't lowered to it.
+- **never replaced**: the upgrade until score (3700 from 1.1.1; 4100 for movies from 1.2.10: a movie label placed here before is still at 3700, so place it again). The arr stops upgrading a file there. A label already over the
+  score (`LEGACY265`, 5600) isn't lowered to it.
 - **just above a rank**: 100 (the upgrade step) under the rank above it, so that rank's releases don't replace the
-  file and the rank above's do (over the cutoff, from QxR up, the file is never replaced either way; the place still
-  says which ranks it outranks. Where the rank itself is under the cutoff and the place
+  file and the rank above's do (over the upgrade until score, from QxR up, the file is never replaced either way; the place still
+  says which ranks it outranks. Where the rank itself is under the upgrade until score and the place
   would reach it, the place is one point under the score where upgrades stop, whatever score you set: just above QxR
   is 4099 for movies by default. Sartre replaces a plain file there. A file with any bonus (service, edition, repack,
-  lossless sound) reaches the cutoff and is kept). On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+  lossless sound) reaches the upgrade until score and is kept). On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
   3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, Tier 8 1600. The three x264 tiers are 50 apart, less than
   the upgrade step, so the places among them score under the tier they are about. The list names those by where they
   land: 1700 is *level with x264 Tier 3*, 1650 *just below x264 Tier 3*, and a release of it doesn't replace the file.
@@ -258,7 +269,7 @@ included):
 its low score is the point of the label, and the preset leaves it alone.
 
 Ranks less than 100 apart (MeGusta and fallback at 650, Tier 8 at 600) count as one step: no release of one replaces
-a file of the other. A place never lands inside another rank's band; from 1.1.1 one over the cutoff (above QxR or
+a file of the other. A place never lands inside another rank's band; from 1.1.1 one over the upgrade until score (above QxR or
 higher) keeps its own score, so a label placed there still outranks the ranks under it. Pick one library
 or all Managed libraries; Read only and Language guards only libraries keep their own scores and aren't listed.
 
@@ -276,7 +287,7 @@ will sit after Apply. It is the
 same score override as Changes → Add a change → Score override, so nothing reaches Radarr or Sonarr until you
 Apply. A LEGACY264 file over the Large x264 size scores as Large x264 (2450) whatever LEGACY264's score (`Large x264 (legacy import)` makes up the difference).
 
-`label-fragments` also catches files whose "group" is really a fragment of the episode title (e.g. `-Stabilized`): in tiered libraries x264 files get `LEGACY264`, in ladder libraries (cartoons) the group is cleared.
+`label-files title-piece` also catches files whose "group" is really a fragment of the episode title (e.g. `-Stabilized`): in tiered libraries x264 files get `LEGACY264`, in ladder libraries (cartoons) the group is cleared.
 
 `repair-imports` fixes recent imports that lost their release group (the group is stored but missing from the file name, or the reverse) and renames them. The upgrade search runs it after every batch.
 
@@ -288,14 +299,14 @@ library's whole ladder by score, worked out offline by the same builder the plan
 - this tool's ranks (x265, x264, Large x264), each with a link to its groups on the Ladder's Groups tab
 - your legacy labels (LEGACY264, LEGACY265, LEGACYREPLACE …), at the score this library gives them
 - your own ranks (below)
-- the cutoff: a dashed line where Radarr/Sonarr stops upgrading, one line per cutoff when profiles differ
+- the stop line: a dashed line where Radarr/Sonarr stops upgrading, one line per upgrade until score when profiles differ
 
 Each row counts the files on it, from the last audit. With changes staged on Changes, each row also shows the count
 once they are applied (`4 → 6`), and a row that would come or go says so.
 
-The cutoff comes from the last Apps check: each scored profile's "Upgrade until score" in Radarr/Sonarr. Profiles
-with the same cutoff share one line. When the arr's number differs from what the next Apply sets, the line says
-both. Before the first Apps check it shows your config's cutoff and says so.
+The stop line comes from the last Apps check: each scored profile's "Upgrade until score" in Radarr/Sonarr. Profiles
+with the same score share one line. When the arr's number differs from what the next Apply sets, the line says
+both. Before the first Apps check it shows your config's score and says so.
 
 A legacy label's **▲**, **▼** and **Move** stage the same score override as **Rank it like** (above); your own
 rank's stage its new score. Each press is staged on Changes at once, with no
@@ -407,12 +418,14 @@ How a pack library behaves:
   never the "a block stays a block" check.
 - **Language guards.** The pack lists which of the 1080p language guards it keeps (`guards`). `uhd` keeps all of them
   (the dual-audio and language-code blocks only with `features.language_blocks`). `anime` keeps only `Foreign dub
-  (RU/UA)` and `Not original language`: the dual-audio guard would score a Japanese + English release -2000.
+  (RU/UA)`, without its `MULTi`, and `Not original language`: the dual-audio guard would score a Japanese + English
+  release -2000.
 - **`verify`** runs the pack's own parser titles (`packs.<pack>.verify`) through the arr's `/parse`, on top of the guard
   cases, and checks the pack's promises (`packs.<pack>.checks`, see below) on the live profiles. Pack formats are not
   x265 tiers: the upgrade search, `what-if` and the mis-scored-file reports don't rank by them.
-- **Sources.** Formats, conditions, regexes and `trash_id`s are copied unchanged from TRaSH-Guides/Guides at commit
-  `a4a5b72` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
+- **Sources.** Formats, conditions, regexes and `trash_id`s are copied from TRaSH-Guides/Guides, unchanged except for the
+  HDR and Dolby Vision names below and one group's typing slip (`tests/trash-kept.json` lists both), at commit
+  `51ee012` (`docs/json/{radarr,sonarr}/cf/<file>.json`, MIT); each entry in `data/tiers.json` names its file, the
   TRaSH `trash_id` per app and TRaSH's score. `tools/generate.py` also writes the pack formats to
   `dist/packs/<pack>/docs/json/<app>/cf/`. Those generated files carry their own `trash_id`, named after the pack (md5 of `arr-tiers:<app>:pack:<pack>:<name>`), not TRaSH's: a pack's `Repack/Proper` or `Remux Tier 01` differs from the main set's or another pack's format of that name, so two definitions never share an id.
 
@@ -440,6 +453,9 @@ profile's quality order, not by these scores), **then audio and repacks** as tie
   fallback)` -10000 refuses a DV WEB release with no HDR10 layer (profile 5, wrong colors on a player without DV);
   Hulu (whose DV WEB keeps HDR10) and Flights are excepted, as in TRaSH. `DV (Disk)` (FraMeSToR DV remuxes) is not
   included.
+- **Names in one word** (1.3.0, not in TRaSH). `DVHDR10`, `HDR10DV`, `DoViHDR`, `HDRVivid`, `PQ10` and `HLG10` count like the
+  same words apart. `DVP5`, `DV5` and `DoVi5` name profile 5, so a WEB release with one is refused; `DVP7`, `DVP8` and `DoVi8`
+  name a profile with an HDR10 layer.
 - **HDR10+ / HDR10 / HLG / PQ.** `HDR` +500 for any of them, `HDR10+ Boost` +100 on top. `HLG` matches HLG without
   HDR10/HDR10+/PQ.
 - **SDR at 2160p.** `SDR (no WEBDL)` -10000 refuses SDR UHD Bluray encodes and remuxes but allows an SDR 2160p WEB-DL
@@ -607,6 +623,7 @@ library where space matters more than picture quality. Nothing uses it until you
   bring it back. Titles on Keep stay as they are.
 - **The size floor** (below 10 MB per minute at 1080p) still refuses some of the smallest releases. This choice doesn't
   change it: see [profiles.md](profiles.md#quality_sizes).
+- **No size is suggested.** The page's suggested 95 MB per minute for Bluray-1080p is for the shipped order only.
 
 **An existing library:** Settings → Libraries → **Files** → Smallest files, then Save…. That only stages it. The plan counts
 the files that more releases could replace, with examples, under FILES DEMOTED, and Apply asks about them. **Best encoders, still small**
@@ -623,7 +640,7 @@ in the ways below. They are not the same, and which one you use is your call:
 |---|---|---|
 | **A score:** `score_overrides` on the library in `instances.json`, e.g. `{"tigole": 2900, "av1": -750}` (or a score staged on Changes to apply) | Your `instances.json` | Still reach you: only that score is yours |
 | **Per title:** Keep this copy, Efficient or Lossless | Your `overlay.json` and profiles | Still reach you |
-| **Move a group to another rank:** **Move a release group** on the Ladder (see it first on **What if**, or `arrtool.py what-if --move GROUP=TIER`), then Run plan and Apply. Suggested ranks (on the Ladder) stage the same kind of move; What if, Ranks, TRaSH compare, Dictionarry and To fix's **Stage: block this group** link to the Ladder with the move filled in (1.1.2: the Ladder is the only place a rank change is staged) | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
+| **Move a group to another rank:** **Move a release group** on the Ladder (see it first on **What if**, or `arrtool.py what-if --move GROUP=TIER`), then Run plan and Apply. Suggested ranks (on the Ladder) stage the same kind of move; What if, Ranks, Other guides and To fix's **Stage: block this group** link to the Ladder with the move filled in (1.1.2: the Ladder is the only place a rank change is staged) | Only the move, in `/config/rank-moves.json`, laid on top of the image's tier data | Still reach you for every group you didn't move; your move wins for the groups you did |
 | **Place a whole x265 rank in one library:** ▲, ▼ or Move on its row on the Ladder, or `rank_places` in `instances.json` (`{"megusta": "top"}`, `{"megusta": "with:qxr"}`, `{"qxr": "slot:sartre"}`) | That library's `rank_places` | Still reach you: the score follows the ladder |
 | **Move a group in one library only:** the same, with **in LIBRARY only** in the Ladder's Move a release group list (the Ladder's own library is picked first; What if's list fills it in), or `what-if --move GROUP=TIER --library NAME` | The move, under that library in `/config/rank-moves.json` | As above; in that library its own move wins over a move for every library |
 
@@ -640,10 +657,17 @@ your scores, places, own ranks and styles in it. It scores made-up releases of e
 - two releases of one rank would replace each other, or one small bonus alone would do it
 - a release has two ranks, a group of a rank is blocked, or a block doesn't stop the best release
 - the best made-up release is under the until score, or a rank reaches it only with bonuses
+- a last-resort group or a re-post is lifted over a rank by its own score, or an old file with a legacy label is replaced
+  by the lowest rank (1.3.0)
+
+The Efficient and Lossless copies are looked at too, each with its own scores (1.3.0). A Lossless copy that keeps an until
+score none of its releases reaches gets a note: upgrades of the titles in it never stop at a rank.
 
 Each note names the releases and their scores. Formats of your own (`custom_formats`) aren't tried on the made-up names, and a
 line says so. A note never fails `verify`, never stops the upgrade search and sends no
 alert: your order may be on purpose. At most six are shown for a library. What `verify` failed on before still fails.
+**Ladder** shows a library's notes too, folded under its table and with your staged changes in them (1.3.0). **This is on
+purpose** puts a note away until its releases or scores change.
 
 After a rank move, **Ladder → Groups → Ranks in use** lists each of your moves with the image's rank for
 that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this
@@ -660,6 +684,25 @@ where the image's data had the group when you moved it. Every command loads `dat
 top (`arrtool.load_tier_data`; `--rank-moves FILE` names another file). A move to a rank a later version no longer
 has is left out and said, never a stop. `tools/generate.py` exports the shipped ranks only.
 
+### One library first, from a terminal
+
+A new version's ranks, or a move for every library, reach all your Managed libraries with one Apply on the page. To see it in
+one library first, use the terminal. (A change you made for one library only, such as its own `score_overrides`, needs none
+of this.) `plan` reads the saved settings, not what is staged on the page.
+
+1. `plan --only sonarr` (your library's name). Read it. Its last lines name the plan file and the command for step 2.
+2. `apply <plan file>`, with the flags that line shows. `apply` takes no `--only`: it writes what the plan holds, one library.
+3. `verify --only sonarr` checks that library.
+4. Look at the result: the Ladder, and what Sonarr or Radarr grabs over the next days.
+5. Then `plan`, `apply <plan file>` and `verify` without `--only`, or **Run plan** and **Apply** on the page, for the rest.
+
+Between steps 3 and 5 the other libraries still have the old scores, and the tool says so. That is expected:
+
+- **Check for edits** and the full config check name them as different, or as waiting for Apply after an update. You may get an alert.
+- The upgrade search doesn't start while a Managed library it would search isn't checked, and queue
+  cleaning may leave "not an upgrade" downloads alone.
+- **Apply** on the page writes every library, so don't press it before step 5.
+
 ### Moving a group in one library only
 
 A library here is one Radarr or Sonarr in your config (a Managed one): its formats are its own, so a group can sit in
@@ -669,7 +712,7 @@ Run plan and Apply. Only that library's formats change: its QxR format lists Edg
 does; every other library keeps the shipped rank. Scores don't move, so the ladder's promises (a Large x264 file
 stays under Tier 6, a block stays a block) hold as before. To lift every group of a rank in one library instead, set
 that rank's score with a Score override on Changes. A Disney *profile* inside one Radarr can't have its own ranks:
-the formats belong to the Radarr, so give it its own Radarr or use a per-title variant.
+the formats belong to the Radarr, so give it its own Radarr or use a style.
 
 The file then has schema 2, with the library's moves under `libraries`:
 
@@ -684,7 +727,7 @@ How it works, and why it is safe:
   `Builder`, which takes its library's data, so plan, apply, verify and drift change only that library. The
   library-aware reads that decide something (verify's invariants and parser cases, the audit's mis-scored files, the
   queue review and queue clean, the upgrade search's minimum rank) use the library's data too. Pages that show the one
-  ladder (TRaSH compare, Dictionarry) show the ranks every library uses; Ranks in use lists each library move.
+  ladder (Other guides) show the ranks every library uses; Ranks in use lists each library move.
 - **A library move wins in its library.** A move for every library never takes a library's own move out, and a
   library move never changes the move for every library. **Stage: every library's rank** on Ranks in use takes a
   library's move out.

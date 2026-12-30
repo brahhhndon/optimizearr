@@ -264,7 +264,7 @@ class Guides(B1.Base):
             self.assertEqual(i["link"], "/changes")
             self.assertIn("it waits on Changes until you Apply", i["fix"])
         self.assertEqual(svc.fix_counts()["dict"], 3)
-        h = S.render_dict(svc.report("dict"), view=lambda r, v=svc.guide_views(): v("dict", r))
+        h = S.render_guides(None, svc.report("dict"), view=svc.guide_views())
         self.assertIn("Staged: LQ, blocked (never grabbed), waits for Apply", h)
         self.assertNotIn("group=BothLow&amp;tier=lq#lmove", h)
 
@@ -277,13 +277,13 @@ class Guides(B1.Base):
     def test_both_pages_say_it_and_name_the_rank_in_effect(self):
         svc = self.svc_()
         v = svc.guide_views()
-        h = S.render_dict(svc.report("dict"), view=lambda r: v("dict", r))
+        h = S.render_guides(None, svc.report("dict"), view=v)
         self.assertIn("as you do", h)
         self.assertIn("yours: LQ, last resort", h)
         self.assertNotIn("demoted", h)
         self.assertIn("group=BothTop&amp;tier=t1#lmove", h)
         self.assertNotIn("group=AgreeLow&amp;tier=none#lmove", h)
-        h = S.render_trash(svc.report("trash"), view=lambda r: v("trash", r))
+        h = S.render_guides(svc.report("trash"), None, view=v)
         self.assertIn("counted once, under Differences from Dictionarry", h)
         self.assertIn("group=OnlyTrashLow&amp;tier=lq#lmove", h)
 
@@ -335,6 +335,17 @@ class Hdr(B1.Base):
         rows = rows[0] if isinstance(rows, tuple) else rows
         self.assertEqual([r.get("sdr") for r in rows], [None, "upscaled", "named", None])
         self.assertNotIn("likely exists", json.dumps(rows))
+
+    def test_what_a_name_leaves_out_is_one_note_a_library(self):
+        """1.3.0 (M3-5)"""
+        svc = self.service(jobs={})
+        wj(self.state, "hdr-audit.json", {"at": AT, "instances": {}, "notes": {"radarr": {
+            "bits10": {"count": 7, "titles": [f"Made Up {i}" for i in range(7)], "ids": list(range(7))},
+            "hdr": {"count": 1, "titles": ["Made Up Z"], "ids": [9]}}, "gone": {"hdr": {"count": 1, "titles": ["X"], "ids": [1]}}}})
+        rows = [i for i in svc.fix_items() if i["area"] == "hdr"]
+        self.assertEqual([i["what"] for i in rows], ["7 files with 10-bit x264 video", "1 file under 4K with HDR that their names don't say"])
+        self.assertTrue(all(i["info"] and not i.get("acts") for i in rows))                 # a fact: never counted, no button
+        self.assertIn("no score changes", rows[0]["fix"])
 
     def test_sdr_is_a_note_and_dolby_vision_still_counts(self):
         svc = self.service(jobs={})

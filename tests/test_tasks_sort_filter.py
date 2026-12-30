@@ -208,6 +208,20 @@ class Css(unittest.TestCase):
         self.assertNotIn("data-stk", body)
 
 
+class Phone(unittest.TestCase):
+    """1.3.0 (F16-7): on a phone Tasks starts with the jobs that need a look, and its count lines fold"""
+
+    def test_needs_a_look_is_first_only_when_there_is_one(self):
+        self.assertIn("<section id=jobs class=tfirst>", S.render_jobs(JOBS, NOW, log_links=True, view=view()))
+        self.assertNotIn("class=tfirst", html())                                      # another filter keeps the order
+        ok = {"verify": JOBS["verify"]}
+        self.assertNotIn("class=tfirst", S.render_jobs(ok, NOW, log_links=True, view=view()))
+
+    def test_the_counts_fold_on_a_phone_only(self):
+        self.assertIn("<details class=tcounts><summary>How they went</summary>", html())
+        self.assertIn("details.tcounts::details-content{content-visibility:visible", S.CSS)   # a wide screen shows them
+
+
 class Page(unittest.TestCase):
     def test_render_tasks_takes_the_query(self):
         st = {"jobs": JOBS, "now": NOW, "configured": None}

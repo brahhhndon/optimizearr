@@ -377,10 +377,23 @@ def report_only_conf_errors(c):
     ro = c.get("report_only") if isinstance(c, dict) else None
     if ro is None:
         return []
-    if not isinstance(ro, dict) or any(k != "enabled" for k in ro if not str(k).startswith("_")) or \
+    if not isinstance(ro, dict) or any(k not in ("enabled", "until") for k in ro if not str(k).startswith("_")) or \
             not isinstance(ro.get("enabled", False), bool):
         return ['report_only must be {"enabled": true} or {"enabled": false}']
+    if ro.get("until") is not None and not report_only_until(c):
+        return ['report_only.until must be a day like "2027-01-31"']
     return []
+
+
+def report_only_until(c):
+    """1.3.0 (I5-6): the day the owner wants to be reminded that Report only is still on ("2027-01-31"), "" without one. Only
+    a reminder: nothing turns a writer on by it"""
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    day = ro.get("until") if isinstance(ro, dict) else None
+    try:
+        return day if isinstance(day, str) and datetime.date.fromisoformat(day).isoformat() == day else ""
+    except ValueError:
+        return ""
 
 
 def report_only_gate(what):
@@ -478,9 +491,17 @@ _TEST_OPENER = named_opener(_BaseRedirect)
 HOST_REFUSED_RX = re.compile(r"allowed[ _-]?hosts?|host.*not allowed|invalid host|host ?name verification failed", re.I)
 
 
+XFF_REFUSED_RX = re.compile(r"xff_trusted_hosts", re.I)
+XFF_PEER_RX = re.compile(r"received from ([0-9A-Fa-f.:]{2,45}), which")
+
+
 def host_refused_hint(code, body, base):
     """what to do when an app refused the name it was called by (its Allowed Hosts; SABnzbd's host_whitelist), or "".
     base: the address used, whose host is the one to add. An IP address needs adding too, except in SABnzbd"""
+    if code == 403 and XFF_REFUSED_RX.search(body or ""):     # SABnzbd 5.2 and later: a call through a proxy it doesn't trust
+        peer = XFF_PEER_RX.search(body)
+        return (f" (SABnzbd refuses calls through a proxy it doesn't trust: add {peer[1] if peer else 'the address of your proxy'} to "
+                "xff_trusted_hosts in SABnzbd, Config → Specials, with verify_xff_header on)")
     if code not in (400, 403) or not HOST_REFUSED_RX.search(body or ""):
         return ""
     host = address_host(base)
@@ -775,6 +796,38 @@ def force_import_body_ok(app, body):
     return len(dls) == 1 and "" not in dls
 
 
+# Import this edition… (1.3.0, opt-1019): Lidarr's album with one other edition monitored, then its download imported in copy mode
+LIDARR_EDITION_FILES_MAX = 100
+LIDARR_IMPORT_KEYS = {"path", "artistId", "albumId", "albumReleaseId", "trackIds", "quality", "indexerFlags", "downloadId",
+                      "disableReleaseSwitching"}
+
+
+def lidarr_edition_only(cur, body, album, old, new):
+    """is body the album Lidarr has now (cur), with the edition new monitored where old was, and nothing else changed?"""
+    def split(a):
+        rs = a.get("releases")
+        rest = {k: v for k, v in a.items() if k not in ("releases", "statistics")}
+        return rest, [{k: v for k, v in r.items() if k != "monitored"} for r in rs], [r["id"] for r in rs if r.get("monitored") is True]
+    if not all(isinstance(a, dict) and a.get("id") == album and isinstance(a.get("releases"), list) for a in (cur, body)) or \
+            old == new or not all(isinstance(r.get("monitored"), bool) for r in body["releases"]):
+        return False
+    a, b = split(cur), split(body)
+    return a[:2] == b[:2] and a[2] == [old] and b[2] == [new]
+
+
+def lidarr_import_body_ok(body, album, edition):
+    """the one ManualImport shape Import this edition… may send: copy mode, one download, each file one track of that edition"""
+    fs = body.get("files") if isinstance(body, dict) else None
+    if set(body or ()) != {"name", "importMode", "files"} or body["name"] != "ManualImport" or body["importMode"] != "copy" or \
+            not isinstance(fs, list) or not 1 <= len(fs) <= LIDARR_EDITION_FILES_MAX or not all(isinstance(f, dict) for f in fs):
+        return False
+    return all(set(f) == LIDARR_IMPORT_KEYS and isinstance(f["path"], str) and f["path"] and _plain_int(f["artistId"]) and
+               f["albumId"] == album and f["albumReleaseId"] == edition and f["disableReleaseSwitching"] is True and
+               isinstance(f["trackIds"], list) and len(f["trackIds"]) == 1 and _plain_int(f["trackIds"][0]) for f in fs) and \
+        len({f["trackIds"][0] for f in fs}) == len(fs) == len({f["path"] for f in fs}) and \
+        len({str(f["downloadId"] or "") for f in fs}) == 1 and bool(fs[0]["downloadId"])
+
+
 # Add to Radarr/Sonarr, and the Usenet folders nothing may touch (from storage.py)
 
 
@@ -1014,6 +1067,31 @@ def managed_write_ok(app, method, path, body):
         return False
     m = re.search(r"/(\d+)\Z", str(path))
     return not (m and isinstance(body, dict) and "id" in body) or body["id"] == int(m.group(1))
+
+
+# Client.get_slim leaves this key in every record it took fields out of, with their names. A copy of the record has it too
+SLIM_MARK = "_optimizearr_left_out"
+
+
+def slim_loads(raw, drop):
+    """json.loads(raw) without the fields drop names, at any depth. A record that lost one says which under SLIM_MARK"""
+    names = {}
+
+    def record(pairs):
+        kept = {k: v for k, v in pairs if k not in drop}
+        if len(kept) < len(pairs):
+            gone = ", ".join(sorted({k for k, _v in pairs if k in drop}))
+            if gone:
+                kept[SLIM_MARK] = names.setdefault(gone, gone)          # one text for all the records alike
+        return kept
+    return json.loads(raw, object_pairs_hook=record)
+
+
+def left_out(body):
+    """the fields missing from a trimmed record anywhere in what a write would send, "" when there is none"""
+    if isinstance(body, dict):
+        return body.get(SLIM_MARK) or next((w for w in map(left_out, body.values()) if w), "")
+    return next((w for w in map(left_out, body) if w), "") if isinstance(body, (list, tuple)) else ""
 
 
 class Client:
@@ -1457,9 +1535,99 @@ class Client:
         self.indexer_retest = {}
         return True
 
-    def _req(self, method, path, body=None):
+    early_fake = None          # set by early_fake_send alone: {"delete": "/episodefile/7", "failed": "/history/failed/9", "step": 0}
+
+    def _early_fake_write(self, method, path, body):
+        """1.3.0: one fake episode's file, then its grab's failed mark: the two paths early_fake_send checked, no body, each
+        once, in that order. Used up by the first call that fits, sent or not"""
+        t = self.early_fake
+        if not self.safe_actions or self.protect or self.app != "sonarr" or not isinstance(t, dict) or body is not None:
+            return False
+        if t.get("step") == 0 and method == "DELETE" and path == t.get("delete") and re.match(r"^/episodefile/[1-9]\d*\Z", path):
+            t["step"] = 1
+            return True
+        if t.get("step") == 1 and method == "POST" and path == t.get("failed") and re.match(r"^/history/failed/[1-9]\d*\Z", path):
+            t["step"] = 2
+            return True
+        return False
+
+    lidarr_edition = None      # set by act_lidarr_edition alone: {"album": 7, "from": 1, "to": 2, "import": body, "step": 0}
+
+    def _lidarr_edition_write(self, method, path, body):
+        """1.3.0 (opt-1019): Lidarr alone, though it is always Read only here. One album with another edition monitored and nothing
+        else changed (the album is read again right here), then the one import act_lidarr_edition built, each once, in that
+        order. Used up by the first call that fits, sent or not"""
+        t = self.lidarr_edition
+        if not self.safe_actions or self.app != "lidarr" or not isinstance(t, dict) or not isinstance(body, dict):
+            return False
+        if t.get("step") == 0 and method == "PUT" and _plain_int(t.get("album")) and path == f"/album/{t['album']}":
+            t["step"] = 1
+            try:
+                return lidarr_edition_only(self.get(path), body, t["album"], t["from"], t["to"])
+            except Exception:                       # noqa: BLE001  a read that fails: refused
+                return False
+        if t.get("step") == 1 and method == "POST" and path == "/command" and body == t.get("import") and \
+                lidarr_import_body_ok(body, t["album"], t["to"]):
+            t["step"] = 2
+            return True
+        return False
+
+    legacy_group = None        # set by legacy-relabel alone: {"item": title id, "files": {file id: (group now, new group)}}
+
+    def _legacy_group_write(self, method, path, body):
+        """1.3.0: one title's files only: a file's own record with just its release group changed, from and to the groups
+        bound, or the rename of bound files. An empty pair: that file may be renamed, not labeled"""
+        t = self.legacy_group
+        if self.protect or self.safe_actions or not isinstance(t, dict) or not isinstance(body, dict):
+            return False
+        files = t.get("files") or {}
+        if method == "POST" and path == "/command":
+            ids = body.get("files")
+            key = "movieId" if self.app == "radarr" else "seriesId"
+            return set(body) == {"name", key, "files"} and body["name"] == "RenameFiles" and body[key] == t.get("item") and \
+                _plain_int(body[key]) and _mw_ids(ids) and len(set(ids)) == len(ids) and set(ids) <= set(files)
+        m = re.match(rf"^/{'moviefile' if self.app == 'radarr' else 'episodefile'}/([1-9]\d*)\Z", path)
+        pair = files.get(int(m.group(1))) if m and method == "PUT" else None
+        if not pair or body.get("releaseGroup") != pair[1]:
+            return False
+        cur = self.get(path)
+        return isinstance(cur, dict) and str(cur.get("releaseGroup") or "") == pair[0] and \
+            all(json.dumps(cur.get(k), sort_keys=True) == json.dumps(body.get(k), sort_keys=True)
+                for k in (set(cur) | set(body)) - {"releaseGroup"})
+
+    left_failed = None         # set by left_send alone: {"path": "/history/failed/9"}, the grab of a torrent left behind
+
+    def _left_failed_write(self, method, path, body):
+        """1.3.0: the failed mark of one torrent queue cleaning had left behind and just deleted: the one path left_send bound, no
+        body, once. Used up by the first call that fits, sent or not"""
+        t = self.left_failed
+        if not self.safe_actions or self.protect or self.app not in ("radarr", "sonarr") or not isinstance(t, dict) or \
+                method != "POST" or body is not None or path != t.get("path") or not re.match(r"^/history/failed/[1-9]\d*\Z", path):
+            return False
+        self.left_failed = {}
+        return True
+
+    def _req(self, method, path, body=None, drop=()):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
+            if left_out(body):
+                die(f"BLOCKED: {method} {path} on {self.name}: the record was read without {left_out(body)}, and sending it back "
+                    "would wipe that in the app. Nothing was sent")
+        if method != "GET" and self.legacy_group is not None and not self._legacy_group_write(method, path, body):
+            die(f"BLOCKED: {method} {path} on {self.name}: while legacy files get their real group, only the group and the "
+                "name of the files in its list may change")
+        left = method != "GET" and self.left_failed is not None and self._left_failed_write(method, path, body)
+        if method != "GET" and self.left_failed is not None and not left:
+            die(f"BLOCKED: {method} {path} on {self.name}: while a torrent that was left behind is bound, only its release's "
+                "failed mark may be sent")
+        fake = method != "GET" and self.early_fake is not None and self._early_fake_write(method, path, body)
+        if method != "GET" and self.early_fake is not None and not fake:
+            die(f"BLOCKED: {method} {path} on {self.name}: while a fake episode's removal is bound, only that one file and its "
+                "release's failed mark may be sent")
+        edition = method != "GET" and self.lidarr_edition is not None and self._lidarr_edition_write(method, path, body)
+        if method != "GET" and self.lidarr_edition is not None and not edition:
+            die(f"BLOCKED: {method} {path} on {self.name}: while an album's edition is bound, only that one edition and the import "
+                "of its download may be sent")
         retest = method != "GET" and self.indexer_retest is not None and self._indexer_retest_write(method, path, body)
         if method != "GET" and self.indexer_retest is not None and not retest:
             die(f"BLOCKED: {method} {path} on {self.name}: while the indexer test is bound, only that one test may be sent")
@@ -1479,7 +1647,7 @@ class Client:
             why = quality_editor_refusal(self.app, method, path, body)
             if why:                         # the file editor: quality only, one exact shape (repair-quality)
                 die(f"BLOCKED: {method} {path} on {self.name}: {why}")
-        if method != "GET" and self.safe_actions and not (self._move_category_ok(method, path) or
+        if method != "GET" and self.safe_actions and not (fake or edition or left or self._move_category_ok(method, path) or
                                                           self._safe_write(method, path, body) or
                                                           self._grab_write(method, path, body) or
                                                           self._confirmed_write(method, path, body) or
@@ -1500,7 +1668,7 @@ class Client:
             die(f"BLOCKED: {method} {path} on {self.name}: {self.blocked_paths[urllib.parse.urlparse(path).path]}")
         data = json.dumps(body).encode() if body is not None else None
         if method == "GET":
-            return self._send(method, path, data)
+            return self._send(method, path, data, drop) if drop else self._send(method, path, data)
         if not self.journal:
             out = self._send(method, path, data)
             self._note_deleted(method, path)
@@ -1526,7 +1694,7 @@ class Client:
         if method == "DELETE" and re.match(r"^/episodefile/\d+\Z", path):
             self.file_deleted = path
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         for attempt, wait in enumerate(self.retry_waits + [None]):
             req = urllib.request.Request(self.base + path, data=data, method=method,
                                          headers={"X-Api-Key": self.key, "Content-Type": "application/json"})
@@ -1537,7 +1705,7 @@ class Client:
                         return write_answer(method, path, raw, answer_type(r), json_only=True,
                                             final_url=r.geturl() if hasattr(r, "geturl") else "")
                     try:
-                        return json.loads(raw) if raw else None
+                        return (slim_loads(raw, drop) if drop else json.loads(raw)) if raw else None
                     except ValueError:
                         raise BadAnswer(not_json_hint(method, path, raw, r.geturl())) from None
             except urllib.error.HTTPError as e:
@@ -1585,6 +1753,12 @@ class Client:
             left -= step
 
     def get(self, p): return self._req("GET", p)
+
+    def get_slim(self, p, drop):
+        """get, without the fields drop names (at any depth), taken out while the answer is read: a whole library's list never
+        stands in memory in full. Only to look at: no write takes such a record (left_out)"""
+        return self._req("GET", p, drop=drop)
+
     def post(self, p, b): return self._req("POST", p, b)
     def put(self, p, b): return self._req("PUT", p, b)
     def delete(self, p): return self._req("DELETE", p)
@@ -1608,17 +1782,31 @@ class Journal:
         new = not os.path.exists(self.path)
         line = json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
                                 "body": body, "old": old}, **extra), default=str) + "\n"
-        off = append_line(self.path, line)
+        append_line(self.path, line)            # on disk when it returns: an "attempt" row is there before the write is sent
         if new:                                 # a new file's name is in its folder only once the folder is synced
             fsync_dir(os.path.dirname(self.path))
-        # 1.1.0 dual write: the same row in the state database, committed before this returns (so an "attempt" row
-        # is in both before the write is sent). Quiet on any database error: the file holds the row
-        statedb.record_line(self.path, off, line)
+
+
+def cut_row(text):
+    """1.3.0 (S9-5): is this journal line the start of a row Journal.write made, and nothing else? A crash or a full disk
+    cut it there, and append_line put the next row on a line of its own. Only then does the text end before the row does"""
+    t = text.rstrip("\r\n")
+    if not t.startswith('{"at": "') or t.endswith("}"):
+        return False
+    try:
+        json.loads(t)
+        return False
+    except json.JSONDecodeError as e:
+        err = e
+    left = t[err.pos:]
+    return not left or err.msg.startswith("Unterminated string") or \
+        any(w.startswith(left) for w in ("true", "false", "null", "-", ".")) or \
+        bool(err.msg.startswith("Invalid \\u") and re.fullmatch(r"\\?u?[0-9a-fA-F]{0,3}", left))
 
 
 def undo_journal(path):
-    """the rows of a journal an undo reads (every undo uses this one reader). A last line cut off by a crash or a full
-    disk is left out and said; a damaged line anywhere else stops the undo. A write that was started and has no outcome
+    """the rows of a journal an undo reads (every undo uses this one reader). A line cut off by a crash or a full
+    disk is left out and said, the last one or one with rows after it; a line damaged any other way stops the undo. A write that was started and has no outcome
     in the journal is named: it may have been applied"""
     try:
         with open(path, errors="replace") as fh:
@@ -1627,14 +1815,20 @@ def undo_journal(path):
         die(f"cannot read the journal {path}: {e}")
     rows, waiting = [], {}
     for i, x in lines:
+        cut = False
         try:
             r = json.loads(x)
         except ValueError:
-            r = None
+            r, cut = None, cut_row(x)
         if not isinstance(r, dict):
             if i == lines[-1][0] and not x.endswith("\n"):   # every whole row ends in a line break
                 print(f"  the journal's last line (line {i}) is cut off: left out")
                 break
+            if cut:
+                m = re.search(r'"instance": "([^"]*)", "method": "([A-Z]+)", "path": "([^"]*)"', x)
+                print(f"  the journal's line {i} is cut off" + (f" ({' '.join(m.groups())})" if m else "") +
+                      ": left out. If that write was made, this undo doesn't put it back")
+                continue
             die(f"cannot read the journal {path}: line {i} is damaged, so nothing was undone")
         rows.append(r)
         k = (r.get("instance"), r.get("method"), r.get("path"))

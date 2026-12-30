@@ -170,6 +170,22 @@ class HttpTitle(D.HttpBase):
         self.assertIn("/title?lib=sonarr&amp;id=42&amp;fresh=1", body.decode())   # Try anyway
         self.assertEqual(len(ran), 1)
 
+    def test_a_page_refused_by_another_lookup_tries_again_by_itself(self):
+        """P3-2: a plain reload of the same address, with a link to stop it"""
+        self.start()
+        ck = self.set_password()
+        with mock.patch.object(S, "LOOKUP_WAIT", 0.05), self.svc.explain_lock:
+            code, body, _ = self.req("GET", "/title?lib=radarr&id=5", self.html(ck))
+            page = body.decode()
+            self.assertEqual(code, 429)
+            self.assertIn(f"<meta http-equiv=refresh content={S.TITLE_BUSY_AGAIN}>", page)
+            self.assertNotIn("<noscript><meta http-equiv=refresh", page)        # the script would wait for news instead
+            self.assertIn("This page tries again by itself.", page)
+            self.assertIn("Stop auto-refresh", page)
+            page = self.req("GET", "/title?lib=radarr&id=5&norefresh=1", self.html(ck))[1].decode()
+        self.assertNotIn("http-equiv=refresh", page)
+        self.assertNotIn("tries again by itself", page)
+
 
 class Truth(unittest.TestCase):
     def setUp(self):

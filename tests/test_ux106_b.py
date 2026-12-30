@@ -15,7 +15,7 @@ import test_ink_arc as INK  # noqa: E402
 from test_layout_responsive import media  # noqa: E402
 
 CSS = S.CSS
-PHONE = media(CSS, "max-width:760px")
+PHONE = media(CSS, "max-width:47.5em")
 
 
 class Owner1FlashClose(unittest.TestCase):
@@ -60,10 +60,9 @@ class PhoneLayout(unittest.TestCase):
         # 1.0.9: the arrow is drawn 12px in, with 34px kept for it (test_select_arrow.py has the rest)
         self.assertIn("select:not([multiple]):not([size]){-webkit-appearance:none;appearance:none;padding-right:34px!important;", CSS)
 
-    def test_m3_queue_chips_wrap_and_m4_area_chips_stay_whole(self):
+    def test_m3_queue_chips_wrap(self):
         self.assertIn("div.qjump{flex-wrap:wrap}", PHONE)
         self.assertNotIn("div.qjump{flex-wrap:nowrap", CSS)
-        self.assertIn("ul.arealinks>li{display:flex;align-items:center;white-space:nowrap;flex-shrink:0}", PHONE)
         self.assertIn("table.cards tr.grp td{padding:8px 12px}", PHONE)
 
     def test_m5_r6_tabs_are_one_rail_and_what_if_keeps_to(self):
