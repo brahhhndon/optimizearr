@@ -3379,7 +3379,7 @@ def sweep_try_html(svc):
     if not st["running"]:
         out.append("<p class=mut>A download can take a while. The daily Upgrades report looks again how each one ended.</p>")
         if not on:
-            out.append(f"<p><a class='btn small pri' href='{_e(schedule_url('sweep'))}'>Turn it on in Settings →</a> "
+            out.append(f"<p><a class='btn small' href='{_e(schedule_url('sweep'))}'>Turn it on in Settings →</a> "
                        + sweep_try_button(svc, f"Try {n} more…") + "</p><p class=mut>To leave it off, do nothing.</p>")
     return Html("".join(out) + "</section>")
 
