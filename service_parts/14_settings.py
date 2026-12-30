@@ -466,12 +466,6 @@ def render_qbit_server_switch(server, on, auth=True):
             f"{_e(what)}</p>" + (f"<div>{btn}</div>" if btn else "") + "</div>")
 
 
-def _other_clients_off(cfg):
-    """the words a torrent hold adds when another torrent client is set up: its switch is off too"""
-    return (" (and no other torrent client's changes are on)"
-            if any(isinstance((cfg or {}).get(k), dict) for k in arrtool.TORRENT_WRITE_KINDS) else "")
-
-
 def torrent_off_words(cfg):
     """(what is off, where it is turned on): qBittorrent's own words when it is the only torrent client set up"""
     if any(isinstance((cfg or {}).get(k), dict) for k in arrtool.TORRENT_WRITE_KINDS):

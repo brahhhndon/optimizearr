@@ -53,9 +53,8 @@ class WideScreens(unittest.TestCase):
         self.assertIn("table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}", wide)
         self.assertIn("td.act.fx>.v>.acts{justify-content:flex-end}", wide)     # cards tables wrap cells in div.v
 
-    def test_to_fix_tables_fill_their_card_and_hide_stays_on_one_line(self):
+    def test_to_fix_tables_fill_their_card(self):
         self.assertNotIn("table.fixt{max-width:1400px}", CSS)
-        self.assertIn("div.mrow.inl{flex-wrap:nowrap;white-space:nowrap}div.mrow.inl>span.mut{flex-basis:auto;white-space:nowrap}", CSS)
 
     def test_head_toolbar_and_footer_end_where_the_content_ends(self):
         big = media(CSS, "min-width:100em")

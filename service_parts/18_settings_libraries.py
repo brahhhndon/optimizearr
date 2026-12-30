@@ -3813,12 +3813,6 @@ def indexers_fleet_filtered(fleet, q):
     return dict(fleet, prowlarr=pr), had
 
 
-def indexer_health_html(fleet, q=""):
-    """Indexers → Prowlarr's indexer health (from the Apps check): the one copy of that table, then Prowlarr's sync
-    against each arr. q: only the indexers (and sync rows) whose name holds it; a section left empty says so"""
-    return "".join(indexer_health_parts(fleet, q))
-
-
 def proxy_point_html(fleet, back):
     """Point Prowlarr's proxy here… (Indexers and Apps' Cloudflare card): one line per Prowlarr FlareSolverr proxy
     the Apps check found sending elsewhere, with the proxy-host button (fleet_acts: the id from the report, never
@@ -3840,9 +3834,11 @@ def proxy_point_html(fleet, back):
 
 
 def indexer_health_parts(fleet, q="", suggested=None):
-    """indexer_health_html as (the health section or "", the sync section or ""): the scorecard's All indexers fold
-    goes inside the first. suggested: {indexer name: suggested priority} for the indexers Set the suggested
-    priorities… sets (scorecard_suggested_numbers): their health rows name that number instead of offering 50"""
+    """Indexers → Prowlarr's indexer health (from the Apps check): the one copy of that table, then Prowlarr's sync
+    against each arr, as (the health section or "", the sync section or ""): the scorecard's All indexers fold goes
+    inside the first. q: only the indexers (and sync rows) whose name holds it. suggested: {indexer name: suggested
+    priority} for the indexers Set the suggested priorities… sets (scorecard_suggested_numbers): their health rows name
+    that number instead of offering 50"""
     fleet, had = indexers_fleet_filtered(fleet, q)
     body = render_fleet_indexers(fleet, had.get("health"), suggested) if isinstance(fleet, dict) else ""
     if q and had.get("health") and not fleet["prowlarr"]["indexer_health"]["rows"]:

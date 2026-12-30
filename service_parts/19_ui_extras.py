@@ -716,8 +716,6 @@ def search_key_note(key):
 
 
 QUEUE_FIRST = ("needs_you",)
-# A15: also open on the Queue (a decision waits), listed after Needs you
-QUEUE_OPEN = ("unmonitored", "client_error")
 
 
 def queue_category_order(cats):
@@ -4162,14 +4160,6 @@ def _batch_time(r):
     if r.get("took") not in (None, ""):
         return "took " + fmt_secs(r.get("took"))
     return ""
-
-
-def run_batch_html(rb, back="/system/tasks"):
-    """the last Run all on its own (kept for callers that show no queue): its line and each check, in order, with its
-    state and a rough time left from its last run"""
-    if not isinstance(rb, dict) or not rb.get("jobs"):
-        return ""
-    return run_queue_html([], rb, back, section=False)
 
 
 def run_queue_rows(live, rb):

@@ -25,7 +25,7 @@ html[data-theme][data-theme]{color-scheme:light;--bg:white;--tool:white;--surf:w
 --link:mediumblue;--accent:darkgreen;--sky:steelblue;--amber:saddlebrown;--x264:slategray;--violet:rebeccapurple;--ok:darkgreen;
 --warn:saddlebrown;--bad:firebrick;--other:slategray;--onfill:white;--sh1:transparent;--sh2:transparent;--sh3:transparent}
 nav,header.top,.toolbar>:not(h1),.toasts,form.bulk,form.filters,form.findbig,label.fxttl,body>footer{display:none!important}
-.toolbar{position:relative;top:0;padding:0 0 8px;border:0;background:none}div.sidx,ul.arealinks{flex-wrap:wrap;overflow:visible}
+.toolbar{position:relative;top:0;padding:0 0 8px;border:0;background:none}div.sidx{flex-wrap:wrap;overflow:visible}
 html body{padding:0;background:white}
 main,.content{margin:0;padding:0;max-width:none}
 section,.dlg,section:has(table){overflow:visible!important;box-shadow:none}

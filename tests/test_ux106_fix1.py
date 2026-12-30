@@ -144,7 +144,6 @@ class V8WantedRest(unittest.TestCase):
 
 class V12V14V18Css(unittest.TestCase):
     def test_css(self):
-        self.assertIn("ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}", S.CSS)
         fix1 = S._css_file("light/fix1.css")     # the light rules, ui/css/light/fix1.css
         self.assertEqual(fix1, "div.tabs .c,div.qf .c{background:var(--line)}")
         self.assertIn(S._theme_scope(fix1, "light"), S.CSS)

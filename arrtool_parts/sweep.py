@@ -755,12 +755,6 @@ def movie_files(cli, ids, chunk=200):
     return out
 
 
-def movie_file_scores(cli, ids, chunk=200):
-    """{movieId: file customFormatScore}"""
-    return {k: f["customFormatScore"] for k, f in movie_files(cli, ids, chunk).items()
-            if _cf_int(f.get("customFormatScore"))}
-
-
 def _tier_best(profile, tier_names):
     """the best score a tier format can give in this profile (a custom tier's included), or None"""
     s = [fi.get("score") or 0 for fi in profile.get("formatItems") or [] if fi.get("name") in tier_names]

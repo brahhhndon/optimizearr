@@ -959,15 +959,6 @@ class RTorrentClient(_TorrentReader):
         """whether the Undo of this journaled move may write the label though no torrent has it (RTorrentLabelUndo)"""
         return rt_label_undo_want(move)[0] is not None and move["category_before"] == label
 
-    def label_raws(self):
-        """{label: custom1 as most torrents with that label store it} (the arrs write it as is, ruTorrent encoded)"""
-        n = collections.Counter((str(t.get("category")), str(t.get("category_raw") or ""))
-                                for t in self.torrents() if t.get("category") and t.get("category_raw"))
-        out = {}
-        for (lb, raw), _c in n.most_common():
-            out.setdefault(lb, raw)
-        return out
-
     def trackers(self, h):
         if h not in self._msg:
             self.torrents()                     # d.message (the tracker's answer) comes with the list
@@ -1580,7 +1571,7 @@ class RTorrentWriter(_DlWriterMixin, RTorrentClient):
                                     if t.get("category") and t.get("category_raw"))          # label only
             raws = {}
             for (lab, r), _c in n.most_common():
-                raws.setdefault(lab, r)                    # {label: its most common stored form}, as label_raws()
+                raws.setdefault(lab, r)                    # {label: its most common stored form}
             if lb in {r for _lab, r in n}:
                 raw = lb                                   # a form some torrent stores now, as is (Undo puts back
                 #                                            exactly what was there, even a label's rarer form)

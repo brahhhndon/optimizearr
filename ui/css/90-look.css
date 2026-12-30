@@ -30,7 +30,7 @@ header.top form.find input{border-color:var(--btnb)}
 /** Above the first card (X6-4): 16 px after the lead, the filters, chips and section links, a lead no wider than reading
     asks, and Upgrades' library table on a card like every other table */
 .content p.pans:not(.zz):not(.zz){max-width:46em;margin-bottom:16px}
-.content>form.filters{margin:0 0 16px}.content>:is(div.qf,div.sidx,ul.arealinks,div.chips){margin-bottom:16px}
+.content>form.filters{margin:0 0 16px}.content>:is(div.qf,div.sidx,div.chips){margin-bottom:16px}
 @media (min-width:47.5625em){table.usum{border:1px solid var(--edge,var(--line));border-radius:var(--r);border-collapse:separate;border-spacing:0;
 background:var(--surf);margin:0 0 16px}
 /** a card's own buttons (X6-5) are one size, 32 px with 13 px text; a table's and a list's row keeps the small ones */

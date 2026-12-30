@@ -1877,13 +1877,6 @@ UPGRADE_FLAG_KINDS = (("loop", "going back and forth", "going back and forth"),
                       ("down", "replaced with a lower-scoring copy", "replaced with a lower-scoring copy"),
                       ("x264", "x265 copy replaced by x264", "x265 copies replaced by x264"),
                       ("other", "other title", "other titles"))
-# the marks on a title's card, said once above the list (1.0.9 item 10: a tiny legend, one mark per line's idea)
-UPGRADE_CHAIN_KEY = ("<ul class='mut ukey'><li><b>Key:</b></li>"
-                     "<li><span class='tier lt-tunk'>rank</span> in its color on your ladder</li>"
-                     "<li><span class=ok>+500</span> <span class=bad>−1,900</span> the score against the file it "
-                     "replaced</li>"
-                     "<li>new: the title's first copy</li>"
-                     "<li><b>?</b> the old score isn't on record</li></ul>")
 
 
 def upgrade_flag_kind(it):
@@ -2005,7 +1998,7 @@ def real_ranks_only(rep):
 
 def score_change_html(c):
     """an import's score against the file it replaced, as one colored signed number: "+500" (green), "−1,900"
-    (red), "±0"; "new" for a title's first copy, "?" when the old score isn't on record (UPGRADE_CHAIN_KEY)"""
+    (red), "±0"; "new" for a title's first copy, "?" when the old score isn't on record"""
     if not isinstance(c, dict):
         return ""
     ch = str(c.get("change") or "")
@@ -2358,8 +2351,7 @@ LEGACY_CHIP = ("<span class='pill p-off' title='The file it replaced scored only
 # ---- 1.0.9 item 10: the finding card. One card per title: a plain one-line verdict first, then the facts (a Was / Now
 # pair), quiet lines, an optional small timeline beside them, why it matters and the next step, and the buttons with
 # the one recommended action filled. Upgrades' Replaced with worse list uses all of it; To fix's Replaced with worse list row
-# uses the verdict and the pair (its advice is said once above the rows, A1). Another To fix section adopts it by
-# building its own verdict and facts and calling finding_card.
+# uses the verdict and the pair (its advice is said once above the rows, A1).
 
 def loop_kind(flags, pick):
     """a flagged title's kind for its card: "legacy" (a lower score that only lost to a legacy import label: no real
@@ -2609,20 +2601,6 @@ GRAB_SCORE_WORDS = {
     "now": "Now is the file on disk as the last audit saw it, scored by this tool's rules today.",
     "now_plan": "Now is Radarr/Sonarr's own score of the file, as the upgrade search's last plan read it.",
 }
-
-
-def finding_card(head, verdict, facts="", side="", why="", nxt="", acts="", tone=""):
-    """one finding as a card (the finding-row component, 1.0.9 item 10): head (the title and its chips), a plain
-    one-line verdict, facts (the main block, as a Was / Now pair) with an optional side block beside it (a small
-    timeline; under it on a phone), why it matters and the next step on their own lines, and the buttons (the
-    recommended one filled). tone: "bad", "warn" or "" (quiet), the color of the card's left edge"""
-    tone = tone if tone in ("bad", "warn") else "quiet"
-    body = (f"<div class=fcbody><div class=fcmain>{facts}</div>"
-            + (f"<div class=fcside>{side}</div>" if side else "") + "</div>") if facts or side else ""
-    nx = ((f"<p><b>Why it matters:</b> {why}</p>" if why else "") + (f"<p><b>Next step:</b> {nxt}</p>" if nxt else ""))
-    return (f"<div class='fcard f-{tone}'><div class=fchead>{head}</div><p class=fverdict>{verdict}</p>{body}"
-            + (f"<div class=fnext>{nx}</div>" if nx else "")
-            + (f"<div class='acts uacts'>{acts}</div>" if acts else "") + "</div>")
 
 
 LOOP_TONE = {"down": "bad", "loop": "warn", "x264": "warn"}

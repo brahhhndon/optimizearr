@@ -282,8 +282,6 @@ section.needs.hero p.nextstep a{font-weight:600}section.needs.hero p.nextstep .m
 section.needs.hero div.nsrow{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;margin:0 0 8px}
 section.needs.hero div.nsrow>p.nextstep{margin:0;flex:1 1 320px}section.needs.hero div.nsrow>form{flex:none}
 @media (max-width:47.5em){section.needs.hero div.nsrow{justify-content:center}}
-.ponly{display:none}
-@media (max-width:47.5em){.ponly{display:inline}div.mrow.inl{display:none}}
 ol.todo>li.th .mut{text-transform:none;letter-spacing:0;font-weight:400}
 ol.todo>li.foot{background:none;border:0;padding:2px 0 0;font-size:var(--fs-meta)}
 ol.todo .tdw{flex:1 1 320px;min-width:0;overflow-wrap:anywhere}ol.todo .tda{display:flex;flex-wrap:wrap;gap:6px}

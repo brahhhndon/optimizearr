@@ -25,14 +25,14 @@ header.top form.find{min-width:0}
     as the others do); a fade at the right edge says more tabs are there */
 @media (max-width:47.5em){div.hub[aria-label='Settings pages']:has(>a){flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding-right:24px;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 56px),transparent);mask-image:linear-gradient(to right,var(--bg) calc(100% - 56px),transparent)}
 div.hub[aria-label='Settings pages']:has(>a)>a{flex:0 0 auto}}
-/** C23: every strip that scrolls sideways on a phone (tabs, the section index, To fix's area chips, a page's head
+/** C23: every strip that scrolls sideways on a phone (tabs, the section index, a page's head
     buttons) fades the edge it can still scroll to, and only that edge: none when it all fits, the right one at the
     start, both in the middle, the left one at the end. A browser without scroll-driven animations keeps the fixed
     right-edge fade the tab rows already had */
 @keyframes oa-edge{0%{-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 48px),transparent);mask-image:linear-gradient(to right,var(--bg) calc(100% - 48px),transparent)}
 3%,97%{-webkit-mask-image:linear-gradient(to right,transparent,var(--bg) 32px,var(--bg) calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,var(--bg) 32px,var(--bg) calc(100% - 48px),transparent)}
 100%{-webkit-mask-image:linear-gradient(to right,transparent,var(--bg) 32px);mask-image:linear-gradient(to right,transparent,var(--bg) 32px)}}
-@supports (animation-timeline:scroll()){@media (max-width:47.5em){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,ul.arealinks,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)){-webkit-mask-image:none;mask-image:none;animation:oa-edge auto linear both;animation-timeline:scroll(self inline)}}}
+@supports (animation-timeline:scroll()){@media (max-width:47.5em){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)){-webkit-mask-image:none;mask-image:none;animation:oa-edge auto linear both;animation-timeline:scroll(self inline)}}}
 /** C19: a path's Copy button sits on the path's own line (script wraps the two in div.qk-pathrow), never a bar
     across the title page's whole column */
 div.qk-pathrow{display:flex;align-items:baseline;gap:8px;min-width:0;max-width:100%}
@@ -46,8 +46,8 @@ table:has(>colgroup.qcols) td.act.fx .acts{align-items:flex-start}
 table:has(>colgroup.qcols) td.act a.ib{width:auto;padding:0 8px;gap:5px}
 table:has(>colgroup.qcols) td.act a.ib::after{content:attr(data-l);font-size:12px}
 @media (min-width:80em){col.qc-dl{width:25%}col.qc-lib{width:9%}col.qc-st{width:13em}
-table:has(>colgroup.qcols) div.rel,table:has(>colgroup.qcols3) div.rel{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
-:is(table:has(>colgroup.qcols),table:has(>colgroup.qcols3)) div.rel wbr{display:revert}
+table:has(>colgroup.qcols) div.rel{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
+table:has(>colgroup.qcols) div.rel wbr{display:revert}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}}
 @media (max-width:47.5em){table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap}}
 /** C21: short label columns keep a sensible width, so their words don't stack one or two a line while a wider

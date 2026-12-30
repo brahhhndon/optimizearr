@@ -11,16 +11,16 @@ time{white-space:nowrap}
 .toolbar .tb form.tba>button,.toolbar .tb a.tbact{align-self:center;height:46px;padding-top:2px}
 .toolbar .tb form.tba>button::before,.toolbar .tb a.tbact::before{margin-bottom:5px}
 .toolbar .tb form.tba>button:has(.wt)::before{width:16px;height:16px;margin-bottom:3px}}
-/** 12: a phone's sideways strips (tabs, the section index, To fix's area chips, a page's head buttons, Trends' chart
+/** 12: a phone's sideways strips (tabs, the section index, a page's head buttons, Trends' chart
     toggles) fade their right edge strongly enough to read as "more": the last 16 px are clear and the fade is
     48 px wide. The strip ends in 64 px of room, so its last item, scrolled to, is never under the fade, and a strip
     that fits keeps its items clear of it. This fixed fade is also what a browser shows that has no scroll-driven
     animations, or that asks for less motion (that setting stops every animation, and with it the moving fade) */
-@media (max-width:47.5em){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,ul.arealinks,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)),html.js .tchart .tcbar{padding-right:64px;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px))}}
+@media (max-width:47.5em){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)),html.js .tchart .tcbar{padding-right:64px;-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px))}}
 @keyframes oa-edge2{0%{-webkit-mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,var(--bg) calc(100% - 64px),transparent calc(100% - 16px))}
 3%,97%{-webkit-mask-image:linear-gradient(to right,transparent 8px,var(--bg) 44px,var(--bg) calc(100% - 64px),transparent calc(100% - 16px));mask-image:linear-gradient(to right,transparent 8px,var(--bg) 44px,var(--bg) calc(100% - 64px),transparent calc(100% - 16px))}
 100%{-webkit-mask-image:linear-gradient(to right,transparent 8px,var(--bg) 44px);mask-image:linear-gradient(to right,transparent 8px,var(--bg) 44px)}}
-@supports (animation-timeline:scroll()){@media (max-width:47.5em) and (prefers-reduced-motion:no-preference){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,ul.arealinks,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)),html.js .tchart .tcbar{-webkit-mask-image:none;mask-image:none;animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)}}}
+@supports (animation-timeline:scroll()){@media (max-width:47.5em) and (prefers-reduced-motion:no-preference){:is(div.tabs,div.hub),:is(div.tabs,div.hub):has(>a:nth-child(4)),div.hub[aria-label='Settings pages']:has(>a),div.sidx,.toolbar .tb,.toolbar .tb:not(:has(>:nth-child(7))),.toolbar .tb:has(>:nth-child(7)),html.js .tchart .tcbar{-webkit-mask-image:none;mask-image:none;animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)}}}
 /** 12: Trends' chart toggles on a phone: each group (what the chart shows, the libraries) is one row that scrolls
     sideways, so the chart starts right under them */
 @media (max-width:47.5em){html.js .tchart .tcbar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}

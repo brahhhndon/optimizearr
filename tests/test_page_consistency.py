@@ -50,7 +50,6 @@ class Look(unittest.TestCase):
 
     def test_to_fix_actions_header_over_the_buttons(self):
         self.assertIn("table:has(td.act.fx) th.act{text-align:right}", CSS)
-        self.assertIn("td.act.fx div.mrow.inl button.small{min-height:32px", CSS)
 
     def test_one_width_for_confirm_and_result_cards(self):
         self.assertIn(".dlg{max-width:760px;", CSS)

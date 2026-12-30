@@ -3989,9 +3989,6 @@ def log_legend(job):
             + (LOG_LEGEND_PLAN if job in LOG_CHANGES else "") + "</ul></details>")
 
 
-LOG_LEGEND = log_legend("apply")      # every marker (the fold as it was before it was cut to each log's own)
-
-
 def log_last_result(job, j):
     """above a log: the job's last result, as its Tasks row says it (a pill, then the result in plain words with the
     links to where it is fixed: job_failed_html / job_result_html), from the service's jobs"""

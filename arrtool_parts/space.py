@@ -6,8 +6,6 @@
 # Both only read and only list: nothing here deletes, moves, searches or stages anything.
 SPACE_STEPS = ("bins", "quarantine", "copies", "torrents", "twice", "leaving", "uhd", "x264")
 SPACE_OLD_DAYS = 8                       # a weekly report and a day: an older one is said and adds nothing
-# why a 4K copy with an HD copy isn't on the list
-UHD_KEPT = ("played", "new", "one_file", "episodes", "unread", "poor", "unmatched")
 # a release name that says its picture is no HD copy, whatever quality the app gave it
 UHD_POOR_RX = re.compile(r"(?<![a-z0-9])(?:(?:hd|web|dvd|hq)?cam(?:[ ._-]?rip)?|(?:hd|hq)?ts(?:rip)?|telesync|(?:hd)?tc|telecine|"
                          r"(?:dvd|bd|web|hd)?scr|(?:dvd|bd|web)?[ ._-]?screener|workprint|r5)(?![a-z0-9])", re.I)
@@ -39,7 +37,7 @@ def _uhd_unmatched(plays, rows, cut):
 def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Tautulli's watch history starts", plays=None):
     """the 4K copies with no play of either copy in watch_audit.unwatched_days, where the HD copy holds everything the
     4K copy does -> {"window_days", "since": the day the known history starts, "why": why there is no list ("" when
-    there is one), "young": is it only that the history is too short, "titles": [...], "kept": {UHD_KEPT: how many},
+    there is one), "young": is it only that the history is too short, "titles": [...], "kept": {why it stays: how many},
     "not_read": [libraries]}. days: how far back stats go. since, who, plays: as watch_audit's. Reads titles and files
     only (GET); any doubt leaves a title out."""
     now_ts = now_ts or time.time()

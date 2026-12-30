@@ -65,7 +65,7 @@ class Tables(unittest.TestCase):
         self.assertIn("table.snapt :is(th,td).num{text-align:right}", S.CSS)
 
     def test_css_rules_that_keep_tables_in_their_cards(self):
-        for rule in ("section.legacy form.lgpick{display:grid", "#titles .tmove{flex-wrap:nowrap",
+        for rule in ("#titles .tmove{flex-wrap:nowrap",
                      "form.stagepick select:user-invalid{", "table.hogs td.act .ovb{display:flex;flex-direction:column",
                      "div.pager span.pn.cur{"):
             self.assertIn(rule, S.CSS)

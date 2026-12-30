@@ -8,9 +8,6 @@
 @media (min-width:80em){table:has(>colgroup.qcols) td.act.fx{min-width:0}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}
 td.act.fx>.v>.acts{justify-content:flex-end}}
-/* To fix: Hide this row's label and its two buttons on one line, as tall as the row's own button */
-div.mrow.inl{flex-wrap:nowrap;white-space:nowrap}div.mrow.inl>span.mut{flex-basis:auto;white-space:nowrap}
-td.act.fx div.mrow.inl button.small{min-height:32px;padding-top:0;padding-bottom:0}
 details.plantext{margin-bottom:8px}div.lsnote{font-size:12px;margin-top:4px;white-space:normal;text-align:left}td.act:has(div.lsnote){min-width:200px}
 /* the Actions header over a column of right-aligned buttons is right-aligned too */
 table:has(td.act.fx) th.act{text-align:right}
@@ -72,7 +69,7 @@ section.errp p{font-size:16px}
 /* a Queue row's buttons on one line; its state pill one line, in a column wide enough for it */
 @media (min-width:80em){col.qc-act{width:300px}col.qc-st{width:180px}
 table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:nowrap}
-:is(table:has(>colgroup.qcols),table:has(>colgroup.qcols3)) div.rel wbr{display:none}}
+table:has(>colgroup.qcols) div.rel wbr{display:none}}
 @media (min-width:47.5625em){table:has(>colgroup.qcols) td .pill{white-space:nowrap}}
 /* a phone: a queue row's Explain is the icon it is on a wide screen, so it fits beside Remove… and Remove and
    blocklist… instead of a line of its own (its name stays in aria-label) */
@@ -200,7 +197,7 @@ div.addc form.frow .ctl>span.mut{display:none}}
 section.dlg{padding:0}.dlg>h2.dlg-h{text-wrap:wrap}
 /* between a phone and a wide screen a row's buttons wrap and a rank picker takes its cell, not more */
 @media (min-width:47.5625em) and (max-width:79.9375em){td.act.fx .acts{flex-wrap:wrap}td.act select{max-width:14em;width:auto}
-td.act div.mrow.inl{flex-wrap:wrap;white-space:normal}table.hogs td:first-child .mut.hp{max-width:22ch}
+table.hogs td:first-child .mut.hp{max-width:22ch}
 table.hogs :is(th,td):first-child{width:auto}
 section[id^=lib-] table td{overflow-wrap:break-word}section[id^=lib-] table th,table.hogs th{white-space:normal}}
 /* below the sidebar's width Space hogs leaves out GB per hour (the phone's cards do the same) */
@@ -229,8 +226,8 @@ table.cards td.sel::before,table.cards td.sel+td::before{display:none}table.card
 th .srts a{min-height:40px;display:inline-flex;align-items:center;padding:0 10px}
 div.qf.sortp{flex-wrap:nowrap;overflow-x:auto;max-width:100%}div.qf.sortp>a{flex:none;padding-inline:9px}
 nav .sub a,nav div.sub>a{min-height:44px}
-a.runpill,div.qjump a,a.opn,.gidx a{min-height:40px;display:inline-flex;align-items:center}
-.gidx a{min-width:40px;justify-content:center}summary{min-height:40px}
+a.runpill,div.qjump a,a.opn{min-height:40px;display:inline-flex;align-items:center}
+summary{min-height:40px}
 .rmp :is(.btn,button){height:44px!important}
 /* round 26: a link inside running text (a title list, a sentence's "Open in Prowlarr") stays a word in its line; the
    40 px target is for links that stand alone (rows of actions, title cells) */
