@@ -58,6 +58,10 @@ class LargeText(unittest.TestCase):
         self.assertEqual(value("nav .pbar", "height", "(max-width:47.9375em)"), "calc(4rem + env(safe-area-inset-bottom,0px))")
         self.assertNotIn("calc(64px + env(", CSS)
 
+    def test_a_title_pages_tools_and_the_closed_bar_have_room_for_their_words(self):
+        self.assertIn(".toolbar .tb.tb :is(a,form.tba>button){height:auto;min-height:44px}", media_block("(max-width:19em)"))
+        self.assertIn("form.bulk.stick.bmbar.bmbar:has(input.bmt:not(:checked)){max-height:9rem}", media_block("(max-width:47.5em)"))
+
     def test_large_words_fit_in_their_button(self):
         """1.4em + 6px is under every button's and field's own height at the normal size, so nothing changes there"""
         self.assertIn(":where(main select,main input:not([type=checkbox],[type=radio]),main button,main a.btn){min-height:calc(1.4em + 6px)}", CSS)

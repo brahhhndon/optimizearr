@@ -47,6 +47,10 @@ a.tile>span:first-child{letter-spacing:.02em}
     is higher already */
 :where(main select,main input:not([type=checkbox],[type=radio]),main button,main a.btn){min-height:calc(1.4em + 6px)}
 /** and on a phone with it (19em is under the narrowest phone at the normal size) a button's words go on in the next line */
-@media (max-width:19em){main :is(button,a.btn):not(.ib){max-width:100%;height:auto;white-space:normal}main form.inline{max-width:100%}}
+@media (max-width:19em){main :is(button,a.btn):not(.ib){max-width:100%;height:auto;white-space:normal}main form.inline{max-width:100%}
+/** a title page's tools too: each is as tall as its words, which ran over the button under it */
+.toolbar .tb.tb :is(a,form.tba>button){height:auto;min-height:44px}}
+/** a phone's closed bar for ticked rows has room for its second line: More hung out under it */
+@media (max-width:47.5em){form.bulk.stick.bmbar.bmbar:has(input.bmt:not(:checked)){max-height:9rem}}
 /** the Queue's second line of chips: its words are level with them */
 div.qjump{align-items:center}
