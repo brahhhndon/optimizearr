@@ -157,7 +157,7 @@ APPLY_LEFT_RX = re.compile(r"(?:STOP:\s*)?APPLY OK\b.*? Left out: (.+)\. Next: "
 APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?APPLY OK \(part 1 of 2\b"), f"{PART1_DONE}. {PART1_NEXT}"),
     (APPLY_KEPT_RX, lambda m: f"Every change was made and read back, but the app didn't delete {m.group(1)}. Until you take it off "
-                              "the library's delete_profiles, or change what uses it, the config check fails."),
+                              "the library's delete_profiles in the config file, or change what uses it, the config check fails."),
     (APPLY_OK_RX,
      "Every change was made and read back, and a fresh plan finds nothing left to change."),
     (re.compile(r"(?:STOP:\s*)?this plan was made with a different (tool|rank data|config or overlay|config|overlay)(?= \(|\.)(.*?)\."

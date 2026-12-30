@@ -380,12 +380,13 @@ class ScoreProfiles(RV.Base):
         check fails, so nothing searches or removes. Before, the whole plan stopped"""
         self.model.c["instances"][SONARR]["score_profiles"] = ["No Such Profile"]
         path, plan, out = self.plan()
-        self.assertIn(f"!! {SONARR}: nothing planned. score_profiles names a profile Sonarr doesn't have: 'No Such Profile'", out)
+        self.assertIn(f"!! {SONARR}: nothing planned. The profiles to score (score_profiles in the config file) "
+                      "name a profile Sonarr doesn't have: 'No Such Profile'", out)
         self.assertEqual(T.count_ops(plan["instances"][SONARR]["ops"]), 0)
         self.assertGreater(T.count_ops(plan["instances"][RADARR]["ops"]), 0)
         rc, out = self.run_cmd(T.cmd_verify)
         self.assertEqual(rc, 1, out)
-        self.assertIn("score_profiles names a profile Sonarr doesn't have", out)
+        self.assertIn("The profiles to score (score_profiles in the config file) name a profile Sonarr doesn't have", out)
         self.assertEqual(self.sonarr.writes, [])
 
 
