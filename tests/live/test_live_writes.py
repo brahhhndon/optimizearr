@@ -185,8 +185,10 @@ class _Live(unittest.TestCase):
         return snap
 
     def act(self, do, target, **kw):
+        # as the confirm page always sends it (1.2.8): "d", the files are deleted, and no torrent named whose files stay
+        said = "d" if do in T.QBIT_DANGER_ACTIONS and not kw.get("preview") else None
         args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
-                                  understood=kw.pop("understood", False))
+                                  understood=kw.pop("understood", False), keep_files=said)
         T.act_qbit(self.m, args, self.jpath, lambda **r: self.out.append(r), snap=self.snap(), clients=self.arrs)
         return self.out[-1]
 
