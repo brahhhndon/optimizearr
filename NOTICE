@@ -26,8 +26,10 @@ Dictionarry schema (https://github.com/Dictionarry-Hub/schema), MIT License, Cop
   is shipped in it.
 
 Inter (https://github.com/rsms/inter), SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project Authors.
-  fonts/font.woff2 is an unmodified copy of InterVariable.woff2 from the Inter 4.1 release (Inter-4.1.zip, SHA-256
-  9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e); the page serves it as 'Optimizearr Sans'.
+  fonts/font-latin.woff2 and fonts/font-rest.woff2 are cut from InterVariable.woff2 of the Inter 4.1 release
+  (Inter-4.1.zip, SHA-256 9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e). Together they hold every
+  character of it; optional letter shapes the page doesn't use are left out (tools/split_font.py). The page serves them
+  as 'Optimizearr Sans'.
   The license text is in LICENSES/Inter-OFL.txt.
 
 Preact (https://github.com/preactjs/preact), MIT License, Copyright (c) 2015-present Jason Miller.

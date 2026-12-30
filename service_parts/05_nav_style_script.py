@@ -541,25 +541,49 @@ def value_bar(v, top):
 
 # the favicon, touch icon and logo (1.1.2, R15-9): a day in the browser's cache, like the /ui/*.svg icons
 ICON_CACHE = "public, max-age=86400"
-FONT_FILE = os.path.join(HERE, "fonts", "font.woff2")    # optional: one open-licensed font, added by a reviewed commit
+# the bundled font (optional: added by a reviewed commit), cut in two by tools/split_font.py (1.3.0): the letters and signs
+# nearly every page needs, and the rest, which a browser fetches only when a page shows one of those characters
+FONT_FILE = os.path.join(HERE, "fonts", "font-latin.woff2")
+FONT_REST_FILE = os.path.join(HERE, "fonts", "font-rest.woff2")
+FONT_RANGES = {
+    "font-rest": ("U+180-52F,U+E3F,U+1D00-1D65,U+1D9C-217F,U+2183-2186,U+2189,U+21A9-21AA,U+21B0-21B1,U+21B3-21B5,"
+                  "U+21BA-21BB,U+21D0,U+21D2,U+21D4,U+21DE-21DF,U+21E4-21E5,U+21E7,U+21EA,U+2202,U+2205-2206,"
+                  "U+220F,U+2211,U+221A,U+221E,U+222B,U+2236,U+2260,U+2295-2298,U+2303-2305,U+2318,U+2325-2327,"
+                  "U+232B,U+2380,U+2387,U+238B,U+23CE-23CF,U+2423,U+2460-2468,U+24B6-24CF,U+24EA,U+25A0-25A2,"
+                  "U+25AA,U+25B3,U+25B6-25B7,U+25BA-25BB,U+25BD,U+25C0-25C1,U+25C4-25C7,U+25CA,U+25E6,U+25EF,"
+                  "U+2600,U+2605-2606,U+263C,U+2661,U+2665,U+266A-266B,U+2756,U+2764,U+2780-2788,U+27EF,"
+                  "U+27F5-27FA,U+2913,U+2A38,U+2B06,U+2B12-2B13,U+2B1C,U+2B24,U+2C7C-2C7F,U+2DFF-2E18,U+A69F,"
+                  "U+A7FF,U+A92E,U+E000-E163,U+E1C3-E2DC,U+EE01-EEE1,U+F6C3,U+FEFF,U+1F12F-1F16B,U+1F850-1F852"),
+    # after the rest: where both name a character, the later rule is used
+    "font-latin": ("U+0-17F,U+2000-200D,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+202F-2030,U+2039-203A,U+2044,"
+                   "U+20AC,U+2122,U+2190-2199,U+2212,U+2248,U+2264-2265,U+25B2,U+25BC,U+25CB,U+25CF,U+26A0,U+2713,"
+                   "U+2717")}
+FONT_PATHS = {"/ui/font-latin.woff2": "FONT_FILE", "/ui/font-rest.woff2": "FONT_REST_FILE"}
 _FONT_CACHE = {}
 
 
-def font_bytes():
-    """the bundled font's bytes (/ui/font.woff2, CSP font-src 'self'), or None when the image has none: the page then
+def font_bytes(path="/ui/font-latin.woff2"):
+    """a bundled font file's bytes (FONT_PATHS, CSP font-src 'self'), or None when the image has none: the page then
     uses the system-ui stack"""
-    if "data" not in _FONT_CACHE:
+    file = globals()[FONT_PATHS[path]]
+    if path not in _FONT_CACHE:
         try:
-            with open(FONT_FILE, "rb") as fh:
-                _FONT_CACHE["data"] = fh.read()
+            with open(file, "rb") as fh:
+                _FONT_CACHE[path] = fh.read()
         except OSError:
-            _FONT_CACHE["data"] = None
-    return _FONT_CACHE["data"]
+            _FONT_CACHE[path] = None
+    return _FONT_CACHE[path]
 
 
-if os.path.isfile(FONT_FILE):
-    CSS = ("@font-face{font-family:'Optimizearr Sans';src:url(/ui/font.woff2) format('woff2');font-weight:100 900;"
-           "font-style:normal;font-display:swap}\n" + CSS)
+def font_css():
+    """the @font-face rules, "" unless both files are there"""
+    if not (os.path.isfile(FONT_FILE) and os.path.isfile(FONT_REST_FILE)):
+        return ""
+    return "".join(f"@font-face{{font-family:'Optimizearr Sans';src:url(/ui/{n}.woff2) format('woff2');font-weight:100 900;"
+                   f"font-style:normal;font-display:swap;unicode-range:{r}}}\n" for n, r in FONT_RANGES.items())
+
+
+CSS = font_css() + CSS
 THEME_FN =lambda: "dark"         # noqa: E731  the running Service's ui_theme()
 TOOLBAR_STATE_FN = lambda: {}     # noqa: E731  the running Service's toolbar_state(): Stop sweep / Discard shown or not
 _NAV_RX = re.compile(r"<nav aria-label=Main>.*?</nav>", re.S)
@@ -3168,12 +3192,18 @@ def css_font_rem(css):
         r"(?<![\w.])(\d*\.?\d+)px", lambda x: f"{float(x.group(1)) / 16:g}rem".lstrip("0") if float(x.group(1)) else "0", m.group(2)), css)
 
 
+def css_plain(css):
+    """the stylesheet without its comments: they are for whoever reads the files, and nothing shows before the
+    stylesheet is in. No comment sign stands in a string or an address there (tests/test_css_files.py)"""
+    return re.sub(r"[ \t]*/\*.*?\*/[ \t]*\n?", "", css, flags=re.S)
+
+
 def css_bytes():
     """(the stylesheet as bytes, its 12-hex hash): every page links /ui/site.<hash>.css, cached for a year (a new
     version is a new name). Built once: CSS is final when the module has loaded."""
     k = len(CSS)
     if _CSS_CACHE.get("len") != k:
-        data = css_font_rem(CSS).encode()
+        data = css_plain(css_font_rem(CSS)).encode()
         _CSS_CACHE.update(len=k, data=data, hash=hashlib.sha256(data).hexdigest()[:12])
     return _CSS_CACHE["data"], _CSS_CACHE["hash"]
 
@@ -3213,6 +3243,53 @@ JS_TYPE = "text/javascript; charset=utf-8"
 _JS_CACHE = {}
 
 
+# the forms js_joined reads: import "./x.mjs"; import { a, b as c } from "./x.mjs"; and export before a function, a class
+# or one const, each at the start of a line
+_JS_IMPORT_RX = re.compile(r'^import\s+(?:\{([^{}]*)\}\s*from\s*)?"(\.{1,2}/[^"\n]+)";[ \t]*\n', re.M)
+_JS_EXPORT_RX = re.compile(r"^export\s+(?=(?:(?:async\s+)?function\b\*?|const|class)\s+([A-Za-z_$][\w$]*))", re.M)
+
+
+def js_plain(src):
+    """a module of ours without the comments that stand on lines of their own. A module where a `template` runs over
+    several lines is left as it is: a line in one may look like a comment"""
+    code = re.sub(r"^[ \t]*//[^\n]*\n|^[ \t]*/\*(?:(?!\*/).)*\*/[ \t]*\n", "", src, flags=re.M | re.S)
+    return src if any(ln.count("`") % 2 for ln in code.splitlines()) else code
+
+
+def js_joined(files, entry):
+    """1.3.0: the entry and every module it imports as one file, so a first visit asks once, not in three steps for 28
+    files. Each module stands in a block of its own, in the order a browser would run them, and hands its exports on by
+    name. None when a module uses a form this doesn't read, or two import each other: the entry is then served as it is"""
+    out, exports = ["const $m = {};\n"], {}
+
+    def add(name, above=()):
+        if name in exports:
+            return
+        if name in above or name not in files:
+            raise ValueError(name)
+        src, heads = js_plain(files[name].decode()), []
+        for names, path in _JS_IMPORT_RX.findall(src):
+            of = posixpath.normpath(posixpath.join(posixpath.dirname(name), path))
+            add(of, (*above, name))
+            pairs = [p.split() for p in names.split(",") if p.strip()]
+            if any(len(p) not in (1, 3) or len(p) == 3 and p[1] != "as" or p[0] not in exports[of] for p in pairs):
+                raise ValueError(name)
+            if pairs:
+                heads.append(f"const {{ {', '.join(p[0] + (': ' + p[2] if len(p) == 3 else '') for p in pairs)} }}"
+                             f" = $m[{json.dumps(of)}];\n")
+        src = _JS_IMPORT_RX.sub("", src)
+        exports[name] = _JS_EXPORT_RX.findall(src)
+        src = _JS_EXPORT_RX.sub("", src)
+        if re.search(r"^\s*(?:import|export)\b|\bimport\s*[(.]", src, re.M):
+            raise ValueError(name)
+        out.append(f"// {name}\n{{\n{''.join(heads)}{src.strip()}\n$m[{json.dumps(name)}] = {{ {', '.join(exports[name])} }};\n}}\n")
+    try:
+        add(entry)
+    except (ValueError, KeyError):
+        return None
+    return "".join(out).encode()
+
+
 def js_bundle():
     """{"files": {name: bytes}, "hash": 12-hex, "sri": the entry's integrity value}, read once; files {} unless every
     module in JS_FILES was read (a copy without ui/js, or missing one module, whose import would fail and leave no
@@ -3227,6 +3304,9 @@ def js_bundle():
                 pass
         if JS_ENTRY not in files or len(files) != len(JS_FILES):
             files = {}
+        joined = js_joined(files, JS_ENTRY) if files else None
+        if joined:
+            files[JS_ENTRY] = joined
         h = hashlib.sha256()
         for name in sorted(files):
             h.update(name.encode() + b"\0" + hashlib.sha256(files[name]).digest())

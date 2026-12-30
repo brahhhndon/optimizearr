@@ -54,7 +54,7 @@ def app_reads_words(reads):
 LOGIN_CHOICE_PATH = "/settings/login-choice"
 LOGIN_CHOICE_FIELDS = {"code", "choice", "understood"}
 # the only GETs a locked page answers besides /healthz and the choice page: files that are the same on every install
-LOCKED_FILES = frozenset({"/ui/font.woff2", "/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png",
+LOCKED_FILES = frozenset({*FONT_PATHS, "/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png",
                           "/apple-touch-icon.png", "/favicon.ico"})
 LOCKED_ICON_RX = re.compile(r"/ui/[a-z0-9_-]{1,40}\.svg\Z")      # the sidebar's icons (ui_icon_svg)
 # the addresses "No login on this network" counts for. A fixed list, not ipaddress.is_private (which also holds
@@ -1155,8 +1155,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("v") or [""])[0]
             return self._send(200, data, "application/json; charset=utf-8",
                               cache="public, max-age=31536000, immutable" if v == h else ICON_CACHE)
-        if path == "/ui/font.woff2":
-            font = font_bytes()
+        if path in FONT_PATHS:
+            font = font_bytes(path)
             return (self._send(200, font, "font/woff2", cache="public, max-age=2592000") if font
                     else self._send(404, "not found"))
         if path.startswith("/ui/") and path.endswith(".svg"):
