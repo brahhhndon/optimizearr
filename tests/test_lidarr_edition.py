@@ -554,9 +554,10 @@ class Page(unittest.TestCase):
     def test_the_confirm_says_there_is_no_undo_and_what_an_edition_is(self):
         t = S.act_confirm_text(dict(do="lidarr-edition", instance="lidarr", title="Quiet <Engines>"),
                                {"new": "the 5-track edition (<b>)", "old": "the 7-track edition", "files": [
-                                   {"file": "<i>.flac", "track": "<u>", "size": 5}]})
+                                   {"file": "<i>.flac", "track": "<u>", "size": 31_000_000}]})
         self.assertNotIn("<Engines>", t)
         self.assertNotIn("<i>.flac", t)
+        self.assertIn("31.0 MB", t)
         self.assertIn("none from this page", t.slots["undo"])
         self.assertIn("no longer counts these files", t.slots["undo"])
         self.assertIn("lidarr-edition", T.DANGER_ACTIONS)

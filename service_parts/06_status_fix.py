@@ -2174,7 +2174,7 @@ def lidarr_edition_confirm_text(f, p):
     """Import this edition…'s danger confirm: both editions, each file with the track it is, and that there is no undo"""
     files = [x for x in p.get("files") or [] if isinstance(x, dict)]
     rows = "".join(f"<tr><td><code>{_e(str(x.get('file') or ''))}</code></td><td>{_e(str(x.get('track') or ''))}</td>"
-                   f"<td>{_e(size_text(x.get('size')))}</td></tr>" for x in files)
+                   f"<td>{_e(small_size_text(x.get('size')))}</td></tr>" for x in files)
     title, lib = _e(f.get("title") or "this album"), _e(f.get("instance") or "Lidarr")
     return confirm_text(
         f"<h2>Import {title} as another edition?</h2><p>The download has exactly the tracks of <b>{_e(p.get('new'))}</b>. Lidarr "
