@@ -203,6 +203,11 @@ jobs:
           docker run --rm --network none --entrypoint python3 optimizearr:check -c "import service, arrtool, arrtool_main, cfcache, statedb; assert service.js_bundle()['files'] and service.script_html(); assert service.load_css(); assert service.page('Queue', '<p>x</p>'); print('image imports ok', arrtool.VERSION)"
           docker run --rm --network none --entrypoint python3 optimizearr:check /app/arrtool_main.py --help > /dev/null
           docker run --rm --network none --entrypoint python3 optimizearr:check /app/service.py --help > /dev/null
+      # the image's own health check, with its own wget: a good answer, a 503, a dead port, the port file and a proxy setting
+      - name: the health check tells a good page from a bad one
+        run: |
+          check=$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' optimizearr:check)
+          docker run --rm -i --network none --entrypoint python3 optimizearr:check - "${check}" < tools/check_health_command.py
           docker run --rm --network none --entrypoint python3 optimizearr:check -c "import subprocess, sys; open('/app/arrtool_parts/gates.py', 'a').write('# changed'); r = subprocess.run([sys.executable, '/app/arrtool_main.py', '--help'], stderr=subprocess.PIPE, text=True); assert r.returncode == 3 and 'STOP: Optimizearr can\'t start' in r.stderr, r; print('a changed part refuses to start')"
 
   helm:

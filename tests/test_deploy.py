@@ -64,7 +64,7 @@ class DeployTests(unittest.TestCase):
             self.assertIn("path: /healthz?live=1", ready[2])
         # the image's own HEALTHCHECK is a liveness check too: an autoheal container restarting on a bad config
         # edit would stop at start and crash-loop the same way
-        self.assertIn("/healthz?live=1'", read(ROOT, "Dockerfile"))
+        self.assertIn("/healthz?live=1\"", read(ROOT, "Dockerfile"))
 
     def test_plain_manifests_match_chart_defaults(self):
         for key in ("runAsUser", "runAsGroup", "fsGroup"):
@@ -190,8 +190,12 @@ class DeployTests(unittest.TestCase):
         self.assertIn("load: true", job)
         self.assertIn("tags: optimizearr:check", job)
         runs = [ln.strip() for ln in job.splitlines() if ln.strip().startswith("docker run ")]
-        self.assertEqual(len(runs), 4, runs)
-        for ln in runs:
+        self.assertEqual(len(runs), 5, runs)
+        # 1.3.0 (P6-2): the image's own health check, read from the image, tried with its own wget
+        self.assertEqual(runs[4], "docker run --rm -i --network none --entrypoint python3 optimizearr:check - "
+                         "\"${check}\" < tools/check_health_command.py")
+        self.assertIn("check=$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' optimizearr:check)\n", job)
+        for ln in runs[:4]:
             self.assertIn("--rm --network none --entrypoint python3 optimizearr:check", ln)   # no network, no keys
             self.assertNotIn(" -e ", ln)
             self.assertNotIn("-v ", ln)
@@ -271,17 +275,18 @@ class DeployTests(unittest.TestCase):
 
 
 class HealthCheck(unittest.TestCase):
-    """the image's HEALTHCHECK, run as Docker runs it, against a page on one address"""
+    """the image's HEALTHCHECK, run as Docker runs it, against a page on one address. The machine that runs the tests may have no
+    wget, or another one, so a stand-in asks here; the image's own is tried in CI's image-check"""
 
     def test_the_page_is_asked_where_it_answers(self):
-        import http.server, subprocess, tempfile
-        cmd = re.search(r'HEALTHCHECK [^\n]*\n\s*CMD python3 -c "([^"]*)"', read(ROOT, "Dockerfile")).group(1)
-        asked = []
+        import http.server
+        cmd = re.search(r'(?m)^HEALTHCHECK [^\n]*\n\s*CMD (.+)$', read(ROOT, "Dockerfile")).group(1)
+        asked, answer = [], [200]
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 asked.append(self.path)
-                self.send_response(200)
+                self.send_response(answer[0])
                 self.end_headers()
 
             def log_message(self, *a):
@@ -292,14 +297,19 @@ class HealthCheck(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         with tempfile.TemporaryDirectory() as d:
             f = os.path.join(d, "port")
-            run = lambda c: subprocess.run([sys.executable, "-c", c.replace("/tmp/optimizearr.port", f)],   # noqa: E731
+            with open(os.path.join(d, "wget"), "w") as fh:
+                fh.write(f"#!{sys.executable}\nimport sys, urllib.request as u\n"
+                         "u.build_opener(u.ProxyHandler({})).open(sys.argv[-1], timeout=10)\n")
+            os.chmod(os.path.join(d, "wget"), 0o755)
+            run = lambda c: subprocess.run(["/bin/sh", "-c", c.replace("/tmp/optimizearr.port", f)],   # noqa: E731
+                                           env=dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"]),
                                            capture_output=True, timeout=30).returncode
             with open(f, "w") as fh:
                 fh.write(f"127.0.0.1:{srv.server_address[1]}")
             self.assertEqual(run(cmd), 0)
             os.remove(f)                                          # a read-only container with no /tmp
             self.assertEqual(run(cmd.replace(":8484", f":{srv.server_address[1]}")), 0)
-        self.assertEqual(asked, ["/healthz?live=1"] * 2)
+        self.assertEqual(asked, ["/healthz?live=1"] * 3)
 
     def test_an_ipv6_bind_is_refused_by_the_config_check(self):
         with self.assertRaises(ValueError):
@@ -368,6 +378,9 @@ class UnraidTemplateEntries(unittest.TestCase):
         self.assertIn("custom network", doc)
         self.assertIn("add a port mapping for 8191 yourself", doc)
 
+            answer[0] = 503
+            self.assertEqual(run(cmd), 1)
+            answer[0] = 200
 
 class Entrypoint(unittest.TestCase):
     """docker-entrypoint.sh runs as root before dropping to PUID: it re-owns only the service's own paths, each when
