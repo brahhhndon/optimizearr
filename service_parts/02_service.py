@@ -3571,7 +3571,7 @@ class Service(PushRetry):
         "files" is a list of dicts"""
         try:
             snap = arrtool.read_snapshot(self.state_dir, "snapshot-files.json.gz") or {}
-        except (OSError, ValueError, EOFError):
+        except arrtool.SNAPSHOT_READ_ERRORS:
             return {}
         if not isinstance(snap, dict):
             return {}

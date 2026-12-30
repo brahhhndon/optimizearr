@@ -2189,7 +2189,7 @@ def read_storage_files(state_dir, slim=False):
         if d is None:
             with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
                 d = json.load(fh, object_hook=storage_slim() if slim else None)
-    except (OSError, ValueError, EOFError):
+    except (OSError, ValueError, EOFError, zlib.error):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
         return None
