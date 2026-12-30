@@ -468,7 +468,7 @@ class ThePages(Night):
         self.until(6, 50)
         rows = [r for r in self.lists() if "radarr" in r or "failed" in r]
         self.assertEqual(len([r for r in rows if "Library audit" in r]), 1, rows)
-        self.assertIn("Once it answers, these run again by themselves:", " ".join(rows))
+        self.assertIn("Once they answer, these run again by themselves:", " ".join(rows))
         self.assertIn("next time", " ".join(rows))                           # the ones that write
         self.assertEqual([i["what"] for i in svc.fix_items() if i["area"] == "problem"][:1], ["radarr isn't answering"])
         self.clock.t = SUNDAY + datetime.timedelta(hours=7, minutes=30)

@@ -1364,6 +1364,11 @@ These may act on any library in the config, protect mode included, unless noted.
   `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
   ticked title's preview on one confirm page, then sends each title's single Rename through the same `act` checks,
   rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
+  Both confirms are amber and say what a media server may do with a renamed file, and when no title of the library was
+  renamed and checked on the Naming fix (`naming_unchecked`; words only, it refuses nothing). **Tick box (1.3.0, the
+  owner's yes of 2026-12-29):** more than 20 files of one title (`RENAME_TICK_FILES`), and every Rename selected…. The
+  service refuses `confirmed=1` without `understood=1`; `arrtool act --do=rename` refuses more than 20 files without
+  `--understood` (`RENAME_UNTICKED`), and Rename selected… passes `--bulk=N`, which needs it too (`BULK_ACT_MAX`: 10).
 - **Refresh in Jellyfin/Emby** for one item (`ms-refresh`) is one press since 1.3.0: see Jellyfin and Emby below.
 - **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
   page sends the folder's id, never a path). The confirm page is `--preview` (only reads): the arr's root folder that

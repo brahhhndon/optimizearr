@@ -517,6 +517,8 @@ def cmd_act_send(model, args):
         if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
                 len(set(want)) != len(want):
             die("--files: the file ids the rename preview listed, comma-separated")
+        if len(want) > RENAME_TICK_FILES and not getattr(args, "understood", False):
+            die(RENAME_UNTICKED)
         key = getattr(args, "key", None)                   # 1.3.0: the page's: the new names must be the ones it showed too
         if sorted(want) != sorted(r["file"] for r in prev) or key is not None and key != rename_key(prev):
             die("Radarr/Sonarr's rename preview changed since you looked; look again")

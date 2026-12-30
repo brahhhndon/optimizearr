@@ -93,7 +93,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   an exact call checked in code; anything else is refused.
 - **Confirm pages.** Every button that changes something shows a confirm page first, except the one-click commands
   for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
-  The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. It
+  The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. A
+  rename is amber (no file goes); many files at once have the tick box too, as no button puts the old names back. It
   says what will change and its undo, or says "none" plainly. To fix's blue bulk confirm has a tick box too (below).
 - **The big confirms carry a single-use token.** Apply, a Settings save with a danger tick box, Remove a saved key,
   the viewer token and password, and a webhook's Rotate and Remove go through only with the token their own confirm

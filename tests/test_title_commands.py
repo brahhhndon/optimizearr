@@ -289,6 +289,15 @@ class Act(unittest.TestCase):
             with self.assertRaises(T.Abort, msg=files):
                 self.run_act({"rad": (client(protect=False, records={"/rename?movieId=12": prev}), "radarr", "5.0")},
                              do="rename", instance="rad", files=files)
+        many = [dict(prev[0], movieFileId=i) for i in range(1, 22)]     # 1.3.0 (X11-1): 21 files need the tick box
+        ids = ",".join(str(i) for i in range(1, 22))
+        c5 = client(records={"/rename?movieId=12": many})
+        with self.assertRaises(T.Abort) as e:
+            self.run_act({"rad": (c5, "radarr", "5.0")}, do="rename", instance="rad", files=ids)
+        self.assertIn("--understood", str(e.exception))
+        self.assertEqual(writes(c5), [])
+        self.run_act({"rad": (c5, "radarr", "5.0")}, do="rename", instance="rad", files=ids, understood=True)
+        self.assertEqual(len(writes(c5)), 1)
         with self.assertRaises(T.Abort):                                # protected, no "rename": true
             self.run_act({"kr": (client(records={"/rename?movieId=12": prev}), "radarr", "5.0")}, do="rename",
                          files="7")

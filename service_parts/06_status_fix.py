@@ -2325,6 +2325,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
         else "info"
     m = re.match(r"\s*<h2>(.*?)</h2>", body, re.S)
     head = m.group(1) if m else _e(title)
+    head = f"<span>{head}</span>" if "<" in head else head      # the bar is a flex row: a name in its own tag got gaps around it
     rest = _DLG_H2_RX.sub("", body, count=1)
     alerts = _DLG_ALERTS_RX.match(rest)
     alerts, rest = (alerts.group(0), rest[alerts.end():]) if alerts else ("", rest)
@@ -3431,6 +3432,25 @@ def rename_losses(old, new):
     return out
 
 
+# the three lines of both rename confirms (one title and Rename selected…), what can go wrong (the Naming fix's batch says
+# it too) and the tick box of a rename of many files
+RENAME_DOES = "Radarr/Sonarr renames these files on disk to its naming format."
+RENAME_KEEPS = "The files' contents, their folders and every other file."
+RENAME_UNDO = "none by button. Rename the files back in Radarr/Sonarr."
+RENAME_RISK = ("<b>What can go wrong:</b> a media server may treat a renamed file as new, and lose its watched mark or date "
+               "added.")
+RENAME_CHECK = "I read the new names: no button puts the old ones back"
+
+
+def rename_risk_html(unchecked=()):
+    """1.3.0 (X11-1): what can go wrong with a rename, and which libraries have no renamed title the owner checked in the
+    media server yet (the Naming fix's pilot, step 3)"""
+    libs = sorted(unchecked or ())
+    return (f"<p>{RENAME_RISK} <a href='/media?server=plex'>Media servers → Plex</a> finds those.</p>" + (
+        f"<p>You haven't checked a renamed title of {_e(', '.join(libs))} in your media server yet. <a href='/naming'>Naming "
+        "fix</a>, step 3, renames one title for you to check first.</p>" if libs else ""))
+
+
 def rename_warn_html(files, naming_todo=None):
     """a rename confirm's amber lines above its tick: the library's naming format not set yet (the Naming fix's step
     2), and each new name that loses the release group or the codec the old one had. Words only: what is sent is
@@ -3733,7 +3753,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p class=rnote>The new names come from "
             "Radarr/Sonarr's own rename preview (its naming format). Only these files change.</p>"
-            + rename_warn_html(files, naming_todo) +
+            + rename_warn_html(files, naming_todo) + rename_risk_html([f.get("instance")] if p.get("unchecked") else ()) +
             "<table><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
             + "</table>" + kept, does=f"<b>{lib or 'Radarr/Sonarr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,

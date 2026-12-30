@@ -500,8 +500,6 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     sec = (f or {}).get("section")
     does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
             else f"{_e(sentence(what))}.")
-    if sec == "instance_remove":
-        does += " No job reads it again."
     staged = any(e.get("mode") is not None for e in mode_edits or [])
     ranked = any(e.get("kind") == "files" and e.get("value") for e in mode_edits or [])
     keeps = (f"Radarr, Sonarr and your files. {'A change of type' if staged else 'What its files are ranked for'} is staged "
@@ -2359,8 +2357,7 @@ def naming_confirm_text(kind, st, meta):
            if first else "")
     return (f"<h2>Rename up to {meta['limit']} titles?</h2><p>In <b>{_e(libs)}</b>: the next {meta['limit']} titles "
             "from the rename plan that still have files to rename. Only libraries whose pilot you checked under this "
-            "format. <a href='/naming'>Naming</a> lists the plan.</p><p><b>What can go wrong:</b> a media server may "
-            "treat a renamed file as new, and lose its watched mark or date added.</p>" + confirm_lines(
+            "format. <a href='/naming'>Naming</a> lists the plan.</p><p>" + RENAME_RISK + "</p>" + confirm_lines(
                 does=f"Radarr/Sonarr renames the files of those {meta['limit']} titles on disk to the new naming format "
                      "(the same change you checked on the pilot title).",
                 keeps="The files' contents and folders, and every title after these (press again for the next "
