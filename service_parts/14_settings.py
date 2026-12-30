@@ -192,6 +192,9 @@ PAGE_SWITCHES = {
     "queue_clean.remove_imported_fakes": ("queue_clean", "Removing imported fake episodes", "Turn removing imported fakes on…",
                                           "I understand it then deletes episode files from my library by itself, at most "
                                           f"{arrtool.EARLY_FAKES_DAY_MAX} a day"),
+    "queue_clean.remove_left_behind": ("queue_clean", "Removing torrents it had to leave behind", "Turn removing leftovers on…",
+                                       "I understand it then deletes stuck torrents from qBittorrent by itself, with what they "
+                                       "already downloaded"),
     # 1.0.5 (D105): two buttons that had only a config file key, on their Settings → Rules cards
     "quarantine.cleanup_enabled": ("quarantine", "Empty expired…", "Turn Empty expired… on…",
                                    "I understand Empty expired… deletes quarantined files for good, each time after "
@@ -281,6 +284,12 @@ RULE_SWITCH_WORDS = {
         f"Bin by itself and its release blocklisted. At most {arrtool.EARLY_FAKES_DAY_MAX} a day, with a notification each time. "
         "Without a Recycle Bin in Sonarr, nothing is removed.",
         "off: such an episode is listed on To fix with a Remove this fake… button, and nothing is removed by itself."),
+    "queue_clean.remove_left_behind": (
+        "on: a stalled torrent that queue cleaning took off a queue but had to leave in qBittorrent is checked again at every run. "
+        "Once nothing keeps it there and it has all its strikes and hours again, it is deleted with its data. Then its release is "
+        "blocklisted and searched again. It works only while queue cleaning's removals and Removing torrents from the client are "
+        "on and Leave alone past is over 0.",
+        "off: such a torrent stays in qBittorrent until you remove it. The Queue page lists it."),
     "leaving_soon.enabled": (
         "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
         "the collection in your media server. After the grace period the next plan on Changes lists them to be "
@@ -1227,6 +1236,25 @@ def rule_switch_confirm_text(sw, want, cfg):
                     risk="with Redownload Failed on in Sonarr, it searches for the episode again at once and may grab another fake.",
                     undo="move the file back from Sonarr's Recycle Bin while it is there. Turn this off here at any time.",
                     detail="<code>queue_clean.remove_imported_fakes</code>. " + CONFIG_SAVED_DETAIL))
+    if sw == "queue_clean.remove_left_behind":
+        if want != "on":
+            return ("<h2>Stop removing torrents left behind?</h2>" + confirm_lines(
+                does="A torrent that queue cleaning has to leave in qBittorrent stays there until you remove it.",
+                keeps="What was removed stays removed. Queue cleaning goes on with the downloads in the queues.",
+                undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+        return ("<h2>Remove torrents left behind by itself?</h2><p>Queue cleaning sometimes takes a stalled torrent off the queue but "
+                "must leave it in qBittorrent. With this on it looks at them again, and once nothing keeps one there it "
+                "<b>deletes that torrent and its data without asking</b>.</p>" + confirm_lines(
+                    does="Only a torrent that queue cleaning itself took off as stalled, that no app's queue has, that is still "
+                         "stalled below your Leave alone past limit, and that got all its strikes and hours again since. After the "
+                         "delete, its release is blocklisted in Radarr or Sonarr and searched again.",
+                    keeps="Private torrents, torrents that share files with another one, Usenet downloads, finished torrents, and "
+                          "anything you removed from a queue yourself. Nothing goes while anything can't be read. Its removals "
+                          "count toward Safety stop, as the others do.",
+                    risk="the part it already downloaded is lost, and it can't be brought back.",
+                    undo="turn this off here at any time. A blocklisted release can be taken off in Radarr or Sonarr "
+                         "(Activity → Blocklist).",
+                    detail="<code>queue_clean.remove_left_behind</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":
         exp = _int(arrtool.quarantine_conf(cfg or {}).get("expire_days")) or 30
         if want != "on":
@@ -5362,6 +5390,7 @@ INTEGRATION_EDITORS = {
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
         ("never_above_percent", "int", "Leave alone past (% done)", (0, 100)),
+        ("give_up_days", "int", "Give up on those after (days)", (0, 365)),
         ("unpack_wait_hours", "int", "Wait to unpack (hours)", (0, 720)),
         ("grab_loop_max", "int", "Grabs without an import", (1, 50)),
         ("categories.stalled", "bool", "Remove: stalled", QC_CATEGORY_HINT["stalled"]),
@@ -5413,7 +5442,7 @@ WRITER_SWITCH_KEYS = {("qbit_writes", "enabled"), ("qbit_writes", "mover_pause.e
                       ("queue_clean", "change_category"), ("qbit_writes", "remove_files_to_quarantine"),
                       ("cross_seed", "trigger_after_upgrade"), ("integrity_scan", "replace_corrupt"),
                       ("queue_clean", "remove_from_client"), ("queue_clean", "slow_blocklist"),
-                      ("queue_clean", "remove_imported_fakes"), ("transmission", "writes"), ("deluge", "writes"),
+                      ("queue_clean", "remove_imported_fakes"), ("queue_clean", "remove_left_behind"), ("transmission", "writes"), ("deluge", "writes"),
                       ("rtorrent", "writes"), arrtool.REALLOW_SWITCH} | \
     {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
 # the writer switches that are on when the config leaves them out (their default is on): off -> on is false -> unset
@@ -5490,6 +5519,9 @@ INTEGRATION_FIELD_HELP = {
                                             "limit). With a limit set, a stuck torrent below it that is still in "
                                             "qBittorrent's folder for incomplete torrents is deleted with the part it "
                                             "already has. With 0 those stay.",
+    ("queue_clean", "give_up_days"): "A stalled torrent past that limit is removed after all when not one new byte came in for "
+                                     "this many days, with everything it already has. It is blocklisted and searched again "
+                                     "(0 = never). It does nothing while Leave alone past is 0.",
     ("queue_clean", "ignore_above_gb"): "A download bigger than this never counts as stalled or slow (0 = no limit).",
     ("queue_clean", "unpack_wait_hours"): "A download waiting to be unpacked is left alone this long.",
     ("queue_clean", "grab_loop_max"): "Radarr/Sonarr stops searching a title again after this many grabs that never "
@@ -5538,7 +5570,8 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
     ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
                                          "slow_days", "slow_min_kbps", "slow_max_hours", "stall_min_days",
-                                         "ignore_above_gb", "never_above_percent", "unpack_wait_hours", "grab_loop_max")),
+                                         "ignore_above_gb", "never_above_percent", "give_up_days",
+                                         "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",
                              "categories.malware", "categories.not_upgrade", "categories.missing_files",

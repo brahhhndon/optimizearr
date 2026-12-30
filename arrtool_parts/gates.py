@@ -1557,12 +1557,28 @@ class Client:
             all(json.dumps(cur.get(k), sort_keys=True) == json.dumps(body.get(k), sort_keys=True)
                 for k in (set(cur) | set(body)) - {"releaseGroup"})
 
+    left_failed = None         # set by left_send alone: {"path": "/history/failed/9"}, the grab of a torrent left behind
+
+    def _left_failed_write(self, method, path, body):
+        """1.3.0: the failed mark of one torrent queue cleaning had left behind and just deleted: the one path left_send bound, no
+        body, once. Used up by the first call that fits, sent or not"""
+        t = self.left_failed
+        if not self.safe_actions or self.protect or self.app not in ("radarr", "sonarr") or not isinstance(t, dict) or \
+                method != "POST" or body is not None or path != t.get("path") or not re.match(r"^/history/failed/[1-9]\d*\Z", path):
+            return False
+        self.left_failed = {}
+        return True
+
     def _req(self, method, path, body=None):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
         if method != "GET" and self.legacy_group is not None and not self._legacy_group_write(method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: while legacy files get their real group, only the group and the "
                 "name of the files in its list may change")
+        left = method != "GET" and self.left_failed is not None and self._left_failed_write(method, path, body)
+        if method != "GET" and self.left_failed is not None and not left:
+            die(f"BLOCKED: {method} {path} on {self.name}: while a torrent that was left behind is bound, only its release's "
+                "failed mark may be sent")
         fake = method != "GET" and self.early_fake is not None and self._early_fake_write(method, path, body)
         if method != "GET" and self.early_fake is not None and not fake:
             die(f"BLOCKED: {method} {path} on {self.name}: while a fake episode's removal is bound, only that one file and its "
@@ -1590,7 +1606,7 @@ class Client:
             why = quality_editor_refusal(self.app, method, path, body)
             if why:                         # the file editor: quality only, one exact shape (repair-quality)
                 die(f"BLOCKED: {method} {path} on {self.name}: {why}")
-        if method != "GET" and self.safe_actions and not (fake or edition or self._move_category_ok(method, path) or
+        if method != "GET" and self.safe_actions and not (fake or edition or left or self._move_category_ok(method, path) or
                                                           self._safe_write(method, path, body) or
                                                           self._grab_write(method, path, body) or
                                                           self._confirmed_write(method, path, body) or

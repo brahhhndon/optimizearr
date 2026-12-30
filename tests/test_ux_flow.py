@@ -435,9 +435,8 @@ class QueueAndExplain(C.ServiceBase):
              "size": 10e9, "left": 2.5e9, "timeleft": "01:30:00"}]}
         h = S.render_queue(rep, "off", "cmd", libs=LIBS)
         self.assertIn("Downloading normally <span class=mut>(1)</span>", h)
-        self.assertIn("<div class=v>75%<span class=pbar style='--p:75'", h)
-        for v in ("10.0\xa0GB", "1.5 h"):
-            self.assertIn(f"<div class=v>{v}</div>", h)
+        self.assertIn("<span class=pbar style='--p:75'", h)
+        self.assertIn("75% · 10.0\xa0GB · about 1.5 h left", h)
         self.assertNotIn("Downloading normally", S.render_queue(rep, "off", "cmd", libs=LIBS, q={"lib": "sonarr"}))
         h = S.render_queue(dict(rep, qbit={"configured": True}), "off", "cmd", libs=LIBS, setup="<pre>x</pre>")
         self.assertIn("still read one", h)

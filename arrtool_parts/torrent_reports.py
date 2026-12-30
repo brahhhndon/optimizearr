@@ -46,7 +46,7 @@ def queue_clean_removals(model, unclear=False):
                 out.append({"at": e.get("at"), "instance": e.get("instance"),
                             **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
                                                      "tier", "movieId", "seriesId", "added", "protocol",
-                                                     "downloadId", "loop_ids")},
+                                                     "downloadId", "loop_ids", "client", "by_hand")},
                             # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
                             "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
                             "kept_why": o.get("keep_in_client"),
@@ -168,6 +168,30 @@ def same_episode(release, imp):
     return bool(eps & got) or any(x[0] in seasons for x in got)
 
 
+def same_copy_later(model, n, r, fin, fs, kept):
+    """1.3.0: is the later import (fin, scored fs) the removed release r itself, or one that scores less only for what a name
+    says? The same download or release name; or the same group, source and resolution, where the scores differ by exactly
+    the season pack bonus or the formats read from sound words. kept: {library: its scores}, built when first needed"""
+    dl = str(r.get("downloadId") or "").upper()
+    if dl and str(fin.get("downloadId") or "").upper() == dl:
+        return True
+    names = [str(x or "").replace("/", " ") for x in (r.get("release"), fin.get("sourceTitle"))]
+    if release_key(names[0]) and release_key(names[0]) == release_key(names[1]):
+        return True
+    a, b = (_parse_ctx(_RELEASE_EXT_RX.sub("", x)) for x in names)
+    if not a["group"] or a["group"].lower() != b["group"].lower() or any(a[k] != b[k] for k in ("source", "modifier", "resolution")):
+        return False
+    if n not in kept:
+        try:
+            kept[n] = Builder(model, n).build()["scores"]
+        except Exception:                           # noqa: BLE001  no scores of its own: told by the names above alone
+            kept[n] = {}
+    sound = sum((bool(re.search(rx, names[0], re.I)) - bool(re.search(rx, names[1], re.I))) * (kept[n].get(name) or 0)
+                for name, rx, *_ in model.d.get("audio") or [])
+    pack = kept[n].get("Season pack (prefer)") or 0 if 3 in (a["release_type"], b["release_type"]) else 0
+    return r["score"] - fs in (sound, sound + pack)
+
+
 def cmd_removal_regret(model, args):
     """each queue-clean removal paired with what that title (a series: that episode) imported afterwards: a regret is
     a removed release that scored higher than the one that finally came in. Also time from grab to removal per
@@ -178,7 +202,7 @@ def cmd_removal_regret(model, args):
     failed = []
     rem = queue_clean_removals(model)
     out = {"at": now().isoformat(timespec="seconds"), "removals": len(rem), "instances": {}}
-    regrets = 0
+    regrets, scores = 0, {}
     for n, (cli, app, ver) in clients.items():
         mine = [r for r in rem if r["instance"] == n]
         if not mine:
@@ -212,8 +236,11 @@ def cmd_removal_regret(model, args):
                 except (TypeError, ValueError):
                     fs = None
             regret = isinstance(r.get("score"), (int, float)) and fs is not None and r["score"] > fs
+            same = regret and same_copy_later(model, n, r, fin, fs, scores)
+            regret = regret and not same
             regrets += bool(regret)
-            rows.append(dict(r, final=fin.get("sourceTitle") if fin else None, final_score=fs, regret=regret))
+            rows.append(dict(r, final=fin.get("sourceTitle") if fin else None, final_score=fs, regret=regret,
+                             **({"same": True} if same else {})))
             a, b = _utc(r.get("added")), at
             if a and b:
                 ttr[r.get("indexer") or "?"].append((b - a).total_seconds() / 3600)

@@ -227,7 +227,7 @@ class Filters(unittest.TestCase):
             h = S.render_queue(self.queue(), "report only", "cmd", libs=LIBS, q={"lib": "sonarr", "open": "stalled"})
         finally:
             S.PAGE_AUTH_FN = lambda: None
-        self.assertIn("href='/queue?lib=sonarr&amp;open=stalled#q-stalled'", h)
+        self.assertIn("href='/queue?lib=sonarr&amp;show=stuck'", h)            # 1.3.0: the buttons filter the one list
         self.assertIn("id='q-stalled'><details open>", h)
         self.assertIn("name=back value='/queue?lib=sonarr&amp;open=stalled#r-q-", h)  # the back URL keeps the open fold too
 

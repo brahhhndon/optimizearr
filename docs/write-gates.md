@@ -71,7 +71,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [theme](#theme-switch-the-header)
 - [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
   [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122) ·
-  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130).
+  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130) ·
+  [torrents queue cleaning left behind](#stuck-torrents-queue-cleaning-left-behind-queue_cleanremove_left_behind-130).
 - [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
   [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
 - [Apps fix buttons](#apps-fix-buttons): one named field of an app;
@@ -541,7 +542,8 @@ everywhere.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
-  `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
+  `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`, `queue_clean.remove_left_behind`, `cross_seed.trigger_after_upgrade`,
+  `integrity_scan.replace_corrupt` and
   `sub_audit.low_score_real_groups` keep
   their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
   hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
@@ -603,7 +605,7 @@ everywhere.
   Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
   rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) and **Turn blocklist and search on…**
-  (`queue_clean.slow_blocklist`, on unless set false) are the
+  (`queue_clean.slow_blocklist`, on unless set false), **Turn removing leftovers on…** (`queue_clean.remove_left_behind`, off) are the
   `writer_switch` save (`writer_switch_mutation`, `PAGE_SWITCHES`): it sets only
   that one key, through the same config save (confirm, staged-clash check, model check, backup). Turning one **on**
   (off to on, as the tool reads it, `page_switch_on`) is a red danger confirm that says what becomes possible (the
@@ -1201,6 +1203,47 @@ The date alone, a name alone, or anything that can't be read is no proof.
 - **Schedule:** every 30 minutes, on by default: it only reads and reports, except for the parts above. Never in `RUN_NOW`,
   `JS_POSTS` or a bulk form.
 
+### Stuck torrents queue cleaning left behind (`queue_clean.remove_left_behind`, 1.3.0)
+
+Approved by the owner on 2026-12-29 (the second of four choices), with its own switch, off at first. In
+`arrtool_parts/queue_clean.py` (`left_behind`, `left_send`). qBittorrent only. A stalled torrent that may not leave its client
+only leaves the app's queue, and no run looked at it again. With this on, each run of queue cleaning does.
+
+**What goes.** An unfinished torrent for which all of this holds:
+
+- queue cleaning's own journal says that a scheduled run took it off as **stalled** after it was added, and left it there. Not
+  one a person removed (Remove…, or the page's list), nor one taken off as malware, a fake or anything else. The journals of
+  versions before 1.3.0 don't say which of the two it was, so what they took off stays;
+- every app's queue was read whole, and none has it;
+- it is `stalledDL` now, below `never_above_percent`, and got all its strikes and hours again since it left the queue. They are
+  kept under `~left:<client>:<hash>`; progress and frozen checks count as in the queue. Of the strike rules for a new title
+  and for an upgrade the stricter one counts, since which it was isn't known any more;
+- `torrent_keep_reason` and `queue_clean_shared_reason` let it go, by the "never got a byte" or the "unfinished file"
+  exception above. So a private or cross-seeded torrent, one in a Usenet folder or one that can't be checked stays.
+
+All of it is asked again right before the send, every app's queue too (`left_still_goes`).
+
+- **What is sent**, each once, in this order:
+  1. `POST torrents/delete` with that one hash and `deleteFiles=true`. `QbitWriter(..., left_ok=<hash>)` takes that one
+     request and nothing else. This is the only delete in a torrent client that runs on a schedule. It doesn't need
+     `qbit_writes.enabled`, the switch of the page's buttons.
+  2. After a clear yes: `POST /history/failed/<the grab's history id>`, no body, to the app it came from
+     (`Client._left_failed_write`). While it is bound, every other write is refused.
+- **Radarr and Sonarr then blocklist the release and search again at once** (tested on 2026-12-29 on Radarr 7.1.2 and Sonarr
+  4.0.20 with a download that was ignored). Their API can't say no to the search. So **no failed mark** goes out when the
+  grab can't be told, it was blocklisted, failed or imported already, the title isn't monitored, its profile is being
+  deleted, no episode of it has aired, or the grab loop limit is reached. Never on a Read only library. The page says why.
+- **Limits:** `max_removals`, counted together with the queue's own removals of that library, and the same safety stop.
+- **Held (nothing is sent):** queue cleaning's removals, `remove_from_client` or the stalled category off; `never_above_percent`
+  0; quiet hours; Report only; a run for some libraries only; a download client the app calls unhealthy; anything that
+  can't be read, the journals of the page's own Remove… too.
+- **Journal:** the run's own `journals/queue-clean-*.jsonl`, before and after each request.
+- **An answer that isn't clear** counts as done: the delete is never sent again (`left_sent`) and no failed mark follows. A
+  failed mark isn't sent again either; the page says to look at the app's Blocklist. A clear no is tried again.
+- **Confirm:** turning it on is a red confirm with a tick box (`PAGE_SWITCHES`). After that, none.
+- **Undo:** none. The data is gone. The release can be taken off the blocklist in Radarr or Sonarr.
+- **Schedule:** inside `queue-clean`. Never in `JS_POSTS` or a bulk form.
+
 ## Safe commands (one click) and confirmed commands
 
 `POST /act`, `arrtool.py act`. The list is fixed in code: `SAFE_ACTIONS`, `SAFE_COMMAND_SHAPES`, `CONFIRM_ACTIONS`,
@@ -1792,7 +1835,7 @@ only with the `slow` category on, which is off by default). A test compares this
   - torrent jobs: `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
     `qbit_writes.category_moves.enabled`, `qbit_writes.remove_files_to_quarantine`;
   - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`,
-    `queue_clean.remove_imported_fakes`;
+    `queue_clean.remove_imported_fakes`, `queue_clean.remove_left_behind`;
   - Leaving Soon: `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
     `leaving_soon.delete.allow_protected`, `leaving_soon.delete.add_import_exclusion`,
     `leaving_soon.plex_promote.home`, `leaving_soon.plex_promote.shared_home`,
@@ -2597,7 +2640,11 @@ it wrongly.
   a finished download matched to no title is listed as needs-you and never removed. `queue_clean.ignore` (trackers, categories, tags) holds
   matching torrents out of every rule. `queue_clean.strikes` may be a number or per category. The malware patterns
   come from the pinned `data/malware-patterns.json`: never fetch a list from the network; change it only by a
-  reviewed commit. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
+  reviewed commit. One file is left out of them (`rarbg_marker`, 1.3.0, the owner's yes of 2026-12-29):
+  `RARBG_DO_NOT_MIRROR.exe`, which RARBG put into its own releases. Exactly that name, at most one folder deep, 1 to 1,023
+  bytes, the only one of its name, next to a wanted video that is no sample and at least 90% of the whole torrent. The other
+  files are judged as before, a size that isn't known is no size, and the arr's own dangerous-file warning still
+  counts. The name is fixed in the code: never a setting, never a pattern. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
   strikes (and hours) a download needs, by torrent privacy (unknown counts as private; Usenet matches only `any`)
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
@@ -2659,8 +2706,15 @@ it wrongly.
     - `progress`, `completed`, `downloaded` and `uploaded` are all there and 0;
     - `path_map` is proven right (`_map_proven`): another finished torrent with the same save path is found through it with
       all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too. Another torrent's
-      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder). With no
-      other torrent in that folder the two look the same, and only the first two points speak for the removal;
+      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder);
+    - without such a finished torrent (the apps clear them away after the import) an unfinished one may prove it
+      (`_map_proven_by_data`, 1.3.0, the owner's yes of 2026-12-29), only when all of this holds. It is another torrent of the
+      same client, with `completed` above 0, not checking, moving or in error. It lies in one of this torrent's folders,
+      through the same `path_map` entry. Its files are here, with or without `.!qB`, with at least `completed` bytes, and they
+      use blocks on the disk. Every folder of this torrent can be listed and is on the same file system as those files. Any
+      torrent of the client with data in one of these folders, the save folder too, that isn't found here disproves it;
+    - with no torrent at all in a folder, a mount of its own there that is gone looks like an empty folder, and only the
+      first two points speak for the removal;
     - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB` or `.part`, in its save
       folder and qBittorrent's folder for unfinished files. Both can be read here; a broken symlink counts as something.
   - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's
@@ -2668,7 +2722,17 @@ it wrongly.
     `queue_clean.never_above_percent` is set and the torrent is known to be below it, in every category. Not when that
     folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. With 0, the default, or at or over the
     limit, every unfinished torrent in that folder stays, a season's folder and a file without `.!qB` too (before 1.2.6
-    those could go), and so does one of which that folder can't be told.
+    those could go), and so does one of which that folder can't be told. One at or over the limit may go too once it is
+    given up on (next point).
+  - **Given up on** (`give_up_idle`, 1.3.0, the owner's yes of 2026-12-29): a stalled torrent at or over `never_above_percent`,
+    not finished, goes like any other stalled one when it got no new byte for `queue_clean.give_up_days` (3; 0 is never) and
+    its strikes and hours are reached. It is this removal's own limit only: every other check stays, and one that has to stay
+    in its client stays in the queue too.
+    - The days have an anchor of their own in the strikes: the fewest bytes left so far, and when. Any new byte moves it,
+      however few. It starts at the first check that sees the torrent there, never in the past.
+    - No time counts while the strikes are frozen, or between two checks over 6 hours apart (`GIVE_UP_GAP_HOURS`).
+    - Right before the `DELETE` it must still be stalled with no new byte (`queue_still_goes`). Never for a slow one, and
+      nothing at all while `never_above_percent` is 0.
   - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed
     guard still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search
     run, the category move and the torrent buttons never use them, and right before the `DELETE` the client and the

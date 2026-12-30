@@ -223,7 +223,7 @@ def render_strike_recent(rep, hold, filtered=False):
             "</a></p></section>")
 
 
-def render_queue_strikes(rep, hold, libs=None):
+def render_queue_strikes(rep, hold, libs=None, bad=False):
     """Queue → Strikes: every download with strikes, newest first, each strike's time, and when it would go. Each
     title opens its title page (libs: the config's libraries) and its row on Queue (R14-F16)"""
     rep = clean_report("queue", rep) if isinstance(rep, dict) else None
@@ -231,6 +231,8 @@ def render_queue_strikes(rep, hold, libs=None):
     intro = ("<p class=mut>Each failed check on a stuck download is a strike. Queue cleaning removes a download once "
              "it has the strikes and hours its rules ask for. In a Read only library it only reports. Nothing is "
              "changed from this page.</p>")
+    if not rep and bad:
+        return page("Strikes", intro + empty_state(*QUEUE_REPORT_BAD, "queue-clean", "/queue/strikes"))
     if not rep:
         return page("Strikes", intro + empty_state("No queue check yet", "Strikes are counted by queue cleaning's "
                                                    "runs.", "queue-clean", "/queue/strikes"))

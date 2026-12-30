@@ -159,7 +159,8 @@ class Queue(Case):
             html = queue_page([qrow(k, **kw) for k in (1, 2, 3)])
             (row, fold), = group_rows(html, "qgrp")
             self.assertIn(cls, row, kw)
-            self.assertIn(cls, fold, kw)
+            if kw and cls == "p-bad":                       # 1.3.0: a row that only waits says it in words, without a pill
+                self.assertIn(cls, fold, kw)
 
     def test_state_is_one_line_and_kept_is_said_once(self):
         rows = [qrow(k, hours=h, keep_in_client="its tracker is private") for k, h in ((1, 4), (2, 4), (3, 2))]
@@ -168,7 +169,7 @@ class Queue(Case):
         self.assertRegex(text(row), r"2 to 4 h")
         self.assertEqual(html.count("its tracker is private"), 1)
         self.assertNotIn("its tracker is private", fold)
-        self.assertRegex(text(fold), r"3 strikes")
+        self.assertIn("after 2 more h", text(fold))
         rows[0]["keep_in_client"] = "another torrent shares its files"         # two reasons: each row says its own
         (row, fold), = group_rows(queue_page(rows), "qgrp")
         self.assertIn("its tracker is private", fold)
@@ -291,7 +292,7 @@ class Queue(Case):
     def test_a_long_state_may_wrap(self):
         """R4-2: it lay under the row's buttons at 1280"""
         h = queue_page([qrow(1, category="slow", held="ignored: tracker made.up.example")])
-        self.assertIn("p-find pw'>held: ignored: tracker made.up.example", h)
+        self.assertIn("Stays for now: ignored by tracker made.up.example", h)         # 1.3.0: a sentence, no pill
         self.assertNotIn("pw'>strike", queue_page([qrow(1, waiting="strike 2 of 3")]))
 
     def test_recent_strikes_has_one_line_a_season(self):

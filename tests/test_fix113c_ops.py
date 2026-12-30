@@ -668,6 +668,7 @@ class SearchCounts(R.Base):
             json.dump({"radarr:1:": time.time()}, fh)
         p = self.svc.sweep_progress()
         self.assertEqual(p.pop("kinds"), {"x264": {"never": 2, "all": 4, "cost": 1}})
+        self.assertEqual(p.pop("extra")["used"], 0)                                   # 1.3.0 (M6-4)
         self.assertEqual(p, {"targets": 7, "done": 2, "remaining": 2, "met": 1, "held": 1, "resting": 1})
         h = text(S.sweep_progress_html(p))
         self.assertIn("2 of 4 titles searched this round · 2 remaining", h)

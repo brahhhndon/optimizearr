@@ -1647,7 +1647,7 @@ def filter_queue(rep, q):
     """-> (report with only the matching rows, filter bar)"""
     rows = [r for r in rep.get("rows") or [] if isinstance(r, dict)]
     delayed = [r for r in rep.get("delayed") or [] if isinstance(r, dict)] if isinstance(rep.get("delayed"), list) else []
-    if not rows and not delayed and not (rep.get("normal") or []) and not any(q.get(k) for k in ("q", "lib", "kind",
+    if not rows and not delayed and not (rep.get("normal") or rep.get("idle")) and not any(q.get(k) for k in ("q", "lib", "kind",
                                                                                                     "proto")):
         return rep, ""                   # nothing in the queue: one card, no filters (queue_empty_card)
     libs = {str(r.get("instance")) for r in rows + delayed if r.get("instance")}
@@ -1683,8 +1683,8 @@ def filter_queue(rep, q):
         return [r for r in v if isinstance(r, dict) and _match(q.get("q"), *[
             " ".join(_strs(r.get(f))) if isinstance(r.get(f), list) else r.get(f) for f in fields])] if ok else []
     more = {
-        "normal": [r for r in some("normal", not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
-                   and (not prot or r.get("protocol") == prot)],
+        **{k: [r for r in some(k, not kind, "title", "release") or [] if (not lib or r.get("instance") == lib)
+               and (not prot or r.get("protocol") == prot)] for k in ("normal", "idle")},
         "grab_loops": [r for r in some("grab_loops", not kind and not prot, "title", "releases") or []
                        if not lib or r.get("instance") == lib],
         "arr_only": [r for r in some("arr_only", not kind and prot != "usenet", "name", "title", "downloadId") or []
@@ -2380,7 +2380,8 @@ JUMP_CARD_WORDS = {
 # address in JUMP_SETTINGS, or a Schedule row's: labels}. The other cards' come from the lists they are drawn from (jump_fields). A test reads
 # every tab, so a label that changes there fails until it changes here
 JUMP_FIELDS = {
-    schedule_url("sweep") + "-pace": ("titles a batch", "min between batches", "GB to keep free", "searched first",
+    schedule_url("sweep") + "-pace": ("titles a batch", "min between batches", "GB to keep free", "GB a week", "searched first",
+                                      "wait while people are watching",
                                       "skip titles a search can't fix", "Wrong audio language", "4K HDR fix", "Broken files"),
     schedule_url("queue-clean"): ("let it remove what it flags",), schedule_url("posters"): ("new posters a night",),
     schedule_url("qbit-tag"): ("add the tags",), schedule_url("qbit-signals"): ("add the tags",),
