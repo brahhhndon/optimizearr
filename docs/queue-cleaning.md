@@ -27,6 +27,10 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that, then press **Recheck…** (1.3.0, where that client's buttons are on) or start it again there | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
+One file is no malware: `RARBG_DO_NOT_MIRROR.exe` (99 bytes), which RARBG put into its own releases. It counts for nothing only
+with exactly that name, under 1 KB, next to the video that makes up at least 90% of the torrent. Any other program beside it
+is still malware.
+
 A release whose own name ends like a program's (*The.Bell.Jar*) isn't malware by that name: without a file inside or a warning
 that says the same, it is listed as needs you. Only qBittorrent says how much of a torrent its peers have, so low availability
 never fires for one in Transmission, Deluge or rTorrent.

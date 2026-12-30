@@ -2857,7 +2857,8 @@ def content_rules(model):
 
 def content_rules_print(rules):
     """a short fingerprint of content_rules' answer (saved with the verdicts it made)"""
-    return hashlib.sha1(json.dumps(rules, sort_keys=True, default=lambda x: x.pattern).encode()).hexdigest()[:16]
+    say = json.dumps([rules, RARBG_MARKER], sort_keys=True, default=lambda x: x.pattern)
+    return hashlib.sha1(say.encode()).hexdigest()[:16]
 
 
 def extra_malware_errors(pats):
@@ -2913,6 +2914,30 @@ def malware_pattern_hit(name, globs):
     return ""
 
 
+# RARBG put this file (99 bytes) into its own releases, so that a site copying them gave itself away. The name is fixed here:
+# never a setting, never a pattern
+RARBG_MARKER = "RARBG_DO_NOT_MIRROR.exe"
+RARBG_MARKER_UNDER = 1024
+
+
+def rarbg_marker(files, rules):
+    """1.3.0 (the owner's yes of 2026-12-29): the name of RARBG's marker file when this torrent may have it, else None. Exactly
+    that name, in the torrent's own folder or beside its files, of 1 to 1,023 bytes, and next to it one video that is
+    wanted, no sample and 90% or more of the whole torrent. A size that isn't known is no size"""
+    size = lambda f: f.get("size") if _byte_count(f.get("size")) else 0  # noqa: E731
+    rows = [f for f in files or [] if isinstance(f, dict)]
+    mine = [f for f in rows if str(f.get("name") or "").rsplit("/", 1)[-1] == RARBG_MARKER]
+    if len(mine) != 1 or str(mine[0]["name"]).count("/") > 1 or not 0 < size(mine[0]) < RARBG_MARKER_UNDER:
+        return None
+    video = tuple("." + x.lower() for x in rules["video"])
+    for f in rows:
+        base = str(f.get("name") or "").rsplit("/", 1)[-1]
+        if base.lower().endswith(video) and f.get("priority") != 0 and not re.search(r"\bsample\b", base, re.I) and \
+                size(f) >= max(rules["sample_mb"] * 1048576, 0.9 * sum(size(x) for x in rows)):
+            return mine[0]["name"]
+    return None
+
+
 def classify_files(files, rules, app=None):
     """torrents/files -> (verdict, detail, junk names). verdict: "malware" (an executable or other blocked file),
     "junk" (no video, or junk next to the video: report only) or None. Disc structures (BDMV, VIDEO_TS, .iso, .m2ts) are video."""
@@ -2921,8 +2946,11 @@ def classify_files(files, rules, app=None):
     ok_ext = video | {x.lower() for x in rules["subtitle"]} | {x.lower() for x in rules["extra"]}
     bait = re.compile(rules["readme_bait"], re.I)
     bad, junk, vids = [], [], []
+    marker = rarbg_marker(files, rules)
     for f in files or []:
         name = str(f.get("name") or "")
+        if marker and name == marker:
+            continue                                  # left out; another blocked file beside it still makes it malware
         base = name.rsplit("/", 1)[-1]
         ext = base.rsplit(".", 1)[-1].lower() if "." in base else ""
         size = f.get("size") or 0

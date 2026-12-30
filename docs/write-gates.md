@@ -2459,7 +2459,11 @@ it wrongly.
   a finished download matched to no title is listed as needs-you and never removed. `queue_clean.ignore` (trackers, categories, tags) holds
   matching torrents out of every rule. `queue_clean.strikes` may be a number or per category. The malware patterns
   come from the pinned `data/malware-patterns.json`: never fetch a list from the network; change it only by a
-  reviewed commit. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
+  reviewed commit. One file is left out of them (`rarbg_marker`, 1.3.0, the owner's yes of 2026-12-29):
+  `RARBG_DO_NOT_MIRROR.exe`, which RARBG put into its own releases. Exactly that name, at most one folder deep, 1 to 1,023
+  bytes, the only one of its name, next to a wanted video that is no sample and at least 90% of the whole torrent. The other
+  files are judged as before, a size that isn't known is no size, and the arr's own dangerous-file warning still
+  counts. The name is fixed in the code: never a setting, never a pattern. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
   strikes (and hours) a download needs, by torrent privacy (unknown counts as private; Usenet matches only `any`)
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
