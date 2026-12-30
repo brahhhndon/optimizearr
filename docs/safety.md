@@ -232,9 +232,10 @@ that is quicker to search, and nothing else.
   setting is, and then the empty folder. You never need one.
 - **Going back.** An earlier version copies the files in again by itself, so nothing is lost and there is nothing to do.
   (Settings are another matter: [Going back a version](install.md#going-back-a-version).)
-- **Backups.** Back up `/config` as you do now: the files are all in it. The database itself needs no backup. If it is
-  damaged, stop the app, delete `optimizearr.db`, `optimizearr.db-wal` and `optimizearr.db-shm` in the state folder, and start it
-  again: Find builds its index from the last audit.
+- **Backups.** Back up `/config` as you do now: the files are all in it. The database itself needs no backup.
+- **A damaged database (1.3.0).** Each start checks the file. A damaged one is kept beside the new one as
+  `optimizearr.db.damaged` (at most three are kept, and you can delete them), and Find builds its index again from the last
+  audit. The service log says so. One that is only locked, or was made by a newer version, is left as it is.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
   "Local storage is recommended". Nothing is lost. A share that can't lock files at all stops the start, in words:

@@ -226,7 +226,7 @@ class EarlyEtag(C.ServiceBase):
         self.svc = self.service()
         self.svc.page_cache = True
         self.sd = self.cfg["state_dir"]
-        # as the service's start does (service_parts/23_main.py, drop_copies on the main thread): the state
+        # as the service's start does (service_parts/23_main.py, at_start on the main thread): the state
         # database opened from a thread that lives as long as the page. Without it every connection is a request
         # thread's, and on Linux SQLite folds its -wal into the file and deletes it when the last one closes, which
         # the ETag key (a state-folder listing) sees as a change between two asks (macOS's SQLite keeps the -wal)

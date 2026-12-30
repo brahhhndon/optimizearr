@@ -104,8 +104,12 @@ def main(argv=None):
     if stop.hit:
         return end_service(svc)
     # 1.3.0: the second copy of the logs an earlier version kept in the state database goes, before the page and the scheduler
-    # start; the log files are the record and aren't touched. What fails (a full disk, a lock) waits for the next start
-    statedb.drop_copies(svc.state_dir)
+    # start; the log files are the record and aren't touched. What fails (a full disk, a lock) waits for the next start. A
+    # damaged database is set aside
+    aside = statedb.at_start(svc.state_dir)
+    if aside:
+        svc.log("service").write(f"{svc.clock():%m-%d %H:%M} the state database was damaged: kept as {aside}, and Find builds its "
+                                 "title index again. No log, setting or Undo was in it\n")
     port = a.port or svc.svc["port"]
     try:
         srv = make_server(svc, port, svc.svc.get("bind") or "0.0.0.0")

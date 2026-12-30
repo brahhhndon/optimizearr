@@ -228,7 +228,7 @@ class DropCopies(Base):
 
     def test_the_start_does_it_before_the_page_and_the_scheduler(self):
         src = _testenv.getsource(S.main)
-        at = src.index("statedb.drop_copies(svc.state_dir)")
+        at = src.index("statedb.at_start(svc.state_dir)")
         for later in ("make_server(", "srv.serve_forever", "svc.tick()"):
             self.assertLess(at, src.index(later), later)
 
@@ -431,6 +431,133 @@ class WalFallback(Base):
         self.assertTrue(st["ok"] and st["wal"], st)
         self.assertEqual(S.state_db_words(st), "SQLite database (write-ahead log)")
         self.assertEqual(S.state_db_words({"ok": False}), "not in use: Find reads the last audit's list")
+
+
+class Damaged(Base):
+    """1.3.0: a damaged file is set aside whole at the start, and only then; nothing but Find's titles is built again"""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.write_file("journals/actions-20261201.jsonl", [row(1)])
+        self.db = os.path.join(self.sd, D.DB_NAME)
+        D.put_titles(self.sd, "K", [{"lib": "radarr", "item": i, "title": f"T{i}", "flat": f"title {i}"} for i in range(3000)])
+        D.get(self.sd).conn().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        D.reset()
+
+    def names(self):
+        return sorted(f for f in os.listdir(self.sd) if ".damaged" in f)
+
+    def harm(self, at, data):
+        with open(self.db, "r+b") as fh:
+            fh.seek(at)
+            fh.write(data)
+        with open(self.db, "rb") as fh:
+            return fh.read()
+
+    def test_a_whole_one_stays(self):
+        self.assertIsNone(D.at_start(self.sd))
+        self.assertEqual(len(D.titles(self.sd, "K")), 3000)
+        self.assertEqual(self.names(), [])
+
+    def test_no_database_at_all_and_damage_inside(self):
+        for at, data, opens in ((0, b"not a database", False), (4096 * 3, b"\xff" * 4096 * 20, True)):
+            with self.subTest(opens=opens):
+                D.reset()
+                for f in os.listdir(self.sd):
+                    if f.startswith(D.DB_NAME):
+                        os.remove(os.path.join(self.sd, f))
+                D.put_titles(self.sd, "K", [{"title": f"T{i}", "flat": f"title {i}"} for i in range(3000)])
+                D.get(self.sd).conn().execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+                D.reset()
+                bad = self.harm(at, data)
+                self.assertEqual(D.get(self.sd) is not None, opens)
+                D.reset()
+                self.assertEqual(D.at_start(self.sd), "optimizearr.db.damaged")
+                with open(os.path.join(self.sd, "optimizearr.db.damaged"), "rb") as fh:
+                    self.assertEqual(fh.read(), bad)                 # whole, for whoever wants to look
+                self.assertTrue(D.status(self.sd)["ok"])
+                self.assertIsNone(D.titles(self.sd, "K"))            # Find builds it again from the audit's list
+                self.assertTrue(D.put_titles(self.sd, "K", [{"title": "Heat", "flat": "heat"}]))
+                self.assertIsNone(D.at_start(self.sd))
+                self.assertEqual(len(D.titles(self.sd, "K")), 1)
+                self.assertEqual(len(self.file_rows("journals/actions-20261201.jsonl")), 1)
+
+    def test_a_damaged_search_index_counts_too(self):
+        c = self.raw()
+        c.execute("DELETE FROM titles_fts_data WHERE id > 10")
+        c.commit()
+        self.assertEqual(D.at_start(self.sd), "optimizearr.db.damaged")
+
+    def test_a_lock_a_full_disk_a_read_error_and_a_newer_version_move_nothing(self):
+        for code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_READONLY,
+                     None):
+            e = sqlite3.OperationalError("file is not a database")               # the code decides, never the words
+            if code is not None:
+                e.sqlite_errorcode = code
+            with self.subTest(code=code):
+                D.reset()
+                with mock.patch.object(D, "Store", side_effect=e):
+                    self.assertIsNone(D.at_start(self.sd))
+                D.reset()
+                s, real = D.get(self.sd), D.get(self.sd).conn()
+                fails = types.SimpleNamespace(execute=mock.Mock(side_effect=e), in_transaction=False)
+                with mock.patch.object(s, "conn", return_value=fails):
+                    self.assertIsNone(D.at_start(self.sd))
+                self.assertEqual(self.names(), [])
+        real.execute(f"PRAGMA user_version={D.SCHEMA_VERSION + 1}")
+        D.reset()
+        self.assertIsNone(D.at_start(self.sd))
+        self.assertEqual(self.names(), [])
+        self.assertIn("newer version", D.status(self.sd)["why"])
+
+    def test_no_more_than_three_are_kept(self):
+        for name in ("optimizearr.db.damaged", "optimizearr.db.damaged-2", "optimizearr.db.damaged-3", None):
+            D.reset()
+            self.harm(0, b"not a database")
+            self.assertEqual(D.at_start(self.sd), name)
+        self.assertFalse(D.status(self.sd)["ok"])                    # the fourth stays where it is; the files are read
+        self.assertEqual(len(self.names()), 3)
+        self.assertEqual(len(S.journal_rows(self.sd)[0]), 1)
+
+    def test_cut_off_between_two_renames(self):
+        """SQLite usually ends the side files itself; one that is there goes first, so never a new file beside an old -wal"""
+        for x in ("-wal", "-shm"):
+            with open(self.db + x, "wb") as fh:
+                fh.write(b"old")
+        real = os.rename
+
+        def once(a, b):
+            if a == self.db:
+                raise OSError(5, "cut off")
+            real(a, b)
+        with mock.patch.object(D.os, "rename", once):
+            self.assertRaises(OSError, D._set_aside, self.sd)
+        self.assertEqual(self.names(), ["optimizearr.db.damaged-shm", "optimizearr.db.damaged-wal"])
+        self.assertEqual([f for f in os.listdir(self.sd) if f.startswith(D.DB_NAME) and "damaged" not in f], [D.DB_NAME])
+        self.assertEqual(D._set_aside(self.sd), "optimizearr.db.damaged-2")
+        self.assertFalse(os.path.exists(self.db))
+
+    def test_a_changed_title_makes_find_build_its_list_again(self):
+        c = self.raw()
+        for q in ("UPDATE titles SET title='Wrong' WHERE id=7", "UPDATE titles SET flat='wrong' WHERE id=7",
+                  "DELETE FROM titles WHERE id=7", "DELETE FROM meta WHERE k='titles_sum'"):
+            with self.subTest(q=q):
+                D.put_titles(self.sd, "K", [{"title": f"T{i}", "year": "1995", "flat": f"title {i}"} for i in range(9)])
+                self.assertEqual(len(D.titles(self.sd, "K")), 9)
+                c.execute(q)
+                c.commit()
+                self.assertIsNone(D.titles(self.sd, "K"))
+                self.assertTrue(D.status(self.sd)["ok"])
+
+    def test_damage_found_while_in_use_waits_for_the_next_start(self):
+        s = D.get(self.sd)
+        e = sqlite3.DatabaseError("database disk image is malformed")
+        e.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
+        with mock.patch.object(s, "titles", side_effect=e):
+            self.assertIsNone(D.titles(self.sd, "K"))
+        self.assertFalse(D.status(self.sd)["ok"])
+        self.assertIn("next start", D.status(self.sd)["why"])
+        self.assertEqual(self.names(), [])
 
 
 class OldCopies(Base):

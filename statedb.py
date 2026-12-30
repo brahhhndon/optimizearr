@@ -17,6 +17,7 @@ share: NFS, SMB, a Kubernetes RWX volume) it falls back to journal_mode=DELETE a
 network share: that connect fails, and the caller reads the files this time (get() tries a store again after
 RETRY_SECS)."""
 import datetime
+import hashlib
 import os
 import re
 import sqlite3
@@ -31,6 +32,7 @@ RETRY_SECS = 300                       # a store that failed to open is tried ag
 OLD_COPIES_DIR = "db-backups"           # the nightly copies 1.1.0 to 1.2.12 made of this file (the newest 3, and any dated ahead)
 OLD_COPIES_DAYS = 30                   # the owner's yes, 2026-12-30: each goes this many days after the date in its name
 _OLD_COPY_RX = re.compile(r"optimizearr-(\d{8})\.db\Z")
+DAMAGED_KEEP = 3                       # damaged files set aside and kept; with that many there, one more stays where it is
 SHRINK_FROM = 1 << 20                  # bytes free inside the file from which drop_copies makes it smaller
 LOCAL_STORAGE_WORDS = "Local storage is recommended for /config/state: WAL could not be set there"
 
@@ -64,6 +66,13 @@ def _locked(e):
     return bool(re.search(r"\b(?:is locked|is busy)\b", str(e)))
 
 
+def _damaged(e):
+    """SQLite's own answer that the file is damaged, or is no database. Never a lock, a full disk, a read error or a
+    schema of a newer version: those files may be whole"""
+    code = getattr(e, "sqlite_errorcode", None)
+    return code is not None and code & 0xff in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+
+
 def _set_wal(conn):
     """PRAGMA journal_mode=WAL -> True when the database is in WAL mode now (a network file system answers with
     another mode or an error). Its own function so a test can make it fail."""
@@ -88,6 +97,7 @@ class Store:
         self.wal = None
         self.fts = None
         self.why = ""
+        self.bad = False                 # found damaged while in use: Find reads the list until the next start
         self._local = threading.local()
         self._open()
 
@@ -198,6 +208,13 @@ class Store:
         c.execute("VACUUM")
         c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
+    def check(self):
+        """is the file damaged? SQLite's quick check (it looks at the title search's index too)"""
+        try:
+            return self.conn().execute("PRAGMA quick_check(1)").fetchone()[0] != "ok"
+        except sqlite3.Error as e:
+            return _damaged(e)
+
     # -- Find's titles
     def put_titles(self, key, rows):
         """replace the title index with rows ({lib, item, title, year, app, files, size, codec, tvdbId, tmdbId,
@@ -215,6 +232,10 @@ class Store:
                 if self.fts:
                     c.execute("INSERT INTO titles_fts(rowid, flat) VALUES(?, ?)", (i, t.get("flat") or ""))
             c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('titles_key', ?)", (key,))
+            c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('titles_sum', ?)", (_titles_sum(self._all_titles(c)),))
+
+    def _all_titles(self, c):
+        return c.execute(f"SELECT {self._TITLE_COLS}, t.flat FROM titles t ORDER BY t.id").fetchall()
 
     def titles_key(self):
         row = self.conn().execute("SELECT v FROM meta WHERE k='titles_key'").fetchone()
@@ -223,14 +244,16 @@ class Store:
     _TITLE_COLS = "t.lib, t.item, t.title, t.year, t.app, t.files, t.size, t.codec, t.tvdb, t.tmdb"
 
     def titles(self, key):
-        """every title of the index when it was built from the snapshot with this key, else None. The key check and
+        """every title of the index when it was built from the snapshot with this key and is still as it was saved (its
+        checksum; an earlier version saves none), else None: the caller builds it again. The key check and
         the rows are one read transaction: a put_titles committed between them can't hand back another snapshot's
         rows under this key"""
         with _Read(self.conn()) as c:
             row = c.execute("SELECT v FROM meta WHERE k='titles_key'").fetchone()
             if (row[0] if row else None) != key:
                 return None
-            return [_title_row(r) for r in c.execute(f"SELECT {self._TITLE_COLS} FROM titles t ORDER BY t.id")]
+            was, rows = c.execute("SELECT v FROM meta WHERE k='titles_sum'").fetchone(), self._all_titles(c)
+            return [_title_row(r) for r in rows] if was and was[0] == _titles_sum(rows) else None
 
     def search_titles(self, key, words):
         """titles whose flat text holds every word (folded, no punctuation) as a substring: the candidates Find then
@@ -300,6 +323,10 @@ def _id_or_none(v):
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
+def _titles_sum(rows):
+    return hashlib.sha256(repr(rows).encode("utf-8", "backslashreplace")).hexdigest()
+
+
 def _title_row(r):
     return {"lib": r[0], "item": r[1], "title": r[2], "year": r[3], "app": r[4], "files": r[5], "size": r[6],
             "codec": r[7], "tvdbId": r[8], "tmdbId": r[9]}
@@ -343,7 +370,7 @@ def get(state_dir):
             s = Store(state_dir)
         except (sqlite3.Error, OSError) as e:
             with _lock:
-                _failed[k] = (time.monotonic(), f"{type(e).__name__}: {e}"[:300])
+                _failed[k] = (time.monotonic(), f"{type(e).__name__}: {e}"[:300], _damaged(e))
             return None
         with _lock:
             _failed.pop(k, None)
@@ -363,6 +390,15 @@ def reset():
         _failed.clear()
 
 
+def _ask(s, fn, default=None):
+    """fn() on store s, quiet as _quiet; a file that turns out to be damaged is noted for status()"""
+    try:
+        return fn()
+    except (sqlite3.Error, OSError, ValueError, MemoryError) as e:
+        s.bad = s.bad or _damaged(e)
+        return default
+
+
 def _quiet(fn, default=None):
     try:
         return fn()
@@ -379,26 +415,71 @@ def status(state_dir):
         f = _failed.get(os.path.realpath(state_dir)) if state_dir else None
         return {"ok": False, "wal": False, "fts": False,
                 "why": f"could not open {DB_NAME}: reading the files ({f[1] if f else 'unknown'})"}
+    if s.bad:
+        return {"ok": False, "wal": False, "fts": False, "why": f"{DB_NAME} is damaged: it is set aside at the next start"}
     return s.status()
 
 
 def put_titles(state_dir, key, rows):
     s = get(state_dir)
-    return bool(s) and _quiet(lambda: s.put_titles(key, rows) or True, False)
+    return bool(s) and _ask(s, lambda: s.put_titles(key, rows) or True, False)
 
 
 def titles(state_dir, key):
     s = get(state_dir)
-    return _quiet(lambda: s.titles(key)) if s else None
+    return _ask(s, lambda: s.titles(key)) if s else None
 
 
 def search_titles(state_dir, key, words):
     s = get(state_dir)
-    return _quiet(lambda: s.search_titles(key, words)) if s else None
+    return _ask(s, lambda: s.search_titles(key, words)) if s else None
+
+
+def at_start(state_dir):
+    """the service's start, before the page, the scheduler and any other connection: empty an earlier version's second
+    copy (drop_copies), then look whether the file is damaged. A damaged one is set aside, whole, and a new one begun:
+    Find builds its title index again from the last audit's list, and nothing else was in it that a page reads. Only at
+    a start: SQLite may drop the new file's -wal when a connection to a file moved away closes
+    -> the name it was set aside under, or None"""
+    drop_copies(state_dir)
+    s = get(state_dir)
+    k = os.path.realpath(state_dir) if state_dir else ""
+    if s is None:
+        f = _failed.get(k) if enabled() else None
+        if not f or not f[2]:
+            return None
+    elif not s.check():
+        return None
+    else:
+        _quiet(s.close)
+    with _lock:
+        _stores.pop(k, None)
+    aside = _quiet(lambda: _set_aside(state_dir))
+    if aside:
+        with _lock:
+            _failed.pop(k, None)
+        get(state_dir)
+    return aside
+
+
+def _set_aside(state_dir):
+    """rename the database and its two side files to the first free name of DAMAGED_KEEP. The database last: cut off in
+    between, the next start finds it damaged again, never a new one beside an old -wal -> the name, None when none is free"""
+    path = os.path.join(state_dir, DB_NAME)
+    for i in range(1, DAMAGED_KEEP + 1):
+        name = f"{DB_NAME}.damaged" + (f"-{i}" if i > 1 else "")
+        to = os.path.join(state_dir, name)
+        if any(os.path.lexists(to + x) for x in ("", "-wal", "-shm")):
+            continue
+        for x in ("-wal", "-shm", ""):
+            if os.path.lexists(path + x):
+                os.rename(path + x, to + x)
+        return name
+    return None
 
 
 def drop_copies(state_dir):
-    """every start of the service, before the page and the scheduler: Store.drop_copies. Every time and not once: a copy
+    """every start of the service (at_start): Store.drop_copies. Every time and not once: a copy
     of the database put back, or a while on an earlier version, brings the rows back -> True, False (nothing to empty) or
     None (no store, or an error: the next start tries again)"""
     s = get(state_dir)
