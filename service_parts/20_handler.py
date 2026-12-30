@@ -5648,6 +5648,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         do = f.get("do", "")
         try:
             if not svc.auth_on():
+                if do == "join" and "text/html" not in (self.headers.get("Accept") or ""):
+                    return self._send(400, NOPASS_TIP_CONFIG + "\n")        # it saves a setting: as Searched first
                 raise ValueError("this needs a login: set a page password on Settings first")
             if do == "pilot-checked":
                 inst = f.get("instance", "")
