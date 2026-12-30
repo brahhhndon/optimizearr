@@ -141,7 +141,7 @@ def stamps_to_now(state, meta, when=None):
 
     def ahead(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and v > when
-    for k in [k for k, v in state.items() if not k.startswith("_") and ahead(v)]:
+    for k in [k for k, v in state.items() if (not k.startswith("_") or k.startswith(EXTRA_KEY)) and ahead(v)]:
         state[k], n = when, n + 1
     for m in meta.values():
         if isinstance(m, dict):
@@ -256,6 +256,92 @@ def queue_stuck_ids(model, now_ts=None):
             if isinstance(r, dict) and r.get("stays_over") is True and r.get("downloadId") and not r.get("report_only")}
 
 
+WEEK_GB_MAX = 100_000            # sweep.max_gb_per_week: the most it can be set to (100 TB)
+SEARCH_SOURCES = ("Search", "UserInvokedSearch", "InteractiveSearch")
+
+
+def searched_gb(clients, days=7, now_ts=None):
+    """1.3.0 (M6-5): (GB that searches grabbed in the last days, by the apps' own histories, a season pack once; the first
+    library whose history wasn't read, or ""). A search of the owner's own counts too: the history can't tell them apart. A grab
+    with no size counts as POOL_GRAB_GB, and one that doesn't say where it came from counts: never as nothing"""
+    since, total = utc_from_ts((now_ts or time.time()) - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ"), 0
+    for n, (cli, app, _ver) in clients.items():
+        try:
+            recs = cli.get(f"/history/since?date={urllib.parse.quote(since)}&eventType=grabbed")
+            recs = recs.get("records") if isinstance(recs, dict) else recs
+            if not isinstance(recs, list) or not all(isinstance(r, dict) for r in recs):
+                raise RuntimeError("its answer isn't a list of records")
+        except Exception:                               # noqa: BLE001
+            return total / 1e9, n
+        sizes = {}
+        for r in recs:
+            src = (r.get("data") or {}).get("releaseSource")
+            if not src or src in SEARCH_SOURCES:
+                k = str(r.get("downloadId") or r.get("id"))
+                sizes[k] = max(sizes.get(k, 0), _size(r) or 0)
+        total += sum(v or POOL_GRAB_GB * 1e9 for v in sizes.values())
+    return total / 1e9, ""
+
+
+def week_gb_guard(clients, sw):
+    """None, or why the batch waits for sweep.max_gb_per_week (not set or 0: no such limit, and nothing is read)"""
+    cap = sw.get("max_gb_per_week") or 0
+    if not cap:
+        return None
+    gb, unread = searched_gb(clients)
+    if gb >= cap:
+        return f"{gb:,.0f} GB grabbed by searches in the last 7 days (limit {cap:,} GB, sweep.max_gb_per_week)"
+    return f"cannot read {unread} history for the weekly limit (sweep.max_gb_per_week)" if unread else None
+
+
+WATCHING_WAIT = 4 * 3600         # sweep.wait_while_watching: a wait for people watching never lasts longer
+WATCHING_GAP = 3600              # not looked at for this long: what is playing now is a new wait
+WATCHING_TIMEOUT = 5             # seconds a media server gets to say what is playing
+WATCHING_FILE = "watching.json"
+
+
+def streams_playing(model):
+    """1.3.0 (I5-7): how many movies and episodes Plex, Jellyfin and Emby play right now. A paused one and music don't count, and a
+    server that doesn't answer, or answers oddly, counts as none: this check never holds anything for a server that is down"""
+    srcs = [("plex", model.c.get("plex"))] + [(k, model.c.get(k)) for k in ms_configured(model)]
+    n = 0
+    for kind, conf in srcs:
+        if not (isinstance(conf, dict) and conf.get("url")):
+            continue
+        try:
+            conf = dict(conf, timeout=WATCHING_TIMEOUT)
+            if kind == "plex":
+                rows = PlexClient(conf).get("/status/sessions").get("Metadata") or []
+                n += sum(1 for m in rows if m.get("type") != "track" and (m.get("Player") or {}).get("state") in ("playing", "buffering"))
+            else:
+                rows = MediaServerClient(kind, conf).get("/Sessions", activeWithinSeconds=960)
+                n += sum(1 for s in rows if (s.get("NowPlayingItem") or {}).get("Type") not in (None, "Audio")
+                         and not (s.get("PlayState") or {}).get("IsPaused"))
+        except (RuntimeError, Abort, OSError, AttributeError, TypeError, KeyError, ValueError):
+            continue
+    return n
+
+
+def watching_guard(model, sw, now_ts=None):
+    """None, or why the search and the file check wait (sweep.wait_while_watching, off unless true). Someone who watches for
+    WATCHING_WAIT ends the wait until a look finds nothing playing"""
+    if (sw or {}).get("wait_while_watching") is not True:
+        return None
+    now_ts, n = int(now_ts or time.time()), streams_playing(model)
+    p = state_path(model, WATCHING_FILE)
+    was = read_json_quiet(p)
+    was = was if isinstance(was, dict) and _plain_int(was.get("since")) and _plain_int(was.get("seen")) else {}
+    if not n:
+        if was:
+            write_json_atomic(p, {})
+        return None
+    since = was["since"] if was and 0 <= now_ts - was["seen"] < WATCHING_GAP and was["since"] <= now_ts else now_ts
+    write_json_atomic(p, {"since": since, "seen": now_ts})
+    if now_ts - since >= WATCHING_WAIT:
+        return None
+    return f"{plural_n(n, 'stream')} playing (sweep.wait_while_watching)"
+
+
 def sweep_guards(model, clients, sw, state=None):
     """-> reason to skip this batch, or None"""
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
@@ -266,6 +352,9 @@ def sweep_guards(model, clients, sw, state=None):
     hcap = sw.get("max_searches_per_hour") or 0
     if hcap and state is not None and searches_last_hour(state) >= hcap:
         return f"{searches_last_hour(state)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour)"
+    why = watching_guard(model, sw) or week_gb_guard(clients, sw)
+    if why:
+        return why
     why = indexer_guard(clients, sw.get("indexer_backoff_share", 0.5)) if sw.get("indexer_guard", True) else None
     if why:
         return why
@@ -2630,8 +2719,8 @@ def tautulli_history(conf, now_ts=None):
 
 
 def watch_data(model, now_ts=None):
-    """the sweep's watch map {watch key: last played}: Tautulli's (cached 6 h) merged with each Jellyfin/Emby's own
-    play data (ms_watch_stats_cached, same hashed keys), the latest play winning. None when no source is configured
+    """the sweep's watch map {watch key: last played}: Tautulli's, or with none set up Plex's own (cached 6 h), merged with each
+    Jellyfin/Emby's own play data (ms_watch_stats_cached, same hashed keys), the latest play winning. None when no source is configured
     or none could be read. Only the order of a lane changes, so a source that can't be read is left out with a note."""
     now_ts = now_ts or time.time()
     parts = []
@@ -2640,6 +2729,12 @@ def watch_data(model, now_ts=None):
         t = _tautulli_watch_last(model, conf, now_ts)
         if t is not None:
             parts.append(t)
+    else:
+        px = model.c.get("plex")
+        if isinstance(px, dict) and px.get("url") and px.get("watch_history") is not False:
+            t = _plex_watch_last(model, px, now_ts)
+            if t:
+                parts.append(t)
     for kind in ms_watch_sources(model):
         try:
             st = ms_watch_stats_cached(model, kind, WATCH_MS_DAYS, now_ts)
@@ -2662,7 +2757,40 @@ WATCH_MS_DAYS = 365          # how far back the sweep's watch order reads Jellyf
 
 
 def _tautulli_watch_last(model, conf, now_ts):
-    p = state_path(model, "tautulli-watch.json")
+    return _watch_last_cached(model, "tautulli-watch.json", "Tautulli", lambda: tautulli_history(conf, now_ts), now_ts)
+
+
+def _plex_watch_last(model, conf, now_ts):
+    """1.3.0 (M7-5): Plex's own last plays, for the search order only: never for Leaving Soon, storage ideas or a delete (Plex
+    says only what the token's account played)"""
+    return _watch_last_cached(model, "plex-watch.json", "Plex", lambda: plex_last_plays(conf, now_ts), now_ts)
+
+
+def plex_last_plays(conf, now_ts):
+    """{watch key: last played} of the movies and shows in plex.sections (none listed: every such library). Plex sends the last
+    played first, so the read of a library ends at its first title not played in WATCH_MS_DAYS days"""
+    out = {}
+    try:
+        pc = PlexClient(conf)                      # no token: said like any other read that fails, and the search goes on
+        secs = plex_resolve_sections(pc, conf)[0] if plex_sections_conf(conf) else [
+            d for d in pc.get("/library/sections").get("Directory") or [] if d.get("type") in ("movie", "show")]
+        for d in secs:
+            movie = d["type"] == "movie"
+            for m in pc.paged(f"/library/sections/{int(d['key'])}/all", type=1 if movie else 2, sort="lastViewedAt:desc"):
+                at = m.get("lastViewedAt")
+                at = int(at) if str(at or "").isdigit() else 0
+                if at < now_ts - WATCH_MS_DAYS * 86400:
+                    break
+                k = _watch_key("movie" if movie else "show", m.get("title"), m.get("year") if movie else None)
+                if k:
+                    out[k] = max(out.get(k, 0), at)
+    except (Abort, AttributeError, TypeError, KeyError, ValueError) as e:
+        raise RuntimeError(redact(str(e))[:100] or "an odd answer") from None
+    return out
+
+
+def _watch_last_cached(model, name, label, read, now_ts):
+    p = state_path(model, name)
     try:
         with open(p) as fh:
             cache = json.load(fh)
@@ -2673,9 +2801,9 @@ def _tautulli_watch_last(model, conf, now_ts):
     except (OSError, ValueError):
         pass
     try:
-        last = tautulli_history(conf, now_ts)
+        last = read()
     except RuntimeError as e:
-        print(f"  watch order: Tautulli not read ({e}); lanes keep their own order")
+        print(f"  watch order: {label} not read ({e}); lanes keep their own order")
         return None
     write_json_atomic(p, {"at": now_ts, "kv": WATCH_KEY_VERSION, "last": last})
     return last
@@ -2788,6 +2916,57 @@ def formats_gone(model, clients, names, ver):
 
 def save_meta(model, meta):
     write_json_atomic(state_path(model, "sweep-meta.json"), meta)
+
+
+# 1.3.0 (M6-4): a few more searches a day for the two kinds with a small share, when nothing else is left to search. On
+# unless sweep.extra_searches_per_day is 0; every limit, pause and hold of the search is asked for them as for any other
+EXTRA_SEARCHES = 20                 # a day, for both kinds together: the default, and the most it can be set to
+EXTRA_LANES = ("cutoff", "missing")
+EXTRA_KEY = "_extra:"               # + lane@time in sweep-state.json: a time each, as every version of that file has it
+
+
+def extra_per_day(sw):
+    """the extra searches a day (sweep.extra_searches_per_day; not set: EXTRA_SEARCHES, 0: none)"""
+    v = (sw or {}).get("extra_searches_per_day")
+    return EXTRA_SEARCHES if v is None else max(0, min(EXTRA_SEARCHES, v)) if _plain_int(v) else 0
+
+
+def extra_lanes(sw):
+    """the kinds that may get extra searches: those whose daily number is the shipped one, or not set. A number of the owner's own
+    is their limit, 0 is off, and null has no share to use up"""
+    lanes = (sw or {}).get("lanes")
+    lanes = lanes if isinstance(lanes, dict) else {}
+    return [L for L in EXTRA_LANES if L not in lanes or (_plain_int(lanes[L]) and lanes[L] == SWEEP_LANES_DEFAULT[L])] \
+        if extra_per_day(sw) else []
+
+
+def note_extra(state, lane, t, n):
+    """n extra searches just sent for one title: its turn, and an entry for each search past the first ("#"). note_searches
+    takes them out once they are over a day old"""
+    key, i = f"{EXTRA_KEY}{lane}@{t:.3f}", 0
+    while key in state:
+        i += 1
+        key = f"{EXTRA_KEY}{lane}@{t:.3f}+{i}"
+    state[key] = t
+    for i in range(1, n):
+        state[f"{key}#{i}"] = t
+
+
+def extra_used(state, when=None):
+    """(extra searches of the last 24 h, {kind: titles they went to})"""
+    t, n, turns = (when or time.time()) - 86400, 0, collections.Counter()
+    for k, v in (state or {}).items():
+        if isinstance(k, str) and k.startswith(EXTRA_KEY) and isinstance(v, (int, float)) and v >= t:
+            n += 1
+            if "#" not in k:
+                turns[k[len(EXTRA_KEY):].split("@")[0]] += 1
+    return n, dict(turns)
+
+
+def lane_share_today(state, meta, lane, when=None):
+    """how much of a kind's own daily share is used: its titles of the last 24 h without the extra ones, which never use up
+    the next day's share"""
+    return max(0, lane_count_today(meta, lane, when) - extra_used(state, when)[1].get(lane, 0))
 
 
 def lane_count_today(meta, lane, when=None):
@@ -4367,9 +4546,10 @@ COMING_DAYS = 2 * RESULT_LOST_DAYS + 1      # "coming" is no news after this: a 
 RESULTS_TAIL = 262_144           # a page that shows the newest searches reads this much of the file's end (about 700 rows)
 
 
-def _end_rows(path, keep, tail=None):
+def _end_rows(path, keep, tail=None, has=None):
     """the file's rows whose time keep(at) wants, in its order (a search's newest row comes last); a line that is cut short or
-    not one of ours is left out. tail: only the file's last bytes. A line's time is found before the line is read"""
+    not one of ours is left out. tail: only the file's last bytes. has: only the lines this pattern is in. A line's time is
+    found before the line is read"""
     try:
         with open(path, "rb") as fh:
             size = fh.seek(0, os.SEEK_END)
@@ -4379,7 +4559,7 @@ def _end_rows(path, keep, tail=None):
             for raw in fh:
                 line = raw.decode("utf-8", "replace")
                 m = RESULT_AT_RX.search(line)
-                if not m or not keep(m.group(1)):
+                if not m or has and not has.search(line) or not keep(m.group(1)):
                     continue
                 try:
                     r = json.loads(line)
@@ -4735,6 +4915,73 @@ def search_results_by_library(model, at=None):
     return out
 
 
+def searches_since_better(rows, after=None):
+    """1.3.0 (opt-BEST): how often the upgrade search looked for a better copy since the last one came in -> {"n": searches
+    with a known result that brought none, "since": the first of them, "last": the newest, "lost": the newest that grabbed a
+    copy which never came in, "open": the newest with no known result (yet), "new": the file is newer than every search
+    before}, None for a time there is none of. rows: the result rows of one title and season, oldest first. after: when its
+    file came in; one from elsewhere (by hand, the app's own feed) starts the count again. It says what Radarr and Sonarr
+    took, never what exists"""
+    came, new = _iso_ts(after), False
+    before = [r for r in rows if came and _iso_ts(r["at"]) < came]
+    # a file right after a search that ended "other" is that search's own, and no better one: the count goes on
+    if before and not (before[-1]["result"] == "other" and came - _iso_ts(before[-1]["at"]) <= RESULT_LATE_DAYS * 86400):
+        rows, new = rows[len(before):], True
+    zero = {"n": 0, "since": None, "last": None, "lost": None, "open": None, "new": new}
+    out = dict(zero)
+    for r in rows:
+        if r["result"] == "better":
+            out = dict(zero, new=True)
+        elif r.get("lane") == "missing":                # it looked for an episode there was none of, not for a better copy
+            continue
+        elif r["result"] in ("nothing", "other"):
+            out.update(n=out["n"] + 1, since=out["since"] or r["at"], last=r["at"])
+        else:                                           # "coming" and "unknown" are not counted: nothing is known of them
+            out["lost" if r["result"] == "lost" else "open"] = r["at"]
+    return out
+
+
+def title_searches(model, at=None):
+    """{(library, title id, season or ""): its result rows, oldest first}, for searches_since_better: the file read once for
+    every title"""
+    out = collections.defaultdict(list)
+    for (inst, i, sn, _t), r in sorted(load_results(model, at=at)[0].items(), key=lambda x: x[0][3]):
+        out[inst, i, sn].append(r)
+    return dict(out)
+
+
+def results_unread(state_dir):
+    """True when the file of the searches' results is there and can't be opened: then nothing is known of the searches. False
+    without one: no search has ended yet"""
+    try:
+        with open(os.path.join(state_dir, RESULTS_FILE), "rb") as fh:
+            fh.read(1)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
+def title_looked(state_dir, inst, item, app, files, at=None):
+    """searches_since_better for one title's page: {season as text ("" for a movie): the answer} for each season with a file,
+    each with "unread" when the results can't be read. files: the arr's own records"""
+    cut = ((at or utcnow()) - datetime.timedelta(days=RESULTS_KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    rows, came = {}, collections.defaultdict(list)
+    for r in _end_rows(os.path.join(state_dir, RESULTS_FILE), lambda t: t[:19] >= cut,
+                       has=re.compile(rf'"id": ?{int(item)}\b')):
+        if r["instance"] == inst and r["id"] == item:
+            rows[result_key(r)] = r
+    for f in files:
+        sn = "" if app == "radarr" else f.get("seasonNumber")
+        if sn is not None:
+            came[sn].append(f.get("dateAdded"))
+    # a season's oldest file: a new episode of it is no better copy of the others
+    unread = {"unread": True} if results_unread(state_dir) else {}
+    return {str(sn): dict(searches_since_better(sorted((r for k, r in rows.items() if k[2] == sn), key=lambda r: r["at"]),
+                                                min(ds) if all(_iso_ts(d) for d in ds) else None), **unread) for sn, ds in came.items()}
+
+
 def found_counts(results, lanes=None):
     """one library's stored counts added up over its kinds of search (lanes: only these) -> {each result: n, "x265",
     "judged": those with a known result}, or None when the report holds no counts (made before 1.1.9)"""
@@ -4764,9 +5011,41 @@ SWEEP_UNCLEAR_STOP = 3               # searches in a row that went out and got n
 SWEEP_IDLE_SECS = 3600
 
 
+# 1.3.0 (M6-2, the owner's yes of 2026-12-29): the page's Try 10 titles: these titles once, with every check, then the end
+SWEEP_TRY_MAX = 10
+SWEEP_TRY_ENDED = "the try ended: "              # + why it sent no more: the page reads it
+SWEEP_TRY_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}:[1-9]\d{0,8}:\d{0,4}\Z")      # season_key's shape
+
+
+def sweep_try_refusal(args):
+    """None, or why `sweep --try` may not run as it was asked"""
+    keys = getattr(args, "trial", None)
+    if not keys:
+        return None
+    if not args.apply or getattr(args, "probe", None) or getattr(args, "preview", None) is not None:
+        return "--try needs --apply, without --probe or --preview"
+    if len(keys) > SWEEP_TRY_MAX:
+        return f"--try: at most {SWEEP_TRY_MAX} titles"
+    return None if all(SWEEP_TRY_RX.match(k) for k in keys) else "--try: library:id:season, as sweep-preview.json names them"
+
+
+def sweep_try_plan(plan, keys, priority=None):
+    """the plan with only the titles a try names, each once (the place the search would reach first)"""
+    seen, mine = set(), set()
+    for r in interleave(plan, priority):
+        k = season_key(r)
+        if k in keys and k not in seen:
+            seen.add(k)
+            mine.add(id(r))
+    return {lane: [r for r in rs if id(r) in mine] for lane, rs in plan.items()}
+
+
 def cmd_sweep(model, args):
     """the lock comes first, before the sweep's state and snoozes are read: a Snooze pressed while a run starts
     up either lands before it (and is read) or is refused (the run holds the lock); it is never written over"""
+    why = sweep_try_refusal(args)
+    if why:
+        die(why + ". Nothing was searched.")
     if not (args.apply or getattr(args, "probe", None)):
         return _cmd_sweep(model, args)
     lock = state_path(model, "sweep.lock")
@@ -4966,6 +5245,12 @@ def _cmd_sweep(model, args):
               f"{', '.join(sorted(prot_sweep & {r['instance'] for rs in plan.values() for r in rs}))}")
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)
+    tries, whole, ended = getattr(args, "trial", None), plan, ""      # M6-2: searches of these titles only, and no other write
+    if tries:
+        plan = sweep_try_plan(plan, set(tries), sweep_priority(sw))
+        n_try = sum(len(rs) for rs in plan.values())
+        print(f"  a try of {n_try} title(s), once" + (f"; {len(set(tries)) - n_try} can't be searched now" if n_try < len(set(tries)) else ""),
+              flush=True)
     last_wait, done = None, False
     todo = interleave(plan, sweep_priority(sw))
     if sweep_priority(sw):
@@ -4980,6 +5265,7 @@ def _cmd_sweep(model, args):
     batches = unclear = 0
     libs, missing_at = {r["instance"] for rs in plan.values() for r in rs}, plan_ts
     built = {}                                      # built_once: a library's formats for the check before each search
+    extra, too_dear = False, {}                     # M6-4: this batch is of extra searches; what cost more than were left
     told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
@@ -4989,6 +5275,8 @@ def _cmd_sweep(model, args):
         out_now.append(key)
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
+        if extra:
+            note_extra(state, r["lane"], t, cost - unsent)
         state.pop(SWEEP_WAIT_KEY + key, None)
         if r.get("oldest"):
             state[OLDEST_KEY] = t
@@ -5009,6 +5297,7 @@ def _cmd_sweep(model, args):
         while todo and (not args.max_batches or batches < args.max_batches):
             if os.path.exists(stop):
                 print("  stop file found; ending cleanly")
+                ended = "stopped"
                 os.remove(stop)
                 break
             if stamps_to_now(state, meta):              # the clock was set back during the run
@@ -5017,11 +5306,21 @@ def _cmd_sweep(model, args):
             # a lane whose share for the last 24 h is spent: its targets wait aside (parked), not one batch (and one
             # pause) at a time, and come back when its window frees a search (a CLI run can outlast a day)
             spent = {L for L in {r["lane"] for r in todo}
-                     if lanes.get(L) is not None and lane_count_today(meta, L) >= lanes[L]}
+                     if lanes.get(L) is not None and lane_share_today(state, meta, L) >= lanes[L]}
             ready = [r for r in todo if r["lane"] not in spent]
             parked = [r for r in todo if r["lane"] in spent]
+            extra, free = False, extra_per_day(sw) - extra_used(state)[0]
+            if not ready and free > 0 and not tries:    # M6-4: nothing else may be searched now
+                more = extra_lanes(sw)
+                ready = [r for r in todo if r["lane"] in more and too_dear.get(target_key(r), 1) <= free]
+                extra = bool(ready)
+                if extra:
+                    ids = {id(r) for r in ready}
+                    parked = [r for r in todo if id(r) not in ids]
             if not ready:
-                print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}); ending")
+                print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}"
+                      + (f"; {extra_used(state)[0]} of {extra_per_day(sw)} extra searches used" if extra_lanes(sw) else "") + "); ending")
+                ended = "the daily number of its kind of search is used up"
                 done = True
                 break
             try:
@@ -5034,6 +5333,7 @@ def _cmd_sweep(model, args):
                                              or need - set(v2.get("instances") or [])):
                 print("  verified state is gone or changed (an apply ran?), or no longer covers every library "
                       "left; stopping")
+                ended = "the config check has to pass again first"
                 break
             settle()
             if settle_snoozes(model, meta, sw):         # also while it waits
@@ -5045,9 +5345,12 @@ def _cmd_sweep(model, args):
                 if g != last_wait:                      # one line per guard spell, not one per nap
                     log_sweep(model, {"wait": why[:200], "guard": g})
                     last_wait = g
+                if tries:                               # a try never waits: it ends, and the page says why
+                    ended = why
+                    break
                 rest(min(sw["pause"], 600))
                 continue
-            if recent_retry_conf(sw).get("hours") and "missing" in plan and "missing" not in spent and \
+            if not tries and recent_retry_conf(sw).get("hours") and "missing" in plan and "missing" not in spent and \
                     lanes.get("missing") != 0 and time.time() - missing_at >= MISSING_AGAIN:
                 missing_at, again = time.time(), False
                 try:
@@ -5065,14 +5368,14 @@ def _cmd_sweep(model, args):
                     plan_ts = time.time()
                     write_sweep_preview(model, plan, now_ts=plan_ts)
                     continue
-            if cross_seed_on(model):               # cross_seed.trigger_after_upgrade: the owner turned it on
+            if cross_seed_on(model) and not tries:     # cross_seed.trigger_after_upgrade: the owner turned it on
                 try:
                     cross_seed_after_upgrade(model, clients, state, True, log=lambda s_: print(s_, flush=True))
                 except Abort:
                     raise
                 except Exception as e:
                     print(f"  cross-seed trigger skipped: {redact(str(e))[:120]}", flush=True)
-            if sw.get("repair_imports", True):     # keep new imports scored as what was grabbed
+            if sw.get("repair_imports", True) and not tries:     # keep new imports scored as what was grabbed
                 stamp = time.time()
                 since = repair_look_back(state.get("_repair_since"), stamp)
                 try:
@@ -5088,7 +5391,7 @@ def _cmd_sweep(model, args):
                     print(f"  import repair skipped: {e}", flush=True)
             # imports the arr holds as a Remux that are encodes: always looked for, set right only with
             # sweep.repair_quality (off by default; the owner turns it on)
-            fix_q = sw.get("repair_quality") is True
+            fix_q = sw.get("repair_quality") is True and not tries
             stamp_q = time.time()
             since_q = repair_look_back(state.get("_quality_since"), stamp_q, lambda s_: None)     # said above
             try:
@@ -5096,7 +5399,8 @@ def _cmd_sweep(model, args):
                     model, clients, utc_from_ts(since_q).strftime("%Y-%m-%dT%H:%M:%SZ"), fix_q,
                     Journal(state_path(model, "journals", f"sweep-quality-{now():%Y%m%d}.jsonl")),
                     lambda s_: print(s_, flush=True))
-                state["_quality_since"] = stamp_q - 3600
+                if not tries:
+                    state["_quality_since"] = stamp_q - 3600
                 if k:
                     if not fix_q:
                         tail = "; sweep.repair_quality is off: repair-quality shows them, --apply fixes them"
@@ -5135,6 +5439,7 @@ def _cmd_sweep(model, args):
                 room, words = cap_room(state, sw, 1)
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
+                    ended = words
                     left = [r] + left
                     break
                 # whether it may be searched at all comes before its cost: one that may not never makes others wait
@@ -5150,20 +5455,26 @@ def _cmd_sweep(model, args):
                                                    own_score_ok(model, r["instance"], sw)):
                     continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
-                spent_n = lane_count_today(meta, r["lane"]) if cap is not None else 0
-                if cap is not None and spent_n >= cap:
+                spent_n = lane_share_today(state, meta, r["lane"]) if cap is not None else 0
+                if cap is not None and spent_n >= cap and not extra:
                     parked.append(r)                    # this lane's share for today is spent: parked, not dropped
                     continue
                 cost = search_cost(model, cli, app, r)
+                free = extra_per_day(sw) - extra_used(state)[0]
+                if extra and cost > free:               # it waits until enough of them are free again
+                    too_dear[key] = cost
+                    parked.append(r)
+                    continue
                 room, words = may_go(state, sw, cost, held_cost, held_at)
                 if room == "over":                      # left out of this run, and the page says so: it holds up nobody
                     r["skip"], r["over"] = over_cap_words(cost, words), True
                     print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
-                    write_sweep_preview(model, plan, now_ts=plan_ts)
+                    write_sweep_preview(model, whole if tries else plan, now_ts=plan_ts)
                     continue
                 # the last search its kind (or the retry limit) has today is the held one's too
-                last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap) or (
+                last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap
+                                      and not extra) or (extra and cost + held_cost > free) or (
                     held.get("hot") and r.get("hot") and
                     hot_retries_today(meta) + 1 >= recent_retry_conf(sw)["max_per_day"]))
                 if room != "ok" or last_one:            # it keeps its place, and the batch looks further
@@ -5182,6 +5493,10 @@ def _cmd_sweep(model, args):
                     continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
                     lp = _map_path(r["path"], lpm)
+                    if lp and not os.path.exists(lp) and tries:
+                        print(f"  {now():%m-%d %H:%M} file gone, skipped (a try sends searches only): "
+                              f"{r['instance']} {r['title']}", flush=True)
+                        continue
                     if lp and not os.path.exists(lp) and r["instance"] in prot_sweep:
                         # a protected library gets searches only, never a Refresh: leave the title for the arr
                         print(f"  {now():%m-%d %H:%M} file gone, skipped (protected library, no refresh sent): "
@@ -5248,7 +5563,7 @@ def _cmd_sweep(model, args):
                 # a min-tier search that found nothing knows it right away; an answer that made no sense is no "nothing"
                 if not (pending or grabbed) and r.get("answered") is not False:
                     bump_streak(m, sw, t)
-                print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
+                print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}{', extra' if extra else ''}]: {r['instance']} {r['title']} {r['season']} "
                       f"({r['reason']})", flush=True)
                 log_search(model, r, app, "grabbed" if grabbed else "searched" if pending else "nothing",
                            grabbed if isinstance(grabbed, str) else None)
@@ -5271,12 +5586,14 @@ def _cmd_sweep(model, args):
             save_meta(model, meta)
             write_json_atomic(near_p, near)
             batches += 1
-            if unclear >= SWEEP_UNCLEAR_STOP:
+            if unclear >= SWEEP_UNCLEAR_STOP or tries and not out_now:       # a try ends with the first batch that sent nothing
+                ended = ended or "3 searches in a row got no clear answer" * (unclear >= SWEEP_UNCLEAR_STOP)
                 break
             if todo and (not args.max_batches or batches < args.max_batches):
                 rest(sw["pause"])
     except StopRequested as e:
         print(f"  {'SIGTERM' if isinstance(e, Terminated) else 'stop file found'} ({e}); ending cleanly", flush=True)
+        ended = "stopped"
         write_json_atomic(st_path, state)
         save_meta(model, meta)
         write_json_atomic(near_p, near)
@@ -5296,6 +5613,8 @@ def _cmd_sweep(model, args):
         except Exception as e:                          # noqa: BLE001  the first error is the one to show
             print(f"  sweep state not saved ({e})", flush=True)
         raise
+    if tries and ended and todo:
+        print(f"  {SWEEP_TRY_ENDED}{ended}", flush=True)
     if unclear < SWEEP_UNCLEAR_STOP and (done or not todo):
         print(f"  {SWEEP_NOTHING_LEFT}")
     print("sweep run finished (state saved; run again to continue)")

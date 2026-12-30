@@ -162,6 +162,9 @@ CHOICE_TICK = "I understand: anyone on my network can read this page without a p
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     _locked = ""            # this request's _lock()
+    _readable = False       # this GET was let in: a login, or a page that needs none
+    _admin_ok = False       # this POST came with the owner's login (or needs none)
+    _login_was = None       # this request's _login_role(), as a tuple of one: asked once, so a wrong token costs once
     _home = False           # this request is a home reader's: no login, let in to look by _role
     _owner = False          # this GET comes with the owner's own login (never "No login on this network"): _get sets it
     server_version = "optimizearr"
@@ -218,6 +221,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def handle_one_request(self):
         self._t0 = self._app_reads = self._act_words = None
+        # a connection that is kept open serves several requests, behind a proxy from several people: none has the last one's login
+        self._login_was, self._readable, self._admin_ok = None, False, False
         try:
             super().handle_one_request()
         finally:
@@ -353,7 +358,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 back = theme_back(pu.path, "", code == 200)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
-                                   bool(getattr(self.service, "report_only_on", lambda: False)()), back)
+                                   bool(getattr(self.service, "report_only_on", lambda: False)()) and self._let_in(), back,
+                                   getattr(self.service, "report_only_day", str)())
             if getattr(self, "_viewer", False):
                 # a read-only viewer gets no form that writes; a home reader's note offers the login
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
@@ -634,11 +640,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
                    "</section>")
         html_ = page("Choose a login", "".join(out), bare=True, script=False)
-        # in safe mode every page's red banner gives the config's path and what is wrong in it: not to a locked page
-        html_ = re.sub(r"<section class=bad id=safe-mode .*?</section>",
-                       "<section class=warn><p>Safe mode: the settings file can't be read. Once you have chosen, the "
-                       "page says how to put the last working one back.</p></section>", html_, flags=re.S)
-        return self._send(code, html_, "text/html; charset=utf-8")
+        return self._send(code, self._short_safe_mode(html_, "chosen"), "text/html; charset=utf-8")
+
+    @staticmethod
+    def _short_safe_mode(html_, done):
+        """a page shown before the login, in safe mode: one line instead of the red banner every other page has (what
+        is wrong in the config is for the owner). done: what its reader does first ("chosen", "logged in")"""
+        return re.sub(r"<section class=bad id=safe-mode .*?</section>",
+                      "<section class=warn><p>Safe mode: the settings file can't be read. Once you have "
+                      f"{done}, the page says how to put the last working one back.</p></section>", html_, flags=re.S)
 
     def _setup_code_check(self, given):
         """the one-time setup code from the container's log, so nobody else on the network can claim the page before its
@@ -747,7 +757,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._home = role is None and self.service.home_look() is True and not self._home_no()
         return "viewer" if self._home else role
 
+    def _let_in(self):
+        """whether this request may be answered with a page of the app: it was let in already, or it brought a login.
+        Asked by an error answer, which may come before the login check. Any doubt is a no"""
+        if self._readable or self._admin_ok:
+            return True
+        try:
+            return self._login_role() is not None
+        except Exception:                # noqa: BLE001  an answer that can't tell is words only
+            return False
+
     def _login_role(self):
+        """_login_role_read, asked once for each request"""
+        if self._login_was is None:
+            self._login_was = (self._login_role_read(),)
+        return self._login_was[0]
+
+    def _login_role_read(self):
         """"admin" (the owner's login: No login on this network, the token, the session cookie, ForwardAuth), "viewer"
         (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
         svc = self.service
@@ -993,7 +1019,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lost = lost_password_html(self.service.setup_code_path(), self.service.secrets_path)
         nxt = login_next(nxt)
         hidden = (f"<input type=hidden name=next value='{_e(nxt)}'>" if nxt and nxt != "/" else "")
-        return self._send(code or (401 if error else 200), page("Log in", "<section class=login>"
+        return self._send(code or (401 if error else 200), self._short_safe_mode(page("Log in", "<section class=login>"
                           "<h1><img class=logo-head src='/logo.svg' alt='Optimizearr' width=220></h1>" +
                           (f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "") +
                           (f"<p class=ok>{_e(note)}</p>" if note else "") +
@@ -1004,7 +1030,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                           "<input type=password id=login-pw name=token autocomplete=current-password autofocus>"
                           "<button class=pri>Log in</button></form>"
                           f"<details class=lost{' open' if lost_open else ''}><summary>Lost your password?</summary>"
-                          f"{lost}</details></section>", bare=True),
+                          f"{lost}</details></section>", bare=True), "logged in"),
                           "text/html; charset=utf-8", extra={"Retry-After": "5"} if code == 429 else None)
 
     def _host_ok(self):
@@ -1050,6 +1076,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         if u.path == "/healthz":
             return True
+        if u.path == "/version" and self.command in ("GET", "HEAD") and self._direct():
+            return True                      # from the owner's own network only: anyone else gets the 404 below
         if u.path == "/" and self.command in ("GET", "HEAD"):
             self._send(303, "moved", extra={"Location": "/"})            # -> <url_base>/
             return False
@@ -1112,6 +1140,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.service.store_problem():         # words only: a restart can't mend the file
                 why += "; secrets.json can't be read, so the page is locked (service.log says why)"
             return self._send(200 if ok else 503, why + "\n")
+        if path == "/version" and self._direct():
+            # no login, but only from the owner's own network: for anyone else this is an address like any unknown one
+            return self._send(200, json.dumps({"version": arrtool.VERSION}), "application/json", cache="private, no-store")
         if self._locked and path not in LOCKED_FILES and not CSS_PATH_RX.match(path) and not LOCKED_ICON_RX.match(path):
             return self._locked_get(path)           # no login choice, or not from here: nothing below is reached
         if path == LOGIN_CHOICE_PATH and not self.service.auth_on():
@@ -1249,7 +1280,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._remember_lib(path, q)
         if path == "/storage":
             view = q.get("view") if q.get("view") in STORAGE_VIEWS else "hogs"
-            return self._send(200, render_storage(self.service.storage_page(view), q,
+            sp = self.service.storage_page(view)
+            if view == "backup":
+                sp["backup"] = hard_to_get_view(self.service)        # service_parts/09_space.py
+            return self._send(200, render_storage(sp, q,
                                                   self.service.flash.get(q.get("msg", ""), ""),
                                                   self.service.flash.get(q.get("error", ""), ""),
                                                   disk=self.service.disk_space(),
@@ -1304,7 +1338,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
                                                  not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
-                                                 estimate=self.service.simulate()),
+                                                 estimate=self.service.simulate(),
+                                                 players=(self.service.report("watch") or {}).get("players")),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
@@ -1802,6 +1837,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  st=self.service.status(),
                                                  activity=self.service.search_activity(),
                                                  first=search_first_html(self.service.cfg),
+                                                 trial=sweep_try_html(self.service),
                                                  plan=sweep_plan_view(read_json_or_none(os.path.join(
                                                      self.service.state_dir, arrtool.SWEEP_PREVIEW_FILE)))),
                               "text/html; charset=utf-8")
@@ -1835,7 +1871,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
             return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold(),
-                                                        self.service.libs()),
+                                                        self.service.libs(), bad=self.service.queue_report_bad()),
                               "text/html; charset=utf-8")
         if path in ("/queue", "/upgrades", "/api/queue", "/api/upgrades", "/api/trash",
                     "/api/import-check"):
@@ -1868,7 +1904,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         bl_, self.service.job_brief("blocklist-report"))
                                        + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
                                                                removing=hold_ is None))),
-                                    recheck=self.service.recheck_clients())
+                                    recheck=self.service.recheck_clients(), sched=self.service.queue_check_times(),
+                                    bad=self.service.queue_report_bad())
             elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
                 body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
             else:
@@ -2007,7 +2044,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
                                     q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
-                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide")
+                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide", look=q.get("look") == "1")
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
@@ -2157,7 +2194,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, rank_order(self.service.whatif_tiers()), group, tier,
                                                  now=self.service.whatif_now(group, lib_ or None, staged=True),
-                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
+                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_,
+                                                 sw=(self.service.cfg or {}).get("sweep")),
                               "text/html; charset=utf-8")
         if path == "/api/stop-sweep":
             return self._send(405, "use POST", extra={"Allow": "POST"})
@@ -2659,9 +2697,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _error_page(self, code, text, ctype):
         """a plain-text refusal or failure, for a browser: the page frame, the message and a way back (an API caller,
-        a webhook or a widget keeps the plain text). A 404 says which page was probably meant (not_found_hint)."""
+        a webhook or a widget keeps the plain text, and so does a visitor who isn't logged in: _let_in). A 404 says
+        which page was probably meant (not_found_hint)."""
         path = urllib.parse.urlparse(self.path).path
-        if "text/html" not in (self.headers.get("Accept") or "") or path.startswith(("/api/", "/webhook", "/hook")):
+        if "text/html" not in (self.headers.get("Accept") or "") or path.startswith(("/api/", "/webhook", "/hook")) or \
+                not self._let_in():
             return text, ctype
         back = self._referer_back("/")
         head = "Not found" if code == 404 else "Not done"
@@ -2724,15 +2764,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(403, "cross-origin request refused: open this page at its own address and press the "
                                        "button there\n")
             return self._login_choice_post()
-        if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
+        unknown = path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST,
                         RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
-                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
+                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST, LS_PREVIEW_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
-                SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
+                SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS
+        if unknown and self._let_in():         # without a login: the same answer as a button that exists
             return self._send(404, "not found")
         if self._script_gate(path):
             return None
@@ -2749,7 +2790,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
-                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + BULK_SETUP_POSTS
+                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST, LS_PREVIEW_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -2804,6 +2845,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if role != "admin":
             return self._need_login()
         self._admin_ok = True
+        if unknown:
+            return self._send(404, "not found")
         if getattr(self.service, "safe_mode", None) and path not in SAFE_MODE_POSTS:
             # only logging in and out, the first password, Roll back… and Discard while the config is refused
             return self._refused_page(503, SAFE_MODE_REFUSAL, back="/settings?tab=general#config-backups")
@@ -2888,6 +2931,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._fix_bulk_act_post()
         if path == SEARCH_FIRST_POST:
             return self._search_first_post()
+        if path == SWEEP_TRY_POST:
+            return self._sweep_try_post()
+        if path == LS_PREVIEW_POST:
+            return self._ls_preview_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -3052,7 +3099,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
             loc = back_with(back, "msg", self.service.flash_error(words, undo=undo)) + (f"&at={area}" if area else "")
             return self._send(303, "ok", extra={"Location": loc if "#" in loc else loc + "#msg"})
+        tried = self.service.sweep.get("trial") and not self.service.sweep["enabled"]
         self.service.request_stop(by_user=True)
+        if tried and "text/html" in (self.headers.get("Accept") or "") and not self._script():        # M6-2
+            return self._send(303, "stop requested", extra={"Location": flash_to("/search", "msg", self.service.flash_error(
+                "Stop requested. The try ends after the search it is on. What it already grabbed keeps downloading.")) + "#try"})
         if self._script() or "text/html" in (self.headers.get("Accept") or ""):
             off = self.service.job_spec("verify").get("enabled") is False
             words = (f"Stop requested. {SWEEP_NO_RESUME}. " if off else
@@ -3097,16 +3148,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     fields["back"] = back
                 self._readable = True
                 text = bulk_rename_confirm_text(done, refused, [n for n in {k[0] for k, _, _ in done}
-                                                                 if getattr(svc, "naming_format_todo", lambda n_: None)(n)])
+                                                                 if getattr(svc, "naming_format_todo", lambda n_: None)(n)],
+                                                [n for n in {k[0] for k, _, _ in done} if svc.naming_unchecked(n)])
                 return self._send(200, render_confirm("Confirm", text, BULK_RENAME_POST, fields,
                                                       f"Rename {plural(sum(len(fs) for _, _, fs in done), 'file')}",
-                                                      back, **text.slots),
+                                                      back, tone="warn", check=RENAME_CHECK, **text.slots),
                                   "text/html; charset=utf-8")
             picks = [f[k] for k in (f"t{i}" for i in range(BULK_RENAME_MAX + 1)) if f.get(k)]
             if not picks or len(picks) > BULK_RENAME_MAX or any(k not in {f"t{i}" for i in range(BULK_RENAME_MAX)}
                                                                  for k in f if k.startswith("t")):
                 raise ValueError(f"1 to {BULK_RENAME_MAX} titles, as the confirm page listed them")
-            msg = svc.bulk_rename([parse_rename_pick(v) for v in picks])
+            msg = svc.bulk_rename([parse_rename_pick(v) for v in picks], f.get("understood") == "1")
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             why = "it took too long; Radarr/Sonarr may still be working on it" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
@@ -3209,7 +3261,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "import", "sweep-allow", "rename"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow", "rename", "lidarr-edition"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -3236,6 +3288,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             raise ValueError("nothing to rename: the file names already match the naming format")
                         f["files"], f["key"] = ",".join(ids), arrtool.rename_key(preview["files"])
                         svc.act_args(f)                      # the ids the arr listed pass the same checks
+                        preview = dict(preview, unchecked=svc.naming_unchecked(f.get("instance")))
                     if do == "unblock":
                         f["after"] = ""
                     if do == "add-title":
@@ -3244,7 +3297,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         force_import_check(preview)
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)
-                    if do == "sweep-allow":
+                    if do in ("sweep-allow", "lidarr-edition"):
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
                     if do in arrtool.CLIENT_ACTIONS:
@@ -3280,7 +3333,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
-                    do in ("grab", "sweep-allow", "queue-keep", "quarantine") else None,      # quarantine: Undo moves it back
+                    do in ("grab", "sweep-allow", "queue-keep", "quarantine", "rename") else None,      # quarantine: Undo moves it back
                     deletes=act_deletes_files(f, preview),
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
@@ -3288,6 +3341,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     DELETE_FILE_UNDERSTOOD if do == "delete-file" and delete_file_bin(preview) == "" else
                     DELETE_FILE_MAYBE if do == "delete-file" and not delete_file_bin(preview) else
                     SWEEP_ALLOW_CHECK if do == "sweep-allow" else
+                    RENAME_CHECK if do == "rename" and len(f["files"].split(",")) > arrtool.RENAME_TICK_FILES else
                     QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",
@@ -3376,7 +3430,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "search-undo-preview":
             self._readable = True
             return self._send(200, render_search_undo_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") == "undo-preview" and res.get("nothing"):
+        if job["f"].get("do") == "sweep-try-preview" and not res.get("nothing"):
+            self._readable = True
+            return self._send(200, sweep_try_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") in ("undo-preview", "sweep-try-preview") and res.get("nothing"):
             # the dry run found nothing to put back: a note (blue) on the page it came from, not a red error
             return self._send(303, "nothing", extra={"Location": flash_to(back, "note", svc.flash_error(
                 str(res["nothing"])))})
@@ -3794,6 +3851,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
+    def _ls_preview_post(self):
+        """Leaving Soon → Preview now (LS_PREVIEW_POST, 1.3.0): no field; it runs `leaving-soon` without --apply (ls_preview_run)"""
+        svc, html_ = self.service, "text/html" in (self.headers.get("Accept") or "")
+        try:
+            if self._form():
+                raise ValueError(STALE_FORM)
+            fn = (lambda: ls_preview_run(svc))
+            if not html_:
+                return self._send(200, json.dumps(fn()), "application/json")
+            tok, done = svc.act_start({"do": "ls-preview"}, "/leaving-soon#ls-preview", fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/leaving-soon", "error", svc.flash_error(why))})
+            return self._send(400, f"{why}\n")
+
+    def _sweep_try_post(self):
+        """Upgrade search → Try 10 titles… (SWEEP_TRY_POST, 1.3.0): the owner's login, same origin only. A fixed shape: nothing, for
+        the list (a dry run behind the Working… page, then the confirm that names the titles), or at, the keys and confirmed=1: then
+        exactly those are searched once (sweep_try_start)"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(4096, pairs=True)
+            keys = [v for k, v in got if k == "key"]
+            f = {k: v for k, v in got if k != "key"}
+            if set(f) - {"at", "confirmed"} or len(got) != len(f) + len(keys) or f.get("confirmed", "1") != "1" or \
+                    bool(f.get("confirmed")) != bool(keys):
+                raise ValueError(STALE_FORM)
+            if f.get("confirmed") != "1":
+                why = sweep_try_refusal(svc)
+                if why:
+                    raise ValueError(why)
+                fn = (lambda: sweep_try_list(svc))
+                if not html_:
+                    return self._send(200, json.dumps(fn()), "application/json")
+                tok, done = svc.act_start({"do": "sweep-try-preview"}, SWEEP_TRY_BACK, fn)
+                if not done:
+                    return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+                return self._act_result(svc.act_take(tok))
+            msg = sweep_try_start(svc, f.get("at", ""), keys)
+            if not html_:
+                return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+            return self._send(303, "started", extra={"Location": flash_to("/search", "msg", svc.flash_error(msg)) + "#try"})
+        except (ValueError, RuntimeError, BlockingIOError, OSError, subprocess.TimeoutExpired) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/search", "error", svc.flash_error(why)) + "#try"})
+            return self._send(400, f"{why}\n")
+
     def _search_first_post(self):
         """Upgrade search → Searched first (SEARCH_FIRST_POST): logged in as the owner, same origin only (never a
         bearer token). A fixed shape: lib (a library the upgrade search searches), do (first / unfirst) and seen (the
@@ -3844,7 +3954,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "cmd")}
         ids = [v for k, v in got if k == "id"]
-        back = fix_list_back(f.get("back")) or "/fix"
+        back = fix_list_back(f.get("back")) or (f["back"] if WANTED_BACK_RX.match(f.get("back") or "") else
+                                                "/wanted" if any(i.startswith("wanted:") for i in ids) else "/fix")   # M7-6
         kind = f.get("kind", "")
         if kind not in FIX_BULK_REPORT_ONLY_KINDS and svc.report_only_on():
             # Report only: every bulk kind that sends to an app is refused, the confirm page included (Skip only
@@ -4916,7 +5027,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if f.get("section") == "report_only":
                         off = f.get("enabled") == "off"
                         return self._send(200, render_confirm(
-                            "Confirm", report_only_confirm_text(f.get("enabled")), CONFIG_POST,
+                            "Confirm", report_only_confirm_text(f.get("enabled"), f.get("until") or ""), CONFIG_POST,
                             self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             "Turn writers back on" if off else "Turn report only on", back, danger=off,
                             check=REPORT_ONLY_UNDERSTOOD if off else None), "text/html; charset=utf-8")
@@ -4992,6 +5103,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                  "taken out." if svc.mode_staged(n) else "")
                             for n in ro_now]
                     lead += [x for e in mode_edits for x in [svc.mode_edit_words(e)] if x]
+                    lead += switch_price_words(mode_edits, svc)
                     lead += [x for e in file_edits for x in [svc.files_edit_words(e)] if x]
                     if f.get("section") == "general" and any(k.startswith(("spshown~", "sp_")) for k in f):
                         # 1.1.3 (F-01): "profiles to score: none" alone isn't true while one already carries scores
@@ -5783,7 +5895,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if left and not picks:
                     # 1.1.3 (G-02): rows were ticked, none can be staged like this: which, and why
                     raise ValueError(f"nothing staged: {left_out_words(left)}.")
-                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1")
+                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1", **({"note": f["note"]} if f.get("note") else {}))
                 lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
                 if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
                     # 1.1.2 (R08-7): Titles by style says the move and the library

@@ -6,6 +6,7 @@ ALERT_FIX = {
     "disk running out": ("Disk running out", "/storage", "Storage"),
     DISK_LOW_ALERT: ("Disk nearly full", "/storage", "Storage"),
     DISK_STEADY_ALERT: ("Disk kept steady by your clean-ups", "/trends", "Trends"),
+    REPORT_ONLY_ALERT: ("Report only is still on", "/settings?tab=general#report-only", "Settings → General"),
     "queue clean safety stop": ("Queue cleaning stopped itself", "/queue", "Queue"),
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
@@ -67,6 +68,7 @@ ALERT_DO = {
     "disk running out": "Free some space, or let the upgrade search shrink files (Storage).",
     DISK_LOW_ALERT: "Free some space, or let the upgrade search shrink files (Storage).",
     DISK_STEADY_ALERT: "Nothing to do while you keep cleaning up.",
+    REPORT_ONLY_ALERT: "Turn writers back on there when you are ready, or pick another day.",
     "service error": "If this repeats, it is a bug: the container log has the details.",
     "apply from the page failed": "Run plan again on Changes, then Apply.",
     "page restore or rename failed": "The Activity log has the details.",
@@ -1623,6 +1625,10 @@ FIX_LIB_BACK_RX = re.compile(r"^/fix\?(?=lib=|q=)(?:lib=[A-Za-z0-9_][A-Za-z0-9_.
                              r"((?:tab|area)=[a-z-]{1,40})\Z")
 MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
+# Wanted: a library's list with its tab, order, page and search, or every library's
+WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutoff|calendar|gaps))?"
+                            r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?(&q=[A-Za-z0-9%._~-]{1,900})?|all=1(&tab=(cutoff|calendar))?"
+                            r"(&sort=(oldest|title))?)\Z")
 # the Storage page's views: a button there comes back to the same view and library
 STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|space|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
@@ -2180,6 +2186,39 @@ CLIENT_UNDERSTOOD["force-import"] = ("I understand Radarr/Sonarr imports these f
                                      "undoes it")
 
 
+CLIENT_UNDERSTOOD["lidarr-edition"] = arrtool.LIDARR_EDITION_UNDERSTOOD
+
+
+def lidarr_edition_confirm_text(f, p):
+    """Import this edition…'s danger confirm: both editions, each file with the track it is, and that there is no undo"""
+    files = [x for x in p.get("files") or [] if isinstance(x, dict)]
+    rows = "".join(f"<tr><td><code>{_e(str(x.get('file') or ''))}</code></td><td>{_e(str(x.get('track') or ''))}</td>"
+                   f"<td>{_e(small_size_text(x.get('size')))}</td></tr>" for x in files)
+    title, lib = _e(f.get("title") or "this album"), _e(f.get("instance") or "Lidarr")
+    return confirm_text(
+        f"<h2>Import {title} as another edition?</h2><p>The download has exactly the tracks of <b>{_e(p.get('new'))}</b>. Lidarr "
+        f"expects <b>{_e(p.get('old'))}</b>, so it didn't import it.</p>"
+        f"<table><tr><th>File</th><th>Track</th><th>Size</th></tr>{rows}</table>",
+        does=f"<b>{lib}</b> is told that you have {_e(p.get('new'))} of this album. Then it imports these "
+             f"{plural(len(files), 'file')}. From then on it looks for that edition.",
+        keeps="The download itself, in the download client. A torrent keeps seeding. No other album is changed.",
+        undo="none from this page. You can pick the old edition again in Lidarr (the album → Edit → Release), but then Lidarr no longer "
+             "counts these files as this album's. History keeps the name of the old edition.",
+        detail="Copy mode: the download is never moved or deleted. Refused when Lidarr has files for this album already, and for a Usenet "
+               "download unless its download client has Remove Completed off in Lidarr.")
+
+
+def lidarr_edition_acts(r, marks=None):
+    """Import this edition… for a Lidarr download whose tracks are those of one other edition, or []"""
+    ids = (r.get("albumId"), r.get("queue_id"))
+    if r.get("app") != "lidarr" or r.get("edition") is not True or r.get("removed") or queue_mark(r, marks) or \
+            not all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in ids) or \
+            not (arrtool.plain_protocol_word(r.get("protocol")) == "torrent" or r.get("remove_completed_off") is True):
+        return []
+    return [{"do": "lidarr-edition", "instance": str(r.get("instance") or ""), "title": queue_name(r), "item": str(ids[0]),
+             "queue": str(ids[1]), "label": "Import this edition…", "pri": True, "aria": f"Import this edition of {queue_name(r)}…"}]
+
+
 def danger_check(do, quarantine=None):
     """the words of a danger confirm's required tick box. quarantine: for Remove with files, whether the quarantine is
     on (the files move) or off (they are deleted); None keeps the one sentence the server's refusal quotes"""
@@ -2208,6 +2247,7 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "replace-corrupt": "Shows what is deleted and searched for, then asks (a red confirm)",
             "remove-fake": "Shows the file and why it is a fake, then asks (a red confirm)",
             "force-import": "Shows each file and its title, then asks",
+            "lidarr-edition": "Shows the edition and each track, then asks",
             "add-title": "Shows Radarr/Sonarr's matches for the folder's name, then asks (nothing is searched)",
             "episode-search": "Radarr/Sonarr searches for this one episode now",
             "episode-releases": "Asks every indexer for this one episode: can take a minute or two",
@@ -2325,6 +2365,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
         else "info"
     m = re.match(r"\s*<h2>(.*?)</h2>", body, re.S)
     head = m.group(1) if m else _e(title)
+    head = f"<span>{head}</span>" if "<" in head else head      # the bar is a flex row: a name in its own tag got gaps around it
     rest = _DLG_H2_RX.sub("", body, count=1)
     alerts = _DLG_ALERTS_RX.match(rest)
     alerts, rest = (alerts.group(0), rest[alerts.end():]) if alerts else ("", rest)
@@ -3217,7 +3258,7 @@ def act_button_label(f, preview):
     if do in arrtool.FIX_ACTIONS:
         return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS or do in arrtool.FIX_COMPUTED_ACTIONS else \
             FIX_CONFIRM_LABEL.get(do, "Confirm")
-    if do == "force-import":
+    if do in ("force-import", "lidarr-edition"):
         return f"Import {plural(len([x for x in p.get('files') or [] if isinstance(x, dict)]), 'file')}"
     if do == "import":
         n = len([ln for ln in str(preview or "").splitlines() if IMPORT_LINE_RX.match(ln)])
@@ -3429,6 +3470,25 @@ def rename_losses(old, new):
     if mc and not RENAME_CODEC_RX.search(n):
         out.append(f"the codec ({mc.group(1)})")
     return out
+
+
+# the three lines of both rename confirms (one title and Rename selected…), what can go wrong (the Naming fix's batch says
+# it too) and the tick box of a rename of many files
+RENAME_DOES = "Radarr/Sonarr renames these files on disk to its naming format."
+RENAME_KEEPS = "The files' contents, their folders and every other file."
+RENAME_UNDO = "none by button. Rename the files back in Radarr/Sonarr."
+RENAME_RISK = ("<b>What can go wrong:</b> a media server may treat a renamed file as new, and lose its watched mark or date "
+               "added.")
+RENAME_CHECK = "I read the new names: no button puts the old ones back"
+
+
+def rename_risk_html(unchecked=()):
+    """1.3.0 (X11-1): what can go wrong with a rename, and which libraries have no renamed title the owner checked in the
+    media server yet (the Naming fix's pilot, step 3)"""
+    libs = sorted(unchecked or ())
+    return (f"<p>{RENAME_RISK} <a href='/media?server=plex'>Media servers → Plex</a> finds those.</p>" + (
+        f"<p>You haven't checked a renamed title of {_e(', '.join(libs))} in your media server yet. <a href='/naming'>Naming "
+        "fix</a>, step 3, renames one title for you to check first.</p>" if libs else ""))
 
 
 def rename_warn_html(files, naming_todo=None):
@@ -3689,6 +3749,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                                 preview.get("unchecked_words") if isinstance(preview, dict) else "")
                if f.get("after") == "unmonitor" else ""),
             does=does, keeps=keeps, undo=undo)
+    if do == "lidarr-edition":
+        return lidarr_edition_confirm_text(f, preview if isinstance(preview, dict) else {})
     if do == "force-import":
         return force_import_confirm_text(f, preview if isinstance(preview, dict) else {})
     if do == "import":
@@ -3733,7 +3795,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p class=rnote>The new names come from "
             "Radarr/Sonarr's own rename preview (its naming format). Only these files change.</p>"
-            + rename_warn_html(files, naming_todo) +
+            + rename_warn_html(files, naming_todo) + rename_risk_html([f.get("instance")] if p.get("unchecked") else ()) +
             "<table><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
             + "</table>" + kept, does=f"<b>{lib or 'Radarr/Sonarr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,
@@ -4101,7 +4163,7 @@ def queue_acts(r, libs, marks=None):
     acted on it (marks)."""
     n = str(r.get("instance") or "")
     if r.get("removed") or n not in (libs or {}) or queue_mark(r, marks):
-        return []
+        return lidarr_edition_acts(r, marks) if n not in (libs or {}) else []
     item = r.get("movieId") if isinstance(r.get("movieId"), int) else r.get("seriesId")
     base = {"instance": n, "title": queue_name(r), "release": str(r.get("release") or "")[:300]}
     said = queue_said_name(r)
@@ -4124,7 +4186,7 @@ def queue_acts(r, libs, marks=None):
         q = dict(base, do="queue-remove", item=str(item), queue=str(r["queue_id"]))
         # a healthy download, one still unpacking or one held by a delay profile: a plain Remove…, not a red one (its confirm
         # says what removal costs)
-        calm = r.get("category") == "unpacking" or queue_healthy(r) or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
+        calm = r.get("category") == "unpacking" or not r.get("category") or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
         out.append(dict(q, label="Remove…", aria=f"Remove {said} from the queue…",
                         **({"neutral": True} if calm else {})))
         if r.get("protocol") == "torrent":
@@ -5217,6 +5279,7 @@ def render_fix_bulk_confirm(p, back, error=None):
             + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "") + warn
             + f"<p>{_e(plural(n, 'command'))}{', sent one after another' if n != 1 else ''}. At most {spec['max']} a "
               "press.</p>"
+            + (f"<p>Your daily limit leaves room for {_int(p['room'])} more now.</p>" if p.get("room") is not None else "")
             + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
                if trs else "")
             + (f"<p class=mut>{_int(p.get('over'))} more are not in this press: press again for them after this.</p>"

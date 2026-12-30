@@ -319,7 +319,7 @@ class NeverGotAByte(Folders):
         self.torrents["ok"] = dict(Q.torrent("ok", private=False, progress=1, size=10, state="stalledUP", name="Done",
                                              save_path="/data/movies", content_path="/data/movies/Done"), **kw)
 
-    def stays(self, words="aren't readable here", **kw):
+    def stays(self, words="nothing is downloaded yet", **kw):
         why, used = self.ask(**kw)
         self.assertIn(words, why)
         self.assertIsNone(used)
@@ -356,7 +356,8 @@ class NeverGotAByte(Folders):
         self.file("movies/Film.mkv")                                         # its real file, where the right one points
         self.stays(snap=dict(self.snap(), path_maps={"qbit": {"/data": wrong}}))
 
-    def test_only_a_finished_torrent_of_the_same_folder_proves_it(self):
+    def test_a_finished_torrent_proves_only_its_own_folder(self):
+        """1.3.0 (the owner's yes of 2026-12-29): an unfinished one with data proves it too (ProvenByData)"""
         self.add()
         for kw in ({"progress": 0.9}, {"size": 11}, {"size": 0}, {"size": None}, {"save_path": "/data/other"},
                    {"content_path": "/data/movies/Gone"}, {"client_kind": "deluge"}):
@@ -471,6 +472,104 @@ class NeverGotAByte(Folders):
             s = self.snap()
             s["path_maps"][kind] = s["path_maps"]["qbit"]
             self.assertIsNone(self.ask(snap=s)[1], kind)
+
+
+class ProvenByData(NeverGotAByte):
+    """1.3.0 (the owner's yes of 2026-12-29): no finished torrent is left there, and an unfinished one with data proves that
+    the folder is the right one. Every test of the class above holds with that proof as well"""
+
+    def proof(self, **kw):
+        self.file("incomplete/Half/half.mkv.!qB", "0123456789")
+        self.torrents["ok"] = dict(Q.torrent("ok", private=False, progress=0.5, size=20, completed=10, downloaded=10, state="stalledDL",
+                                             name="Half", save_path="/data/movies", download_path="/data/incomplete",
+                                             content_path="/data/incomplete/Half"), **kw)
+
+    def test_a_folder_that_is_not_here_keeps_it(self):
+        self.add()
+        shutil.rmtree(os.path.join(self.t, "incomplete"))
+        self.stays()
+
+    def test_stalled_at_zero_with_no_file_goes(self):
+        self.add()
+        self.assertEqual(self.ask(), ("", "empty"))
+        self.prefs = {"temp_path_enabled": False, "temp_path": "/data/incomplete"}
+        self.add(at="movies", download_path="")                              # its save folder has no proof here
+        self.stays()
+
+    def test_a_finished_torrent_proves_only_its_own_folder(self):
+        """here: what proves nothing"""
+        self.add()
+        self.assertEqual(self.ask(), ("", "empty"))
+        for kw in ({"completed": 11}, {"completed": 0}, {"completed": None}, {"completed": "10"}, {"client_kind": "deluge"},
+                   {"content_path": "/data/other/Half"}, {"content_path": "/data/incomplete/Gone"}, {"content_path": "/data/incomplete"},
+                   *({"state": x} for x in ("checkingDL", "checkingResumeData", "moving", "error", "missingFiles", "metaDL", None))):
+            self.proof(**kw)
+            s = self.snap()
+            s["path_maps"]["deluge"] = s["path_maps"]["qbit"]
+            self.assertIsNone(self.ask(snap=s)[1], kw)
+        self.proof()                                                         # the unfinished folder has an entry of its own
+        s = self.snap()
+        s["path_maps"]["qbit"]["/data/incomplete"] = os.path.join(self.t, "incomplete")
+        self.stays(snap=s)
+        del self.torrents["ok"]
+        self.stays()
+
+    def test_each_proof_alone(self):
+        self.add()
+        del self.torrents["ok"]
+        self.stays()                                                         # nothing else there
+        self.proof()
+        self.assertEqual(self.ask(), ("", "empty"))                          # an unfinished one with data
+        del self.torrents["ok"]
+        NeverGotAByte.proof(self)
+        self.assertEqual(self.ask(), ("", "empty"))                          # a finished one
+        self.torrents["ok"]["save_path"] = "/data/other"
+        self.torrents["ok"]["content_path"] = "/data/other/Done"
+        self.stays()                                                         # a finished one of another folder
+
+    def test_a_file_beside_the_folder_with_its_ending(self):
+        self.add()
+        self.file("incomplete/Half.mkv.!qB", "0123456789")
+        self.proof(name="Half.mkv", content_path="/data/incomplete/Half.mkv")
+        self.assertEqual(self.ask(), ("", "empty"))
+
+    def test_data_that_is_missing_says_no(self):
+        """with a proof beside it: in the folder for unfinished files, and in the save folder"""
+        self.add()
+        for at, size in (("incomplete", 5), ("movies", 5), ("movies", None)):
+            self.torrents["m"] = Q.torrent("m", private=False, progress=0.5, completed=size, downloaded=5, state="stalledDL",
+                                           name="Missing", save_path="/data/movies", content_path=f"/data/{at}/Missing")
+            self.assertIsNone(self.ask()[1], (at, size))
+        del self.torrents["m"]
+        self.assertEqual(self.ask(), ("", "empty"))
+
+    def test_an_empty_shell_on_the_disk_proves_nothing(self):
+        """the size alone is there: a file somebody made room for"""
+        self.add()
+        with open(os.path.join(self.t, "incomplete/Half/half.mkv.!qB"), "wb") as fh:
+            fh.truncate(1 << 20)
+        real = os.lstat
+
+        def lstat(p, *a, **k):
+            s = real(p, *a, **k)
+            if not str(p).endswith("half.mkv.!qB"):
+                return s
+            return types.SimpleNamespace(**{k: getattr(s, k) for k in dir(s) if k.startswith("st_")} | {"st_blocks": 0})
+        with mock.patch.object(os, "lstat", lstat):
+            self.assertIsNone(self.ask()[1])
+
+    def test_two_file_systems(self):
+        self.add()
+        real, movies = os.stat, os.path.join(self.t, "movies")
+
+        def stat(p, *a, **k):
+            s = real(p, *a, **k)
+            if os.path.normpath(str(p)) != movies:
+                return s
+            return types.SimpleNamespace(**{k: getattr(s, k) for k in dir(s) if k.startswith("st_")} | {"st_dev": s.st_dev + 1})
+        with mock.patch.object(os, "stat", stat):
+            self.assertIsNone(self.ask()[1])
+        self.assertEqual(self.ask(), ("", "empty"))
 
 
 class UnfinishedFolder(Folders):

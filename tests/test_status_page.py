@@ -188,12 +188,13 @@ class OneList(unittest.TestCase):
                                            connect_errors={"cleantree-anime": DOWN,
                                                            "cleantree": "HTTP Error 401: Unauthorized"}))
         broken = S.status_lists(s)[0]
-        self.assertEqual(len(broken), 2)                       # one row per library, the two problems under them
+        self.assertEqual(len(broken), 1)       # 1.3.0 (X1-3): one row for every app that can't be read, the problems under it
+        self.assertIn("<b>2 apps can't be read</b>: cleantree-anime, cleantree", broken[0])
         self.assertIn("cleantree-anime isn&#x27;t answering", broken[0])
-        self.assertIn("Failed because of it too: <span class=chip>Config check</span>", broken[0])
+        self.assertIn("Failed because of them too: <span class=chip>Config check</span>", broken[0])
         self.assertIn(f"value='{S.RECHECK_APPS}'", broken[0])
-        self.assertIn("cleantree refused its key", broken[1])                            # not "not reachable"
-        self.assertIn("Check the key on Settings → Keys", broken[1])
+        self.assertIn("cleantree refused its key", broken[0])                            # not "not reachable"
+        self.assertIn("Check the key on Settings → Keys", broken[0])
         self.assertNotIn("urlopen", "".join(broken))
         self.assertIn("refused its key", S.unreachable_links(["cleantree"], {"cleantree": "HTTP 401"}))
 
@@ -1460,8 +1461,9 @@ class QueueRows(unittest.TestCase):
         h = S.render_queue(qrep(qb_only=[{"name": "Quiet.Pines.2020", "category": "bravo", "state": "metaDL"}]),
                            "report only", "cmd", libs=LIBS)
         part = h.split("id='q-qb_only'", 1)[1].split("</table>", 1)[0]
-        self.assertIn("<div class='mut qwhere'>category bravo · fetching its metadata</div>", part)
-        self.assertEqual(part.count("<th"), 1)
+        self.assertIn("<div class='mut qwhere'>category bravo</div>", part)
+        self.assertIn("Fetching its metadata", part)
+        self.assertEqual(part.count("<th"), 3)
 
 
 class ToFixRows(unittest.TestCase):

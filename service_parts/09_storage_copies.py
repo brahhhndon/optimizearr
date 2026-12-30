@@ -44,6 +44,10 @@ def storage_copy_get(handler, q, role):
     if role != "admin":
         return handler._need_login()
     name = q.get("name")
+    if q.get("view") == "backup":                    # 1.3.0 (I5-1): Storage → Hard to get again, as a list of paths
+        body = "".join(r["path"] + "\n" for r in hard_to_get_view(handler.service)["rows"] if "\n" not in r["path"])
+        return handler._send(200, body, "text/plain; charset=utf-8", extra={
+            "Content-Disposition": 'attachment; filename="optimizearr-hard-to-get-again.txt"'})
     if q.get("view") == "gone":
         return storage_gone_get(handler, q, name)
     data = arrtool.read_storage_copy(handler.service.state_dir, name) if isinstance(name, str) else None

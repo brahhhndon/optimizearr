@@ -107,6 +107,17 @@ def arr_fake(sv, j):
     cli.delete("/episodefile/7")
 
 
+def arr_left(sv, j):
+    cli = T.Client(sv.url, "k" * 32, "radarr", "radarr", False, journal=j, retry_waits=[], timeout=SLOW)
+    cli.safe_actions, cli.left_failed = True, {"path": "/history/failed/9"}
+    cli.post("/history/failed/9", None)
+
+
+def qbit_left(sv, j):
+    T.QbitWriter(T.QbitClient(sv.url, api_key="k" * 32, timeout=SLOW), j, 1, left_ok=HASH).write(
+        "torrents/delete", {"hashes": HASH, "deleteFiles": "true"}, {"hash": HASH})
+
+
 def qbit(sv, j):
     w = T.QbitWriter(T.QbitClient(sv.url, api_key="k" * 32, timeout=SLOW), j, 5)
     w.write("torrents/recheck", {"hashes": HASH}, {"hash": HASH})
@@ -263,7 +274,9 @@ WRITERS = {
     "arr (Managed)": (arr, {}),
     "arr (a page button)": (arr_page, {}),
     "arr (a fake episode's file)": (arr_fake, {}),
+    "arr (the failed mark of a torrent left behind)": (arr_left, {}),
     "qBittorrent": (qbit, {"ok": b"Ok.", "ctype": "text/plain"}),
+    "qBittorrent (a torrent left behind)": (qbit_left, {"ok": b"Ok.", "ctype": "text/plain"}),
     "Transmission": (transmission, {"ok": b'{"result": "success", "arguments": {}}'}),
     "Deluge": (deluge, {"reads": deluge_reads, "ok": lambda b: json.dumps(
         {"id": json.loads(b)["id"], "error": None, "result": None}).encode()}),

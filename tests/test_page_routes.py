@@ -44,7 +44,7 @@ class BulkRename(Base):
         self.previewed, self.renamed = [], []
         self.svc.bulk_rename_preview = lambda picks: (self.previewed.append(picks) or (
             [(("radarr", 1, None), "CleanTree Film", [{"file": 3, "old": "a.mkv", "new": "b.mkv"}])], []))
-        self.svc.bulk_rename = lambda picks: (self.renamed.append(picks) or "Renamed 1 title")
+        self.svc.bulk_rename = lambda picks, understood=False: (self.renamed.append((picks, understood)) or "Renamed 1 title")
 
     def test_select_then_confirm_renames_once(self):
         code, body, _ = self.post(S.BULK_RENAME_POST, [("sel", "radarr|1|")])
@@ -53,8 +53,9 @@ class BulkRename(Base):
         self.assertIn("CleanTree Film", page)
         self.assertIn("name='t0'", page.replace('"', "'"))
         self.assertEqual(self.renamed, [])                     # the confirm page sends nothing
-        code, _, h = self.post(S.BULK_RENAME_POST, {"t0": "radarr|1||3", "confirmed": "1"})
+        code, _, h = self.post(S.BULK_RENAME_POST, {"t0": "radarr|1||3", "confirmed": "1", "understood": "1"})
         self.assertEqual(code, 303)
+        self.assertIs(self.renamed[0][1], True)                # 1.3.0: the tick reaches bulk_rename
         self.assertIn("msg=", h["Location"])
         self.assertEqual(len(self.renamed), 1)
 

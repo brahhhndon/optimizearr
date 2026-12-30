@@ -70,12 +70,13 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - [Formats and profiles: plan → apply → verify](#formats-and-profiles-plan--apply--verify): the plan path, stale plans, what apply refuses;
   [the file marker](#the-file-marker-and-its-two-round-rollout-109)
 - [The page's own config (Settings)](#the-pages-own-config-settings): every config save;
-  [searched first](#searched-first-upgrade-search-112) · [Report only](#report-only-settings--general) ·
+  [searched first](#searched-first-upgrade-search-112) · [Try 10 titles](#try-10-titles-upgrade-search-130) · [Report only](#report-only-settings--general) ·
   [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
   [theme](#theme-switch-the-header)
 - [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
   [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122) ·
-  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130).
+  [fake episodes](#fake-episodes-before-and-after-the-import-early-fakes-130) ·
+  [torrents queue cleaning left behind](#stuck-torrents-queue-cleaning-left-behind-queue_cleanremove_left_behind-130).
 - [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
   [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
 - [Apps fix buttons](#apps-fix-buttons): one named field of an app;
@@ -525,6 +526,10 @@ everywhere.
   confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
+  1.3.0: also `sweep.extra_searches_per_day`, a whole number from 0 (none) to 20 (the default; `EXTRA_SEARCHES`): searches for
+  the cutoff and missing lanes together once their shipped daily numbers are used up and nothing else may be searched. They
+  are ordinary searches: every cap, pause, guard and refusal below holds for them.
+  And `sweep.max_gb_per_week`, a whole number from 0 to 100,000 (blank or 0: no limit, the default): it only makes the search wait.
   1.2.9: also `sweep.root_free_margin_gb`, a whole number from 10 (the default) to 50,000. A lower one is for the config
   file only, and the page keeps it as it is.
   It saves the three fix lanes and own_score too, `sweep.lanes.language`, `hdr`, `badfile` and `own_score`
@@ -533,13 +538,16 @@ everywhere.
   turned on (below). They only search. And `sweep.own_score_under` (1.2.0, `_own_score_form`): a whole number for each
   library own_score may search, blank takes it out; a new or raised number is a writer turned on too. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
   tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
-  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. The same goes for
+  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. So is
+  `sweep.wait_while_watching` (1.3.0, `sw_ww_shown`/`sw_wait_while_watching`): it only makes the search and the integrity scan
+  wait. The same goes for
   `sweep.hold_hdr` and `sweep.hold_lossless` (1.2.9, `_sweep_holds_form`: a tick per library, `hold_shown`): ticked sets
   that library true, unticked takes a true out, and only an explicit true counts.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
-  `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
+  `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`, `queue_clean.remove_left_behind`, `cross_seed.trigger_after_upgrade`,
+  `integrity_scan.replace_corrupt` and
   `sub_audit.low_score_real_groups` keep
   their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
   hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
@@ -601,7 +609,7 @@ everywhere.
   Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
   rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) and **Turn blocklist and search on…**
-  (`queue_clean.slow_blocklist`, on unless set false) are the
+  (`queue_clean.slow_blocklist`, on unless set false), **Turn removing leftovers on…** (`queue_clean.remove_left_behind`, off) are the
   `writer_switch` save (`writer_switch_mutation`, `PAGE_SWITCHES`): it sets only
   that one key, through the same config save (confirm, staged-clash check, model check, backup). Turning one **on**
   (off to on, as the tool reads it, `page_switch_on`) is a red danger confirm that says what becomes possible (the
@@ -613,7 +621,7 @@ everywhere.
 - **Settings → Rules → Files and checks** (1.0.5) are more `integration` saves, the same gate as every Rules card
   (`INTEGRATION_EDITORS`, `RULE_CARDS`: confirm page, staged-clash check, model check, backup): `quarantine`
   (`max_per_confirm` 1 to 100, `expire_days` 7 to 3650), `integrity_scan` (`files_per_run`, `timeout`,
-  `decode_seconds`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
+  `decode_seconds`, `recheck_per_run`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
   `failing_hours`), `watch_audit` (`unwatched_days`, `rewatch_plays`) and `sub_audit` (`languages`). Only those
   fields are read; every other key of the block stays (`quarantine.roots`, `detect_deletions.instances`,
   `watch_audit.variant_rules`, `sub_audit.instances` stay file-only). Blank takes the key out (its default). None is a
@@ -966,8 +974,32 @@ everywhere.
   gets attempt → ok / error with the key, the new and the old value only.
 - Undo: the other button on the same row, or Roll back… under Settings → General → Config backups.
 
+### Try 10 titles (Upgrade search, 1.3.0)
+
+- **Try 10 titles…** and **Try 10 more…** (`POST /search/try`, `SWEEP_TRY_POST`; the owner's yes of 2026-12-29) on Upgrade search
+  (`/search#try`), only while the upgrade search is off. The switch stays off: nothing here writes the config.
+- **The first press only reads:** `arrtool.py sweep` without `--apply`, behind the Working… page. The confirm then names the first titles
+  of that list in the upgrade search's own order, at most 10 (`SWEEP_TRY_MAX`), each with its library, kind and reason.
+- **The confirmed press** runs `sweep --apply --try=library:id:season …` with exactly those titles: the upgrade search itself, so the
+  requests are its own (Radarr's `MoviesSearch`, Sonarr's `SeasonSearch` or `EpisodeSearch`, or a release it picks for a kind with a
+  minimum rank), each title once. The config check, the caps an hour and a day, each kind's daily number, every guard and the pause
+  between batches stay. It uses none of the extra searches a day.
+- **It never waits:** a check or a limit that says wait ends it, and the page says which. It sends searches only: no import repair, no
+  quality repair, no refresh of a title whose file is gone, no cross-seed run.
+- **Refused:** with no page login; while Report only is on (409, and arrtool's own gate); while the upgrade search is on; while a try, the
+  config check, a plan's Apply or a restore runs or waits; a list over an hour old, or made again since; a title that isn't on the
+  service's own list; the same title twice; more than 10; any other field. arrtool checks the count and the shape again
+  (`sweep_try_refusal`) and takes only titles its own new plan may search.
+- **Shape:** same origin only (never a bearer token), the owner's login, not in `JS_POSTS`: `at`, `key` (at most 10) and `confirmed`.
+- **Journal:** the search's own: `journals/sweep-*.jsonl` (attempt, then ok / error / unknown), `sweep-history.jsonl` and the searches of
+  the last 24 h in `sweep-state.json`. `state/sweep-try.json` holds the titles named, when it began and ended, and why it ended early.
+- **Undo:** Undo this search run… takes its downloads out of the queue while they are on their way. A file already replaced stays replaced.
+  **Stop the try** ends it after the search it is on.
+
 ### Report only (Settings → General)
 
+- `report_only.until` ("2027-01-31", optional, 1.3.0) is a day for one notice that Report only is still on (`_report_only_tick`).
+  No gate reads it: on and after that day every writer is held as before.
 - `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,
   arrtool refuses every send at its one gate per sink (`report_only_gate`, "BLOCKED: …: Report only is on (Settings →
   General): nothing was sent"): `Client._req` for any non-GET to an arr or Prowlarr, `QbitWriter.write`, the
@@ -1177,6 +1209,47 @@ The date alone, a name alone, or anything that can't be read is no proof.
 - **Schedule:** every 30 minutes, on by default: it only reads and reports, except for the parts above. Never in `RUN_NOW`,
   `JS_POSTS` or a bulk form.
 
+### Stuck torrents queue cleaning left behind (`queue_clean.remove_left_behind`, 1.3.0)
+
+Approved by the owner on 2026-12-29 (the second of four choices), with its own switch, off at first. In
+`arrtool_parts/queue_clean.py` (`left_behind`, `left_send`). qBittorrent only. A stalled torrent that may not leave its client
+only leaves the app's queue, and no run looked at it again. With this on, each run of queue cleaning does.
+
+**What goes.** An unfinished torrent for which all of this holds:
+
+- queue cleaning's own journal says that a scheduled run took it off as **stalled** after it was added, and left it there. Not
+  one a person removed (Remove…, or the page's list), nor one taken off as malware, a fake or anything else. The journals of
+  versions before 1.3.0 don't say which of the two it was, so what they took off stays;
+- every app's queue was read whole, and none has it;
+- it is `stalledDL` now, below `never_above_percent`, and got all its strikes and hours again since it left the queue. They are
+  kept under `~left:<client>:<hash>`; progress and frozen checks count as in the queue. Of the strike rules for a new title
+  and for an upgrade the stricter one counts, since which it was isn't known any more;
+- `torrent_keep_reason` and `queue_clean_shared_reason` let it go, by the "never got a byte" or the "unfinished file"
+  exception above. So a private or cross-seeded torrent, one in a Usenet folder or one that can't be checked stays.
+
+All of it is asked again right before the send, every app's queue too (`left_still_goes`).
+
+- **What is sent**, each once, in this order:
+  1. `POST torrents/delete` with that one hash and `deleteFiles=true`. `QbitWriter(..., left_ok=<hash>)` takes that one
+     request and nothing else. This is the only delete in a torrent client that runs on a schedule. It doesn't need
+     `qbit_writes.enabled`, the switch of the page's buttons.
+  2. After a clear yes: `POST /history/failed/<the grab's history id>`, no body, to the app it came from
+     (`Client._left_failed_write`). While it is bound, every other write is refused.
+- **Radarr and Sonarr then blocklist the release and search again at once** (tested on 2026-12-29 on Radarr 7.1.2 and Sonarr
+  4.0.20 with a download that was ignored). Their API can't say no to the search. So **no failed mark** goes out when the
+  grab can't be told, it was blocklisted, failed or imported already, the title isn't monitored, its profile is being
+  deleted, no episode of it has aired, or the grab loop limit is reached. Never on a Read only library. The page says why.
+- **Limits:** `max_removals`, counted together with the queue's own removals of that library, and the same safety stop.
+- **Held (nothing is sent):** queue cleaning's removals, `remove_from_client` or the stalled category off; `never_above_percent`
+  0; quiet hours; Report only; a run for some libraries only; a download client the app calls unhealthy; anything that
+  can't be read, the journals of the page's own Remove… too.
+- **Journal:** the run's own `journals/queue-clean-*.jsonl`, before and after each request.
+- **An answer that isn't clear** counts as done: the delete is never sent again (`left_sent`) and no failed mark follows. A
+  failed mark isn't sent again either; the page says to look at the app's Blocklist. A clear no is tried again.
+- **Confirm:** turning it on is a red confirm with a tick box (`PAGE_SWITCHES`). After that, none.
+- **Undo:** none. The data is gone. The release can be taken off the blocklist in Radarr or Sonarr.
+- **Schedule:** inside `queue-clean`. Never in `JS_POSTS` or a bulk form.
+
 ## Safe commands (one click) and confirmed commands
 
 `POST /act`, `arrtool.py act`. The list is fixed in code: `SAFE_ACTIONS`, `SAFE_COMMAND_SHAPES`, `CONFIRM_ACTIONS`,
@@ -1361,6 +1434,24 @@ These may act on any library in the config, protect mode included, unless noted.
   box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
   would import or replace changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
+- <a id="import-this-edition"></a>**Import this edition…** (1.3.0, `act --do=lidarr-edition`), on the Queue page and To fix: the one
+  write to an album in Lidarr. For a finished download Lidarr didn't import because its tracks aren't those of the edition it
+  expects, and only when exactly one other edition of the album has exactly these tracks (each file's disc, number, name and
+  length, from its tags; two editions that fit: none is suggested). A press by hand only, one album a press; never a job. The
+  confirm page is `--preview` (only reads): both editions, and each file with its track. The writes, in this order:
+  - `PUT /album/<id>` with the album as Lidarr has it, read again right before the send, where only two editions' `monitored`
+    differ: the old one off, the new one on (`lidarr_edition_only`).
+  - `POST /command` `{"name": "ManualImport", "importMode": "copy", "files": [...]}`: each entry exactly `LIDARR_IMPORT_KEYS`, one
+    download id, one track a file, that album and that edition, at most `LIDARR_EDITION_FILES_MAX` (100) files
+    (`lidarr_import_body_ok`). Not sent when Lidarr, asked again after the first write, refuses a file or matches it otherwise.
+
+  Both are bound in `Client.lidarr_edition` by `act_lidarr_edition` alone, each once, in that order; every other write to a
+  Lidarr but the queue removal stays refused. Refused: an album Lidarr has files for (they would no longer count), a file with any
+  other rejection, a download that isn't waiting for its import, and a Usenet download unless its download client in Lidarr is
+  known to have Remove Completed off. A danger confirm with a tick box (`understood`) and the preview's fingerprint (`--key`).
+  Journaled first, with the old edition's id and name. Lidarr calls the import successful also when it brought nothing in, so its
+  count of the album's files is read afterward and said. Undo: none here. The old edition can be picked again in Lidarr, but it
+  then no longer counts the imported files as this album's (tried on Lidarr 3.1.6).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
   Unblock or Unblock and search).
 - **Rename one title** or one season: the arr's `GET /rename` preview shown old → new, then `RenameFiles` with
@@ -1368,6 +1459,11 @@ These may act on any library in the config, protect mode included, unless noted.
   `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
   ticked title's preview on one confirm page, then sends each title's single Rename through the same `act` checks,
   rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
+  Both confirms are amber and say what a media server may do with a renamed file, and when no title of the library was
+  renamed and checked on the Naming fix (`naming_unchecked`; words only, it refuses nothing). **Tick box (1.3.0, the
+  owner's yes of 2026-12-29):** more than 20 files of one title (`RENAME_TICK_FILES`), and every Rename selected…. The
+  service refuses `confirmed=1` without `understood=1`; `arrtool act --do=rename` refuses more than 20 files without
+  `--understood` (`RENAME_UNTICKED`), and Rename selected… passes `--bulk=N`, which needs it too (`BULK_ACT_MAX`: 10).
 - **Refresh in Jellyfin/Emby** for one item (`ms-refresh`) is one press since 1.3.0: see Jellyfin and Emby below.
 - **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
   page sends the folder's id, never a path). The confirm page is `--preview` (only reads): the arr's root folder that
@@ -1436,6 +1532,13 @@ above, and nothing else:
 | **Stop skipping the ticked…** (1.3.0, the owner's approval of 2026-12-29) | Stop skipping (`unsnooze`, `unsnooze-series`) | 40 | Skip the ticked for 30 days… |
 | **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
+- **Wanted** (1.3.0, the owner's yes of 2026-12-29): Missing and Below cutoff have the same tick boxes and **Search the ticked…**, the
+  first row of the table above: 10 a press, the confirm that lists each one, a journal line for each, no Undo. The ids (`wanted:…`)
+  are looked up in the Wanted lists this service read itself; one that isn't on them, or isn't out yet, is left out. An episode whose
+  whole season is ticked too is searched once, with its season. A press fits in what is left of **Searches a day**
+  (`sweep.max_searches_per_day`): the upgrade search's own searches and the page's search commands of the last 24 hours are counted,
+  one for each command, on the confirm and again before each one. At the limit, or when they can't be counted, nothing is sent. With no
+  limit set, only the 10 a press holds. `kind` can only be `search`.
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
   (`fix_row_bulk_fs`), never from the request; a group row stands for its titles; a hidden row and a Broken now row
@@ -1738,7 +1841,7 @@ only with the `slow` category on, which is off by default). A test compares this
   - torrent jobs: `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
     `qbit_writes.category_moves.enabled`, `qbit_writes.remove_files_to_quarantine`;
   - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`,
-    `queue_clean.remove_imported_fakes`;
+    `queue_clean.remove_imported_fakes`, `queue_clean.remove_left_behind`;
   - Leaving Soon: `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
     `leaving_soon.delete.allow_protected`, `leaving_soon.delete.add_import_exclusion`,
     `leaving_soon.plex_promote.home`, `leaving_soon.plex_promote.shared_home`,
@@ -1896,6 +1999,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 
 ## Leaving Soon
 
+- **Preview now** and **Preview again** (`POST /leaving-soon/preview`, 1.3.0) write to no app. While Leaving Soon is off, the button runs
+  exactly `leaving-soon`, never with `--apply`, and shows who would enter and why. It takes no field, needs the login, comes from the
+  page itself only, isn't in `JS_POSTS` or `RUN_NOW`, runs one at a time, and is refused once Leaving Soon is on.
 - **Collection** (`leaving-soon --apply`): adds titles to, and takes titles it added out of, one regular collection
   (`leaving_soon.collection`, default "Leaving Soon"), and nothing else. Plex: `PlexClient.write` and
   `ls_plex_write` both allow only `_LS_WRITES` (create, add, take out), and `ls_plex_write_refusal` checks the
@@ -2540,7 +2646,11 @@ it wrongly.
   a finished download matched to no title is listed as needs-you and never removed. `queue_clean.ignore` (trackers, categories, tags) holds
   matching torrents out of every rule. `queue_clean.strikes` may be a number or per category. The malware patterns
   come from the pinned `data/malware-patterns.json`: never fetch a list from the network; change it only by a
-  reviewed commit. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
+  reviewed commit. One file is left out of them (`rarbg_marker`, 1.3.0, the owner's yes of 2026-12-29):
+  `RARBG_DO_NOT_MIRROR.exe`, which RARBG put into its own releases. Exactly that name, at most one folder deep, 1 to 1,023
+  bytes, the only one of its name, next to a wanted video that is no sample and at least 90% of the whole torrent. The other
+  files are judged as before, a size that isn't known is no size, and the arr's own dangerous-file warning still
+  counts. The name is fixed in the code: never a setting, never a pattern. `sweep.quiet_hours` must be `HH:MM-HH:MM`. `queue_clean.strike_rules` only changes how many
   strikes (and hours) a download needs, by torrent privacy (unknown counts as private; Usenet matches only `any`)
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
@@ -2602,8 +2712,15 @@ it wrongly.
     - `progress`, `completed`, `downloaded` and `uploaded` are all there and 0;
     - `path_map` is proven right (`_map_proven`): another finished torrent with the same save path is found through it with
       all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too. Another torrent's
-      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder). With no
-      other torrent in that folder the two look the same, and only the first two points speak for the removal;
+      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder);
+    - without such a finished torrent (the apps clear them away after the import) an unfinished one may prove it
+      (`_map_proven_by_data`, 1.3.0, the owner's yes of 2026-12-29), only when all of this holds. It is another torrent of the
+      same client, with `completed` above 0, not checking, moving or in error. It lies in one of this torrent's folders,
+      through the same `path_map` entry. Its files are here, with or without `.!qB`, with at least `completed` bytes, and they
+      use blocks on the disk. Every folder of this torrent can be listed and is on the same file system as those files. Any
+      torrent of the client with data in one of these folders, the save folder too, that isn't found here disproves it;
+    - with no torrent at all in a folder, a mount of its own there that is gone looks like an empty folder, and only the
+      first two points speak for the removal;
     - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB` or `.part`, in its save
       folder and qBittorrent's folder for unfinished files. Both can be read here; a broken symlink counts as something.
   - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's
@@ -2611,7 +2728,17 @@ it wrongly.
     `queue_clean.never_above_percent` is set and the torrent is known to be below it, in every category. Not when that
     folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. With 0, the default, or at or over the
     limit, every unfinished torrent in that folder stays, a season's folder and a file without `.!qB` too (before 1.2.6
-    those could go), and so does one of which that folder can't be told.
+    those could go), and so does one of which that folder can't be told. One at or over the limit may go too once it is
+    given up on (next point).
+  - **Given up on** (`give_up_idle`, 1.3.0, the owner's yes of 2026-12-29): a stalled torrent at or over `never_above_percent`,
+    not finished, goes like any other stalled one when it got no new byte for `queue_clean.give_up_days` (3; 0 is never) and
+    its strikes and hours are reached. It is this removal's own limit only: every other check stays, and one that has to stay
+    in its client stays in the queue too.
+    - The days have an anchor of their own in the strikes: the fewest bytes left so far, and when. Any new byte moves it,
+      however few. It starts at the first check that sees the torrent there, never in the past.
+    - No time counts while the strikes are frozen, or between two checks over 6 hours apart (`GIVE_UP_GAP_HOURS`).
+    - Right before the `DELETE` it must still be stalled with no new byte (`queue_still_goes`). Never for a slow one, and
+      nothing at all while `never_above_percent` is 0.
   - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed
     guard still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search
     run, the category move and the torrent buttons never use them, and right before the `DELETE` the client and the
@@ -2838,7 +2965,8 @@ it wrongly.
   the owner has turned it on. Only `zero_duration` and `decode_errors` show in To fix ("Files that
   won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
   button, not cached, tried again. After two nights of "not a video" for a file that can be read, the row says to look at
-  it yourself, still with no delete button.
+  it yourself, still with no delete button. 1.3.0: with `integrity_scan.recheck_per_run` (0, off) it reads old files again and
+  lists one that "changed on the disk" the same way: no delete button.
 - **Replace file…** as one confirmed action (off until
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`
@@ -3379,6 +3507,12 @@ rule at the top of this file.
   `/healthz`, the stylesheet, the font, the icons and the logo (`LOCKED_FILES`, `LOCKED_ICON_RX`); webhooks keep their
   own secret, and scheduled jobs run as configured. Never add a route above the lock, and never one to that list that
   shows anything of the install. An unreadable `secrets.json` reads as `"password"`: locked.
+  The one exception is `GET /version` (1.3.0, the owner's request): it is answered above the lock and without a login,
+  with only `{"version": …}` (`arrtool.VERSION`), and only for a request `Handler._direct` accepts. Every other request
+  for it gets exactly what an unknown address gets. Never put anything else in it, and never give it a health slot.
+- **Error answers without a login are plain (1.3.0)**: words only, never the page frame, and a button that doesn't exist
+  answers as one that does (`Handler._let_in`; any doubt is a no). The login page and the
+  choice page say nothing of the settings. Never answer with `page()` before the login is checked, but for those two.
 - **No login on this network (1.1.5)**: `POST /settings/login-choice`, exactly `code`, `choice=open` and `understood=1`,
   each once. Same-origin form only, never script (not in `JS_POSTS`), never a bearer token.
   - Changes one entry in `secrets.json` (`login: {"choice": "open", "at": …}`). No app, no config.

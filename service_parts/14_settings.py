@@ -93,29 +93,44 @@ REPORT_ONLY_BANNER = ("<section class='warn robanner' id=report-only-on role=sta
                       "</p></section>")
 
 
+def report_only_banner(until=""):
+    """every page's banner while Report only is on, with the day its reminder is due (1.3.0, I5-6)"""
+    return REPORT_ONLY_BANNER if not until else REPORT_ONLY_BANNER.replace(
+        " Each job keeps", f" You asked to be reminded on {_e(day_label(until))}. Each job keeps", 1)
+
+
 def report_only_mutation(f, cfg):
     """Settings → General → Report only: sets only report_only.enabled (the confirm, backup and model check are the
     usual config save's)"""
     want = f.get("enabled")
     if want not in ("on", "off"):
         raise ValueError("enabled: on or off")
+    day = str(f.get("until") or "").strip() if want == "on" else ""
+    if day and not arrtool.report_only_until({"report_only": {"until": day}}):
+        raise ValueError("Remind me on: a day like 2027-01-31, or empty for no reminder")
 
     def mutate(c):
         ro = c.get("report_only") if isinstance(c.get("report_only"), dict) else {}
         ro["enabled"] = want == "on"
+        ro.pop("until", None)                 # off, or saved without a day: no reminder
+        if day:
+            ro["until"] = day
         c["report_only"] = ro
+    if day:
+        return mutate, f"Report only: ON (no writer sends anything), a reminder on {day}"
     return mutate, ("Report only: ON (no writer sends anything)" if want == "on" else
                     "Report only: OFF (every writer that is on sends again)")
 
 
-def report_only_confirm_text(want):
+def report_only_confirm_text(want, until=""):
     """Turn report only on's plain confirm, and Turn writers back on's danger one"""
     if want == "on":
         return ("<h2>Turn report only on?</h2>" + confirm_lines(
             does="No writer sends anything: scheduled jobs that change things run as reports, the upgrade search "
                  "waits, and every button that would change an app, a torrent or a file is refused. A banner says "
                  "so on every page.",
-            keeps="Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
+            keeps=(f"The reminder on {_e(day_label(until))} is one notice: it never turns a writer back on. " if until else "")
+                  + "Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
                   "stay stopped until report only is off again.",
             undo="Turn writers back on here (a red confirm).",
             detail="Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
@@ -140,6 +155,15 @@ def render_report_only_switch(v, auth):
     # pill (never color alone), the button full size
     state = ("<span class='pill p-warn'>on: nothing is sent</span>" if on else
              "<span class='pill p-ok'>off: writers send as usual</span>")
+    # 1.3.0 (I5-6): an optional day to be reminded on; while it is on, a small form of its own changes that day
+    until = v.get("report_only_until") or ""
+    ask = ("<label>Remind me on <span class=mut>(optional)</span> <input type=date name=until"
+           + (f" value='{_e(until)}'" if until else "") + "></label> ")
+    if auth:
+        form = (f"<form class=inline method=post action='{_e(CONFIG_POST)}'><input type=hidden name=section value=report_only>"
+                f"<input type=hidden name=enabled value=on>{ask}<button class=small>"
+                f"{'Save the reminder…' if on else 'Turn report only on…'}</button></form>")
+        btn = f"{btn} {form}" if on else form
     return (f"<section id=report-only class='rocard{' roon' if on else ''}'><h2>Report only {state}</h2>"
             "<div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
             + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
@@ -150,6 +174,7 @@ def render_report_only_switch(v, auth):
             + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>"
             + "<p class='mut ronote'>Each job keeps its own setting, so turning report only off brings back exactly "
               "what was on.</p>"
+            + "<p class='mut ronote'>A reminder is one notice on the day you pick. It never turns a writer back on.</p>"
             + writer_jobs_line(v.get("writer_jobs"), on)
             + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
 
@@ -192,6 +217,9 @@ PAGE_SWITCHES = {
     "queue_clean.remove_imported_fakes": ("queue_clean", "Removing imported fake episodes", "Turn removing imported fakes on…",
                                           "I understand it then deletes episode files from my library by itself, at most "
                                           f"{arrtool.EARLY_FAKES_DAY_MAX} a day"),
+    "queue_clean.remove_left_behind": ("queue_clean", "Removing torrents it had to leave behind", "Turn removing leftovers on…",
+                                       "I understand it then deletes stuck torrents from qBittorrent by itself, with what they "
+                                       "already downloaded"),
     # 1.0.5 (D105): two buttons that had only a config file key, on their Settings → Rules cards
     "quarantine.cleanup_enabled": ("quarantine", "Empty expired…", "Turn Empty expired… on…",
                                    "I understand Empty expired… deletes quarantined files for good, each time after "
@@ -281,6 +309,12 @@ RULE_SWITCH_WORDS = {
         f"Bin by itself and its release blocklisted. At most {arrtool.EARLY_FAKES_DAY_MAX} a day, with a notification each time. "
         "Without a Recycle Bin in Sonarr, nothing is removed.",
         "off: such an episode is listed on To fix with a Remove this fake… button, and nothing is removed by itself."),
+    "queue_clean.remove_left_behind": (
+        "on: a stalled torrent that queue cleaning took off a queue but had to leave in qBittorrent is checked again at every run. "
+        "Once nothing keeps it there and it has all its strikes and hours again, it is deleted with its data. Then its release is "
+        "blocklisted and searched again. It works only while queue cleaning's removals and Removing torrents from the client are "
+        "on and Leave alone past is over 0. What a version before 1.3.0 left there stays: remove that in qBittorrent.",
+        "off: such a torrent stays in qBittorrent until you remove it. The Queue page lists it."),
     "leaving_soon.enabled": (
         "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
         "the collection in your media server. After the grace period the next plan on Changes lists them to be "
@@ -1227,6 +1261,26 @@ def rule_switch_confirm_text(sw, want, cfg):
                     risk="with Redownload Failed on in Sonarr, it searches for the episode again at once and may grab another fake.",
                     undo="move the file back from Sonarr's Recycle Bin while it is there. Turn this off here at any time.",
                     detail="<code>queue_clean.remove_imported_fakes</code>. " + CONFIG_SAVED_DETAIL))
+    if sw == "queue_clean.remove_left_behind":
+        if want != "on":
+            return ("<h2>Stop removing torrents left behind?</h2>" + confirm_lines(
+                does="A torrent that queue cleaning has to leave in qBittorrent stays there until you remove it.",
+                keeps="What was removed stays removed. Queue cleaning goes on with the downloads in the queues.",
+                undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+        return ("<h2>Remove torrents left behind by itself?</h2><p>Queue cleaning sometimes takes a stalled torrent off the queue but "
+                "must leave it in qBittorrent. With this on it looks at them again, and once nothing keeps one there it "
+                "<b>deletes that torrent and its data without asking</b>.</p>" + confirm_lines(
+                    does="Only a torrent that queue cleaning itself took off as stalled, that no app's queue has, that is still "
+                         "stalled below your Leave alone past limit, and that got all its strikes and hours again since. After the "
+                         "delete, its release is blocklisted in Radarr or Sonarr and searched again.",
+                    keeps="Private torrents, torrents that share files with another one, Usenet downloads, finished torrents, and "
+                          "anything you removed from a queue yourself. What a version before 1.3.0 left there stays too: remove "
+                          "that in qBittorrent. Nothing goes while anything can't be read. Its removals "
+                          "count toward Safety stop, as the others do.",
+                    risk="the part it already downloaded is lost, and it can't be brought back.",
+                    undo="turn this off here at any time. A blocklisted release can be taken off in Radarr or Sonarr "
+                         "(Activity → Blocklist).",
+                    detail="<code>queue_clean.remove_left_behind</code>. " + CONFIG_SAVED_DETAIL))
     if sw == "quarantine.cleanup_enabled":
         exp = _int(arrtool.quarantine_conf(cfg or {}).get("expire_days")) or 30
         if want != "on":
@@ -2220,9 +2274,10 @@ KEY_LOGIN_WHERE = {"qbit": "Use the user name and password of qBittorrent's web 
 # where a container variable is changed on Unraid (4.10): the template's field carries the variable's name
 UNRAID_EDIT_WORDS = "Unraid: Docker → Optimizearr → Edit → "
 # what reads a key besides the jobs in JOB_NEEDS (Remove…'s confirm names them)
-KEY_USED_BY = {"tautulli": ("the upgrade search (it skips titles played lately)", "Leaving Soon", "the watch audit"),
+KEY_USED_BY = {"tautulli": ("the upgrade search (it searches titles played lately first)", "Leaving Soon", "the watch audit"),
                "seerr": ("Leaving Soon (its requested-titles rule)",),
-               "plex": ("the Plex page", "Leaving Soon"), "jellyfin": ("the Jellyfin page", "Leaving Soon"),
+               "plex": ("the Plex page", "Leaving Soon", "the upgrade search's order, without Tautulli"),
+               "jellyfin": ("the Jellyfin page", "Leaving Soon"),
                "emby": ("the Emby page", "Leaving Soon"),
                "cross_seed": ("the cross-seed search after an upgrade (when it is turned on)",
                               "the config check's cross-seed line"),
@@ -2485,8 +2540,8 @@ def render_viewer(v, auth):
         return "".join(out)
     if v.get("token"):
         used = str(v.get("token_used") or "")[:10]
-        tok = (f"<span class=ok>set</span> <span class=mut>(made {_e(str(v.get('token_created') or '')[:10])}, "
-               f"{'last used ' + _e(used) if used else 'no use seen yet'})</span> " +
+        tok = (f"<span class=ok>set</span> <span class=mut>(<span class=nw>made {_e(str(v.get('token_created') or '')[:10])},</span> "
+               f"<span class=nw>{'last used ' + _e(used) if used else 'no use seen yet'})</span></span> " +
                post_form(VIEWER_POST, {"action": "token-rotate"}, "Rotate…", aria="Rotate the viewer token…") +
                post_form(VIEWER_POST, {"action": "token-remove"}, "Remove…", aria="Remove the viewer token…"))
     else:
@@ -2976,7 +3031,8 @@ def _sched_when_words(spec):
 
 
 # the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
-SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
+SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"),
+                    ("extra_searches_per_day", "extra searches a day"), ("max_gb_per_week", "GB a week"), ("batch", "titles a batch"),
                     ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"),
                     ("root_free_margin_gb", "GB kept free"))
 
@@ -3027,6 +3083,9 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
+    if (sa.get("wait_while_watching") is True) != (sb.get("wait_while_watching") is True):
+        out.append("upgrade search and file check: wait while people are watching " +
+                   ("on" if sb.get("wait_while_watching") is True else "off"))
     for n, on in sweep_holds_changed(sa, sb):
         out.append(f"{n}: " + " and ".join(on))
     na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
@@ -3055,7 +3114,8 @@ def schedule_changed_job(before, after):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
             arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or sweep_holds_changed(sa, sb) or \
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            (sa.get("wait_while_watching") is True) != (sb.get("wait_while_watching") is True) or sweep_holds_changed(sa, sb) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
     # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
@@ -3445,13 +3505,14 @@ def settings_view(svc):
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
             "sweep_libs": sweep_first_libraries(cfg),
+            "sweep_round": dict(svc.sweep_progress(), pace=sweep_pace(cfg.get("sweep"))) if hasattr(svc, "sweep_progress") else {},
             "hold_strays": arrtool.sweep_hold_strays(cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}, cfg.get("instances")),
             # 1.1.2 (owner's decision 2026-12-21): the Schedule form carries the fingerprint of what it was drawn from
             "sched_seen": schedule_seen(cfg),
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
-            "report_only": arrtool.report_only_conf_on(cfg), "writer_jobs": svc.writer_jobs_on(),
+            "report_only": arrtool.report_only_conf_on(cfg), "report_only_until": arrtool.report_only_until(cfg), "writer_jobs": svc.writer_jobs_on(),
             "ignored": arrtool.ignored_conf(cfg) if not arrtool.ignored_downloads_errors(cfg) else {},
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
             "cfg_stamp": svc.drawn_stamp() if hasattr(svc, "drawn_stamp") else None,
@@ -4461,7 +4522,8 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
+                "sweep.extra_searches_per_day", "sweep.max_gb_per_week",
+                "sweep.skip_file_only", "sweep.wait_while_watching", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":
@@ -4727,7 +4789,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'))}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'), v.get('sweep_round'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
@@ -5354,6 +5416,7 @@ INTEGRATION_EDITORS = {
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
         ("never_above_percent", "int", "Leave alone past (% done)", (0, 100)),
+        ("give_up_days", "int", "Give up on those after (days)", (0, 365)),
         ("unpack_wait_hours", "int", "Wait to unpack (hours)", (0, 720)),
         ("grab_loop_max", "int", "Grabs without an import", (1, 50)),
         ("categories.stalled", "bool", "Remove: stalled", QC_CATEGORY_HINT["stalled"]),
@@ -5380,6 +5443,7 @@ INTEGRATION_EDITORS = {
         ("files_per_run", "int", "Files checked a run", (1, 100000)),
         ("timeout", "int", "Time for one file (seconds)", (5, 3600)),
         ("decode_seconds", "int", "Decode the start and end (seconds)", (0, 600)),
+        ("recheck_per_run", "int", "Old files read again, a run", (0, 1000)),
         ("max_minutes", "int", "Stop a run after (minutes)", (1, 1440)),
         ("lidarr", "bool", "Also check Lidarr's tracks", None)]),
     "detect_deletions": ("Deleted file check", [
@@ -5404,7 +5468,7 @@ WRITER_SWITCH_KEYS = {("qbit_writes", "enabled"), ("qbit_writes", "mover_pause.e
                       ("queue_clean", "change_category"), ("qbit_writes", "remove_files_to_quarantine"),
                       ("cross_seed", "trigger_after_upgrade"), ("integrity_scan", "replace_corrupt"),
                       ("queue_clean", "remove_from_client"), ("queue_clean", "slow_blocklist"),
-                      ("queue_clean", "remove_imported_fakes"), ("transmission", "writes"), ("deluge", "writes"),
+                      ("queue_clean", "remove_imported_fakes"), ("queue_clean", "remove_left_behind"), ("transmission", "writes"), ("deluge", "writes"),
                       ("rtorrent", "writes"), arrtool.REALLOW_SWITCH} | \
     {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
 # the writer switches that are on when the config leaves them out (their default is on): off -> on is false -> unset
@@ -5481,6 +5545,9 @@ INTEGRATION_FIELD_HELP = {
                                             "limit). With a limit set, a stuck torrent below it that is still in "
                                             "qBittorrent's folder for incomplete torrents is deleted with the part it "
                                             "already has. With 0 those stay.",
+    ("queue_clean", "give_up_days"): "A stalled torrent past that limit is removed after all when not one new byte came in for "
+                                     "this many days, with everything it already has. It is blocklisted and searched again "
+                                     "(0 = never). It does nothing while Leave alone past is 0.",
     ("queue_clean", "ignore_above_gb"): "A download bigger than this never counts as stalled or slow (0 = no limit).",
     ("queue_clean", "unpack_wait_hours"): "A download waiting to be unpacked is left alone this long.",
     ("queue_clean", "grab_loop_max"): "Radarr/Sonarr stops searching a title again after this many grabs that never "
@@ -5506,6 +5573,9 @@ INTEGRATION_FIELD_HELP = {
     ("integrity_scan", "timeout"): "A file that takes longer is listed as couldn't check, not as broken.",
     ("integrity_scan", "decode_seconds"): "Also plays this many seconds at the start and end of each file, to catch a "
                                           "copy cut short. 0 = off. Slower when on.",
+    ("integrity_scan", "recheck_per_run"): "Once every file was checked, reads this many again, those read longest ago "
+                                           "first, and compares samples with the last time. 0 = off. Small damage is "
+                                           "mostly missed.",
     ("integrity_scan", "max_minutes"): "A run stops on its own after this long. Blank: just before the job's time "
                                        "limit (Settings → Schedule).",
     ("integrity_scan", "lidarr"): "Reads Lidarr's track files too (found on this server). Nothing is changed there.",
@@ -5526,7 +5596,8 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
     ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
                                          "slow_days", "slow_min_kbps", "slow_max_hours", "stall_min_days",
-                                         "ignore_above_gb", "never_above_percent", "unpack_wait_hours", "grab_loop_max")),
+                                         "ignore_above_gb", "never_above_percent", "give_up_days",
+                                         "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",
                              "categories.malware", "categories.not_upgrade", "categories.missing_files",

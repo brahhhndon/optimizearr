@@ -592,6 +592,15 @@ class Find(Base):
                     self.assertEqual(len(S.Service.find_index(st)), len(TITLES))           # and by itself
                 self.assertFalse(S.Service.find_list_unread(st))
 
+    def test_a_list_damaged_inside_is_one_that_cannot_be_read(self):
+        """a broken deflate stream raises zlib.error, which is no OSError, ValueError or EOFError"""
+        st, bad = self.stub(), b"\x1f\x8b\x08\0\0\0\0\0\0\xff" + b"\xff" * 40
+        for name in ("snapshot-files.json.gz", S.arrtool.STORAGE_FILES):
+            with open(os.path.join(st.state_dir, name), "wb") as fh:
+                fh.write(bad)
+        self.assertEqual(S.Service._files_snapshot(st), {})
+        self.assertIsNone(S.arrtool.read_storage_files(st.state_dir))
+
     def test_a_new_snapshot_is_indexed_again(self):
         self.stub().find_index()
         T.write_snapshot(types.SimpleNamespace(state_dir=self.sd), "snapshot-files.json.gz",

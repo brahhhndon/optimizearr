@@ -44,23 +44,34 @@ class Filed(C.ServiceBase):
         self.assertIn("Filed as fine (1)", h)
         self.assertIn("probably wrong, not the files", h)
 
-    def test_old_sd_low_bitrate_is_filed_unless_a_better_release_turned_up(self):
+    def test_old_sd_low_bitrate_is_filed_unless_a_grabbed_copy_never_came(self):
+        """1.3.0 (opt-BEST): by what its searches took (test_searches_since), no longer by a near miss"""
         sd = {"title": "Made Up Ghost", "year": 1994, "season": 1, "item_id": 41, "file_id": 9, "file": "g.avi",
               "problems": ["0.80 Mbit/s overall: small for 480p, maybe too small: play a minute of it"]}
         new = dict(sd, title="Made Up Newer", year=2015, item_id=42, file_id=10)
         hd = dict(sd, title="Made Up HD", item_id=43, file_id=11,
                   problems=["1.20 Mbit/s overall: small for 1080p, maybe too small: play a minute of it"])
         two = dict(sd, title="Made Up Two", item_id=44, file_id=12, problems=sd["problems"] + ["no audio track"])
-        wj(self.state, "import-check.json", {"instances": {"sonarr": {"rows": [sd, new, hd, two]}}})
-        by = {i["what"]: i for i in self.items("import")}
-        self.assertIn("has noted no better release so far", by["Made Up Ghost S01"]["filed"]
-                      if "Made Up Ghost S01" in by else next(v for k, v in by.items() if "Ghost" in k)["filed"])
-        for k, v in by.items():
-            if "Ghost" not in k:
-                self.assertFalse(v.get("filed"), k)
+
+        def filed(**looked):
+            old = dict(sd, looked=dict({"n": 0, "since": None, "last": None, "lost": None, "open": None, "new": False, "held": ""},
+                                       **looked)) if looked else sd
+            wj(self.state, "import-check.json", {"instances": {"sonarr": {"rows": [old, new, hd, two]}}})
+            by = {i["what"]: i for i in self.items("import")}
+            for k, v in by.items():
+                if "Ghost" not in k:
+                    self.assertFalse(v.get("filed"), k)
+            return next(v for k, v in by.items() if "Ghost" in k).get("filed")
+        self.assertEqual(filed(), "An SD file from before 2008. SD is common for a title that old.")    # a report from before
+        self.assertIn("No search for a better copy is noted.", filed(n=0))
+        self.assertIn("Sonarr took no better copy in 3 searches for this season since October 12, 2026, the last on November 2, 2026.",
+                      filed(n=3, since="2026-10-12T12:00:00Z", last="2026-11-02T12:00:00Z"))
+        self.assertIn("leaves this file alone", filed(held="skipped by you until Dec 30"))
+        self.assertFalse(filed(n=2, since="2026-10-12T12:00:00Z", lost="2026-10-12T12:00:00Z"))
+        # a release that was turned down says nothing of the file: the row stays filed
         wj(self.state, "search-report.json", {"snoozed": [{"key": "sonarr:41:1", "near": [["too small", 2]],
                                                            "next": time.time() + 99}]})
-        self.assertFalse(any(i.get("filed") for i in self.items("import")))
+        self.assertTrue(filed(n=0))
 
     def test_audio_in_the_original_language_is_filed(self):
         wj(self.state, "import-check.json", {"instances": {"radarr": {"rows": [

@@ -165,6 +165,26 @@ class Scan(SA.StorageBase):
         self.assertEqual({(x["title"], x["at"]) for x in rep["failures"]}, bad)
         self.assertEqual(rep["skipped"], "a parity check is running")
 
+    def test_a_disk_rebuild_is_remembered_and_said(self):
+        self.install()
+        guard = lambda words: lambda m, c: [{"guard": "parity", "state": "wait", "detail": words}]  # noqa: E731
+        for words in ("parity check is running", "disk rebuild is running"):
+            with mock.patch.object(T, "host_guards", guard(words)):
+                rc, out, rep = self.scan()
+            self.assertEqual(rep["skipped"], "parity check running")
+        with open(os.path.join(self.model.state_dir, T.INTEGRITY_STATE)) as fh:
+            at = json.load(fh)["rebuilt"]
+        rc, out, rep = self.scan()
+        self.assertEqual(rep["rebuilt"], at)
+        d = {"integrity": rep}
+        self.assertIn("A disk rebuild ran", S._storage_integrity(d, {}))
+        self.assertNotIn("A disk rebuild ran", S._storage_integrity(dict(d, recheck_on=True), {}))
+        self.assertNotIn("A disk rebuild ran", S._storage_integrity({"integrity": dict(rep, rebuilt=at - 90 * 86400)}, {}))
+        with mock.patch.object(T, "host_guards", guard("parity check is running")):
+            os.remove(os.path.join(self.model.state_dir, T.INTEGRITY_STATE))
+            self.scan()
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, T.INTEGRITY_STATE)))
+
     def test_files_per_run(self):
         self.install()
         self.model.c["integrity_scan"] = {"files_per_run": 2}
@@ -256,6 +276,19 @@ class ToFix(SC.Page):
         self.assertEqual(acts[0]["fname"], next(x["path"] for x in rep["failures"] if x["file"] == 7).split("/")[-1])
         other = next(i for i in items if i is not kr)
         self.assertFalse(other.get("acts"))                              # not a configured library: no button
+
+    def test_a_file_that_changed_on_the_disk_has_no_replace_button(self):
+        self.start()
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        I.wjson(os.path.join(self.svc.state_dir, "integrity-scan.json"), {"failures": [], "unchecked": [], "reread": 4, "changed": [
+            {"instance": "kr", "item": 12, "file": 7, "app": "radarr", "title": "Made Up", "kind": "changed", "at": 5,
+             "path": "/host/media/Made Up/f.mkv"}]})
+        (it,) = [i for i in self.svc.fix_items() if i["area"] == "decode"]
+        self.assertIn("changed on the disk, though its size and date are the same", str(it))
+        self.assertEqual([a["do"] for a in it["acts"]], ["refresh"])
+        code, body, _ = self.req("GET", "/storage?view=integrity", self.html())
+        self.assertIn("4 old files read again last time, 1 changed on the disk", body.decode())
+        self.assertIn("most small damage is missed", body.decode())
 
     def test_a_file_that_wont_open_twice_says_look_at_it_yourself(self):
         self.start()

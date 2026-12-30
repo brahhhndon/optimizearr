@@ -99,7 +99,7 @@ If `instances.json` isn't valid JSON, or fails the config check (a `service` val
 such as `"25:99"`, `"sweep": "x"`, `"notify": []`), when the service starts, it no longer stops. It starts in
 **safe mode** and the container log says `SAFE MODE: the config was refused at start: …`:
 
-- every page has a red **Safe mode** banner with the file's path and the error, and `/api/status` has it as
+- every page behind the login has a red **Safe mode** banner with the file's path and the error, and `/api/status` has it as
   `safe_mode`;
 - nothing runs: every scheduled job, the upgrade search, webhooks (503), Run now and every button that changes
   something are off, and no arrtool command runs. The Cloudflare cache isn't started. The pages show a stand-in

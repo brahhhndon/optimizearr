@@ -921,14 +921,14 @@ class ServiceQueue(C.ServiceBase):
         svc.run_job("queue-clean")
         self.assertIn("Optimizearr: Grab loops", self.sent)
         rep = {"at": "x", "rows": [{"title": "<i>M</i>", "category": "stalled", "qb": {"state": "stalledDL"},
-                                    "keep_in_client": "private torrent", "instance": "radarr"}],
+                                    "keep_in_client": "private torrent", "instance": "radarr", "act": True, "client": "qB"}],
                "grab_loops": [{"title": "Lemon", "instance": "r", "grabs": 5, "imported": 0, "releases": ["a"]}],
                "qbit": {"configured": True, "ok": False, "why": "refused"}, "tracker_errors": "junk"}
         page = S.render_queue(rep, "report only", "cmd")
         self.assertIn("Titles in a grab loop", page)
         self.assertIn("qBittorrent was not read", page)
-        self.assertIn("qBittorrent: stalled: nothing is coming in, no seeders", page)
-        self.assertIn("kept in the download client: private torrent", page)
+        self.assertIn("Stalled: nothing is coming in</b>", page)
+        self.assertIn("but stays in qB: private torrent", page)
         self.assertNotIn("<i>M</i>", page)
 
 

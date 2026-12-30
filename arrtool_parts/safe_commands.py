@@ -136,6 +136,11 @@ QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (R
 QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm page's tick box: the torrent and its "
                                "downloaded files are deleted from the download client); nothing was sent")
 QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
+# Rename… of one title or season with more files than this has a tick box on its confirm page, checked by the service and
+# here (1.3.0, the owner's yes of 2026-12-29); Rename selected… (--bulk) always has it
+RENAME_TICK_FILES = 20
+RENAME_UNTICKED = (f"rename of more than {RENAME_TICK_FILES} files needs --understood (the confirm page's tick box: no button puts "
+                   "the old names back); nothing was renamed")
 SAFE_RELEASES_MAX = 150
 SNOOZE_DAYS = ("7", "30", "90", "forever")
 SNOOZE_FOREVER = 4102444800      # 2100-01-01: "forever" is a `next` no sweep reaches (plan_skip compares it)
@@ -148,6 +153,7 @@ QUEUE_GRAB_STATES = ("delay", "pending")
 BULK_ACT_MAX = {"search": 10, "episode-search": 10, "subs": 10, "unmonitor": 10, "refresh": 20, "plex-refresh": 20,
                 "ms-refresh": 20,                    # 1.3.0: Jellyfin and Emby (the owner's yes, 2026-12-29)
                 "monitor": 25, "sweep-allow": 25,
+                "rename": 10,                        # 1.3.0: Rename selected… (the owner's yes, 2026-12-29)
                 "snooze": 40, "snooze-series": 40,   # Skip: the page's own limit, ACT_BURST (40 in 10 minutes)
                 "unsnooze": 40, "unsnooze-series": 40}   # 1.3.0: Stop skipping for several (the owner's yes, 2026-12-29)
 # the bulk confirm's tick box ("I checked the list: search these 3 titles"): the service sends --understood with
@@ -282,6 +288,8 @@ def _act_journal_body(method, path, body):
             out["seasons"] = [{"seasonNumber": s.get("seasonNumber"), "monitored": s.get("monitored")}
                               for s in body["seasons"] if isinstance(s, dict)]
         return out
+    if method == "PUT" and isinstance(body, dict) and re.match(r"^/album/\d+\Z", str(path)):
+        return {"id": body.get("id"), "edition": next((r.get("id") for r in body.get("releases") or [] if r.get("monitored")), None)}
     if method == "POST" and isinstance(body, dict) and path in ("/movie", "/series"):
         return {k: v for k, v in body.items() if k != "seasons"}
     if method == "POST" and path == "/command" and isinstance(body, dict) and body.get("name") == "ManualImport":
@@ -292,7 +300,7 @@ def _act_journal_body(method, path, body):
                "downloadId": next((str(f.get("downloadId")) for f in fs if f.get("downloadId")), None), "files": []}
         for f in fs:
             row = {"file": os.path.basename(str(f.get("path") or ""))}
-            for k in ("movieId", "seriesId"):
+            for k in ("movieId", "seriesId", "albumId", "albumReleaseId"):
                 if _plain_int(f.get(k)):
                     row[k] = f[k]
             if isinstance(f.get("episodeIds"), list):
@@ -597,10 +605,6 @@ def plex_refresh_one(model, rk, jpath):
         die(redact(e)[:200])
     j.write("plex", "PUT", path, None, phase="ok")
     return f"Plex is refreshing {title}"
-
-
-def _int0(x):
-    return x if isinstance(x, int) and not isinstance(x, bool) else 0
 
 
 def plex_fix_one(model, rk, section, apply, jdir):

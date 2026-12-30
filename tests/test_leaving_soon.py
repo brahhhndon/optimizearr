@@ -424,8 +424,11 @@ class PreviewWhileOff(Base):
         self.assertIn("This is a preview", sec)
         self.assertIn("Alpha", sec)
         self.assertIn("2 years ago", sec)                          # why: last played 800 days ago
+        # 1.3.0 (M1-4): its one button makes the preview again; it sends no field, so no title and nothing to change
+        again = "<form class=inline method=post action='/leaving-soon/preview'><button class='small'>Preview again</button></form>"
+        self.assertEqual(sec.count(again), 1)
         for bad in ("<form", "<input", "<button", "deadline", "Keep this copy</button"):
-            self.assertNotIn(bad, sec)
+            self.assertNotIn(bad, sec.replace(again, ""))
         self.assertNotIn("<h2>Last run</h2>", h)
         self.assertNotIn("ls-keep", h)
         self.cfg["leaving_soon"]["enabled"] = True                 # on: a preview is neither a run nor shown

@@ -4,6 +4,7 @@ upgrade search held, not error; the phone's To fix count; every Broken now row o
 counts; and the rest of F1. Checked on the demo (docs/screenshots/make.py, served in this process: tests/_bigdemo.py)
 and on the functions behind it."""
 import os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -107,8 +108,8 @@ class PhoneFixCount(unittest.TestCase):
     def test_broken_demo(self):
         h = page("/", True)
         # owner, 2026-12-19: the demo's amber Broken now row counts with the more problems, never in the red count
-        self.assertIn("<a class='mfix bad' href='/fix' title='9 broken now, 14 more problems'><span aria-hidden=true>"
-                      "9</span>", h)
+        self.assertIn("<a class='mfix bad' href='/fix' title='7 broken now, 14 more problems'><span aria-hidden=true>"
+                      "7</span>", h)
 
 
 class BrokenNowWhole(unittest.TestCase):
@@ -117,11 +118,12 @@ class BrokenNowWhole(unittest.TestCase):
     def test_broken_demo(self):
         t = text(page("/fix", True))
         # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it). 1.1.2 (R04-1):
-        # Status' own list, 9 red rows, all shown; the amber one (stopped itself) in its own section below
-        self.assertIn("Broken now (9)", t)
+        # Status' own list, 7 red rows (1.3.0: the three apps that can't be read are one), all shown; the amber
+        # one (stopped itself) in its own section below
+        self.assertIn("Broken now (7)", t)
         self.assertIn("Stopped itself, nothing removed (1)", t)
         self.assertIn("Config check failed", t)
-        self.assertNotIn("Showing 9 of", t)
+        self.assertNotIn("Showing 7 of", t)
         # more than FIX_PREVIEW rows are never cut: Broken now is Status' whole list
         with open(os.path.join(ROOT, "service_parts", "06_status_fix.py"), encoding="utf-8") as fh:
             self.assertIn('cap = max(1, len(rows)) if a == "problem" else fix_page_size(a) if area else FIX_PREVIEW', fh.read())
@@ -133,9 +135,10 @@ class JobCounts(unittest.TestCase):
 
     def test_tasks(self):
         t = text(page("/system/tasks?show=all"))          # 1.1.2 (F1-08): every job (no show= is Needs a look)
-        self.assertIn("Writers: they change things 10 Off", t)
-        self.assertIn("Writers: they change things · 4 jobs on · 6 more off below · the upgrade search has its own card above", t)
-        self.assertIn("Writers: they change things · 6 jobs", t)
+        # 1.3.0 (U2-6): without Unraid the mover's job isn't listed until it is on, has run or is set up
+        self.assertIn("Writers: they change things 9 Off", t)
+        self.assertIn("Writers: they change things · 4 jobs on · 5 more off below · the upgrade search has its own card above", t)
+        self.assertIn("Writers: they change things · 5 jobs", t)
         self.assertIn("The upgrade search isn't counted in these: it has its own card. Settings → Schedule lists it "
                       "with the writers.", t)
 
@@ -149,7 +152,21 @@ class JobCounts(unittest.TestCase):
         self.assertEqual(on.group(1), on.group(2))
         self.assertIn(f"data-count-on='{on.group(1)}'><span>Tasks</span>", page("/"))
         sched = page("/settings?tab=schedule")
-        self.assertIn("<span class='mut scnt' data-count-on='5' data-count-jobs='12'>5 of 12 on", sched)     # 1.3.0: early-fakes too
+        self.assertIn("<span class='mut scnt' data-count-on='5' data-count-jobs='11'>5 of 11 on", sched)     # early-fakes in, the mover's job out
+
+    def test_the_movers_job_is_counted_once_it_is_on(self):
+        # never fewer writers on the page than are on: turned on, the hidden job is back in the lists and the counts
+        svc = DEMO.svc
+        self.assertNotIn("job-mover-pause", page("/system/tasks?show=all"))
+        # both copies of the setting a save writes: the running jobs' (Tasks) and the config's (Schedule)
+        saved = svc.cfg.setdefault("service", {}).setdefault("jobs", {})
+        with mock.patch.dict(svc.svc["jobs"]["mover-pause"], enabled=True), \
+                mock.patch.dict(saved, {"mover-pause": {"enabled": True}}):
+            tasks, sched = (get(DEMO.port, p)[1] for p in ("/system/tasks?show=all", "/settings?tab=schedule"))
+        self.assertIn("id='job-mover-pause'", tasks)
+        self.assertIn("Writers: they change things 10 ", text(tasks))
+        self.assertNotIn("id='job-mover-pause' hidden", sched)
+        self.assertRegex(sched, r"data-count-on='\d+' data-count-jobs='12'>")
 
 
 class QueueCounts(unittest.TestCase):

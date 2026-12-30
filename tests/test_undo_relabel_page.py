@@ -53,6 +53,34 @@ class PageUndo(RV.Base):
         return dict({"at": "2026-12-09T10:10:10", "instance": "radarr", "method": "PUT", "path": f"/moviefile/{i}",
                      "body": {"releaseGroup": new}, "old": {"releaseGroup": old}, "phase": "ok"}, **kw)
 
+    def test_a_library_that_is_gone_or_down_is_counted_and_the_rest_goes_on(self):
+        self.file(12).update(releaseGroup="Silence")
+        j = self.write([self.row(), self.row(70, instance="old-radarr"), self.row(70, instance="old-radarr"), self.row(71, instance="old-radarr")])
+        for apply in (False, True):
+            rc, res = self.undo(j, apply=apply, understood=apply)
+            self.assertEqual((rc, res["ok"], len(res["rows"])), (0, True, 1), res)
+            self.assertIn("1 file(s) ", res["summary"][-1])
+            self.assertIn("; 2 skipped in old-radarr (no longer in the config)", res["summary"][-1])
+        self.assertEqual(self.groups()[12], "10bit-Silence")
+        # nothing answers: refused as a whole, as before
+        with mock.patch.object(T, "connect", side_effect=T.Abort("not found / not reachable: old-radarr")):
+            rc, res = self.undo(self.write([self.row(70, instance="old-radarr")], "sweep-repairs-20261210.jsonl"))
+        self.assertEqual((rc, res["ok"]), (1, False))
+        self.assertIn("old-radarr", res["summary"][-1])
+
+    def test_one_that_is_down_is_named_as_that(self):
+        real = T.connect
+
+        def connect(model, only=None, **kw):
+            if "sonarr" in only:
+                T.die("not found / not reachable: sonarr (connection refused)")
+            return real(model, only, **kw)
+        rows = [self.row(), self.row(70, instance="sonarr", path="/episodefile/70")]
+        q = [dict(self.row(instance="sonarr", path="/episodefile/editor"), body={"episodeFileIds": [i]}) for i in (4, 5)]
+        with mock.patch.object(T, "connect", connect):
+            self.assertEqual(T.undo_connect(self.model, rows)[1], "; 1 skipped in sonarr (it can't be reached)")
+            self.assertEqual(T.undo_connect(self.model, rows + q)[1], "; 3 skipped in sonarr (it can't be reached)")
+
     def test_dry_run_lists_then_apply_puts_the_old_groups_back(self):
         before = self.groups()
         j = self.relabel()

@@ -114,7 +114,7 @@ class Resolve(Base):
         self.svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "item": "42",
                         "tvdbId": "999", "title": "Something Else"})
         keep = self.pending_overlay()["instances"]["sonarr"]["variants"]["Keep"]
-        self.assertEqual(keep[-1], {"title": "Bluey <Kids>", "year": 2018, "tvdbId": 353546})
+        self.assertEqual(keep[-1], {"title": "Bluey <Kids>", "year": 2018, "tvdbId": 353546, "since": f"{self.svc.clock():%Y-%m-%d}"})
 
     def test_an_entry_already_in_the_overlay_resolves_by_title(self):
         ov = self.live_overlay()
@@ -123,7 +123,7 @@ class Resolve(Base):
         self.svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "title": "Pinned",
                         "year": "1990"})
         v = self.pending_overlay()["instances"]["sonarr"]["variants"]
-        self.assertIn({"title": "Pinned", "year": 1990, "tvdbId": 77}, v["Keep"])
+        self.assertIn({"title": "Pinned", "year": 1990, "tvdbId": 77, "since": f"{self.svc.clock():%Y-%m-%d}"}, v["Keep"])
         self.assertNotIn(77, [x.get("tvdbId") for x in v["Efficient"]])         # moved, not copied
         with self.assertRaises(ValueError) as cm:
             self.svc.discard()

@@ -965,7 +965,8 @@ class CostlySearches(_Sweep):
         def cutoff(rows):
             rows[:] = [dict(r, lane="cutoff") for r in rows[:3]]
         self.seed_state(10)
-        sent, out = self.run_hours(3, {7: 12}, at=0, change=cutoff, lanes={"cutoff": 2})
+        # 1.3.0 (M6-4): without the extra searches, which take the third title once both are gone
+        sent, out = self.run_hours(3, {7: 12}, at=0, change=cutoff, lanes={"cutoff": 2}, extra_searches_per_day=0)
         self.assertEqual([i for _t, i, _c in sent], [1000, 7], out[-2000:])
 
     def test_a_stop_while_it_waits_and_a_new_run_go_on_from_there(self):
