@@ -154,10 +154,13 @@ class PlexClient:
     def paged(self, path, **params):
         """every row of a paged list. whole (Leaving Soon's client, ls_client): an answer without its list, or one that
         stops short of its own total, raises instead of reading as "that is all\""""
-        start = 0
+        start, first = 0, None
         while True:
             mc = self.get(path, **dict(params, **{"X-Plex-Container-Start": start, "X-Plex-Container-Size": PLEX_PAGE}))
             rows = plex_rows(mc, path) if self.whole else mc.get("Metadata") or []
+            if rows and rows[0] == first:             # 1.3.0: a proxy that drops the page numbers would never end
+                raise RuntimeError(f"Plex {path}: it sent the same page twice. A proxy or cache in between may drop the page numbers")
+            first = rows[0] if rows else None
             yield from rows
             start += len(rows)
             total = mc.get("totalSize")
@@ -227,7 +230,8 @@ def plex_library(pc, pmap):
                      "agent": str(d.get("agent") or "")[:80]})
         for m in pc.paged(f"/library/sections/{d.get('key')}/all", type=1 if d["type"] == "movie" else 4,
                           includeGuids=1):
-            media = m.get("Media") or []
+            # 1.3.0: Plex's own optimized copies (proxyType 42) are no second version and no file of an app
+            media = [x for x in m.get("Media") or [] if str(x.get("proxyType") or "") != "42"]
             parts = [plex_map(p.get("file") or "", pmap) for x in media for p in x.get("Part") or [] if p.get("file")]
             # 1.0.8: Plex's duration (ms) of each file: the part's, else its version's, else the item's
             durs = {plex_map(p.get("file") or "", pmap): _ms_secs(p.get("duration") or x.get("duration")
@@ -238,7 +242,7 @@ def plex_library(pc, pmap):
                   "title": m.get("grandparentTitle") or m.get("title"), "year": m.get("year"),
                   "episode": (f"S{m.get('parentIndex', 0):02d}E{m.get('index', 0):02d}" if d["type"] == "show"
                               else None),
-                  "guid": m.get("guid") or "", "external": bool([g for g in m.get("Guid") or []]),
+                  "guid": m.get("guid") or "", "external": bool(m.get("Guid") or _legacy_guid(m.get("guid"))),
                   "viewed": bool(m.get("viewCount")), "versions": len(media), "files": parts,
                   "secs": {k: v for k, v in durs.items() if v}}
             items.append(it)

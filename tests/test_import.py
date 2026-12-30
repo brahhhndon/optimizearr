@@ -839,7 +839,9 @@ class Databases(unittest.TestCase):
         self.assertEqual([m["value"] for m in out["mapped"] if m["to"] == "queue_clean.slow_blocklist"], [True])
         self.assertFalse(any("search after a removal" in u["from"] for u in out["unmapped"]))     # its search is on
         self.assertEqual(T.strike_rules_checked(qc["strike_rules"])[0]["privacy"], "private")
-        self.assertTrue(any("Force Import" in u["why"] for u in out["unmapped"]))
+        self.assertTrue(any("Force import… on the Queue page is a button" in u["why"] for u in out["unmapped"]))
+        self.assertFalse(any("not offered" in u["why"] or "internet check" in u["from"] or "seeding" in u["from"]
+                             for u in out["unmapped"]))
         self.assertTrue(any("private torrents" in w for w in out["warnings"]))
 
     def test_cleanuparr_by_path_and_cli(self):
@@ -860,6 +862,29 @@ class Databases(unittest.TestCase):
             T.main(["--config", cfg, "import", "--from", "cleanuparr", p])
         self.assertIn("DROPPED", buf.getvalue())
         self.assertNotIn("made-up", buf.getvalue())
+
+    def test_cleanuparr_says_what_is_left_out(self):
+        """1.3.0: other clients' seeding rules, the malware blocker's ignore list and the internet check"""
+        p = os.path.join(self.tmp, "cleanuparr.db")
+        cleanuparr_db(p)
+        con = sqlite3.connect(p)
+        con.executescript("""
+            create table content_blocker_configs (id, enabled, ignored_downloads);
+            insert into content_blocker_configs values ('1', 1, '["mytag"]');
+            create table deluge_seeding_rules (id, name, max_ratio);
+            insert into deluge_seeding_rules values ('1', 'films', 2);
+            create table transmission_seeding_rules (id, name, max_ratio);
+            insert into transmission_seeding_rules values ('1', 'shows', 2);
+            alter table general_configs add column connectivity_check_enabled;
+            update general_configs set connectivity_check_enabled = 1;
+        """)
+        con.commit()
+        con.close()
+        out = T.import_run(model(), "cleanuparr", None, p, argparse.Namespace()).as_json()
+        said = {u["from"]: u["why"] for u in out["unmapped"]}
+        for k in ("malware blocker: ignored downloads", "general: internet check", "seeding rules for Deluge",
+                  "seeding rules for Transmission"):
+            self.assertIn("not copied", said.get(k, ""), k)
 
     def test_cleanuparr_from_bytes(self):
         p = os.path.join(self.tmp, "c.db")

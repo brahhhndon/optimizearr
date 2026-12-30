@@ -2113,6 +2113,16 @@ class BulkHideAndBack(Base):
         with self.assertRaises(ValueError):
             svc.undo_fix_bulk(tok)                            # once
 
+    def test_the_undo_after_a_rebuilt_library_shows_the_row(self):
+        """its old Hide was for the title that had the number before: the row was shown, so Undo shows it again"""
+        svc, ids = self.three()
+        svc.ignore_fix(ids[0], "forever")
+        svc.rebuilt_hides = {"radarr": {"ids": [ids[0]]}}
+        svc.ignore_fix_bulk(ids, "forever")
+        self.assertTrue(all(i["ignored"] for i in self.items(svc, "import")))
+        svc.undo_fix_bulk(svc.bulk_undo_last)
+        self.assertEqual([i["ignored"] for i in self.items(svc, "import")], [False] * 3)
+
     def test_show_the_ticked_again(self):
         svc, ids = self.three()
         svc.ignore_fix_bulk(ids, "forever")

@@ -239,7 +239,7 @@ class Round26Check(unittest.TestCase):
     def test_h6_big_check_note_link_in_link_style(self):
         h = self.plex_nosec()
         # the warning words amber, the link outside them: p.warn would turn the link amber and underlined
-        self.assertIn("so they were not checked (–):</span> set Folders on <a href=", h)
+        self.assertIn("none compared. No Plex library covers these libraries&#x27; folders:</span> set Folders on <a href=", h)
         self.assertNotIn("<p class=warn>No Plex library covers", h)
 
     def test_pstage_phone_fields_full_width(self):

@@ -512,12 +512,13 @@ def cmd_act_send(model, args):
         if getattr(args, "preview", False):
             if len(prev) > SAFE_RENAME_MAX:
                 die(f"{len(prev)} files to rename: more than {SAFE_RENAME_MAX} at once; rename one season at a time")
-            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX]})
+            return out(ok=True, preview={"files": prev, "held": kept[:SAFE_RENAME_MAX], "key": rename_key(prev)})
         want = [int(x) for x in str(getattr(args, "files", None) or "").split(",") if re.match(r"^\d{1,9}\Z", x)]
         if not want or len(want) != len(str(args.files).split(",")) or len(want) > SAFE_RENAME_MAX or \
                 len(set(want)) != len(want):
             die("--files: the file ids the rename preview listed, comma-separated")
-        if sorted(want) != sorted(r["file"] for r in prev):
+        key = getattr(args, "key", None)                   # 1.3.0: the page's: the new names must be the ones it showed too
+        if sorted(want) != sorted(r["file"] for r in prev) or key is not None and key != rename_key(prev):
             die("Radarr/Sonarr's rename preview changed since you looked; look again")
         body = {"name": "RenameFiles", ("movieId" if app == "radarr" else "seriesId"): args.item, "files": want}
         cli.rename_ok = bool(model.rename_ok(n))           # the gate checks it again
@@ -542,7 +543,7 @@ def cmd_act_send(model, args):
         cli.journal = _ActJournal(jpath, f"{do.capitalize()}: {label}" +
                                   (f" season {args.season}" if args.season is not None else ""))
         cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
-        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label))
+        return out(ok=True, message=set_monitored(cli, app, args.item, do == "monitor", args.season, n, label, model))
     if do == "force-import":
         return act_force_import(model, args, cli, app, label, jpath, out)
     if do == "queue-remove":
@@ -1012,7 +1013,9 @@ def side_sub_reader(model):
                 continue
             if {"forced", "foreign"} & set(tags):
                 continue            # only signs and foreign lines: not a subtitle for the whole film
-            out |= set([t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:])
+            said = [t for t in tags if t and t not in SIDE_SUB_FLAGS and not t.isdigit()][-1:]
+            # 1.3.0: "hi" is "hearing impaired" beside a language, and Hindi when no other tag names one
+            out |= set(said or (["hi"] if "hi" in tags else []))
         return out
     return langs
 

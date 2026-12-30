@@ -233,6 +233,11 @@ class Command(unittest.TestCase):
             self.run_cmd(T.cmd_fix_resolution_label, **self.args(undo=j, apply=True))
         self.assertIn("--understood", str(e.exception))
         self.assertEqual(len(self.radarr.writes), n)
+        mv = next(m for m in self.radarr.items if m["id"] == self.file(12)["movieId"])        # 1.3.0 (C14-2): another title's now
+        with mock.patch.dict(mv, title="Another Movie", tmdbId=999):
+            rc, out = self.run_cmd(T.cmd_fix_resolution_label, **self.args(undo=j, apply=True, understood=True))
+        self.assertEqual((self.last(out)["rows"], len(self.radarr.writes)), ([], n))
+        self.assertIn("left alone: that number is Another Movie", out)
         rc, out = self.run_cmd(T.cmd_fix_resolution_label, **self.args(undo=j, apply=True, understood=True))
         res = self.last(out)
         self.assertTrue(res["ok"] and res["apply"])
