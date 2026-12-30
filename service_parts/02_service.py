@@ -7452,7 +7452,7 @@ class Service(PushRetry):
             raise ValueError(NOPASS_RUN[name])
         if getattr(self, "safe_mode", None):
             raise ValueError(SAFE_MODE_REFUSAL)
-        if self.job_spec(name).get("enabled") is False:
+        if self.job_spec(name).get("enabled") is False and name not in PRESS_ONLY_JOBS:
             raise ValueError(said_with(f"{label} is off. Turn it on under Settings → Schedule.",
                                        f"service.jobs.{name}.enabled"))
         if self.job_waits_setup(name):
@@ -13799,6 +13799,147 @@ class Service(PushRetry):
                     "its own confirm.")
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
 
+    def legacy_group_rows(self):
+        """To fix → Legacy files with a known group, and those that can be replaced after a fix -> {row id: {"library",
+        "list" ("safe", "replace"), "files": [file id], "row", "ok", "why"}} from the legacy-groups report this service
+        read. ok: a Managed Radarr/Sonarr library in the config, and the app gave the new score. Plus one row for a run
+        that was cut off ("list": "finish"). The request names a row, never a library, a file or a group"""
+        out, cfg, shim = {}, self.cfg or {}, _CfgModel(self.cfg or {})
+        insts = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
+        rep = self.report("legacy-groups") or {}
+        for n, v in sorted((rep.get("instances") or {}).items() if isinstance(rep.get("instances"), dict) else []):
+            if n not in insts or not isinstance(v, dict) or arrtool.legacy_library_refusal(shim, n):
+                continue
+            for r in v.get("rows") if isinstance(v.get("rows"), list) else []:
+                if not isinstance(r, dict) or not r.get("known") or _int(r.get("file")) <= 0:
+                    continue
+                kind = r.get("list") if r.get("list") in ("safe", "replace") else ""
+                area = "legacy-risk" if kind == "replace" else "legacy-group"
+                out[f"{area}:{n}:{_int(r['file'])}"] = {
+                    "library": n, "list": kind, "files": [_int(r["file"])], "row": r, "ok": bool(kind),
+                    "why": "" if kind else f"its new score isn't known ({r.get('why') or 'no answer'}), so it can't be offered"}
+        opens = [o for o in arrtool.legacy_open_titles(self.state_dir) if o["library"] in insts or o.get("unread")]
+        if opens:
+            out["legacy-group:-:finish"] = {"library": "", "list": "finish", "files": [], "ok": True, "why": "", "opens": opens}
+        return out
+
+    def _legacy_running(self, journal):
+        """may the run that writes this journal still be at work? Each of its steps leaves a row well within five minutes"""
+        try:
+            return time.time() - os.path.getmtime(os.path.join(self.state_dir, "journals", journal)) < 300
+        except OSError:
+            return False
+
+    def legacy_group_fix_rows(self, add):
+        """the To fix rows of legacy_group_rows, at most LEGACY_FIX_MAX a library and list, each library's counts in its note"""
+        rows, rep = self.legacy_group_rows(), (self.report("legacy-groups") or {}).get("instances") or {}
+        by = collections.defaultdict(list)
+        for i, r in rows.items():
+            if r["list"] != "finish":
+                by[(i.split(":", 1)[0], r["library"])].append(r)
+        fin = rows.get("legacy-group:-:finish")
+        opens = [o for o in fin["opens"] if not self._legacy_running(o["journal"])] if fin else []
+        if opens:
+            names = [f"{o['title']} ({o['library']})" if o.get("title") else o["journal"] for o in opens]
+            it_ = add("legacy-group", None, "finish", f"A run was cut off at {names[0]}",
+                      "Its files may have their new group, but not their new name yet. Until then they score far too low.",
+                      "Press Finish it…: it gives them the new name, or puts the old group back.", files=names, needs_you=True,
+                      gate={"action": LEGACYGROUP_POST, "fields": {"id": "legacy-group:-:finish"}, "label": "Finish it…", "cls": "pri"})
+            it_["id"] = "legacy-group:-:finish"
+        for (area, n), rs in sorted(by.items()):
+            rs.sort(key=lambda r: (not r["ok"], str(r["row"].get("title") or "").lower(), _int(r["row"].get("season")), r["files"][0]))
+            c = arrtool.legacy_groups_counts(rep[n])
+            total = sum(_int(r["row"].get("size")) for r in rs)
+            open_n = c["none"] + c["misfit"] + c["differ"]
+            note = [f"{n}: {plural(len(rs), 'file')}, {saved_words(total / 1e9)} in all" +
+                    (f", showing the first {LEGACY_FIX_MAX}" if len(rs) > LEGACY_FIX_MAX else "") + "."]
+            if area == "legacy-group":
+                note.append(f"{plural(open_n, 'more file')} with a legacy label or no group {'has' if open_n == 1 else 'have'} no "
+                            "sure group." if open_n else "")
+                note.append(f"{plural(c['sure'] - c['known'], 'more file')} came from a group that no rank knows."
+                            if c["sure"] > c["known"] else "")
+                left = _int(rep[n].get("todo"))
+                note.append(f"{plural(left, 'file')} not looked at yet: press Run now on Tasks again to go on." if left else "")
+            for r in rs[:LEGACY_FIX_MAX]:
+                x = r["row"]
+                sn = f" S{_int(x.get('season')):02d}" if x.get("season") is not None else ""
+                yr = f" ({_int(x.get('year'))})" if _int(x.get("year")) else ""
+                it_ = add(area, n, str(r["files"][0]), f"{str(x.get('title') or '?')[:200]}{yr}{sn}",
+                          f"{x.get('from') or 'no group'} → {x.get('to')} · " +
+                          (f"score {_int(x.get('score')):,} → {_int(x.get('after')):,}" if r["ok"] else "new score unknown") +
+                          f" · {saved_words(_int(x.get('size')) / 1e9)}",
+                          LEGACY_RISK_FIX if area == "legacy-risk" else LEGACY_GROUP_FIX if r["ok"] else LEGACY_UNKNOWN_FIX,
+                          link=title_href(n, x["item"]) if _int(x.get("item")) > 0 else None,
+                          why=[f"File: {str(x.get('name') or '')[:300]}", LEGACY_CLUE_WORDS.get(x.get("clue"), "")] +
+                              ([] if r["ok"] else [f"No button: {r['why']}."]),
+                          gate={"action": LEGACYGROUP_POST, "fields": {"id": f"{area}:{n}:{r['files'][0]}"},
+                                "label": "Give the real group…", "cls": "del" if area == "legacy-risk" else ""} if r["ok"] else None)
+                it_["cut_note"] = " ".join(w for w in note if w)
+                if len(rs) > LEGACY_FIX_MAX:
+                    it_["cut_more"] = [n, len(rs) - LEGACY_FIX_MAX]
+        return rows
+
+    def legacygroup_argv(self, ids, only=None):
+        """the To fix row ids pressed -> (legacy-relabel's fixed argv, {"library", "list"}, rows left out, files over the
+        cap). One library and one list a press. only: the files the confirm page listed; any other is left out"""
+        if not self.auth_on():
+            raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
+        rows, ids = self.legacy_group_rows(), list(dict.fromkeys(str(i or "")[:600] for i in ids))
+        picks = [rows[i] for i in ids if i in rows and rows[i]["ok"]]
+        if any(r["list"] == "finish" for r in picks):
+            return ["legacy-relabel", "--page", "--finish"], {"library": "", "list": "finish"}, 0, 0
+        if not picks:
+            raise ValueError(left_out_refusal("legacygroup", self._left_out("legacygroup", ids, rows)))
+        if len({(r["library"], r["list"]) for r in picks}) > 1:
+            raise ValueError("tick files of one library at a time: nothing was changed")
+        n, kind = picks[0]["library"], picks[0]["list"]
+        files = [f for r in picks for f in r["files"]]
+        if only is not None:
+            files = [f for f in files if f"{n}:{f}" in only]
+            if not files:
+                raise ValueError(FILES_SHOWN_GONE)
+        take = files[:LEGACYGROUP_MAX]
+        return (["legacy-relabel", "--page", f"--library={n}", f"--list={kind}", f"--files={','.join(map(str, take))}"],
+                {"library": n, "list": kind}, len(ids) - len(picks), len(files) - len(take))
+
+    def legacygroup_preview(self, ids):
+        """the confirm page's list: legacy-relabel --page without --apply (reads only, sends nothing)"""
+        argv, what, left, over = self.legacygroup_argv(ids)
+        res = self._undo_exec(argv, LEGACYGROUP_TIMEOUT)
+        rows = [x for x in res.get("rows") or [] if isinstance(x, dict)]
+        return dict(what, ids=[str(i)[:600] for i in ids][:BULK_HIDE_MAX], rows=rows, left=left, over=over,
+                    refused=[x for x in res.get("refused") or [] if isinstance(x, dict)], more=_int(res.get("more")),
+                    first=res.get("first") if isinstance(res.get("first"), dict) else None,
+                    files=[f"{what['library']}:{_int(x.get('file'))}" for x in rows] if what["library"] else [],
+                    left_why=self._left_why("legacygroup", ids) if left else [])
+
+    def legacygroup_apply(self, ids, f, shown=None):
+        """the confirmed button: legacy-relabel --page --apply --understood (each title checked again before its change).
+        shown: the files the confirm page listed; only those"""
+        if f.get("understood") != "1":
+            raise ValueError(f"tick \"{LEGACYGROUP_UNDERSTOOD}\" first: nothing was changed")
+        finish = [str(i) for i in ids] == ["legacy-group:-:finish"]
+        argv, what, _left, _over = self.legacygroup_argv(
+            ids, only=None if finish else files_shown(shown, LEGACYGROUP_FILE_RX, LEGACYGROUP_MAX))
+        now = self.clock()
+        with self.lock:
+            last = self.act_at.get(("legacygroup",))
+            if last is not None and (now - last).total_seconds() < ACT_EVERY:
+                raise BlockingIOError(too_soon_words("Give the real group", last))
+            self.act_at[("legacygroup",)] = now
+        said = f"legacy-relabel {what['library'] or 'finish'} --apply"
+        try:
+            res = self._undo_exec(argv + ["--apply", "--understood"] + (["--checked"] if f.get("checked") == "1" else []),
+                                  LEGACYGROUP_TIMEOUT)
+        except (ValueError, RuntimeError, BlockingIOError) as e:
+            self.log("service").write(f"{now:%m-%d %H:%M} page command {said}: {arrtool.redact(e)}\n")
+            raise
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {said}: {'ok' if res.get('ok') else 'failed'}\n")
+        msg = "Give the real group: " + ". ".join(str(x) for x in res.get("summary") or ["done"]) + "."
+        if LEGACYGROUP_JOURNAL_RX.match(str(res.get("journal") or "")):
+            msg += " Undo: Undo this run… on Activity log → Undo."
+        return {"ok": bool(res.get("ok")), "message": msg[:900]}
+
     def reslabel_rows(self):
         """To fix → 4K HDR rows of the kind "labeled 2160p but the video is WxH: not a 4K file" -> {row id: {"library",
         "res" (the resolution it becomes), "files": [(file id, quality id, "WxH")], "ok", "why"}}, from the 4K HDR
@@ -14044,6 +14185,7 @@ class Service(PushRetry):
     def _left_why(self, kind, ids):
         """[(library, why)] of _left_out, for a confirm page's list"""
         rows = {"replabel": self.replabel_rows, "realow": self.realow_rows, "remuxlabel": self.remuxlabel_rows,
+                "legacygroup": self.legacy_group_rows,
                 "reslabel": self.reslabel_rows}[kind]()
         return [(lib, why) for lib, _t, why in self._left_out(kind, ids, rows)]
 
@@ -17252,6 +17394,7 @@ class Service(PushRetry):
                 if _int(v.get("remux_mislabeled")) > len(_lst(v["remux"])):
                     items[-1]["cut_note"] = (f"{n}: showing the first {len(v['remux']):,} of "
                                              f"{_int(v['remux_mislabeled']):,}.")
+        legacy_ = self.legacy_group_fix_rows(add)
         self.file_only_fix_rows(add)
         self.monitor_review_fix_rows(add)
         self.efficient_refuse_fix_rows(add)
@@ -17778,7 +17921,8 @@ class Service(PushRetry):
             it["id"].split(":", 2)[2]) in has)]
         self._fold_dubbed_into_language(items)
         # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
-        tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel}
+        tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel,
+                  "legacygroup": legacy_}
         for it in items:
             if it["area"] in FIX_AREA_GATES:
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
@@ -20164,7 +20308,7 @@ class Service(PushRetry):
         j["next"] = iso(self.next.get(n))
         j["queued"] = n in self.queue
         j["running"] = self.running == n
-        j["run_now"] = n in RUN_NOW and j["enabled"]
+        j["run_now"] = n in RUN_NOW and (j["enabled"] or n in PRESS_ONLY_JOBS)
         last_rn = self.run_now_at.get(n)
         j["run_now_wait"] = (max(0, int(RUN_NOW_EVERY - (self.clock() - last_rn).total_seconds()))
                              if j["run_now"] and last_rn is not None else 0)

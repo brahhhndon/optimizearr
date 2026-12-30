@@ -1481,9 +1481,35 @@ class Client:
             return True
         return False
 
+    legacy_group = None        # set by legacy-relabel alone: {"item": title id, "files": {file id: (group now, new group)}}
+
+    def _legacy_group_write(self, method, path, body):
+        """1.3.0: one title's files only: a file's own record with just its release group changed, from and to the groups
+        bound, or the rename of bound files. An empty pair: that file may be renamed, not labeled"""
+        t = self.legacy_group
+        if self.protect or self.safe_actions or not isinstance(t, dict) or not isinstance(body, dict):
+            return False
+        files = t.get("files") or {}
+        if method == "POST" and path == "/command":
+            ids = body.get("files")
+            key = "movieId" if self.app == "radarr" else "seriesId"
+            return set(body) == {"name", key, "files"} and body["name"] == "RenameFiles" and body[key] == t.get("item") and \
+                _plain_int(body[key]) and _mw_ids(ids) and len(set(ids)) == len(ids) and set(ids) <= set(files)
+        m = re.match(rf"^/{'moviefile' if self.app == 'radarr' else 'episodefile'}/([1-9]\d*)\Z", path)
+        pair = files.get(int(m.group(1))) if m and method == "PUT" else None
+        if not pair or body.get("releaseGroup") != pair[1]:
+            return False
+        cur = self.get(path)
+        return isinstance(cur, dict) and str(cur.get("releaseGroup") or "") == pair[0] and \
+            all(json.dumps(cur.get(k), sort_keys=True) == json.dumps(body.get(k), sort_keys=True)
+                for k in (set(cur) | set(body)) - {"releaseGroup"})
+
     def _req(self, method, path, body=None):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
+        if method != "GET" and self.legacy_group is not None and not self._legacy_group_write(method, path, body):
+            die(f"BLOCKED: {method} {path} on {self.name}: while legacy files get their real group, only the group and the "
+                "name of the files in its list may change")
         fake = method != "GET" and self.early_fake is not None and self._early_fake_write(method, path, body)
         if method != "GET" and self.early_fake is not None and not fake:
             die(f"BLOCKED: {method} {path} on {self.name}: while a fake episode's removal is bound, only that one file and its "

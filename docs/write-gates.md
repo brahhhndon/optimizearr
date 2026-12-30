@@ -84,6 +84,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - [Media servers](#media-servers): Plex, Jellyfin, Emby;
   [Undo this run…](#undo-a-media-server-run-the-pages-undo-this-run) ·
   [Relabel…](#relabel-files-from-to-fix-the-pages-relabel) ·
+  [the real group of legacy files](#give-legacy-files-their-real-release-group-legacy-groups-130) ·
   [Fix the label…](#fix-a-remux-label-from-to-fix-the-pages-fix-the-label) ·
   [Set to 1080p…](#set-the-quality-label-from-to-fix-the-pages-set-to-1080p)
 - [Download clients](#download-clients): torrents and Usenet;
@@ -1046,6 +1047,7 @@ everywhere.
   `apply` or anything that passes `--apply`. `detect-deletions` is in it because it sends only the arr's own Refresh,
   and Run now refuses it while it is off. Run now of `backup` and `detect-deletions` needs a login (`RUN_NOW_LOGIN`,
   1.1.6), also with No login on this network: the first takes a place in the backups kept, the second reaches an arr.
+  A job that is off is refused, except one in `PRESS_ONLY_JOBS` (`legacy-groups`, 1.3.0): it only reads, and looks when pressed.
 - **Re-checks and Run all** (`RECHECK_*`, `run_all` in service) queue only jobs `recheck_ok_job` allows:
   `RUN_NOW` less detect-deletions, backup, posters and profile-templates; never a writer. After a page write or a
   Settings save worked, the service queues the checks that write names a minute later (once each, not when already
@@ -2130,6 +2132,51 @@ stored group, so these score as the wrong group.
   one group write those take).
 - Undo: **Undo this run…** on Activity log → Undo (1.3.0, "Undo a media-server run" above), or
   `undo-labels JOURNAL --apply`: each group still as this left it goes back.
+
+### Give legacy files their real release group (`legacy-groups`, 1.3.0)
+
+`legacy-groups` only reads: it finds the group of files with a legacy label (`LEGACY264`, `LEGACY264HQ`, `LEGACY264LO`,
+`LEGACY265`) or no group stored, from Radarr and Sonarr's own records (docs/commands.md has the rule). `legacy-relabel` is the
+write. The owner approved it on 2026-12-29, for exactly this:
+
+- **What it sends**, per title, and nothing else: (1) `PUT /moviefile/<id>` or `/episodefile/<id>` for each file, the app's own
+  record read right before with only `releaseGroup` changed, then (2) one `POST /command` `RenameFiles` with exactly those file
+  ids. No search, no monitoring, no delete. A gate of its own in the client (`legacy_group`) refuses anything else while it is bound.
+- **Who starts it:** the owner's press on To fix, or `legacy-relabel --apply --understood`. Never a schedule, Run now, a webhook
+  or page script (`JS_POSTS`). Without `--apply` it is a dry run.
+- **Which files:** only a sure group that a rank or list in the tier data knows. Never `LEGACYREPLACE`, never a Read only library.
+- **Two lists.** Files that stay as safe as now, and files that can be replaced afterwards: their new score is lower than now and
+  under the profile's until score. The second list has its own press, a red confirm with the total size, and nothing ticked.
+  The new score is the app's own answer (`GET /parse` with the new name). No answer means unknown, and that file can't be ticked.
+- **Caps:** at most 200 files and one library a press (`LEGACY_RELABEL_MAX`, in the service and in arrtool). The first press in a
+  library takes one title. The next confirm asks the owner to have checked that title in the media server.
+- **Checked before each title:** each file is read again (same id, size, name and label), nothing of the title is in the
+  queue, the app runs no search and no rename, the upgrade search doesn't hold its lock, and no other rename waits for these files.
+  The library must rename files, with a naming format that ends in the release group. If not, the title is skipped, with the reason.
+- **Label and rename are one step.** Between the two, a file scores next to nothing. After the label, the app's own rename preview
+  must show the old name with only the group changed. After the rename, the name, the label and the score are read again. If
+  anything is off, that title gets its old label back (and its old name, when it was renamed), and the run stops. It says
+  what it couldn't put back.
+- **A run that was cut off** between the two is found in the journal by the next one, and finished or put back before anything
+  new. The page shows it until then.
+- **Subtitles:** the app renames the ones it knows. This tool can't see the others, and the confirm says so.
+- **Journal:** `journals/legacy-group-….jsonl`, `kind: legacy-group`: the library, the file ids, the title, and the label and
+  the name before and after. Never a record, never a history row (a grab's holds download links with keys).
+
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Give the real group… | To fix → **Legacy files with a known group**, and **Legacy files that can be replaced after a fix** | `/fix/legacy-group` `id=` | `legacy-relabel --page --library=LIB --list=safe\|replace --files=ID,…` (dry run), then `… --apply --understood`, with `--checked` after a library's first title |
+| Give the ticked their real group… | each section's bar (its ticked rows, of one library) | `/fix/legacy-group` `id=` (several) | the same |
+| Finish it… | the row a cut-off run leaves | `/fix/legacy-group` `id=` | `legacy-relabel --page --finish` (dry run), then `… --apply --understood` |
+
+- **The page:** refused until a page password is set, cross-origin, and for a viewer. `id` is a To fix row id, mapped to the
+  library, the list and the file from the report the service read itself (`Service.legacy_group_rows`). The confirm carries the
+  files it lists (`file=`), and the press sends only those. Both tick boxes are checked by the service and by arrtool.
+- **Time:** no new title starts after 15 minutes (`LEGACY_RELABEL_MINUTES`). What is left waits for the next press.
+- **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `legacy-group-YYYYmmdd-HHMMSS.jsonl`, never an undo's
+  journal), or `legacy-relabel --undo JOURNAL`, then `--apply --understood`: the old group and the old name, title by title, under
+  the same checks. A file that was replaced or changed since is left alone. At most 200 files a press, and no new title starts
+  after 10 minutes. `undo-labels` refuses this journal: the label alone would leave the name behind.
 
 ### Fix a Remux label from To fix (the page's "Fix the label…")
 

@@ -453,6 +453,14 @@ Dictionarry differences, and titles that never find anything.
   …*. A change that touches a safety rule (Remove Completed or Remove Failed on a Usenet download client, a root folder,
   a remote path mapping, who can log in) is a Problems row instead, under **Arr settings that touch the safety rules**,
   with why it matters for the Usenet, quarantine and login rules.
+- **Legacy files with a known group** and **Legacy files that can be replaced after a fix** (Suggestions, 1.3.0): what the
+  **Real groups of legacy files** check is sure of. The check is off, and looks when you press **Run now** on Tasks. Each row says
+  the group and the score, now and after, the size, and where the group was found. They are good to know and not counted.
+  - A press takes the ticked files of one library, at most 200, behind a confirm that lists them all. The first press in a
+    library does one title only.
+  - The second list is apart because those files score lower afterwards, so a new copy can replace them. Its confirm is red and says
+    their total size. Leaving them as they are is the safe choice.
+  - If a run is cut off, a row with **Finish it…** stays there until you press it.
 - **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
   every file. Only Dolby Vision with no HDR10 fallback and a file labeled 4K that isn't are counted (1.1.3). A plain
   SDR file and generated HDR are notes, since the check can't tell whether an HDR release exists. A file whose name
@@ -2135,6 +2143,7 @@ With a confirm page that says what will happen:
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
 | **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Files far smaller than usual (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
+| **Give the real group…** / **Give the ticked their real group…** (1.3.0) | To fix → Legacy files with a known group, and Legacy files that can be replaced after a fix | Radarr/Sonarr stores the real release group of each listed file, then renames it so the name says it too. No search, no delete. A library's first press does one title | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search replace the dub…** / **these N dubs…** | To fix → Dubbed (a file with a real release group; off until Settings → Rules → Subtitle check → **Turn the low score for these files on…**) | The same label, for up to 50 files a press, after a dry run that lists each file and the release it came from | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
 | **Turn Leaving Soon on…** | Settings → Rules → Leaving Soon, and Leaving Soon's step 2 | Sets `leaving_soon.enabled` on; red confirm with a tick box. **Turn off…** is one plain save | Turn off… (or Roll back…) |

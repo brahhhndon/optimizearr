@@ -728,7 +728,42 @@ def demo_replace_label(args, rest):
                              "journal": f"replace-label-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
 
 
+def demo_legacy_groups(sd):
+    """DEMO_LEGACY_GROUPS=1 (1.3.0): legacy-groups' report, for To fix's two lists. Off by default: the check only looks when pressed"""
+    def row(k, mid, to, after, kind, **kw):
+        _, title, year, _t, _r = MOVIE[mid]
+        return dict({"file": 1000 + mid, "item": mid, "title": title, "year": year, "size": int((4.2 + k) * GB), "from": "LEGACY265",
+                     "name": f"{title} ({year}) [Bluray-1080p][x265]-LEGACY265.mkv", "to": to, "clue": ("grab", "scene", "import")[k % 3],
+                     "known": True, "score": 5600, "after": after, "until": 4100, "list": kind}, **kw)
+    ids = sorted(MOVIE)[:7]
+    rows = [row(k, m, "QxR", 4150, "safe") for k, m in enumerate(ids[:3])] + \
+        [row(3, ids[3], "Tigole", None, "unknown", why="Radarr gave no score")] + \
+        [row(k, m, "Vialle", 2900, "replace") for k, m in enumerate(ids[4:])]
+    seen = dict({str(r["file"]): ["m", "sure"] for r in rows}, **{str(90000 + k): ["m", "none"] for k in range(12)})
+    wj(os.path.join(sd, "legacy-groups.json"), {"at": at(0, 3), "instances": {"radarr": {
+        "app": "radarr", "at": at(0, 3), "files": 40, "todo": 21, "not_read": 0, "done": False, "stopped": "time", "rows": rows,
+        "seen": seen}}})
+
+
+def demo_legacy_relabel(args, rest):
+    """legacy-relabel's page run (Give the real group…), from that report"""
+    ids = next((x[len("--files="):].split(",") for x in rest if x.startswith("--files=")), [])
+    apply = "--apply" in rest
+    try:
+        with open(os.path.join(DEMO[0].state_dir, "legacy-groups.json"), encoding="utf-8") as fh:
+            got = [r for r in json.load(fh)["instances"]["radarr"]["rows"] if str(r["file"]) in ids]
+    except (OSError, ValueError, KeyError, IndexError):
+        got = []
+    rows = [dict({k: r[k] for k in ("file", "title", "name", "from", "to", "clue", "size", "score", "after")},
+                 new=r["name"].replace(r["from"], r["to"]), result="done" if apply else "") for r in got]
+    return _json_done(args, {"ok": True, "library": "radarr", "list": "safe", "rows": rows, "refused": [], "more": 0, "first": None,
+                             "summary": [f"{len(rows)} file(s) " + ("changed (demo: nothing was sent)" if apply else "can get their real group")],
+                             "journal": f"legacy-group-{NOW:%Y%m%d-%H%M%S}.jsonl" if apply else None})
+
+
 def write_groups(sd):
+    if os.environ.get("DEMO_LEGACY_GROUPS"):
+        demo_legacy_groups(sd)
     wj(os.path.join(sd, "groups-report.json"), {"at": at(0, 9), "days": 30, "new": ["PixelForge", "QuietStorm"],
                                                 "groups": [
         {"group": "PixelForge", "new": True, "known": ["TRaSH: web-tier-02"], "suggest": None, "grabs": 6,
@@ -2204,6 +2239,8 @@ def demo_act(args, timeout=None, stdin=None):
         return demo_res_label(args, rest)
     if cmd == "repair-quality" and "--page" in rest and "--undo" not in rest:
         return demo_repair_quality(args, rest)
+    if cmd == "legacy-relabel":
+        return demo_legacy_relabel(args, rest)
     if cmd == "relabel-replace":
         return demo_replace_label(args, rest)
     if cmd == "undo-search-run":

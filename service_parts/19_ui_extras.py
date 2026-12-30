@@ -57,6 +57,8 @@ JOB_BLURB = {
                                     "again by itself where the same problem comes back."),
     "early-fakes": ("Fake episode check", "Looks every half hour for episodes that were grabbed or imported before they air and are "
                                           "fakes by their size. It removes one only where you let it."),
+    "legacy-groups": ("Real groups of legacy files", "Looks in Radarr's and Sonarr's own records for the release group of files with "
+                                                     "a legacy label or none. Only reads."),
     "sweep": ("Upgrade search", "Searches slowly for better copies of titles below their cutoff, paced for your "
               "indexers."),
     "verify": ("Config check", "Checks that the formats and scores in Radarr/Sonarr still match what this tool set up."),
@@ -329,6 +331,9 @@ JOB_WORDS = {
     "removal-regret": "Only reads. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
                       "[[regret|Queue → Removals you might regret]].",
+    "legacy-groups": "Only reads. Looks for the real release group of files with a legacy label (such as LEGACY265) or no group, in what "
+                     "Radarr and Sonarr recorded about each file. Press Run now: it stops after 30 minutes, and the next press "
+                     "goes on. What it finds is on [[fix:legacy-group|To fix → Legacy files with a known group]].",
     "early-fakes": "Only reads until you turn removals on. It looks for episodes that came over a day before they air and whose "
                    "size proves them fakes. A new one leaves the queue at "
                    "once while [[job:queue-clean|queue cleaning]] removes downloads. One that was imported already is listed on "
@@ -2770,7 +2775,7 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
                      SEARCH_UNDO_PATH,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
-                     REALLOW_POST)
+                     REALLOW_POST, LEGACYGROUP_POST)
 # FIX_BULK_ACT_POST is checked by its kind (_fix_bulk_act_post, fix_bulk_send): only Skip the ticked for 30 days…
 # (snooze: this tool's own state, never an app) works while Report only is on; every other
 # kind is refused, and arrtool refuses an act --bulk of any other command too (BULK_REPORT_ONLY_OK)
@@ -3829,8 +3834,8 @@ def refusal_html(text):
 RECHECK_DEBOUNCE = 60            # seconds between a fix or a save and its re-check (later presses join it)
 UPDATE_STAGGER = 60              # seconds between the re-runs of the reports from before an update
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
-# while it is on), and the other three are not checks (a backup, posters, the template lists)
-RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates")
+# while it is on), three are not checks (a backup, posters, the template lists), and legacy-groups looks only when pressed
+RECHECK_NOT_CHECKS = ("detect-deletions", "backup", "posters", "profile-templates", "legacy-groups")
 # re-run after an Apply that passed: their results are "from before the last Apply" (Edits in Radarr or Sonarr, the audit,
 # and the Apps check, whose profile read Organize's cutoff lines and Profiles show: 1.1.1, so neither says "the next
 # Apply sets" a number the last Apply set)
@@ -3856,6 +3861,7 @@ _QUEUE_MARKS = "the Queue page marks the row at once. Queue cleaning, which list
 RECHECK_ACTS = {
     "cutoff-score": (("fleet",), ""), "proxy-host": (("fleet",), ""), "remuxlabel": (("audit",), ""),
     "remuxlabel-preview": ((), "a dry run"),
+    "legacygroup": ((), "it takes the files it changed off its own lists"), "legacygroup-preview": ((), "a dry run"),
     "apps-bulk": (("fleet",), ""), "apps-undo-all": (("fleet",), ""), "recommend-apply": (("fleet", "verify"), ""),
     "apps-bulk-preview": ((), "a preview only reads"),
     "search": ((), _ASKS_THE_ARR), "episode-search": ((), _ASKS_THE_ARR), "refresh": ((), _ASKS_THE_ARR),
@@ -3946,7 +3952,7 @@ _HIDES = "it hides a row. Nothing changed in an app"
 RECHECK_POSTS = {
     "/ui/width": ((), "a page preference cookie"),
     THEME_POST: ((), "a page preference cookie"),
-    "/fix/remux-label": ("act", ""),
+    "/fix/remux-label": ("act", ""), "/fix/legacy-group": ("act", ""),
     "/apps/apply-all": ("act", ""), "/apps/undo-all": ("act", ""), "/setup/recommended": ("act", ""),
     "/act": ("act", ""), "/act/search-now": ("act", ""), "/settings/config": ("section", ""),
     "/changes/apply": (AFTER_APPLY_JOBS, ""), "/mismatches/rename-bulk": (("audit",), ""),
