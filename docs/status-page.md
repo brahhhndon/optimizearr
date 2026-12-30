@@ -1434,7 +1434,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   says why on its fold header, and an anime preset warns when offered to a library that isn't anime), each with
   Stage. See
   [profiles.md](profiles.md#templates-from-trash-and-dictionarry).
-- **Lidarr:** the `lidarr-report` job's read of each Lidarr's profiles and sizes. Lidarr is never written. Like the
+- **Lidarr:** the `lidarr-report` job's read of each Lidarr's profiles and sizes. It changes nothing in Lidarr. Like the
   tabs beside it, it has About this page and a toolbar (Check again once the job is on, Apps, its log). A Lidarr is only
   found by a local or SSH connection: with an address for each app the page says so and offers no job.
 

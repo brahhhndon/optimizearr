@@ -1014,7 +1014,7 @@ RUN_NOW += ("arr-settings",)
 CATCH_UP_JOBS = CATCH_UP_JOBS | {"arr-settings"}
 REPORTS["arr-settings"] = arrtool.ARR_SETTINGS_REPORT
 # lidarr-report, read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per profile, for the
-# Apps page. Weekly, off until the owner turns it on; Run now works. Lidarr is never written.
+# Apps page. Weekly, off until the owner turns it on; Run now works. It changes nothing in Lidarr.
 DEFAULTS["jobs"]["lidarr-report"] = {"enabled": False, "at": "07:50", "weekday": "sun"}
 JOB_ARGS["lidarr-report"] = ["lidarr-report"]
 JOB_ORDER.append("lidarr-report")

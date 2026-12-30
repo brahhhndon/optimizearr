@@ -192,7 +192,7 @@ def cli_parser():
     p("hygiene-audit", help="only reads: tags nothing uses, and per import list what it added and how much of it was "
                             "watched, went to Leaving Soon or is gone")
     p("lidarr-report", help="only reads: each Lidarr's quality profiles, size limits, Wanted totals and artists per "
-                            "profile (Lidarr is never written)")
+                            "profile")
     sp = p("why-not", help="only reads: why the sweep hasn't upgraded or fetched one movie or series")
     sp.add_argument("--title", required=True, help="the movie or series name, optionally 'Title (2011)'")
     sp.add_argument("--season", type=int); sp.add_argument("--json", action="store_true")

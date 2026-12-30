@@ -139,6 +139,11 @@ class Run(SB._Sweep):
         for t, _i, _l in sent:
             self.assertLessEqual(sum(t - 3600 < x <= t for x, _j, _k in sent), 3)
 
+    def test_they_are_counted_over_a_restart(self):
+        sent = [x for _ in range(4) for x in self.go(3, self.BOTH)]              # four runs, all within the same day
+        self.assertEqual(sum(self.kinds(sent).values()), 24, self.out[-1500:])
+        self.assertEqual(self.go(3, self.BOTH), [])
+
     def test_what_a_title_costs_counts(self):
         sent = self.go(20, {"missing": range(200, 260)}, cost=lambda i: 6)
         self.assertEqual(len(sent), 2 + 3)                                       # 18 of the 20; a fourth doesn't fit

@@ -2158,7 +2158,7 @@ PAGE_INTRO = {
                    "Preview the renames, set the naming, rename one pilot title and check it in your media server, then "
                    "rename the rest in batches."),
     "Lidarr": ("Each Lidarr's quality profiles, size limits and Wanted totals, as the Lidarr profiles report last read "
-               "them. It only reads: Optimizearr never changes Lidarr.",
+               "them. This page only reads.",
                "Read them. Change a profile in Lidarr itself. The Lidarr profiles report reads them again once it is "
                "on (Settings → Schedule). While it is on, a Check again button shows at the top right and reads "
                "them now."),
