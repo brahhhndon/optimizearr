@@ -7,7 +7,7 @@
     script adds, so About and a page without script show it too. Its rules name its form, so they win over the
     page's primary-button rule for a form's last button. A phone has no room for it, and a page there is one column */
 header.top .hl form.wdt{display:flex;margin:0}
-header.top .hl form.wdt>button.qk-width{display:flex;align-items:center;height:32px;min-height:0;padding:0 10px;margin-right:6px;font-size:12.5px;font-weight:500;background:transparent;color:var(--sidetext);border:1px solid var(--sideline2);border-radius:8px;box-shadow:none}
+header.top .hl form.wdt>button.qk-width{display:flex;align-items:center;height:32px;min-height:0;padding:0 10px;margin-right:6px;font-size:13px;font-weight:600;background:transparent;color:var(--sidetext);border:1px solid var(--sideline2);border-radius:8px;box-shadow:none}
 header.top .hl form.wdt>button.qk-width[aria-pressed=true]{color:var(--sideacc);border-color:var(--sideacc)}
 header.top .hl form.wdt>button.qk-width:hover{background:var(--sideline);color:var(--sideacc)}
 @media (max-width:760px){header.top .hl form.wdt{display:none}}

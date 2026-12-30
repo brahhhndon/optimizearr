@@ -60,7 +60,7 @@ ol.todo>li.th{display:block}
    line under its name */
 .toolbar .tb:has(>:nth-child(6))>form.tba>button:has(>.wt){margin:0;flex-wrap:wrap;align-items:center;text-align:center;
 column-gap:6px}
-.toolbar .tb:has(>:nth-child(6))>form>button>.wt{flex-basis:100%;font-size:11px;line-height:1.2}}
+.toolbar .tb:has(>:nth-child(6))>form>button>.wt{flex-basis:100%;font-size:12px;line-height:1.2}}
 /** R22-11: touch targets of 44 px on a phone or a touch screen: a title's Stage buttons 8 px apart (they touched),
     Tasks' log and schedule links, and Settings' switches (their labels were 21 px tall) */
 @media (pointer:coarse),(max-width:760px){div.ovb{display:flex;flex-wrap:wrap;gap:8px}div.ovb button{min-height:44px}

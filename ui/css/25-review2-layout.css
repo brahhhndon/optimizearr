@@ -53,7 +53,7 @@ th a.gl{color:inherit;text-decoration:underline dotted color-mix(in srgb,var(--m
 th a.gl:hover{color:var(--hi);text-decoration-style:solid}
 /** 14: the phone's Sort: row marks the order that is on: a list in its page's own order shows "Default" boxed, as
     a sorted column's pill is */
-div.qf>span.sdef{display:inline-flex;align-items:center;flex:none;min-height:40px;padding:0 9px;border-radius:8px;color:var(--hi);background:var(--surf);box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent),0 1px 2px var(--sh1)}
+div.qf>span.sdef{display:inline-flex;align-items:center;flex:none;min-height:40px;padding:0 9px;border-radius:8px;color:var(--hi);background:var(--surf);box-shadow:0 0 0 1px var(--accent)}
 /** 15: narrow label columns don't stack a word a line while another column has room: Upgrade search's kind names
     stay on one line, the Ranks ladder's rank names get room for two lines at most, a series' episode titles more
     room. Profiles' table is laid out fixed on a wide screen, so its Set by Optimizearr column is widened there

@@ -4367,7 +4367,7 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
     title = f"Updated to {_e(au.get('version'))}" if updated else AFTER_UPDATE_RERUN_TITLE
-    out = [f"<h3>{title}</h3>"]
+    out = [f"<h2>{title}</h2>"]
     plan = bool(au.get("plan")) and not planned
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)

@@ -24,7 +24,7 @@ table:not(.fixt) td :is(button.pri,a.btn.pri){background:color-mix(in srgb,var(-
 color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--line2))}
 table:not(.fixt) td :is(button.pri,a.btn.pri):hover{background:color-mix(in srgb,var(--accent) 22%,var(--surf))}
 main:has(form:not(.inline):not(.find):not(.filters):not(.frow)>button) section.empty button:not([disabled]){
-background:var(--btn);border-color:var(--btnb);color:var(--hi);font-weight:500}
+background:var(--btn);border-color:var(--btnb);color:var(--hi);font-weight:600}
 /* Changes: every library's plan table starts its Change column at the same x; the Decision list shows its words */
 @media (min-width:761px){table.chg{table-layout:fixed;width:100%}table.chg th:first-child{width:38%}}
 form#decision select[name=key]{width:auto;min-width:min(300px,100%);max-width:100%}
@@ -46,7 +46,7 @@ table.cards td:first-child{overflow-wrap:break-word}
 .pill.lab:not(.sneg){color:var(--text)}
 .pill.lab.sneg:not(.zz){--c:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,var(--line2))}
 /* a gauge's label stays readable where the gauge is drawn small (about 9 px at 100 px wide) */
-.gauge.sm .gl{font-size:11px}
+.gauge.sm .gl{font-size:12px}
 /* phones: the history bar clear of the time; tap targets at least 40 px */
 @media (max-width:760px){.gauge .gl{font-size:12px}table.cards tr[class^=ev-] td:first-child{padding-left:8px}
 nav div.sub>a,div.qf>a,div.tabs a,a.chip,span.chip{min-height:40px;display:inline-flex;align-items:center}
@@ -318,7 +318,7 @@ ul.lsr{margin:4px 0 10px;padding-left:18px}
 .pill.p-note{--c:var(--link)}.pill.p-note::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
 a.chip.on{background:var(--accent);border-color:var(--accent);color:var(--onfill)}
 .sbar.up>span{background:var(--x264)}
-td.sc.diff{color:var(--hi);font-weight:700}
+td.sc.diff{color:var(--hi);font-weight:600}
 a.rdot.rd-findings,span.rdot.gone.rd-findings{background:var(--warn)}
 div.sortp{display:none}form.wsel{display:none}details.hmore>ul.cksum{margin:6px 0;padding-left:18px;color:var(--text);font-size:13px}
 dl.gloss dt:target,dl.gloss dt:target+dd{background:color-mix(in srgb,var(--link) 14%,transparent)}
@@ -330,6 +330,6 @@ form.wsel select{max-width:100%;min-width:0;flex:1 1 12em}}
 
 fieldset.hguard{border:1px solid var(--line);border-radius:6px;margin:0 0 10px;padding:8px 12px;min-width:0}fieldset.hguard>legend{font-weight:600;color:var(--hi);padding:0 4px}fieldset.hguard>label.tick{display:inline-block;margin:2px 12px 2px 0}/** K8b: each choice on its own line, its words hang-indented beside the radio (A17); the path box after the
     first, its usual value a help line under it */
-fieldset.hguard label.tick{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;align-items:center;margin:4px 0}fieldset.hguard label.tick>input{margin:0}fieldset.hguard>div.hgread{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}fieldset.hguard>div.hgread>label.tick{margin:4px 0}fieldset.hguard>div.hgread>input{margin:0;max-width:100%}fieldset.hguard>div.hgread>.fhelp{flex-basis:100%;margin:0;font-size:13.5px}fieldset.hguard>input{max-width:100%;margin:2px 12px 2px 0}fieldset.hguard>p.help{margin:4px 0 0}ul.fcheck{margin:4px 0 8px;padding-left:18px;font-size:13px}
+fieldset.hguard label.tick{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px;align-items:center;margin:4px 0}fieldset.hguard label.tick>input{margin:0}fieldset.hguard>div.hgread{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}fieldset.hguard>div.hgread>label.tick{margin:4px 0}fieldset.hguard>div.hgread>input{margin:0;max-width:100%}fieldset.hguard>div.hgread>.fhelp{flex-basis:100%;margin:0;font-size:13px}fieldset.hguard>input{max-width:100%;margin:2px 12px 2px 0}fieldset.hguard>p.help{margin:4px 0 0}ul.fcheck{margin:4px 0 8px;padding-left:18px;font-size:13px}
 /** Undo an apply: one group per backup; Config backups: the row whose Diff is open below */
 div.bkgrp{margin:0 0 14px}div.bkgrp>h3{margin:12px 0 2px}div.bkgrp>p.mut{margin:0 0 6px}tr.cur>td{background:var(--wash);box-shadow:inset 3px 0 0 var(--link)}tr.cur>td+td{box-shadow:none}@media (max-width:760px){table.cards:not(.setupt) tr.cur{padding-left:10px;background:var(--wash);box-shadow:inset 3px 0 0 var(--link)}table.cards:not(.setupt) tr.cur>td{background:none;box-shadow:none}}#diff>div.dacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}#diff>div.dacts>form{margin:0}

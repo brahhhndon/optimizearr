@@ -28,7 +28,7 @@ html.js .tchart .tccap{margin:10px 0 0}
     about 2.5:1; and the selected segment of a segmented filter is marked by more than a faint ring: a stronger ring
     and an accent bar under its words */
 section.fold:not(:has(input.bsel:checked)) form.bulk.stick button:not(.whole):not(.zz),section:not(:has(input.bsel:checked)) form#bulk-ls button:not(.zz){opacity:1;background:transparent;border-style:dashed;border-color:var(--line2);color:var(--mut);box-shadow:none}
-div.qf>a[aria-current=page]{box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent),0 1px 2px var(--sh1)}
+div.qf>a[aria-current=page]{box-shadow:0 0 0 1px var(--accent)}
 /** B11: Help's Keys line */
 #start kbd{padding:0 5px;border:1px solid var(--line2);border-radius:4px;background:var(--surf2);font-family:inherit;font-size:13px}
 /*@light review22*/
