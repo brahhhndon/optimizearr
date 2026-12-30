@@ -3391,6 +3391,7 @@ def cmd_label_fragments(model, args):
     return 0
 
 
+LEGACY_RELABEL_KIND = "legacy-group"        # the kind of legacy-relabel's journals: they have an undo of their own
 LABELS_UNDO_KEYS = {"releaseGroup"}        # the one field the page's undo of a labels journal puts back
 
 
@@ -3465,6 +3466,10 @@ def labels_page_undo(model, args):
 
 
 def cmd_undo_labels(model, args):
+    unticked = getattr(args, "page", False) and args.apply and not getattr(args, "understood", False)      # refused below, unread
+    if not unticked and any(r.get("kind") == LEGACY_RELABEL_KIND for r in undo_journal(args.journal)):
+        die("this run changed each file's group and name together, and the label alone would leave the name behind: undo it with "
+            "legacy-relabel --undo JOURNAL. Nothing was undone")
     if getattr(args, "page", False):
         return undo_page(args, lambda: labels_page_undo(model, args))
     banner(model, "undo-labels")

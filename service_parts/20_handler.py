@@ -2728,7 +2728,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST,
                         RESLABEL_POST,
-                        REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
+                        REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
                         PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST, LS_PREVIEW_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
@@ -2746,7 +2746,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST,
                                                           SEARCH_UNDO_PATH,
                                                           RELABEL_POST,
-                                                          RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
+                                                          RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
                                                           PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST, LS_PREVIEW_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
@@ -2875,6 +2875,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._relabel_post()
         if path == RESLABEL_POST:
             return self._reslabel_post()
+        if path == LEGACYGROUP_POST:
+            return self._legacygroup_post()
         if path == REMUX_POST:
             return self._remuxlabel_post()
         if path == REPLABEL_POST:
@@ -3400,15 +3402,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "remuxlabel-preview":
             self._readable = True
             return self._send(200, render_remuxlabel_confirm(dict(res, back=back)), "text/html; charset=utf-8")
+        if job["f"].get("do") == "legacygroup-preview":
+            self._readable = True
+            return self._send(200, render_legacygroup_confirm(dict(res, back=back)), "text/html; charset=utf-8")
         if job["f"].get("do") == "replabel-preview":
             self._readable = True
             return self._send(200, render_replabel_confirm(dict(res, back=back)), "text/html; charset=utf-8")
         if job["f"].get("do") == "realow-preview":
             self._readable = True
             return self._send(200, render_realow_confirm(dict(res, back=back)), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("relabel", "reslabel", "replabel", "remuxlabel", "realow") and res.get("ok"):
+        if job["f"].get("do") in ("relabel", "reslabel", "replabel", "remuxlabel", "realow", "legacygroup") and res.get("ok"):
             back = self._answered(back)          # 1.3.0 (X2-4): from a review card, on to the next one
-        if job["f"].get("do") in ("queue-look", "queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
+        if job["f"].get("do") in ("queue-look", "queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow", "legacygroup",
                                   "fix-bulk"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
@@ -3584,6 +3589,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._act_result(svc.act_take(tok))
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             why = "it took too long; look at the Activity log for what it did" if isinstance(
+                e, subprocess.TimeoutExpired) else arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _legacygroup_post(self):
+        """To fix → Legacy files with a known group → Give the real group… (one row, or the ticked ones): logged in, same
+        origin, a page password set. Without confirmed=1: the confirm page from legacy-relabel's dry run. With it:
+        legacy-relabel --page --apply --understood. Both run behind the Working… page."""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(RESLABEL_FORM_MAX, pairs=True)
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        f = {k: v for k, v in got if k not in ("id", "file")}
+        ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        shown = [v for k, v in got if k == "file"]
+        back = "/fix?area=" + ("legacy-risk" if any(i.startswith("legacy-risk:") for i in ids) else "legacy-group")
+        back = gate_back(f, back)
+        try:
+            what = svc.legacygroup_argv(ids)[1]
+            if f.get("confirmed") != "1":
+                job_f, fn = {"do": "legacygroup-preview"}, (lambda: svc.legacygroup_preview(ids))
+            else:
+                if f.get("understood") != "1":
+                    raise ValueError(f"tick \"{LEGACYGROUP_UNDERSTOOD}\" first: nothing was changed")
+                if what["list"] != "finish":
+                    files_shown(shown, LEGACYGROUP_FILE_RX, LEGACYGROUP_MAX)     # a list the confirm page didn't make: refused first
+                job_f, fn = {"do": "legacygroup", "refs": fix_row_refs(ids, svc.legacy_group_rows())}, \
+                    (lambda: svc.legacygroup_apply(ids, f, shown))
+            if not html_:
+                return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "legacygroup-preview"
+                                                  else fn()), "application/json")
+            tok, done = svc.act_start(job_f, back, fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = "it took too long. Look at the Activity log for what it did" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})

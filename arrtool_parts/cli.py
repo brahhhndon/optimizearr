@@ -3,7 +3,13 @@
 def cli_parser():
     """arrtool's whole command line (main parses with it; the lookup worker never does: it builds its few read
     commands' arguments itself, LOOKUP_WORKER_CMDS)"""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    class Parser(argparse.ArgumentParser):        # add_subparsers makes each command's parser of this class too
+        def error(self, message):
+            """1.3.0 (U9-7): "apply --only radarr PLAN" took PLAN for a second library and only said planfile is missing"""
+            word = {"planfile": "plan file", "journal": "journal"}.get(message.rpartition(" are required: ")[2])
+            super().error(message + (f". Put the {word} first, before --only and --exclude: they take every name after them"
+                                     if word else ""))
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--data")
     ap.add_argument("--overlay")
@@ -15,7 +21,7 @@ def cli_parser():
 
     def p(name, **kw):
         sp = sub.add_parser(name, **kw)
-        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries")
+        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries (spaces or commas between them)")
         sp.add_argument("--exclude", nargs="+", metavar="NAME",
                         help="leave these libraries out (the opposite of --only)")
         sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
@@ -333,6 +339,23 @@ def cli_parser():
             ("label-fragments", "corrects files whose stored group is only a piece of the episode's title (dry run without --apply)"),
             ("overlay-pin", "adds TVDB and TMDB ids to the entries of overlay.json (dry run without --apply)")):
         sp = p(nm, help=words); sp.add_argument("--apply", action="store_true")
+    sp = p("legacy-groups", help="only reads: the real release group of files with a legacy label or none, from "
+                                 "Radarr and Sonarr's own records")
+    sp.add_argument("--minutes", type=int, default=LEGACY_GROUPS_MINUTES, help="stop after this long; the next run goes on")
+    sp.add_argument("--again", action="store_true", help="read every file again, not only those not read yet")
+    sp = p("legacy-relabel", help="give files the real group legacy-groups found, and the name that goes with it: one library, "
+                                  "title by title (dry run unless --apply --understood)")
+    sp.add_argument("--library", help="the library (required, unless --undo)")
+    sp.add_argument("--list", choices=("safe", "replace"), default="safe",
+                    help="safe: files that stay as safe as now; replace: files that can be replaced afterwards")
+    sp.add_argument("--files", metavar="IDS", help="only these files (Radarr/Sonarr's file ids, comma-separated, at most "
+                                                   f"{LEGACY_RELABEL_MAX}); required with --list=replace --apply")
+    sp.add_argument("--finish", action="store_true", help="only finish, or put back, what a run that was cut off left halfway")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back the old group and the old name of that run's files")
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help=f"required with --apply: {LEGACY_RELABEL_UNDERSTOOD}")
+    sp.add_argument("--checked", action="store_true", help=f"required with --apply after the first title: {LEGACY_RELABEL_CHECKED}")
+    sp.add_argument("--apply", action="store_true")
     sp = p("undo-labels", help="puts back the old values a labels or rename journal holds (dry run without --apply)")
     undo_page_args(sp)
     sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
@@ -416,6 +439,13 @@ def cli_parser():
 def main(argv=None):
     ap = cli_parser()
     a = ap.parse_args(argv)
+    for k in ("only", "exclude"):        # U9-7: "radarr,sonarr" too (a library's name never holds a comma, INSTANCE_NAME_RX)
+        v = getattr(a, k, None)
+        if v:
+            names = [x.strip() for w in v for x in w.split(",") if x.strip()]
+            if not names:                # never an empty list: that would mean every library
+                ap.error(f"--{k} names no library")
+            setattr(a, k, names)
     if a.cmd == "explain" and not (a.title or a.titles_file):
         ap.error("explain needs --title (repeat it for several) or --titles-file")
     if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
@@ -433,7 +463,15 @@ def run_parsed(a):
     try:
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
         model.secrets_file = secrets_file_arg(getattr(a, "secrets", None))
-        lib_filter(model, a)
+        for k in ("journal", "undo") if a.cmd != "undo-search-run" else ():      # that one takes the name itself, never a path
+            v = getattr(a, k, None)
+            # U9-7: a run's journal by its name alone, or journals/NAME, is looked up in the journals folder. A file that
+            # is there as typed comes first, as before
+            if isinstance(v, str) and not os.path.exists(v):
+                name = v.removeprefix("journals/")
+                path = os.path.join(model.state_dir, "journals", name)
+                if name == os.path.basename(name) and os.path.isfile(path):
+                    setattr(a, k, path)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
         if getattr(a, "draft_lib", None):
@@ -443,6 +481,7 @@ def run_parsed(a):
         # keys saved on the page's Settings, into this run's environment only (the environment wins). Only here: a
         # Model the page builds in its own process must not take them, or its jobs would inherit stale keys.
         apply_saved_keys(model.c, model.config_path, secrets=model.secrets_file)
+        lib_filter(model, a)                  # after the drafts and the keys: it may have to look for the libraries
         if a.cmd == "doctor" and a.fleet:
             a.cmd = "fleet"
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
@@ -453,7 +492,7 @@ def run_parsed(a):
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
-              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "legacy-groups": cmd_legacy_groups, "legacy-relabel": cmd_legacy_relabel, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
               "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,

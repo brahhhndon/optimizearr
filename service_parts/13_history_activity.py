@@ -1466,6 +1466,10 @@ def journal_undo(name, path):
         return None
     if name.startswith("res-label-"):                            # Set to 1080p…: its own undo
         return ["fix-resolution-label", "--undo", path]
+    if name.startswith("legacy-group-undo-"):
+        return None
+    if name.startswith("legacy-group-"):                           # Give the real group…: group and name together
+        return ["legacy-relabel", "--undo", path]
     if name.startswith("replace-real-undo-"):
         return None
     if name.startswith("replace-real-"):                           # the real-group low score: its own undo
@@ -1533,6 +1537,10 @@ def undo_spec(name):
         # old release group back, exactly as the journal holds it
         return {"label": "the release groups", "argv": ["relabel-real", "--undo"],
                 "job": "relabel-real", "back": "/activity?kind=undo"}
+    if LEGACYGROUP_JOURNAL_RX.match(name):
+        # Give the real group… (1.3.0): each file still as that run left it gets its old group and its old name back
+        return {"label": "the release groups and names", "argv": ["legacy-relabel", "--undo"],
+                "job": "legacy-relabel", "back": "/activity?kind=undo"}
     return None
 
 

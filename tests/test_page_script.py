@@ -213,7 +213,7 @@ class JsPosts(unittest.TestCase):
                  set(S.BULK_SETUP_POSTS) | set(S.SAFE_MODE_POSTS) |
                  {S.APPLY_POST, S.ACT_POST, S.WIZARD_POST, S.WEBHOOK_POST, S.BUNDLE_POST, S.LS_DELETE_POST,
                   S.BULK_RENAME_POST, S.RESTORE_POST, S.NAMING_POST, S.QUEUE_BULK_POST, S.UNDO_POST, S.RELABEL_POST,
-                  S.RESLABEL_POST, S.REPLABEL_POST, S.REMUX_POST, S.REALLOW_POST, S.FIX_BULK_ACT_POST, S.CONFIG_POST,
+                  S.RESLABEL_POST, S.REPLABEL_POST, S.REMUX_POST, S.REALLOW_POST, S.LEGACYGROUP_POST, S.FIX_BULK_ACT_POST, S.CONFIG_POST,
                   S.REC_POST, "/login", "/logout"})
         self.assertEqual(S.JS_POSTS & never, set())
         self.assertIsInstance(S.JS_POSTS, frozenset)

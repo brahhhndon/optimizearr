@@ -187,6 +187,8 @@ ACT_WAIT_WORDS = {"ls-preview": ("Reading your libraries and what was watched, t
                   "remuxlabel-preview": ("Reading which Remux labels would change (a dry run)", "up to a few minutes"),
                   "remuxlabel": ("Setting the labels you confirmed and renaming those files, each read again first",
                                  "up to a few minutes"),
+                  "legacygroup-preview": ("Reading each file again and asking for its new score (a dry run)", "up to a few minutes"),
+                  "legacygroup": ("Giving the files you confirmed their real group and name, title by title", "up to 20 minutes"),
                   "reslabel": ("Setting the quality labels you confirmed, each file read again first",
                                "up to a few minutes"),
                   "replabel-preview": ("Reading which files would get the low score (a dry run)",
@@ -392,7 +394,8 @@ def sweep_try_end(state_dir, now, rc, lines):
 
 
 ACT_READS = ("releases", "episode-releases", "queue-look", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "sweep-try-preview", "ls-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "legacygroup-preview",
+             "sweep-try-preview", "ls-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -657,6 +660,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
                   "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
+                  "legacygroup-preview": "Give the real group", "legacygroup": "Give the real group",
                   "replabel": "Let the upgrade search replace", "realow-preview": "Let the upgrade search replace",
                   "realow": "Let the upgrade search replace",
                   "queue-remove": "Remove", "monitor": "Monitor", "unmonitor": "Unmonitor",
@@ -821,6 +825,29 @@ REMUX_POST = "/fix/remux-label"
 REMUX_LABEL_MAX = arrtool.REMUX_LABEL_MAX
 REMUX_LABEL_UNDERSTOOD = arrtool.REMUX_LABEL_UNDERSTOOD
 REMUX_LABEL_TIMEOUT = 900
+# To fix → Legacy files with a known group (1.3.0; docs/write-gates.md, "Give legacy files their real release group"):
+# owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To fix ids, mapped back to
+# (library, list, file) from the legacy-groups report the service read (never from the request text); one library and
+# one list a press; a dry run (`legacy-relabel --page`) builds the confirm, red for files that can be replaced
+# afterwards; its tick boxes are checked here and by arrtool (`--understood`, `--checked` after a library's first
+# title); at most LEGACYGROUP_MAX files a press; journaled first (legacy-group-*.jsonl)
+LEGACYGROUP_POST = "/fix/legacy-group"
+LEGACYGROUP_MAX = arrtool.LEGACY_RELABEL_MAX
+LEGACYGROUP_UNDERSTOOD = arrtool.LEGACY_RELABEL_UNDERSTOOD
+LEGACYGROUP_CHECKED = arrtool.LEGACY_RELABEL_CHECKED
+LEGACYGROUP_TIMEOUT = 2700         # seconds: arrtool starts no new title after 15 minutes, and one title may take a while
+LEGACY_FIX_MAX = 200               # a library's rows on each of the two legacy lists (a press takes no more)
+LEGACY_GROUP_FIX = ("Press Give the real group… to put the true group in Radarr/Sonarr and in the file name. It lists each file "
+                    "and asks first. The gain is a true name: the score rarely goes up. You can also leave these files as they are.")
+LEGACY_RISK_FIX = ("Safest: leave these files as they are. With its real group each scores lower, so the upgrade search and new "
+                   "releases can replace it afterwards. Give the real group… lists the ticked files and asks first.")
+LEGACY_UNKNOWN_FIX = "Nothing to do now. Press Run now on Tasks later: it asks for the score again."
+LEGACY_CLUE_WORDS = {
+    "scene": "Found in the release name stored with the file.", "original": "Found in the file's original path.",
+    "import": "Found in the import of this file.", "grab": "Found in the grab this file was imported from.",
+    "rename": "Found in an earlier name of this file."}
+LEGACYGROUP_FILE_RX = re.compile(r"[^\s:]{1,100}:[1-9]\d{0,9}\Z")
+LEGACYGROUP_JOURNAL_RX = re.compile(r"^legacy-group-\d{8}-\d{6}\.jsonl\Z")     # never legacy-group-undo-…
 RESLABEL_FORM_MAX = 96 * 1024      # bytes: the ticked row ids of a section (each at most 600 characters)
 RESLABEL_ALL = (1080, 720, 480)    # the sizes Set all N to 1080p… offers (name=all), as reslabel_rows works them out
 RESLABEL_TIMEOUT = 900             # seconds: up to RESLABEL_MAX files, each read again before its write
@@ -1013,6 +1040,16 @@ JOB_ORDER.append("early-fakes")
 CONFIG_HELD_WRITERS += ("early-fakes",)
 JOB_TIMEOUT_MIN["early-fakes"] = 20
 REPORTS["early-fakes"] = arrtool.EARLY_FAKES_REPORT
+# legacy-groups (1.3.0), read-only: the real release group of files with a legacy label or none, for To fix. Off: it runs
+# when the owner presses Run now, and goes on where it stopped at the next press. The change it leads to is a gate of its
+# own (LEGACYGROUP_POST), never a job
+DEFAULTS["jobs"]["legacy-groups"] = {"enabled": False, "at": "08:30", "weekday": "sun"}
+JOB_ARGS["legacy-groups"] = ["legacy-groups"]
+JOB_ORDER.append("legacy-groups")
+RUN_NOW += ("legacy-groups",)
+PRESS_ONLY_JOBS = frozenset({"legacy-groups"})     # only reads, and Run now takes it while its schedule is off
+JOB_TIMEOUT_MIN["legacy-groups"] = 60
+REPORTS["legacy-groups"] = arrtool.LEGACY_GROUPS_REPORT
 # load-report, blocklist-report and removal-regret, read-only (GETs, and queue-clean's own journals): each library's RSS
 # load and whether it is idle (Indexers), the arrs' blocklists by reason and removals queue cleaning may regret
 # (Queue). Weekly. Off by default for a config that doesn't name them (an existing one keeps what it has); 1.0.7: a new
@@ -2958,7 +2995,8 @@ FIX_AREAS = collections.OrderedDict([
     ("effrefuse", "Efficient would refuse its own file"),
     ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
-    ("group", "Release group stored wrong"), ("size", "Files far smaller than usual"),
+    ("group", "Release group stored wrong"), ("legacy-group", "Legacy files with a known group"),
+    ("legacy-risk", "Legacy files that can be replaced after a fix"), ("size", "Files far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
@@ -2989,7 +3027,7 @@ FIX_TABS = collections.OrderedDict([
                                "import",
                                "language", "loops",
                                "usenet", "decode", "safety", "notify"))),
-    ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
+    ("suggestions", ("Suggestions", ("hdr", "group", "legacy-group", "legacy-risk", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
                                      "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
@@ -3009,7 +3047,7 @@ FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # stay on To fix with their buttons, last on their tab, but no number counts them: the menu badge, the tabs, Status,
 # the weekly report, a new-row alert, a title page's "needs you". The one place that says which: fix_row_fact reads it
 # (a row that does need the owner says "needs_you" and counts, such as a held file scored as blocked)
-FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly"})
+FIX_FACT_AREAS = frozenset({"at-quality", "held", "unmonitored", "fileonly", "legacy-group", "legacy-risk"})
 # 1.1.3 (J-02): a path a media server has and no app does, by what the disk says of it
 # 1.1.3 (FIX-7): the action first, one a library of the server ({lib}), then what the row's button does ({btn})
 MS_STALE_GONE = {True: "In {s}, scan {lib} (⋯ → Scan Library Files), then empty its trash (⋯ → Manage Library → Empty "
@@ -3065,6 +3103,7 @@ def tab_counts(counts):
 # (notify, 1.2.7: a target that takes no message; another alert is no way to say it)
 FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config", "notify"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
+               "legacy-groups": ("legacy-group", "legacy-risk"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
                "search-report": ("search",),
                "scorecard": ("lqcand",), "plex-check": ("plex", "unmanaged"), "sub-audit": ("subs", "dubbed", "subscore"),

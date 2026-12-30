@@ -32,5 +32,7 @@
 **Commands**
 
 - **Commands you are shown can be pasted as they are**, with the config, files and `docker exec` they need. `--help` says what each command does.
+- **`--only` and `--exclude` take commas**, and an undo command finds a journal by its name alone.
+- **A misspelled library after `--exclude` stops the command** and names the libraries there are. Before, it was ignored and that library was worked on. `--exclude` leaves out a Lidarr too.
 - **Wrong types in the config are refused by name**: five settings that were read wrong before.
 - **A proxy's error page is called that**, not another app.

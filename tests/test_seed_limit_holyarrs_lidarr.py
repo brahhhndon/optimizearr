@@ -231,7 +231,7 @@ class LidarrReport(unittest.TestCase):
         m.state_dir = tmp
         cli = FakeLidarr(fail=("/wanted/cutoff",))
         out = io.StringIO()
-        with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {"lidarr": (cli, "lidarr",
+        with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {"lidarr": (cli, "lidarr",
                                                                                                       "2.9.6")}), \
                 mock.patch.object(T, "state_path", lambda model, *p: os.path.join(tmp, *p)), redirect_stdout(out):
             self.assertEqual(T.cmd_lidarr_report(m, type("A", (), {"only": None})()), 0)
