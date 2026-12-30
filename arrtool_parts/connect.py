@@ -146,8 +146,21 @@ def relabel_names(model, n, undo=False):
 
 def lib_filter(model, a):
     """--exclude NAME and --app radarr|sonarr: connect() leaves those libraries out. They narrow a run like --only
-    but never widen one (a rename's default libraries stay the default)"""
+    but never widen one (a rename's default libraries stay the default). 1.3.0: a name in --only or --exclude that is no
+    library stops the run here, before a library is read (a misspelled --exclude was ignored, so that library was worked
+    on). Local and SSH discovery also know the ones they find that the config doesn't list, Lidarr among them"""
     ex = set(getattr(a, "exclude", None) or ())
+    named = [(k, n) for k in ("only", "exclude") for n in getattr(a, k, None) or ()]
+    known = [n for n in model.c.get("instances") or {} if not n.startswith("_")]
+    if any(n not in known for _, n in named) and \
+            (model.c.get("connection") or {}).get("method") in ("local", "ssh-discovery"):
+        known += [n for n in discover(model) if n not in known]
+    for k in ("only", "exclude"):
+        wrong = list(dict.fromkeys(n for f, n in named if f == k and n not in known))
+        if wrong:
+            die(f"--{k}: there is no library called {', '.join(wrong)}. " +
+                (f"The libraries are: {', '.join(sorted(known))}" if known else "The config lists no library yet") +
+                ". Nothing was changed")
     both = ex & set(getattr(a, "only", None) or ())
     if both:
         die(f"--only and --exclude both name {', '.join(sorted(both))}")
@@ -558,7 +571,7 @@ def connect_lidarr(model, only=None, missed=None):
             missed.append("?")
         return out
     for n, (base, key) in sorted(disc.items()):
-        if "lidarr" not in n.lower() or (only and n not in only):
+        if "lidarr" not in n.lower() or (only and n not in only) or lib_skipped(model, n, "lidarr"):
             continue
         cli = Client(re.sub(r"/api/v3$", "/api/v1", base), key, "lidarr", n, True,
                      allow_queue_delete=n in allowed)
