@@ -3,7 +3,11 @@ ever lowered: put new code in a function of its own. Offline. Run: python3 -m un
 import ast
 import glob
 import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOST = 300
