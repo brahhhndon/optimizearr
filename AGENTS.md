@@ -209,10 +209,11 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   `understood`. A command that is already one click may join it in a reviewed change, one item at a time, except Grab,
   and one that changes no setting (test an indexer, refresh one item) may become one click; a command that has a
   confirm page, and any other write to an app, a client, a file or the config, never joins. Until such a change is
-  made, the tests hold `JS_POSTS` to today's list. That list, and the owner's approval of each route in it, is kept in one
-  place: [What page script may send](docs/write-gates.md#what-page-script-may-send). One route in it reaches an app: Search now's
-  own (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own code); /act itself never joins. The
-  others only stage a change, start a check that only reads, or change this tool's own state or a cookie. The Ladder's group move
+  made, the tests hold `JS_POSTS` to today's list. That list, what script may send on each route and the owner's
+  approval are kept in one place, which binds like this file: read
+  [What page script may send](docs/write-gates.md#what-page-script-may-send) before you change what script sends. One route
+  in it reaches an app: Search now's own (`SEARCH_NOW_POST`, one title, one season or one episode in one library, /act's own
+  code); /act itself never joins. The others only stage a change, start a check that only reads, or change this tool's own state or a cookie. The Ladder's group move
   `/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`. CONTRIBUTING.md, "Page script",
   has the rules for writing script.
 

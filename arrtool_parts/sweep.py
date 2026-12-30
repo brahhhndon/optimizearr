@@ -1417,12 +1417,6 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     return out + [(g, why) for g in ctx.get("keeps") or () if (why := held_kind(g, season_files, ctx["lossless_re"]))]
 
 
-def hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
-    """(guard, words) of the first guard that holds a would-be target (hold_reasons), else None"""
-    hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
-    return hs[0] if hs else None
-
-
 def files_fp(files):
     """a short fingerprint of the files a search for a target could replace: each file's id and dateAdded. Another
     file (an upgrade, a new hand-pick, a re-import) gives another fingerprint, so an allow (sweep_allow) made for the
@@ -1589,7 +1583,7 @@ def season_file_ids(need, season):
 
 def _item_targets(model, n, cli, app, it, ctx, notes=None):
     """x264 and cf_score lane rows for one movie or series -> (rows, unsafe seasons). notes: a list that gets, in
-    words, each reason a part of this title is not a target (why-not). A row the guards hold (hold_reason: at the
+    words, each reason a part of this title is not a target (why-not). A row the guards hold (hold_reasons: at the
     until score, block-scored, hand-picked, scored lower than at its grab, a compact collection) carries "guard" and
     "guard_why": it is listed, never searched (plan_skip)"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)

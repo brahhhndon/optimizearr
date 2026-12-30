@@ -3292,7 +3292,7 @@ rule at the top of this file.
     quality its profile wants, which goes to the cutoff lane while that lane is on, with that lane's own guards, limit and
     rests; a season only when every file under that quality is one the until score held), carries a block format, came from a
     hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
-    is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). 1.2.9: in a library with
+    is mostly one compact group on a Standard profile (`hold_reasons`, read by `plan_skip`). 1.2.9: in a library with
     `sweep.hold_hdr` or `sweep.hold_lossless` true (off by default) a target, own_score's too, is held when one of its files has HDR or
     lossless sound, or the app hasn't read that yet (`held_kind`). Each but the until score
     and these two is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
@@ -3634,25 +3634,26 @@ new one, and CONTRIBUTING.md how to write the script; both link here and keep no
 reviewed change with its own row here, and a test compares the rows with the code.
 
 None of these sends `confirmed` or `understood`, and script never sends any other form on them (`script_form_refusal`). "Staged"
-means a change in the pending files: nothing is sent until plan → Apply.
+means a change in the pending files: nothing is sent until plan → Apply. Two dates: the first approval, then the one that widened it. "Date not
+recorded": script already sent this before the table was made, and no record names the day it was approved.
 
 | Route | What script may send there | Reaches | Approved |
 |---|---|---|---|
 | `/ui/width` | The page width | A cookie | 2026-12-17 |
 | `/ui/theme` | The header's theme | A cookie | 2026-12-18 |
 | `/fix/ignore` | Hide and Show again of one row on To fix; a review card's Hide; Setup's "No thanks" | This tool's own state | 2026-12-17, 2026-12-18 |
-| `/fix/ignore-bulk` | Hide selected; with `days=show` only its own Undo (a well-formed `undo=`) | This tool's own state | 2026-12-18 |
+| `/fix/ignore-bulk` | Hide selected; with `days=show` (1.3.0) Show the ticked again, or the Undo of a Hide selected (a well-formed `undo=`) | This tool's own state | 2026-12-18; Show the ticked again and its Undo: date not recorded |
 | `/status/hide-setup` | Hide on Setup's banner | This tool's own state | 2026-12-18 |
 | `/jobs/run` | Run now, Run all and Check again, only of checks that only read (`recheck_ok_job`): never `detect-deletions` or a writer | A read-only job | 2026-12-17, 2026-12-18 |
 | `/api/stop-sweep` | Stop upgrade search | This tool's own state | 2026-12-17 |
 | `/changes/custom-tier` | Up, Down and Place of one of your own ranks | Staged | 2026-12-17, 2026-12-18 |
-| `/changes/legacy` | Up, Down and Place of a legacy label | Staged | 2026-12-17, 2026-12-18 |
+| `/changes/legacy` | Up, Down and Place of a legacy label | Staged | 2026-12-17; Place: date not recorded |
 | `/changes/legacy-step` | One place up or down for a legacy label | Staged | 2026-12-18 |
 | `/changes/rank-place` | Up, Down and Place of one x265 rank in one library (`RANK_PLACE_POST`) | Staged | 2026-12-21 |
 | `/changes/move` | One group's move | Staged | 2026-12-17 |
 | `/changes/format-choice` | One format's choice, Keep all formats, Use the recommendations | Staged | 2026-12-17, 2026-12-18 |
 | `/changes/overlay` | The style of one title | Staged | 2026-12-17 |
-| `/changes/overlay-bulk` | Stage selected as Keep, Efficient, Standard or one of your styles | Staged | 2026-12-18 |
+| `/changes/overlay-bulk` | Stage selected as Keep, Efficient, Standard or one of your styles | Staged | 2026-12-18; Standard and your styles: date not recorded |
 | `/changes/score` | One score | Staged | 2026-12-18 |
 | `/changes/decision` | One decision, without Setup's "then Run plan" | Staged | 2026-12-18 |
 | `/changes/remove` | Unstage of one staged change (`UNSTAGE_POST`), always with its digest | Staged | 2026-12-21 |

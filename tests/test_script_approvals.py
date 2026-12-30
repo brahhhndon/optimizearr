@@ -31,7 +31,8 @@ class WhatScriptMaySend(unittest.TestCase):
         self.assertEqual(sorted(r[0] for r in rows), sorted(S.JS_POSTS))
         for path, what, reaches, approved in rows:
             self.assertTrue(what.strip(), path)
-            self.assertRegex(approved, r"\A20\d\d-\d\d-\d\d(, 20\d\d-\d\d-\d\d)*\Z", path)
+            self.assertRegex(approved, r"\A20\d\d-\d\d-\d\d(, 20\d\d-\d\d-\d\d)*"
+                             r"(; [A-Z][^|;]*: (20\d\d-\d\d-\d\d|date not recorded))?\Z", path)
             self.assertEqual(reaches == "**Radarr or Sonarr**", path in S.JS_APP_WRITES, path)
             self.assertEqual(reaches == "Staged", path.startswith("/changes/"), path)
 
@@ -47,7 +48,7 @@ class WhatScriptMaySend(unittest.TestCase):
 
     def test_the_rule_itself_stays_in_agents_md(self):
         rule = re.sub(r"\s+", " ", doc("AGENTS.md").split("- **Page script (1.1.0):**", 1)[1].split("\n## ", 1)[0])
-        for words in ("except Grab", "in a reviewed change, one item at a time", "/act itself never joins",
+        for words in ("which binds like this file: read [What page script may send]", "except Grab", "in a reviewed change, one item at a time", "/act itself never joins",
                       "a command that has a confirm page, and any other write to an app, a client, a file or the config, never joins",
                       "`/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`"):
             self.assertIn(words, rule)
