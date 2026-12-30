@@ -1330,7 +1330,7 @@ STALE_WHEN_UNMONITORED = ("at-quality", "search")
 
 # the areas whose rows are about the file itself: a copy imported after their check puts them out of date
 FILE_ROW_AREAS = ("loops", "search", "misscored", "import", "language", "hdr", "decode", "dubbed", "subscore", "subs",
-                  "size", "group", "mislabeled-remux", "effrefuse", "fileonly", "at-quality")
+                  "size", "group", "legacy-group", "legacy-risk", "mislabeled-remux", "effrefuse", "fileonly", "at-quality")
 
 
 def title_fix_split(res, ctx):
@@ -1561,6 +1561,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                         + " " if isinstance(i.get("gate"), dict) and i["gate"].get("action") in (RESLABEL_POST,
                                                                                                  REPLABEL_POST,
                                                                                                  REMUX_POST,
+                                                                                                 LEGACYGROUP_POST,
                                                                                                  REALLOW_POST)
                         and isinstance(i["gate"].get("fields"), dict) else "")
                      + f"<a href='{_e(fix_row_href(i))}'>Open on To fix →</a></td></tr>"

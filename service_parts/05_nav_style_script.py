@@ -106,7 +106,7 @@ def post_only_home(path):
     if path in SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + (WEBHOOK_POST, BUNDLE_POST):
         return "/settings"
     return "/fix" if path in ("/fix/ignore", BULK_HIDE_POST, FIX_BULK_ACT_POST, RESLABEL_POST, REPLABEL_POST,
-                              REMUX_POST, REALLOW_POST) else None
+                              REMUX_POST, REALLOW_POST, LEGACYGROUP_POST) else None
 
 
 def not_found_hint(path):

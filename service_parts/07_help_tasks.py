@@ -442,7 +442,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
 # 1.0.5: a report job's Schedule row links to where its results are read (its findings page, or the whole comparison)
 SCHEDULE_RESULTS_PAGE = {"dict-watch": "/dict", "audit": "/mismatches", "import-check": "/fix?area=import",
                          "search-report": "/fix?area=search", "hdr-audit": "/fix?area=hdr",
-                         "group-audit": "/fix?area=group", "scorecard": "/indexers", "backup": "/backups",
+                         "group-audit": "/fix?area=group", "legacy-groups": "/fix?area=legacy-group", "scorecard": "/indexers", "backup": "/backups",
                          "backup-check": "/backups", "arr-settings": "/fix?area=settings",
                          "lidarr-report": "/profiles/lidarr", "queue-clean": "/queue",
                          "leaving-soon": "/leaving-soon", "plex-addedat": "/media?server=plex",

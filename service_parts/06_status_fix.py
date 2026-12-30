@@ -2516,6 +2516,70 @@ def render_remuxlabel_confirm(p):
                "journal is under the state folder's journals)")
 
 
+def render_legacygroup_confirm(p):
+    """Give the real group…: every file the dry run would change (title, name now and after, group, score before and
+    after, size), what is left out and why, and the tick boxes. Red for files that can be replaced afterwards. Only the To
+    fix row ids and the listed files go back. arrtool reads each file again"""
+    risk, fin = p.get("list") == "replace", p.get("list") == "finish"
+    back, keep = gate_keeps(p, "/fix?area=" + ("legacy-risk" if risk else "legacy-group"))
+    rows = p.get("rows") or []
+    n, titles = len(rows), len({x.get("title") for x in rows})
+    ids = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    if fin:
+        return render_confirm(
+            "Finish a run that was cut off", f"<h2>Finish {plural(n, 'title')} that a run left halfway?</h2><ul>" + "".join(
+                f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {plural(_int(x.get('files')), 'file')}</li>" for x in rows)
+            + "</ul>", LEGACYGROUP_POST, keep, "Finish it" if n else None, back, tone="warn", check=LEGACYGROUP_UNDERSTOOD,
+            inputs=ids, does="Each file with its new group gets its new name. Where that doesn't work out, the old group goes back.",
+            keeps="Every other file.", undo="a title that is finished is undone with the run it belongs to.")
+    size = sum(_int(x.get("size")) for x in rows)
+    trs = "".join(
+        f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('name'))}</div><div>→ {_e(x.get('new'))}</div></td>"
+        f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td><td class=num><span class=nw>{_int(x.get('score')):,} → "
+        f"{_int(x.get('after')):,}</span></td><td class=num>{_e(saved_words(_int(x.get('size')) / 1e9))}</td></tr>" for x in rows)
+    rtr = "".join(f"<li><b>{_e(x.get('title') or x.get('name') or x.get('file'))}</b>{left_count(c)}: {_e(x.get('why'))}</li>"
+                  for x, c in left_groups(p.get("refused")))
+    first = p.get("first") or {}
+    body = ((f"<h2>Give {plural(n, 'file')} in {_e(p.get('library'))} {'its' if n == 1 else 'their'} real group?</h2>" if n else
+             "<h2>Nothing here can be changed now</h2>")
+            + (f"<p class=err><b>{'This file' if n == 1 else 'These files'} can be replaced afterwards.</b> The new score is lower than now and under the "
+               f"score where upgrades stop. That is {_e(saved_words(size / 1e9))} that may be downloaded again.</p>" if risk and n else "")
+            + ("<p>Each title is changed in one step: first the group, then the name. If anything is off after that, the title gets "
+               "its old group and name back and the run stops.</p>" if n else "")
+            + (f"<p><b>The first press in this library does one title only.</b> Look at {_e(rows[0].get('title'))} in your media server "
+               "afterwards, then press again for the rest.</p>" if n and not first else "")
+            + (f"<table><tr><th>title, name now and after</th><th>group</th><th class=num>score</th><th class=num>size</th></tr>{trs}"
+               f"</table><p class=mut>{plural(titles, 'title')}, {_e(saved_words(size / 1e9))} in all.</p>" if n else "")
+            + (f"<p class=mut>{plural(_int(p['more']) + _int(p.get('over')), 'more file')} not in this press: press again after it.</p>"
+               if _int(p.get("more")) + _int(p.get("over")) else "")
+            + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
+            + left_out_html(p.get("left"), p.get("left_why"), "can't be changed here"))
+    inputs = ids + "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or []) + (
+        f"<label class=tick><input type=checkbox name=checked value=1 required> {_e(LEGACYGROUP_CHECKED)} "
+        f"({_e(first.get('title'))})</label> " if first and n else "")
+    return render_confirm(
+        "Give the real group", body, LEGACYGROUP_POST, keep, f"Give {plural(n, 'file')} the real group" if n else None, back,
+        danger=risk, tone="bad" if risk else "warn", inputs=inputs, check=one_file_words(LEGACYGROUP_UNDERSTOOD, n) if n else None,
+        does="Radarr/Sonarr stores the real release group, then renames these files so the name says it too.",
+        keeps="The files' contents. Nothing is searched, moved to another folder or deleted. Subtitles that Radarr/Sonarr knows are "
+              "renamed with the file. Others beside it keep their name, and this tool can't see them.",
+        undo="<code>legacy-relabel --undo JOURNAL</code> puts the old group and name back, title by title. A file replaced since is "
+             "left alone. The journal is on the <a href='/activity'>Activity log</a>.",
+        detail="<code>python3 arrtool.py legacy-relabel --undo JOURNAL --apply --understood</code> (the journal is "
+               "<code>journals/legacy-group-….jsonl</code>, named in the result)")
+
+
+def legacygroup_bulk_button(items):
+    """the two legacy lists' Give the ticked their real group… (LEGACYGROUP_POST with the ticked row ids), only when a row
+    offers it. Off until a page password is set"""
+    if not any(isinstance(i.get("gate"), dict) and i["gate"].get("action") == LEGACYGROUP_POST and i.get("library") for i in items or ()):
+        return ""
+    if not PAGE_AUTH_FN():
+        return f"<button disabled title='{_e(NOPASS_TIP_ONE)}'>Give the ticked their real group…</button> "
+    return (f"<button formaction='{LEGACYGROUP_POST}' title='Lists the ticked files of one library and asks first "
+            f"(at most {LEGACYGROUP_MAX} files a press)' data-kind=legacygroup>Give the ticked their real group…</button> ")
+
+
 def render_reslabel_confirm(p):
     """Set to 1080p…: every file the dry run would set (title, file, library, measured frame, label now → after),
     the files it leaves as they are and why, the cap, the undo, and the tick box. Only the To fix row ids go back;
@@ -4459,7 +4523,7 @@ SEASON_BUTTONS = 4      # a series row's buttons: one per season it names, up to
 
 
 # a To fix row's own gate (a POST with its own dry run and danger confirm), never /act
-FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST)
+FIX_GATES = (RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST)
 
 
 def remuxlabel_bulk_button(items):
@@ -4764,6 +4828,7 @@ FIX_BULK_BUTTONS = (
                                          else reslabel_bulk_button(rows, whole=False)),
      lambda rows: [("files to set", RESLABEL_MAX)]),
     (("mislabeled-remux",), remuxlabel_bulk_button, lambda rows: [("files to fix", REMUX_LABEL_MAX)]),
+    (("legacy-group", "legacy-risk"), legacygroup_bulk_button, lambda rows: [("files to change", LEGACYGROUP_MAX)]),
     (("language",), lambda rows: with_keep_fixed(replabel_bulk_button(rows), "audio_language"),
      lambda rows: [("files to replace", REPLABEL_MAX)]),
     # 1.1.2 (74): real-group "just not first" files in a Managed library (relabel-real's not-first)
@@ -4793,13 +4858,16 @@ def fix_bulk_caps(area, rows):
 # the bar buttons that act through a gate of their own: the kind -> its POST. Service.fix_items asks each gate's own
 # table (replabel_rows, realow_rows, remuxlabel_rows, reslabel_rows) and keeps the answer on the row ("refuses")
 FIX_GATE_KINDS = collections.OrderedDict((("replabel", REPLABEL_POST), ("realow", REALLOW_POST),
-                                          ("remuxlabel", REMUX_POST), ("reslabel", RESLABEL_POST)))
+                                          ("remuxlabel", REMUX_POST), ("reslabel", RESLABEL_POST),
+                                          ("legacygroup", LEGACYGROUP_POST)))
 FIX_AREA_GATES = {"language": ("replabel", "realow"), "size": ("replabel",), "dubbed": ("realow",),
-                  "subs": ("realow",), "mislabeled-remux": ("remuxlabel",), "hdr": ("reslabel",)}
+                  "subs": ("realow",), "mislabeled-remux": ("remuxlabel",), "hdr": ("reslabel",),
+                  "legacy-group": ("legacygroup",), "legacy-risk": ("legacygroup",)}
 # the buttons' words in "Tick a row with …" and the count line
 FIX_GATE_WORDS = {"replabel": ("Let the upgrade search replace…", "to replace"),
                   "realow": ("Let the upgrade search find or replace…", "for another copy"),
-                  "remuxlabel": ("Fix the label…", "to fix"), "reslabel": ("Set to 1080p… (or 720p…)", "to set")}
+                  "remuxlabel": ("Fix the label…", "to fix"), "reslabel": ("Set to 1080p… (or 720p…)", "to set"),
+                  "legacygroup": ("Give the real group…", "to change")}
 MARKED_WHY = "already marked for replacement: it waits for the upgrade search"
 NO_BUTTON = "this row has no "          # a reason that says no more than that (the bar joins those in one line)
 
@@ -4846,6 +4914,8 @@ def gate_refusal(it, kind, tables):
             return "it is about Bazarr, not about a title's file"
         return ("the subtitle check that listed it named no files (it ran on an older version, or doesn't know the "
                 "original language): press Check again")
+    if kind == "legacygroup":
+        return "its files were changed or looked at again since: open the page again"
     if kind == "remuxlabel":
         return "the audit that found it gave no file id: press Check again first"
     return "its finding isn't a wrong 2160p label, so there is no size to set: open the title"
@@ -7119,7 +7189,7 @@ GLOSSARY = (
      "you don't want, or it is far smaller than your other LEGACY265 files, or a dubbed or unsubtitled file whose "
      "release group was real, once you turn that on), given a low score on purpose from To fix so the upgrade search "
      "replaces it. Its name is kept when a file is renamed. Otherwise nothing is wrong with these files: the label "
-     "only sets their score."),
+     "only sets their score. To fix → Legacy files with a known group lists the group some of them really came from."),
     ("Low quality (LQ)", "Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so Radarr/Sonarr "
      "never grabs them. LQ, last resort scores just below zero, so Radarr/Sonarr takes one only when nothing better is out."),
     ("Upgrade search", "A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks "

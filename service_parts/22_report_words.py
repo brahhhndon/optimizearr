@@ -166,7 +166,8 @@ FINDINGS_PAGE_WORDS = {"/indexers": "Indexers", "/apps": "Apps", "/upgrades": "U
 
 # a To fix area in two or three words, where a line names several areas' counts side by side
 FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "misscored": "mis-scored",
-                  "mislabeled-remux": "Remux labels", "hdr": "4K HDR", "group": "release groups", "dubbed": "dubbed",
+                  "mislabeled-remux": "Remux labels", "hdr": "4K HDR", "group": "release groups",
+                  "legacy-group": "legacy groups", "legacy-risk": "legacy groups at risk", "dubbed": "dubbed",
                   "subs": "subtitles", "tags": "tags", "torrents": "torrents", "storage": "storage",
                   "size": "far smaller than usual", "effrefuse": "Efficient would refuse", "subscore": "subtitle scores",
                   "fileonly": "only the file can fix", "unmonitored": "unmonitored", "at-quality": "at your quality",
