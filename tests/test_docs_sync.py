@@ -383,6 +383,23 @@ class ChangelogPolishFold(unittest.TestCase):
         self.assertEqual(sect.count("</details>"), 1)
 
 
+class GoingBack(unittest.TestCase):
+    """docs/install.md, Going back a version: every setting 1.2.12 didn't know (tried on its own code) is in its two rows"""
+    WHOLE = ("sweep.extra_searches_per_day", "sweep.max_gb_per_week", "sweep.wait_while_watching", "service.jobs.early-fakes",
+             "service.jobs.legacy-groups", "integrity_scan.recheck_per_run", "report_only.until", "watch_audit.variant_rules", "ended",
+             "codec", "added_before")
+    QUEUE = ("queue_clean.remove_imported_fakes", "queue_clean.remove_left_behind", "queue_clean.give_up_days")
+
+    def test_the_rows_for_1_2_12(self):
+        doc = _testenv.read(os.path.join(ROOT, "docs", "install.md"))
+        rows = [x for x in doc.splitlines() if x.startswith("| 1.2.12")]
+        self.assertEqual(len(rows), 2)
+        for row, keys in zip(rows, (self.WHOLE, self.QUEUE)):
+            for k in keys:
+                self.assertIn(f"`{k}`", row)
+        self.assertIn("only when its queue cleaning runs", rows[1])
+
+
 class SecurityRoutesCount(unittest.TestCase):
     def test_security_md_counts_the_script_routes(self):
         import service as S

@@ -338,11 +338,13 @@ version's part of the [changelog](../CHANGELOG.md) says under "After the update"
 4. Before 1.2.3, **Empty expired…** doesn't look whether the kept copy of a file still exists. Turn it off
    (`quarantine.cleanup_enabled`) before you go back to 1.2.2 or older.
 
-Settings an older version refuses if they are in your `instances.json`, also when they are turned off there:
+Settings an older version refuses if they are in your `instances.json`, also when they are turned off there. A config that 1.3.0 made
+for a new install has some of them from the start:
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.11 to 1.2.9 | `queue_clean.remove_imported_fakes`, which **Turn removing imported fakes on…** sets, `queue_clean.remove_left_behind` (**Turn removing leftovers on…**), `queue_clean.give_up_days`, which a save of the Queue cleaning rules sets, and `service.jobs.early-fakes`, which a change to that job on the Schedule sets |
+| 1.2.12 to 1.2.9 | from the Schedule: `sweep.extra_searches_per_day`, `sweep.max_gb_per_week`, `sweep.wait_while_watching`, and `service.jobs.early-fakes` and `service.jobs.legacy-groups`, which a change to that job sets. `integrity_scan.recheck_per_run` (**Old files read again, a run**) and `report_only.until` (the day of the Report only reminder). In `watch_audit.variant_rules`, the conditions `ended`, `codec` and `added_before` |
+| 1.2.12 to 1.2.9 | only when its queue cleaning runs, which then stops: `queue_clean.remove_imported_fakes`, which **Turn removing imported fakes on…** sets, `queue_clean.remove_left_behind` (**Turn removing leftovers on…**) and `queue_clean.give_up_days`, which a save of the Queue cleaning rules sets |
 | 1.2.8 | all of those, `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
 | 1.2.7 to 1.2.5 | all of those, and `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
 | 1.2.4 to 1.2.2 | all of those, and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
