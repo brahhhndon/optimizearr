@@ -1207,7 +1207,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self._viewer and "stay=1" not in (urllib.parse.urlparse(self.path).query or "") and \
                     not getattr(self.service, "safe_mode", None) and self.service.wizard_auto_open():   # safe mode: no libraries, on purpose
                 return self._send(303, "setup wizard", extra={"Location": "/wizard"})
-            st = self.service.status()
+            # 1.3.0: one look for every tab, kept at most 30 s and only while nothing it reads changed, as the early 304
+            # above allows. /api/status and every check before a write read for themselves
+            st = self.service.page_memo("status_page", self.service.status, _page_copy)
             st["now_playing"] = self.service.now_playing()
             try:
                 st["after_update"] = self.service.after_update()
