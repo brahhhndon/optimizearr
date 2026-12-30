@@ -13800,8 +13800,8 @@ class Service(PushRetry):
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
 
     def legacy_group_rows(self):
-        """To fix → Legacy files with a known group, and those that can be replaced after a fix -> {row id: {"library",
-        "list" ("safe", "replace"), "files": [file id], "row", "ok", "why"}} from the legacy-groups report this service
+        """To fix → Legacy files with a known group, and those that score lower after a fix -> {row id: {"library",
+        "list" ("safe", "lower"), "files": [file id], "row", "ok", "why"}} from the legacy-groups report this service
         read. ok: a Managed Radarr/Sonarr library in the config, and the app gave the new score. Plus one row for a run
         that was cut off ("list": "finish"). The request names a row, never a library, a file or a group"""
         out, cfg, shim = {}, self.cfg or {}, _CfgModel(self.cfg or {})
@@ -13813,8 +13813,8 @@ class Service(PushRetry):
             for r in v.get("rows") if isinstance(v.get("rows"), list) else []:
                 if not isinstance(r, dict) or not r.get("known") or _int(r.get("file")) <= 0:
                     continue
-                kind = r.get("list") if r.get("list") in ("safe", "replace") else ""
-                area = "legacy-risk" if kind == "replace" else "legacy-group"
+                kind = r.get("list") if r.get("list") in ("safe", "lower") else ""
+                area = "legacy-risk" if kind == "lower" else "legacy-group"
                 out[f"{area}:{n}:{_int(r['file'])}"] = {
                     "library": n, "list": kind, "files": [_int(r["file"])], "row": r, "ok": bool(kind),
                     "why": "" if kind else f"its new score isn't known ({r.get('why') or 'no answer'}), so it can't be offered"}
@@ -13867,6 +13867,7 @@ class Service(PushRetry):
                 it_ = add(area, n, str(r["files"][0]), f"{str(x.get('title') or '?')[:200]}{yr}{sn}",
                           f"{x.get('from') or 'no group'} → {x.get('to')} · " +
                           (f"score {_int(x.get('score')):,} → {_int(x.get('after')):,}" if r["ok"] else "new score unknown") +
+                          (", can be replaced afterwards" if arrtool.legacy_replaceable(x) else "") +
                           f" · {arrtool.fmt_bytes_signed(_int(x.get('size')))}",
                           LEGACY_RISK_FIX if area == "legacy-risk" else LEGACY_GROUP_FIX if r["ok"] else LEGACY_UNKNOWN_FIX,
                           link=title_href(n, x["item"]) if _int(x.get("item")) > 0 else None,

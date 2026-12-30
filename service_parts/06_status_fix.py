@@ -2567,9 +2567,9 @@ def render_remuxlabel_confirm(p):
 
 def render_legacygroup_confirm(p):
     """Give the real group…: every file the dry run would change (title, name now and after, group, score before and
-    after, size), what is left out and why, and the tick boxes. Red for files that can be replaced afterwards. Only the To
+    after, size), what is left out and why, and the tick boxes. Red for files that score lower afterwards. Only the To
     fix row ids and the listed files go back. arrtool reads each file again"""
-    risk, fin = p.get("list") == "replace", p.get("list") == "finish"
+    risk, fin = p.get("list") == "lower", p.get("list") == "finish"
     back, keep = gate_keeps(p, "/fix?area=" + ("legacy-risk" if risk else "legacy-group"))
     rows = p.get("rows") or []
     n, titles = len(rows), len({x.get("title") for x in rows})
@@ -2589,10 +2589,16 @@ def render_legacygroup_confirm(p):
     rtr = "".join(f"<li><b>{_e(x.get('title') or x.get('name') or x.get('file'))}</b>{left_count(c)}: {_e(x.get('why'))}</li>"
                   for x, c in left_groups(p.get("refused")))
     first = p.get("first") or {}
+    under = [x for x in rows if arrtool.legacy_replaceable(x)]
+    lose = "".join((
+        f"<p class=err><b>{'This file scores' if n == 1 else 'These files score'} lower afterwards.</b> ",
+        f"{'It falls' if n == 1 else 'All of them fall' if len(under) == n else f'{len(under):,} of them ' + ('falls' if len(under) == 1 else 'fall')} "
+        "under the score where upgrades stop, so a new copy can replace "
+        f"{'it' if len(under) == 1 else 'them'}: {_e(saved_words(sum(_int(x.get('size')) for x in under) / 1e9))} that may be downloaded again.</p>"
+        if under else f"{'It stays' if n == 1 else 'All of them stay'} at or over the score where upgrades stop.</p>"))
     body = ((f"<h2>Give {plural(n, 'file')} in {_e(p.get('library'))} {'its' if n == 1 else 'their'} real group?</h2>" if n else
              "<h2>Nothing here can be changed now</h2>")
-            + (f"<p class=err><b>{'This file' if n == 1 else 'These files'} can be replaced afterwards.</b> The new score is lower than now and under the "
-               f"score where upgrades stop. That is {_e(saved_words(size / 1e9))} that may be downloaded again.</p>" if risk and n else "")
+            + (lose if risk and n else "")
             + ("<p>Each title is changed in one step: first the group, then the name. If anything is off after that, the title gets "
                "its old group and name back and the run stops.</p>" if n else "")
             + (f"<p><b>The first press in this library does one title only.</b> Look at {_e(rows[0].get('title'))} in your media server "

@@ -715,7 +715,7 @@ REMUX_LABEL_TIMEOUT = 900
 # To fix → Legacy files with a known group (1.3.0; docs/write-gates.md, "Give legacy files their real release group"):
 # owner-pressed only (never a schedule, Run now or webhook); the rows are named by their To fix ids, mapped back to
 # (library, list, file) from the legacy-groups report the service read (never from the request text); one library and
-# one list a press; a dry run (`legacy-relabel --page`) builds the confirm, red for files that can be replaced
+# one list a press; a dry run (`legacy-relabel --page`) builds the confirm, red for files that score lower
 # afterwards; its tick boxes are checked here and by arrtool (`--understood`, `--checked` after a library's first
 # title); at most LEGACYGROUP_MAX files a press; journaled first (legacy-group-*.jsonl)
 LEGACYGROUP_POST = "/fix/legacy-group"
@@ -726,8 +726,8 @@ LEGACYGROUP_TIMEOUT = 2700         # seconds: arrtool starts no new title after 
 LEGACY_FIX_MAX = 200               # a library's rows on each of the two legacy lists (a press takes no more)
 LEGACY_GROUP_FIX = ("Press Give the real group… to put the true group in Radarr/Sonarr and in the file name. It lists each file "
                     "and asks first. The gain is a true name: the score rarely goes up. You can also leave these files as they are.")
-LEGACY_RISK_FIX = ("Safest: leave these files as they are. With its real group each scores lower, so the upgrade search and new "
-                   "releases can replace it afterwards. Give the real group… lists the ticked files and asks first.")
+LEGACY_RISK_FIX = ("Safest: leave these files as they are. With its real group each scores lower. One under the score where "
+                   "upgrades stop can be replaced afterwards. Give the real group… lists the ticked files and asks first.")
 LEGACY_UNKNOWN_FIX = "Nothing to do now. Press Run now on Tasks later: it asks for the score again."
 LEGACY_CLUE_WORDS = {
     "scene": "Found in the release name stored with the file.", "original": "Found in the file's original path.",
@@ -2883,7 +2883,7 @@ FIX_AREAS = collections.OrderedDict([
     ("mislabeled-remux", "Encodes Radarr/Sonarr holds as Remux"),
     ("import", "Files that look broken · import check"), ("language", "Audio language"), ("hdr", "4K HDR"),
     ("group", "Release group stored wrong"), ("legacy-group", "Legacy files with a known group"),
-    ("legacy-risk", "Legacy files that can be replaced after a fix"), ("size", "Files far smaller than usual"),
+    ("legacy-risk", "Legacy files that score lower after a fix"), ("size", "Files far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),

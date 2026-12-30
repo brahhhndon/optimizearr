@@ -2145,8 +2145,9 @@ write. The owner approved it on 2026-12-29, for exactly this:
 - **Who starts it:** the owner's press on To fix, or `legacy-relabel --apply --understood`. Never a schedule, Run now, a webhook
   or page script (`JS_POSTS`). Without `--apply` it is a dry run.
 - **Which files:** only a sure group that a rank or list in the tier data knows. Never `LEGACYREPLACE`, never a Read only library.
-- **Two lists.** Files that stay as safe as now, and files that can be replaced afterwards: their new score is lower than now and
-  under the profile's until score. The second list has its own press, a red confirm with the total size, and nothing ticked.
+- **Two lists.** Files whose score doesn't drop, and files whose new score is lower than now, also when it still reaches the
+  profile's until score. The second list has its own press, a red confirm that says how many fall under the until score (those
+  can be replaced afterwards) and their size, and nothing ticked.
   The new score is the app's own answer (`GET /parse` with the new name). No answer means unknown, and that file can't be ticked.
 - **Caps:** at most 200 files and one library a press (`LEGACY_RELABEL_MAX`, in the service and in arrtool). The first press in a
   library takes one title. The next confirm asks the owner to have checked that title in the media server.
@@ -2165,7 +2166,7 @@ write. The owner approved it on 2026-12-29, for exactly this:
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Give the real group… | To fix → **Legacy files with a known group**, and **Legacy files that can be replaced after a fix** | `/fix/legacy-group` `id=` | `legacy-relabel --page --library=LIB --list=safe\|replace --files=ID,…` (dry run), then `… --apply --understood`, with `--checked` after a library's first title |
+| Give the real group… | To fix → **Legacy files with a known group**, and **Legacy files that score lower after a fix** | `/fix/legacy-group` `id=` | `legacy-relabel --page --library=LIB --list=safe\|lower --files=ID,…` (dry run), then `… --apply --understood`, with `--checked` after a library's first title |
 | Give the ticked their real group… | each section's bar (its ticked rows, of one library) | `/fix/legacy-group` `id=` (several) | the same |
 | Finish it… | the row a cut-off run leaves | `/fix/legacy-group` `id=` | `legacy-relabel --page --finish` (dry run), then `… --apply --understood` |
 

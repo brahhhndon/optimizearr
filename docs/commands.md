@@ -525,9 +525,10 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   - A group no rank knows is listed as sure, but it can't be offered for a change.
   - It stops after `--minutes`, and the next run goes on. What it found stays while the file is the same (`--again` reads
     everything again). The report is `<state_dir>/legacy-groups.json`. History rows hold download links with keys, so none is saved.
-- `legacy-relabel --library NAME --list safe|replace [--files ID,…] [--apply --understood]` gives files the group `legacy-groups`
+- `legacy-relabel --library NAME --list safe|lower [--files ID,…] [--apply --understood]` gives files the group `legacy-groups`
   found, and the name that goes with it. Without `--apply` it only lists each file: name, group and score, now and after.
-  - `safe` holds files that stay as safe as now. `replace` holds files that a new copy can replace afterwards, as their score drops.
+  - `safe` holds files whose score doesn't drop. `lower` holds every file that scores lower afterwards. One under the score where
+    upgrades stop can then be replaced by a new copy.
   - At most 200 files a run. The first run in a library does one title. Look at it in your media server, then add `--checked`.
   - Each title is one step: the group, then the name. If anything is off after that, the title gets its old group and name back, and the run stops.
   - `--finish` finishes, or puts back, only what a run that was cut off left halfway. Any other run does that first too.

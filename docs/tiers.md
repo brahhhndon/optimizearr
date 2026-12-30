@@ -236,8 +236,8 @@ file: press **Run now** on Tasks → **Real groups of legacy files**. To fix the
 group…** puts the group in Radarr/Sonarr and in the file name.
 
 - The gain is a true name. A real group rarely scores higher than `LEGACY265` (5600).
-- Some files can be replaced afterwards: their new score is lower, and under the score where upgrades stop. They are in a list of
-  their own, **Legacy files that can be replaced after a fix**, with nothing ticked. Leave them as they are unless you want that.
+- Files whose score drops are in a list of their own, **Legacy files that score lower after a fix**, with nothing ticked. One that falls under
+  the score where upgrades stop can be replaced afterwards. Leave them as they are unless you want that.
 - A file with no sure group keeps its label. So does `LEGACYREPLACE`.
 
 ### Moving a legacy label
