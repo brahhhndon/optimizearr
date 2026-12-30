@@ -323,12 +323,12 @@ class ReviewFixes(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_buttons_named_only_when_a_row_has_them(self):
         quiet = S.render_fleet_indexers(fleet([dict(ON), {"name": "Off", "id": 2, "enable": False}]))
-        self.assertNotIn("Retest…", quiet)
+        self.assertNotIn("Retest", quiet)
         self.assertNotIn("Disable…", quiet)
         self.assertIn("To change an indexer: Prowlarr → Indexers", quiet)
         one = S.render_fleet_indexers(fleet([dict(ON, name="Zero", id=3, flags=["ZERO-YIELD"])]))
         self.assertIn("Disable… on a row shows what it changes and asks first", one)
-        self.assertNotIn("Retest…, ", one)
+        self.assertNotIn("Retest", one)
         self.assertIn("When the Apps check flags an indexer", S.PAGE_INTRO["Indexers"][1])
 
     def test_fakes_toolbar_link_only_with_fake_senders(self):

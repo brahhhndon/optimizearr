@@ -13,6 +13,7 @@ import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 import test_titles_by_style as TBS  # noqa: E402
 import test_bulk_bar as BB  # noqa: E402
+import test_ux104_p15 as P15  # noqa: E402
 import test_viewer_rollback as VR  # noqa: E402
 
 ONE_PRESS = ("prowlarr-retest", "arr-retest", "ms-refresh")
@@ -93,6 +94,15 @@ class OnePress(VR.Base):
 def skipped(n, on=True, **kw):
     return dict(BB.row(n), snooze=dict({"instance": "radarr", "item": n, "season": "", "title": f"Made Up {n}",
                                         "snoozed": on}, **kw))
+
+
+class IndexerWords(unittest.TestCase):
+    def test_the_line_under_the_table_says_which_button_asks(self):
+        h = S.render_fleet_indexers(P15.fleet([dict(P15.ON, name="Slowpoke", id=4, flags=["FAILING"])]))
+        self.assertIn(">Retest<", h)
+        line = re.search(r"<p class=mut>(Retest[^<]*)", h).group(1)
+        self.assertIn("Retest on a row tests the indexer at once", line)
+        self.assertNotRegex(line, "Retest( and |, )")
 
 
 class StopSkippingSeveral(BB.Http):
