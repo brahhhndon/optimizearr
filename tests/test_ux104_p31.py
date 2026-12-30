@@ -112,7 +112,8 @@ class NeutralStatesAreGray(unittest.TestCase):
         self.assertRegex(q, r"pill p-find'[^>]*>strike 2 of 3")      # a strike is a warning: it stays amber
         row = next(x for x in q.split("<tr ") if ">strike 2 of 3<" in x)
         self.assertEqual(row.lower().count("strike 2 of 3"), 1)      # 1.3.0: the sentence beside it doesn't say it again
-        self.assertIn("if nothing comes in. Blocklisted and searched again. Removals are off.", row)
+        self.assertIn("if nothing comes in. Blocklisted and searched again. Removals are off.",
+                      row.replace("</div><div class='qnext'>", " "))         # each sentence on a line of its own
 
 
 class PhoneLayout(unittest.TestCase):

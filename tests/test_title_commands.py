@@ -565,7 +565,7 @@ class Page(SC.Page):
         code, body, _ = self.req("POST", "/act", self.html(ck), form)
         page = body.decode()
         self.assertEqual(code, 200)
-        self.assertIn("Parasite.2019.x265-GRP", page)
+        self.assertIn("Parasite.2019.x265-GRP", re.sub(r"<wbr>|</?span[^>]*>", "", page))
         self.assertIn("Stalled &lt;b&gt;", page)
         self.assertIn(">Unblock this release<", page)
         self.assertIn(">Unblock and search<", page)
@@ -587,7 +587,7 @@ class Page(SC.Page):
                 "back": "/mismatches"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("Rename 2 files of Parasite?", page)
-        self.assertIn("New2.mkv", page)
+        self.assertIn("New2.mkv", page.replace("<wbr>", ""))
         self.assertIn("name='files' value='7,8'", page)                 # from the preview, not the form
         self.assertNotIn("--files=666", " ".join(self.ran[-1]))
         key = re.search(r"name='key' value='([0-9a-f]{16})'", page).group(1)
