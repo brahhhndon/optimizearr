@@ -2172,6 +2172,12 @@ class Service(PushRetry):
             self.hides_over = {}
             if getattr(self, "folder_hides", None):
                 self.folder_hides["before"] = prune_ignored(self.folder_hides["before"], self.clock())
+        # 1.3.0: the nightly database copies up to 1.2.12 made, 30 days after their date, whatever service.retention says
+        # (it never covered them: the version that made them kept three)
+        copies = statedb.drop_old_copies(self.state_dir, self.clock())
+        if copies:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} removed {len(copies)} old nightly database "
+                                      f"cop{'y' if len(copies) == 1 else 'ies'}: {', '.join(copies)}\n")
         ret = self.svc.get("retention")
         if not ret:
             return []

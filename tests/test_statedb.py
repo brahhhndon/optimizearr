@@ -433,6 +433,65 @@ class WalFallback(Base):
         self.assertEqual(S.state_db_words({"ok": False}), "not in use: Find reads the last audit's list")
 
 
+class OldCopies(Base):
+    """the nightly copies up to 1.2.12 made go 30 days after their date (the owner's yes, 2026-12-30), nothing else does"""
+
+    def setUp(self):
+        super().setUp()
+        self.d = os.path.join(self.sd, "db-backups")
+        os.makedirs(self.d)
+
+    def put(self, *names):
+        for n in names:
+            with open(os.path.join(self.d, n), "w") as fh:
+                fh.write("x")
+
+    def test_by_the_date_in_the_name(self):
+        now = datetime.datetime(2027, 1, 31, 4)
+        old, young = ["optimizearr-20261229.db", "optimizearr-20261231.db"], ["optimizearr-20270101.db", "optimizearr-20281201.db"]
+        other = ["optimizearr-20201399.db", "optimizearr-20201201.db.bak", "my-optimizearr-20201201.db", "optimizearr-2020120.db",
+                 "notes.txt"]
+        self.put(*old, *young, *other)
+        os.makedirs(os.path.join(self.d, "optimizearr-20200101.db"))                          # a folder, not a copy
+        outside = os.path.join(self.sd, "outside.db")
+        with open(outside, "w") as fh:
+            fh.write("x")
+        os.symlink(outside, os.path.join(self.d, "optimizearr-20200102.db"))
+        self.assertEqual(D.drop_old_copies(self.sd, now), old)
+        self.assertEqual(sorted(os.listdir(self.d)), sorted(young + other + ["optimizearr-20200101.db", "optimizearr-20200102.db"]))
+        self.assertTrue(os.path.exists(outside))
+
+    def test_the_empty_folder_goes_with_the_last_one(self):
+        self.put("optimizearr-20261201.db")
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2026, 12, 31)), [])     # 30 days: not yet over
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 1)), ["optimizearr-20261201.db"])
+        self.assertFalse(os.path.exists(self.d))
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 2)), [])
+
+    def test_a_folder_that_is_a_link_is_left_alone(self):
+        away = os.path.join(self.sd, "away")
+        os.rename(self.d, away)
+        os.symlink(away, self.d)
+        self.put("optimizearr-20200101.db")
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 1)), [])
+        self.assertEqual(os.listdir(away), ["optimizearr-20200101.db"])
+
+    def housekeep(self, last, now):
+        logged = []
+        svc = types.SimpleNamespace(state_dir=self.sd, svc={}, clock=lambda: now, state_size=None, lock=threading.RLock(),
+                                    log=lambda n: types.SimpleNamespace(write=logged.append), housekept={"at": last})
+        S.Service.housekeep(svc)
+        return logged
+
+    def test_the_nightly_cleanup_waits_out_a_jump_of_the_clock(self):
+        self.put("optimizearr-20261201.db")
+        self.housekeep("2026-12-05T04:00:00", datetime.datetime(2027, 6, 1, 4))
+        self.assertEqual(os.listdir(self.d), ["optimizearr-20261201.db"])                     # the clock may be wrong tonight
+        logged = self.housekeep("2027-05-31T04:00:00", datetime.datetime(2027, 6, 1, 4))
+        self.assertFalse(os.path.exists(self.d))
+        self.assertEqual(logged, ["06-01 04:00 removed 1 old nightly database copy: optimizearr-20261201.db\n"])
+
+
 TITLES = [("Spider-Man", 2002), ("Amélie", 2001), ("The Thing", 1982), ("Brotherhood", 2016), ("Beavis and Butt-Head", 1993),
           ("東京物語", 1953), ("Heat", 1995), ("Straße", 2010), ("Up", 2009)]
 

@@ -227,6 +227,9 @@ that is quicker to search, and nothing else.
 - **The second copy is gone (1.3.0).** Versions 1.1.0 to 1.2.12 also copied the journals and the Trends history into the
   database. The first start of 1.3.0 empties that copy and makes the file smaller. It never touches the log files. If it can't (a
   full disk), the app starts all the same and tries again at the next start.
+- **Old nightly copies.** Those versions also copied the database into `state/db-backups/` each night and kept the newest 3. No
+  copy is made any more. The nightly cleanup removes each old one 30 days after the date in its name, whatever your retention
+  setting is, and then the empty folder. You never need one.
 - **Going back.** An earlier version copies the files in again by itself, so nothing is lost and there is nothing to do.
   (Settings are another matter: [Going back a version](install.md#going-back-a-version).)
 - **Backups.** Back up `/config` as you do now: the files are all in it. The database itself needs no backup. If it is

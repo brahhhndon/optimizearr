@@ -16,6 +16,7 @@ share: NFS, SMB, a Kubernetes RWX volume) it falls back to journal_mode=DELETE a
 "local storage is recommended". A lock ("database is locked": another process holds it past the busy timeout) is not a
 network share: that connect fails, and the caller reads the files this time (get() tries a store again after
 RETRY_SECS)."""
+import datetime
 import os
 import re
 import sqlite3
@@ -27,6 +28,9 @@ ENV = "OPTIMIZEARR_STATE_DB"           # "0": no database at all (the tests' def
 BUSY_MS = 5000
 SCHEMA_VERSION = 1
 RETRY_SECS = 300                       # a store that failed to open is tried again after this long
+OLD_COPIES_DIR = "db-backups"           # the nightly copies 1.1.0 to 1.2.12 made of this file (the newest 3, and any dated ahead)
+OLD_COPIES_DAYS = 30                   # the owner's yes, 2026-12-30: each goes this many days after the date in its name
+_OLD_COPY_RX = re.compile(r"optimizearr-(\d{8})\.db\Z")
 SHRINK_FROM = 1 << 20                  # bytes free inside the file from which drop_copies makes it smaller
 LOCAL_STORAGE_WORDS = "Local storage is recommended for /config/state: WAL could not be set there"
 
@@ -399,3 +403,32 @@ def drop_copies(state_dir):
     None (no store, or an error: the next start tries again)"""
     s = get(state_dir)
     return _quiet(s.drop_copies) if s else None
+
+
+def drop_old_copies(state_dir, now, days=OLD_COPIES_DAYS):
+    """the nightly cleanup: remove the copies earlier versions made of the database each night, once they are more than
+    `days` days past the date in their name; then their folder, when nothing else is in it. A plain file of exactly that
+    name only: nothing else there is touched, and none is made any more. The clock is the caller's to check
+    -> [the names removed]"""
+    d, out = os.path.join(state_dir, OLD_COPIES_DIR), []
+    if os.path.islink(d):
+        return out
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return out
+    for f in names:
+        m, p = _OLD_COPY_RX.match(f), os.path.join(d, f)
+        try:
+            if m and (now - datetime.datetime.strptime(m.group(1), "%Y%m%d")).days > days and os.path.isfile(p) \
+                    and not os.path.islink(p):
+                os.remove(p)
+                out.append(f)
+        except (OSError, ValueError):          # can't be removed now, or a number that is no date: it stays
+            continue
+    if out:
+        try:
+            os.rmdir(d)                        # only an empty one goes
+        except OSError:
+            pass
+    return out
