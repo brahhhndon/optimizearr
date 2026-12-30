@@ -4190,7 +4190,7 @@ def state_health_html(h):
 ACTS_MAX = 3
 ACTS_DIFFERENTLY = {
     "1.3.0": (("The upgrade search, when it is on, can search up to 20 more titles a day.",
-               "/settings?tab=schedule&open=sweep#job-sweep-pace", "Extra searches a day"),
+               schedule_url("sweep") + "-pace", "Extra searches a day"),
               ("Queue cleaning, when it removes, takes a proven fake episode at its first look, without strikes.",
                "/settings?tab=rules", "Queue cleaning rules"),
               ("Leaving Soon always takes out a title that somebody watches or requests, whatever its rules say.",

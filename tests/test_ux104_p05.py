@@ -339,7 +339,7 @@ class RiskLine(unittest.TestCase):
         # Make has nothing that can't be undone (Remove ends the token): the copy warning is under What stays
         self.assertNotIn("class=dlg-risk", body)
         self.assertNotIn("What can't be undone", body)
-        keeps = re.search(r"<p class=dlg-keeps>(.*?)</p>", body).group(1)
+        keeps = " ".join(re.findall(r"<p class=dlg-keeps>(.*?)</p>", body))      # 1.3.0: a long one goes on in further paragraphs
         self.assertIn("Keep it off chats and screenshots", keeps)
         self.assertIn("every page except Settings", keeps)
         self.assertFalse(danger)
@@ -349,6 +349,16 @@ class RiskLine(unittest.TestCase):
         self.assertEqual(fields, {"action": "token-rotate"})                # the same POST
         self.assertEqual(label, "Replace the token")
         self.assertIn("the old token can&#x27;t be brought back".replace("&#x27;", "'"), body)
+
+    def test_a_long_line_goes_on_in_further_paragraphs(self):
+        """1.3.0: split between two sentences only, never inside a tag, and nothing is lost"""
+        a, b, link = "First made up sentence " * 6 + "ends.", "Second one " * 9 + "ends.", "See <b>one. Two " + "x " * 90 + "ends.</b>"
+        self.assertEqual(S.slot_html("does", "What happens:", "Short. Two."), "<p class=dlg-does><b>What happens:</b> Short. Two.</p>")
+        self.assertEqual(S.slot_html("does", "What happens:", f"{a} {b} {link}"),
+                         f"<p class=dlg-does><b>What happens:</b> {a}</p><p class=dlg-does>{b}</p><p class=dlg-does>{link}</p>")
+        self.assertEqual(S.sentence_lines("It is <x>. Then 5 GB. Next v1. 2", "q"),
+                         "<div class='q'>It is &lt;x&gt;. Then 5 GB. Next v1. 2</div>")
+        self.assertEqual(S.sentence_lines("One is done. Two is not.", "q"), "<div class='q'>One is done.</div><div class='q'>Two is not.</div>")
 
     def test_confirm_slots_order(self):
         self.assertEqual([k for k, _w in S.CONFIRM_SLOTS], ["does", "keeps", "risk", "undo"])

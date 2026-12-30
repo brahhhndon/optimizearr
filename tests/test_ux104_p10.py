@@ -223,7 +223,8 @@ class ScheduleConfirms(unittest.TestCase):
         _body, slots = S.save_confirm_page({"section": "schedule"}, "the schedule", "", [], [], [])
         self.assertIn("Roll back… puts the schedule back as it was before this save", slots["undo"])
         self.assertIn("Untick a job on Settings → Schedule", slots["undo"])
-        self.assertIn(S.SCHEDULE_UNDO, S.schedule_danger_text([("repair-imports", "Repair imports")]))
+        said = S.schedule_danger_text([("repair-imports", "Repair imports")])
+        self.assertIn(S.SCHEDULE_UNDO, said.replace("</p><p class=dlg-undo>", " "))        # 1.3.0: a paragraph for each part
 
     def test_rows_say_it_on_the_big_demo(self):
         st, h = get(DEMO.port, "/settings?tab=schedule")

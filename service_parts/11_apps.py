@@ -543,8 +543,8 @@ FIX_HEADINGS = {   # do -> (heading, button) for a change; {name} the record, {l
                          "Set Only for Bulk Season Releases"),
 }
 # what Prowlarr's own sync does right after it saves an app (it runs with every save there, not only this one)
-PROWLARR_APP_SYNC_WORDS = ("That sync is Prowlarr's usual one: it may send each indexer a test search, it puts back Prowlarr's "
-                           "own priorities, seed limits and categories, adds back indexers deleted in the library, and "
+PROWLARR_APP_SYNC_WORDS = ("That sync is Prowlarr's usual one: it may send each indexer a test search. It puts back Prowlarr's "
+                           "own priorities, seed limits and categories. It also adds back indexers deleted in the library, and "
                            "removes ones whose categories no longer match.")
 FIX_WHAT = {   # do -> (what happens, what stays) in words
     "indexer-disable": ("Prowlarr stops searching this indexer and stops sending it to Radarr and Sonarr.",
@@ -1976,9 +1976,9 @@ def recommend_confirm(tick, dec, left):
                      "no longer flagged).</p>")
     return confirm_text(
         "".join(parts),
-        does="Each change in turn, through the same check as its own button: an app setting through the Apps fix "
-             "(each library read again right before it is changed), the indexer priorities through Set the "
-             "suggested priorities, fix searches and date fix libraries through a Settings save.",
+        does="Each change in turn, through the same check as its own button. An app setting goes through the Apps fix, which "
+             "reads each library again right before it changes it. Indexer priorities go through Set the suggested "
+             "priorities. Fix searches and date fix libraries go through a Settings save.",
         keeps="Everything not listed, and anything that changed since the page read it.",
         undo=f"Apps → {FIX_CHANGED_LINK} for Radarr/Sonarr settings and indexer priorities. A Settings save is rolled back on "
              f"{CONFIG_BACKUPS_LINK}.",
