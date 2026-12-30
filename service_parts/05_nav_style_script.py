@@ -99,7 +99,7 @@ POST_ONLY_HOME = {"/changes/apply": "/changes#apply", "/backups/restore": "/back
                   "/relabel/run": "/fix", "/leaving-soon/delete": "/leaving-soon", "/naming/act": "/naming",
                   "/mismatches/rename-bulk": "/mismatches", "/apps/apply-all": "/apps", "/apps/undo-all": "/apps",
                   "/apps/recommendation": "/apps", "/problem/check-again": "/", "/status/hide-setup": "/",
-                  "/search/first": "/search", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
+                  "/search/first": "/search", SWEEP_TRY_POST: "/search", LS_PREVIEW_POST: "/leaving-soon", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
 
 
 def post_only_home(path):
@@ -2158,7 +2158,7 @@ PAGE_INTRO = {
                    "Preview the renames, set the naming, rename one pilot title and check it in your media server, then "
                    "rename the rest in batches."),
     "Lidarr": ("Each Lidarr's quality profiles, size limits and Wanted totals, as the Lidarr profiles report last read "
-               "them. It only reads: Optimizearr never changes Lidarr.",
+               "them. This page only reads.",
                "Read them. Change a profile in Lidarr itself. The Lidarr profiles report reads them again once it is "
                "on (Settings → Schedule). While it is on, a Check again button shows at the top right and reads "
                "them now."),

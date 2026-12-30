@@ -2245,9 +2245,10 @@ KEY_LOGIN_WHERE = {"qbit": "Use the user name and password of qBittorrent's web 
 # where a container variable is changed on Unraid (4.10): the template's field carries the variable's name
 UNRAID_EDIT_WORDS = "Unraid: Docker → Optimizearr → Edit → "
 # what reads a key besides the jobs in JOB_NEEDS (Remove…'s confirm names them)
-KEY_USED_BY = {"tautulli": ("the upgrade search (it skips titles played lately)", "Leaving Soon", "the watch audit"),
+KEY_USED_BY = {"tautulli": ("the upgrade search (it searches titles played lately first)", "Leaving Soon", "the watch audit"),
                "seerr": ("Leaving Soon (its requested-titles rule)",),
-               "plex": ("the Plex page", "Leaving Soon"), "jellyfin": ("the Jellyfin page", "Leaving Soon"),
+               "plex": ("the Plex page", "Leaving Soon", "the upgrade search's order, without Tautulli"),
+               "jellyfin": ("the Jellyfin page", "Leaving Soon"),
                "emby": ("the Emby page", "Leaving Soon"),
                "cross_seed": ("the cross-seed search after an upgrade (when it is turned on)",
                               "the config check's cross-seed line"),
@@ -3001,7 +3002,8 @@ def _sched_when_words(spec):
 
 
 # the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
-SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
+SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"),
+                    ("extra_searches_per_day", "extra searches a day"), ("max_gb_per_week", "GB a week"), ("batch", "titles a batch"),
                     ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"),
                     ("root_free_margin_gb", "GB kept free"))
 
@@ -3052,6 +3054,9 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
+    if (sa.get("wait_while_watching") is True) != (sb.get("wait_while_watching") is True):
+        out.append("upgrade search and file check: wait while people are watching " +
+                   ("on" if sb.get("wait_while_watching") is True else "off"))
     for n, on in sweep_holds_changed(sa, sb):
         out.append(f"{n}: " + " and ".join(on))
     na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
@@ -3080,7 +3085,8 @@ def schedule_changed_job(before, after):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
             arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or sweep_holds_changed(sa, sb) or \
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            (sa.get("wait_while_watching") is True) != (sb.get("wait_while_watching") is True) or sweep_holds_changed(sa, sb) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
     # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
@@ -3470,6 +3476,7 @@ def settings_view(svc):
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
             "sweep_libs": sweep_first_libraries(cfg),
+            "sweep_round": dict(svc.sweep_progress(), pace=sweep_pace(cfg.get("sweep"))) if hasattr(svc, "sweep_progress") else {},
             "hold_strays": arrtool.sweep_hold_strays(cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}, cfg.get("instances")),
             # 1.1.2 (owner's decision 2026-12-21): the Schedule form carries the fingerprint of what it was drawn from
             "sched_seen": schedule_seen(cfg),
@@ -4486,7 +4493,8 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
+                "sweep.extra_searches_per_day", "sweep.max_gb_per_week",
+                "sweep.skip_file_only", "sweep.wait_while_watching", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":
@@ -4752,7 +4760,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'))}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'), v.get('sweep_round'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec
@@ -5405,6 +5413,7 @@ INTEGRATION_EDITORS = {
         ("files_per_run", "int", "Files checked a run", (1, 100000)),
         ("timeout", "int", "Time for one file (seconds)", (5, 3600)),
         ("decode_seconds", "int", "Decode the start and end (seconds)", (0, 600)),
+        ("recheck_per_run", "int", "Old files read again, a run", (0, 1000)),
         ("max_minutes", "int", "Stop a run after (minutes)", (1, 1440)),
         ("lidarr", "bool", "Also check Lidarr's tracks", None)]),
     "detect_deletions": ("Deleted file check", [
@@ -5531,6 +5540,9 @@ INTEGRATION_FIELD_HELP = {
     ("integrity_scan", "timeout"): "A file that takes longer is listed as couldn't check, not as broken.",
     ("integrity_scan", "decode_seconds"): "Also plays this many seconds at the start and end of each file, to catch a "
                                           "copy cut short. 0 = off. Slower when on.",
+    ("integrity_scan", "recheck_per_run"): "Once every file was checked, reads this many again, those read longest ago "
+                                           "first, and compares samples with the last time. 0 = off. Small damage is "
+                                           "mostly missed.",
     ("integrity_scan", "max_minutes"): "A run stops on its own after this long. Blank: just before the job's time "
                                        "limit (Settings → Schedule).",
     ("integrity_scan", "lidarr"): "Reads Lidarr's track files too (found on this server). Nothing is changed there.",

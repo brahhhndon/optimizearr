@@ -202,7 +202,8 @@ class SafeModePage(SafeBase, D.HttpBase):
             self.assertIn("restarts itself", page, path)
         ck = self.login()
         body = self.req("GET", "/login?r=1", self.html())[1].decode()
-        self.assertIn("id=safe-mode", body)                        # the bare login page too
+        self.assertIn("Safe mode: the settings file can't be read", body)     # the bare login page too, in one line
+        self.assertNotIn("id=safe-mode", body)
         self.assertIn(self.backup, self.req("GET", "/settings?tab=general", self.html(ck))[1].decode())
         st = json.loads(self.req("GET", "/api/status", ck)[1])
         self.assertIn("sweep", st["safe_mode"])

@@ -1,6 +1,6 @@
 # Integrations
 
-Each app you connect makes another part of Optimizearr better. Tautulli, Jellyfin or Emby watch history puts
+Each app you connect makes another part of Optimizearr better. Tautulli, Plex, Jellyfin or Emby watch history puts
 recently watched titles first in the [upgrade search](upgrade-search.md). Plex, Jellyfin and Emby keep an upgraded
 file's original date added (so old movies don't jump into Recently Added), show what is playing now (the delete,
 rename and date confirm pages warn when that title is playing), and host [Leaving Soon](leaving-soon.md). Seerr gives
@@ -121,7 +121,8 @@ jump to the top of Recently Added; the date fix puts its original date added bac
   Emby too, so a play there keeps a title. Turn it off when Plex is mostly off: Leaving Soon no longer waits for it, and a title
   watched only on Plex can be deleted. Plays that Tautulli has still count when the title has the same name there, but not
   those from before Tautulli was set up. A title playing on Plex right then is still not deleted, if Plex answers. A Leaving Soon library on Plex, the libraries check and
-  the date fix still read Plex. `watch-audit` then calls no title unwatched. Version 1.2.7 and older refuse a config with this key: turn it on again before you go back.
+  the date fix still read Plex. Without Tautulli, the upgrade search also puts what Plex says was played in the last 90 days
+  first (1.3.0; read every 6 hours, for the order only, and only the plays of the account the token belongs to). `watch-audit` then calls no title unwatched. Version 1.2.7 and older refuse a config with this key: turn it on again before you go back.
 - `plex-check` runs weekly and only reads. The date fix (`plex-snapshot` nightly, `plex-addedat` hourly) is off until
   you turn both on on Settings → Schedule; run `plex-addedat --days 10` once by hand first and read its dry run. See
   [commands.md](commands.md#media-servers-and-leaving-soon).
@@ -300,6 +301,7 @@ names get a 421.
 |---|---|
 | `/healthz` | 200 while the scheduler is alive and the config reads; 503 with the reason otherwise (safe mode included: [diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)) |
 | `/healthz?live=1` | liveness only: 200 while the scheduler ticks, even if a config edit can't be read (the reason is in the body); Kubernetes' liveness probe uses it, so a bad edit doesn't restart the pod |
+| `/version` | only the version, `{"version": "1.3.0"}`, with no login, also before one is chosen. It answers only a direct request from your own network (another container on the server counts). A public or Tailscale address, a proxy or a tunnel gets the same answer as for an unknown address |
 | `/api/summary` | flat JSON: `ok`, `say` (the numbers in a sentence), `verify_age_h`, `sweep_state`, `searches_today`, `misscored`, `queue_needs_you`, `upgrades_7d`, `saved_gb_30d`, `x265_pct`, `cutoff_unmet`, `open_alerts`, `open_problems` (ids) and `open_problems_text` (the same in words), `to_fix`, `to_fix_old`, `to_fix_by_area`, `failing_jobs` and `failing_jobs_text`, `libraries[]`, `not_checked` (the Read only libraries the audit doesn't score) |
 | `/metrics` | Prometheus text format, `optimizearr_` prefix |
 | `/api/metrics` | the audit history as JSON lines (one line per library per audit) |
@@ -526,8 +528,8 @@ The page normally lives at the root of its own host name or port. To serve it un
 - The proxy passes the path on unchanged (nginx `proxy_pass http://optimizearr:8484;` with no path after the port;
   Traefik without a strip-prefix middleware).
 - The page adds the base to every link, form, redirect and its login cookie. A request outside the base gets 404,
-  except `/`, which redirects to the base, and `/healthz`, which stays at the root for the image's health check and
-  Kubernetes probes.
+  except `/`, which redirects to the base, `/version`, which answers at both (Status URLs, above), and `/healthz`,
+  which stays at the root for the image's health check and Kubernetes probes.
 - The Homepage, Uptime Kuma and Prometheus addresses get the base too:
   `https://home.example/optimizearr/api/summary`.
 - Webhook URLs get the base in their path too, but the arrs and media servers must still call the page directly on

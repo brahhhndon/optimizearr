@@ -145,7 +145,7 @@ CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm p
 # the buttons that can take a while (an Interactive Search asks every indexer; an import or a delete waits on the
 # arr): the press answers within ACT_WAIT_FIRST seconds, and a "Working…" page reloads itself until the result is in
 SLOW_ACTS = ("releases", "episode-releases", "import", "search", "episode-search", "delete-file", "replace-corrupt",
-             "remove-fake", "force-import", "grab", "queue-grab",
+             "remove-fake", "force-import", "lidarr-edition", "grab", "queue-grab",
              # 1.2.9 (X8-2): those that may take minutes too had no Working page, and their button looked unpressed
              "plex-fix-date", "ms-fix-date", "prowlarr-retest", "arr-retest", "indexer-reject-blocklisted",
              "indexer-suggested", "queue-remove") + arrtool.CLIENT_ACTIONS
@@ -157,9 +157,13 @@ ACT_WAIT_FULL = (f"{ACT_WAIT_MAX} slow buttons are still running. Wait for one t
                  "Nothing was sent.")
 ACT_WAIT_RX = re.compile(r"^[0-9a-f]{16}\Z")
 # what the Working… page says, and the wait each slow button's label shows
-ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
+ACT_WAIT_WORDS = {"ls-preview": ("Reading your libraries and what was watched, to see who would enter (nothing is changed)", "a few minutes"),
+                  "sweep-try-preview": ("Reading your libraries for the titles that are first in line (nothing is searched yet)", "a few minutes"),
+                  "releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
                   "episode-releases": ("Asking every indexer for this episode's releases", "1–2 min"),
                   "import": ("Radarr/Sonarr is importing the download", "up to a minute"),
+                  "lidarr-edition": ("Lidarr is changing the album's edition, then importing the download (copy: the download stays)",
+                                     "up to a minute or two"),
                   "force-import": ("Radarr/Sonarr is importing the download (copy: the download stays)", "up to a minute"),
                   "search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
                   "episode-search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
@@ -283,8 +287,115 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
+SEARCH_COMMANDS = ("MoviesSearch", "SeriesSearch", "SeasonSearch", "EpisodeSearch")
+
+
+WANTED_GONE_WORDS = "it isn't on the Wanted lists read last, or isn't out yet"
+
+
+def _utc_time(r):
+    """a Wanted row's date is a moment (an episode's air time, with a Z or an offset), not a plain day: a Radarr
+    row's dates (it carries "kind") are days, written at midnight UTC, and stay the day they name"""
+    d = str(r.get("date") or "")
+    return "kind" not in r and bool(re.search(r"T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\Z", d))
+
+
+def _cal_day(r):
+    """a calendar or Wanted row's local day (YYYY-MM-DD): an episode's air time in UTC is moved to this machine's
+    time first; a Radarr release date is a day already (moving its midnight UTC would put it a day early west of
+    UTC)"""
+    d = local_dt(r.get("date")) if _utc_time(r) else None
+    return f"{d:%Y-%m-%d}" if d else str(r.get("date") or "")[:10]
+
+
+def wanted_future(r, today=None):
+    """a Wanted row that hasn't come out: Radarr says it isn't available yet, or its date (as the row shows it, in
+    this machine's time) is after today"""
+    if r.get("available") is False:
+        return True
+    if r.get("available") is True:
+        return False
+    day = _cal_day(r)
+    return bool(day) and day > (today or datetime.date.today().isoformat())
+
+
+def wanted_ticks(app, lib, r):
+    """a Wanted row's tick box ids, each with the one search command it stands for: a movie, or an episode and its season"""
+    item = _int(r.get("item"))
+    if item <= 0 or app not in ("radarr", "sonarr") or wanted_future(r):
+        return []
+    base = {"instance": lib, "item": str(item), "title": str(r.get("title") or "")[:200]}
+    if app == "radarr":
+        return [(f"wanted:{lib}:{item}:0", dict(base, do="search"))]
+    sid = f"wanted:{lib}:{item}:s{_int(r['season'])}" if isinstance(r.get("season"), int) else ""
+    out = [(sid, dict(base, do="search", season=str(_int(r["season"]))))] if sid else []
+    if _int(r.get("ep_id")) > 0:
+        out.append((f"wanted:{lib}:{item}:{_int(r['ep_id'])}", dict(base, do="episode-search", episode=str(_int(r["ep_id"])), in_season=sid)))
+    return out
+
+
+def wanted_tick_name(app, r, act):
+    """a ticked row by name, on the confirm page"""
+    name = str(r.get("title") or "?") + (f" ({_int(r['year'])})" if r.get("year") else "")
+    if app != "sonarr":
+        return name
+    if act["do"] == "search":
+        return f"{name} · season {act['season']}"
+    return name + (f" · S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}" if r.get("episode") is not None else "")
+
+
+def searches_last_day(state_dir, now_ts):
+    """1.3.0 (M7-6): the searches of the last 24 hours: the upgrade search's own, and each search command a page button sent (its
+    attempt row in journals/actions-*.jsonl). None when one of those can't be read: then nobody knows"""
+    state, jdir, n = {}, os.path.join(state_dir, "journals"), 0
+    try:
+        with open(os.path.join(state_dir, "sweep-state.json"), encoding="utf-8") as fh:
+            state = json.load(fh)
+        n = arrtool.searches_today(state, now_ts)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    try:
+        names = [f for f in os.listdir(jdir) if re.match(r"actions-\d{8}\.jsonl\Z", f)]
+    except FileNotFoundError:
+        names = []
+    except OSError:
+        return None
+    first = f"actions-{datetime.datetime.fromtimestamp(now_ts - 86400):%Y%m%d}.jsonl"
+    for f in names:
+        rows = arrtool.read_journal_rows(os.path.join(jdir, f)) if f >= first else []
+        if rows is None:
+            return None
+        for x in rows:
+            if isinstance(x, dict) and x.get("path") == "/command" and x.get("phase") == "attempt" and \
+                    isinstance(x.get("body"), dict) and x["body"].get("name") in SEARCH_COMMANDS:
+                t = arrtool._local_iso_ts(x.get("at"))
+                n += t is None or t >= now_ts - 86400
+    return n
+
+
+SWEEP_TRY_POST = "/search/try"              # 1.3.0 (M6-2): Upgrade search's Try 10 titles
+SWEEP_TRY_FILE = "sweep-try.json"
+LS_PREVIEW_POST = "/leaving-soon/preview"   # 1.3.0 (M1-4): Leaving Soon's Preview now, only while it is off
+
+
+def sweep_try_end(state_dir, now, rc, lines):
+    """1.3.0 (M6-2): a try's process ended: when, and why it sent no more, into state/sweep-try.json"""
+    path = os.path.join(state_dir, SWEEP_TRY_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        why = next((x.partition(w)[2].strip() for x in reversed([str(x) for x in lines or ()]) for w in ("STOP:", arrtool.SWEEP_TRY_ENDED)
+                    if w in x), "it stopped on an error" if rc else "")
+        arrtool.write_json_atomic(path, dict(d, done=iso(now), rc=rc, why=arrtool.redact(why)[:300]))
+    except (OSError, ValueError, TypeError):
+        pass                                    # the page then says that it ended, and shows its searches
+
+
 ACT_READS = ("releases", "episode-releases", "queue-look", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "legacygroup-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "legacygroup-preview",
+             "sweep-try-preview", "ls-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -544,6 +655,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "queue-look": "Check now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
                   "undo-preview": "Undo this run", "undo": "Undo this run",
+                  "sweep-try-preview": "Try 10 titles", "ls-preview": "Preview now",
                   "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
@@ -555,6 +667,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
                   "prowlarr-retest": "Test the indexers", "arr-retest": "Test the indexers",
                   "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file", "remove-fake": "Remove this fake",
+                  "lidarr-edition": "Import this edition",
                   "quarantine": "Move to the quarantine", "quarantine-undo": "Move the files back",
                   "quarantine-expire": "Delete the files for good"}
 
@@ -901,7 +1014,7 @@ RUN_NOW += ("arr-settings",)
 CATCH_UP_JOBS = CATCH_UP_JOBS | {"arr-settings"}
 REPORTS["arr-settings"] = arrtool.ARR_SETTINGS_REPORT
 # lidarr-report, read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per profile, for the
-# Apps page. Weekly, off until the owner turns it on; Run now works. Lidarr is never written.
+# Apps page. Weekly, off until the owner turns it on; Run now works. It changes nothing in Lidarr.
 DEFAULTS["jobs"]["lidarr-report"] = {"enabled": False, "at": "07:50", "weekday": "sun"}
 JOB_ARGS["lidarr-report"] = ["lidarr-report"]
 JOB_ORDER.append("lidarr-report")
@@ -978,7 +1091,7 @@ CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. R
 UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
 SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
 # the upgrade search's waits that need nothing from the owner (its state words, SWEEP_STATE_WORDS): gray on the pages
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching", "plan first")
 UPDATE_PLAN_NEAR = 300         # that plan waits for the re-checks due this soon, not for one an import set for later
 UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143

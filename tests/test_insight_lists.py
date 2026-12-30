@@ -278,6 +278,8 @@ class HardToGet(unittest.TestCase):
             self.assertIn(x, w)
         self.assertIn("/storage/copy?view=backup", h)
         self.assertNotIn("<form method=post", h.partition("<h2>Hard to get again")[2])
+        none = {"view": "backup", "libs": {}, "backup": S.hard_to_get(dict(self.snap, instances={"films": {"files": []}}), self.files, {})}
+        self.assertIn("No file is known to have been imported", words(S.render_storage(none, {})))
         self.assertIn("needs two reports", words(S.render_storage({"view": "backup", "libs": {}}, {})))
 
 

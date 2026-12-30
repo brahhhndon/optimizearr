@@ -913,7 +913,7 @@ def ladders_for(app, ladders):
 
 
 FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps). It is never "
-                         "a library here and is only read",
+                         "a library here and is only read, except Import this edition… on Queue",
                "readarr": "only read, for the cross-seed and Remove Completed checks. Never changed",
                "whisparr": "shown on Apps, only read",
                "prowlarr": "never a library here. Its indexers show on Indexers, and its own card is on Settings → "
@@ -2130,7 +2130,8 @@ def changed_from_defaults(cfg):
     if sw.get("pause") is not None:                          # kept in seconds, set in minutes
         add("sweep.pause", f"{_minutes(sw['pause'])} min", f"{SWEEP_PACE_DEFAULTS['pause_min']} min")
     for k, dv in (("batch", SWEEP_PACE_DEFAULTS["batch"]),
-                  ("max_searches_per_day", None), ("root_free_margin_gb", SWEEP_PACE_DEFAULTS["root_free_margin_gb"])):
+                  ("max_searches_per_day", None), ("max_gb_per_week", None), ("extra_searches_per_day", SWEEP_PACE_DEFAULTS["extra_searches_per_day"]),
+                  ("root_free_margin_gb", SWEEP_PACE_DEFAULTS["root_free_margin_gb"])):
         add(f"sweep.{k}", dv if sw.get(k) is None else sw[k], dv)
     for lane in SWEEP_SET_LANES:
         add(f"sweep.lanes.{lane}", sweep_lane_now(sw, lane), 0)
@@ -2871,7 +2872,7 @@ def sweep_cost_notes(svc, mutate=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_extra_searches_per_day|sw_max_gb_per_week|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_ww_shown|sw_wait_while_watching|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile|own_score)|os_shown|hold_shown|(?:os|hold_hdr|hold_lossless)_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
@@ -3024,13 +3025,19 @@ def schedule_preview(job, q, now):
 
 # 1.2.9 (M6-1): the space to keep free goes down to the default from here, no lower: less is for the config file
 SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0),
-              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB))
+              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB),
+              ("extra_searches_per_day", 0, arrtool.EXTRA_SEARCHES, arrtool.EXTRA_SEARCHES),
+              ("max_gb_per_week", 0, arrtool.WEEK_GB_MAX, 0))
+SWEEP_PACE_ZERO = ("root_free_margin_gb", "extra_searches_per_day")      # a 0 of these is a number like any other, not "no limit"
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
                   "max_searches_per_day": "Searches a day: a whole number from 0 to 5000, or leave it blank for no "
                                           "limit.",
                   "root_free_margin_gb": f"GB to keep free: a whole number from {arrtool.ROOT_FREE_MARGIN_GB} to 50000, "
-                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}."}
+                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}.",
+                  "extra_searches_per_day": f"Extra searches a day: a whole number from 0 (none) to {arrtool.EXTRA_SEARCHES}, or "
+                                            f"leave it blank for {arrtool.EXTRA_SEARCHES}.",
+                  "max_gb_per_week": f"GB a week: a whole number from 0 to {arrtool.WEEK_GB_MAX}, or leave it blank for no limit."}
 _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -3039,7 +3046,7 @@ def sweep_pace_form(f, cfg):
     day (and 1.0.10's skip_file_only tick) -> {sweep key: new value, or None to drop it (its default)}; only the keys
     that change. Nothing for fields the form doesn't have (an older form)"""
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
-    out = _skip_file_only_form(f, sw)
+    out = dict(_skip_file_only_form(f, sw), **_wait_watching_form(f, sw))
     out.update(_sweep_first_form(f, sw, cfg))
     out.update(_own_score_form(f, sw, cfg))
     out.update(_sweep_holds_form(f, sw, cfg))
@@ -3053,17 +3060,17 @@ def sweep_pace_form(f, cfg):
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:
-        if k == "root_free_margin_gb" and f"sw_{k}" not in f:
-            continue                            # a form drawn before 1.2.9: never read as "blank"
+        if k not in ("batch", "max_searches_per_day") and f"sw_{k}" not in f:
+            continue                            # a form drawn before 1.2.9 (1.3.0): never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            # a saved 0 (no limit) is drawn blank; for the space to keep free 0 is a number like any other
-            if sw.get(k) or k == "root_free_margin_gb" and k in sw:
+            # a saved 0 (no limit) is drawn blank, but not where 0 is a number like any other
+            if sw.get(k) or k in SWEEP_PACE_ZERO and k in sw:
                 out[k] = None
             continue
         if sent_back(raw, sw.get(k)):
             continue
-        if not re.match(r"^\d{1,5}\Z", raw) or not lo <= int(raw) <= hi:
+        if not re.match(r"^\d{1,6}\Z", raw) or not lo <= int(raw) <= hi:
             raise ScheduleFieldError(SWEEP_PACE_BAD[k], "sweep")
         if int(raw) != sw.get(k):
             out[k] = int(raw)
@@ -3202,6 +3209,184 @@ def search_first_new(cfg, lib, do):
                          "Take one out first, or set the numbers in the config file. Nothing was saved.")
     cur[lib] = top + 1
     return cur, True
+
+
+# 1.3.0 (M6-2, the owner's yes of 2026-12-29): Upgrade search's Try 10 titles, only while the upgrade search is off. The first
+# press makes the list (arrtool's dry run: it only reads), the confirm names the titles, and its button searches exactly those,
+# once: `sweep --apply --try=…`, the upgrade search itself with every check and limit. The switch stays off
+SWEEP_TRY_BACK = "/search#try"
+SWEEP_TRY_FRESH = 3600            # seconds a confirm's list may be old
+SWEEP_TRY_KEPT = 14               # days its result shows
+SWEEP_TRY_STALE = "The list changed since this page was made. Nothing was searched. Press Try 10 titles… again."
+
+
+def sweep_try_refusal(svc):
+    """why no try may start now, "" when one may"""
+    sw, busy = svc.sweep, set(svc.queue) | {svc.running}
+    if not svc.auth_on():
+        return NOPASS_TIP + ". Nothing was searched."
+    if svc.report_only_on():
+        return REPORT_ONLY_REFUSAL
+    if sw["enabled"]:
+        return "The upgrade search is on, so it searches by itself. Nothing was started."
+    if svc.shutdown_at is not None or getattr(svc, "config_error", None):
+        return "The settings can't be read now, or Optimizearr is stopping. Nothing was searched."
+    if sw["proc"] is not None:
+        return "A try is running. Nothing more was started." if sw.get("trial") else \
+            "The upgrade search is still ending its last batch. Try again in a few minutes. Nothing was searched."
+    if busy & {"verify", "apply", "page-write"}:
+        return "The config check or an Apply is running or waiting. Try again when it has finished. Nothing was searched."
+    return ""
+
+
+def sweep_try_list(svc):
+    """the titles a try would search now, in the upgrade search's own order -> {"at", "rows"}, or {"nothing": why}. Reads only"""
+    why = sweep_try_refusal(svc)
+    if why:
+        raise ValueError(why)
+    r = svc.act_runner([sys.executable, ARRTOOL] + svc.flags() + ["sweep"], 900)
+    if r.returncode != 0:
+        raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="sweep"))
+    d = read_json_or_none(os.path.join(svc.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+    rows = sweep_try_rows(d)
+    if rows is None:
+        raise RuntimeError("The list couldn't be read. Nothing was searched.")
+    return {"at": d["at"], "rows": rows} if rows else {
+        "nothing": "The upgrade search has no title to search now, so there is nothing to try."}
+
+
+def sweep_try_rows(d):
+    """the first titles of the last plan (state/sweep-preview.json), each once, or None when it says nothing"""
+    if not isinstance(d, dict) or not isinstance(d.get("first"), list) or not isinstance(d.get("at"), str):
+        return None
+    out = {}
+    for r in d["first"]:
+        if isinstance(r, dict) and all(k in r for k in ("instance", "id", "season")) and \
+                arrtool.SWEEP_TRY_RX.match(arrtool.season_key(r)):
+            out.setdefault(arrtool.season_key(r), r)
+    return list(out.values())[:arrtool.SWEEP_TRY_MAX]
+
+
+def sweep_try_name(r):
+    sn = r.get("season")
+    sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+    return title_words(r.get("title"), None if sn is not None else r.get("year"), sn)
+
+
+def sweep_try_confirm(p, libs=None):
+    """the confirm page: every title it searches, by name"""
+    n = plural(len(p["rows"]), "title")
+    trs = "".join(f"<tr><td>{_e(sweep_try_name(r))}</td><td>{_e(r['instance'])}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+                  f"<td class=mut>{semi_lines(str(r.get('reason') or '')[:300])}</td></tr>" for r in p["rows"])
+    return render_confirm(
+        "Confirm", f"<h2>Try the upgrade search on {n}?</h2><p>These are first in line. Each is searched once.</p><table><tr>"
+        f"<th>title</th><th>library</th><th>kind</th><th>why</th></tr>{trs}</table>",
+        SWEEP_TRY_POST, {"at": p["at"]}, f"Search {n}", SWEEP_TRY_BACK, tone="info",
+        inputs="".join(f"<input type=hidden name=key value='{_e(arrtool.season_key(r))}'>" for r in p["rows"]),
+        does="Radarr/Sonarr searches your indexers for each title, as the upgrade search does: with its safety checks, its pauses and "
+             "your daily limits. A better release it finds is downloaded and replaces the file you have. It ends as soon as a check "
+             "or a limit says wait.",
+        keeps="The upgrade search stays off. Your settings and profiles stay as they are.",
+        undo="Undo this search run… on the Undo page takes its downloads out of the queue while they are still on their way. A file "
+             "that was already replaced stays replaced.",
+        detail="<p class=mut>It runs <code>sweep --apply --try=…</code> with the titles above and nothing else. The searches are written "
+               "to the upgrade search's log and count toward its limits.</p>")
+
+
+def sweep_try_start(svc, at, keys):
+    """the confirmed press: exactly the titles the confirm named, all still first in line, once. -> the message"""
+    d = read_json_or_none(os.path.join(svc.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+    rows, made = {arrtool.season_key(r): r for r in sweep_try_rows(d) or ()}, local_dt(at) if at else None
+    if not keys or len(keys) != len(set(keys)) or len(keys) > arrtool.SWEEP_TRY_MAX or not set(keys) <= set(rows) or \
+            d.get("at") != at or not made or not 0 <= (svc.clock() - made).total_seconds() + 60 <= SWEEP_TRY_FRESH + 60:
+        raise ValueError(SWEEP_TRY_STALE)
+    with svc.lock:
+        why = sweep_try_refusal(svc)
+        if why:
+            raise ValueError(why)
+        now, sw = svc.clock(), svc.sweep
+        if os.path.exists(svc.stop_file):
+            os.remove(svc.stop_file)
+        arrtool.write_json_atomic(os.path.join(svc.state_dir, SWEEP_TRY_FILE), {"at": iso(now), "rows": [
+            {k: rows[key].get(k) for k in ("instance", "id", "season", "title", "year", "lane")} for key in keys]})
+        sw["trial"] = True
+        try:
+            sw["proc"] = svc.runner.spawn(svc.flags() + ["sweep", "--apply"] + [f"--try={k}" for k in keys], svc.log("sweep"),
+                                          svc.on_sweep_line)
+        except OSError:
+            sw["trial"] = False
+            sweep_try_end(svc.state_dir, now, 1, ())
+            raise
+        sw["started"], sw["state"], sw["reason"] = now, "running", ""
+    svc.log("service").write(f"{now:%m-%d %H:%M} a try of the upgrade search was started from the page: {plural(len(keys), 'title')}\n")
+    return f"Searching {plural(len(keys), 'title')}, once. The upgrade search stays off. The result shows here."
+
+
+def sweep_try_state(svc):
+    """the last try -> {"at", "rows": [the title's row, with "search": its search of the history or None], "running", "why"}, or None"""
+    d = read_json_or_none(os.path.join(svc.state_dir, SWEEP_TRY_FILE))
+    at = local_dt(d["at"]) if isinstance(d, dict) and isinstance(d.get("at"), str) else None
+    if not at or not isinstance(d.get("rows"), list) or (svc.clock() - at).days >= SWEEP_TRY_KEPT:
+        return None
+    running = bool(svc.sweep.get("trial") and svc.sweep["proc"] is not None)
+    end = local_dt(d["done"]) if isinstance(d.get("done"), str) else None
+    got = {}
+    for r in recent_searches(svc.state_dir, 5000, 524288, ended=True, since=at.replace(microsecond=0)):       # newest first: its own is the oldest
+        t = local_dt(r["at"])
+        if running or end is None or (t and t <= end + datetime.timedelta(seconds=60)):
+            got[(r["instance"], r["item"], r["season"])] = r
+    rows = [dict(r, search=got.get((r["instance"], r.get("id"), str(r.get("season") if r.get("season") is not None else ""))))
+            for r in d["rows"] if isinstance(r, dict) and isinstance(r.get("instance"), str)]
+    return {"at": d["at"], "rows": rows, "running": running, "why": str(d.get("why") or "")[:300],
+            "rc": d.get("rc"), "cut": not running and end is None}
+
+
+def sweep_try_button(svc, label):
+    if not svc.auth_on():
+        return f"<button class=small disabled title='{_e(NOPASS_TIP)}'>{_e(label)}</button>"
+    if svc.report_only_on():
+        return f"<button class=small disabled title='Report only is on: nothing is searched'>{_e(label)}</button>"
+    return post_form(SWEEP_TRY_POST, {}, label, "small")
+
+
+def sweep_try_html(svc):
+    """Upgrade search's Try 10 titles section: the offer while it is off, the run, then what each search brought"""
+    st, on, n = sweep_try_state(svc), svc.sweep["enabled"], arrtool.SWEEP_TRY_MAX
+    if on and not st:
+        return ""
+    out = [f"<section id=try><h2>Try {n} titles</h2>"]
+    if not st:
+        return Html("".join(out) + f"<p>Not sure about the upgrade search? Try it on {n} titles. You see their names first. It searches them "
+                    "once, with every check and limit, and stays off.</p><p>" + sweep_try_button(svc, f"Try {n} titles…") + "</p></section>")
+    done = sum(1 for r in st["rows"] if r["search"])
+    if st["running"]:
+        out.append(f"<p><span class='pill p-run'>running</span> {done} of {plural(len(st['rows']), 'title')} searched so far. It pauses "
+                   "between groups of searches, as the upgrade search does.</p><p>" + post_form("/api/stop-sweep", {}, "Stop the try", "small") + "</p>")
+    else:
+        left = len(st["rows"]) - done
+        out.append(f"<p>{when_text(st['at'])}: {done} of {plural(len(st['rows']), 'title')} searched."
+                   + (f" It ended early: {_e(sweep_try_why(st['why'], st['rc']))}." if st["why"] else " Optimizearr was restarted while it ran."
+                      if st["cut"] else "") + "</p>"
+                   + ("<p class=mut>A title that wasn't searched was downloading already, or changed or was skipped since. The "
+                      "<a href='/system/logs?job=sweep'>upgrade search log</a> says which.</p>" if left and not st["why"] and not st["cut"] else ""))
+    trs = "".join(f"<tr><td>{title_link(sweep_try_name(r), r['instance'], r.get('id'), svc.libs())}<div class=mut>{_e(r['instance'])}</div></td>"
+                  f"<td>{search_result_html(r['search']) if r['search'] else '<span class=mut>not searched</span>'}</td></tr>" for r in st["rows"])
+    out.append(f"<table><tr><th>title</th><th>result</th></tr>{trs}</table>")
+    if not st["running"]:
+        out.append("<p class=mut>A download can take a while. The daily Upgrades report looks again how each one ended.</p>")
+        if not on:
+            out.append(f"<p><a class='btn small pri' href='{_e(schedule_url('sweep'))}'>Turn it on in Settings →</a> "
+                       + sweep_try_button(svc, f"Try {n} more…") + "</p><p class=mut>To leave it off, do nothing.</p>")
+    return Html("".join(out) + "</section>")
+
+
+def sweep_try_why(why, rc=0):
+    """why a try ended early, in words: a wait as every page says it, an error as a run's error"""
+    if why in ("stopped", "it stopped on an error"):
+        return {"stopped": "it was stopped"}.get(why, why)
+    if rc:
+        return split_said(plain_error(why))[0].rstrip(".")
+    return sweep_reason_words("waiting", why)[1].rstrip(".") or why
 
 
 def search_first_order_words(prio):
@@ -3349,6 +3534,12 @@ def _skip_file_only_form(f, sw):
     if not want and cur is True:
         return {"skip_file_only": None}
     return {}
+
+
+def _wait_watching_form(f, sw):
+    """1.3.0 (I5-7): the sweep.wait_while_watching tick, read as _skip_file_only_form reads its own"""
+    want, cur = f.get("sw_wait_while_watching") == "on", sw.get("wait_while_watching") is True
+    return {} if f.get("sw_ww_shown") != "1" or want == cur else {"wait_while_watching": True if want else None}
 
 
 # Schedule's queue-cleaning tick, for someone who hasn't read the docs: what the box changes, what it removes and
@@ -3643,7 +3834,7 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
 SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
 SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
-                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB}
+                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB, "extra_searches_per_day": arrtool.EXTRA_SEARCHES}
 
 
 def _minutes(sec):
@@ -3651,11 +3842,12 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=(), going=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
-    up on a phone too (6.F12)"""
+    up on a phone too (6.F12). going: Service.sweep_progress' counts, for how long the daily numbers take"""
     sw = sw if isinstance(sw, dict) else {}
+    going = going if isinstance(going, dict) else {}
     typed = typed if isinstance(typed, dict) else None
 
     pause_m = sw["pause"] / 60 if is_number(sw.get("pause")) else None
@@ -3682,6 +3874,21 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div>"
+            f"<label><input type=number name=sw_extra_searches_per_day"
+            f"{number_limits(0, arrtool.EXTRA_SEARCHES, sw.get('extra_searches_per_day'))} class=pace "
+            f"value='{_e(tv('sw_extra_searches_per_day', '' if sw.get('extra_searches_per_day') is None else sw['extra_searches_per_day']))}'"
+            f"{default_placeholder(arrtool.EXTRA_SEARCHES)} aria-label='extra searches a day'> extra searches a day</label>"
+            "<div class='mut fhelp'>Missing and Cutoff unmet search 2 titles a day each. When both are done and no other kind has a "
+            "title to search now, they share up to this many searches more. 0: none. A daily number of your own (the config file) stays "
+            "their limit, and quiet hours, the limits above and every pause hold for these searches too."
+            + (f"<br>{sweep_extra_words(going['extra'])}" if going.get("extra") else "")
+            + (f"<br>Without extra searches: {'.<br>'.join(sweep_finish_words(going))}." if going.get("kinds") else "") + "</div>"
+            f"<label><input type=number name=sw_max_gb_per_week{number_limits(0, arrtool.WEEK_GB_MAX, sw.get('max_gb_per_week'))} "
+            f"class=pace value='{_e(tv('sw_max_gb_per_week', sw.get('max_gb_per_week') or ''))}'{default_placeholder('no limit')} "
+            "aria-label='GB a week'> GB a week</label>"
+            "<div class='mut fhelp'>The search waits while searches grabbed this much or more in the last 7 days, your own searches "
+            "too. New releases Radarr and Sonarr grab by themselves (RSS) don't count. A size is known only after a grab, so one batch "
+            "can go over it.</div>"
             f"<label><input type=number name=sw_root_free_margin_gb"
             f"{number_limits(*SWEEP_PACE[2][1:3], sw.get('root_free_margin_gb'))} class=pace "
             f"value='{_e(tv('sw_root_free_margin_gb', sw.get('root_free_margin_gb', '')))}'"
@@ -3691,7 +3898,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
                                          "Radarr's or Sonarr's own minimum." if sw.get("root_free_guard", True) else
                                          "Not used now: the config file turns this check off "
                                          "(<code>sweep.root_free_guard</code>).") + "</div>"
-            + sweep_skip_file_only_field(sw, typed)
+            + sweep_skip_file_only_field(sw, typed) + sweep_wait_watching_field(sw, typed)
             + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed, strays) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
@@ -3713,6 +3920,16 @@ def sweep_skip_file_only_field(sw, typed=None):
     return ("<input type=hidden name=sw_fo_shown value=1><label><input type=checkbox class=sw name=sw_skip_file_only"
             f"{' checked' if on else ''}> <span>skip titles a search can't fix (scored down by a file-only format)</span></label>"
             + field_help(SKIP_FILE_ONLY_WORDS, block=True))
+
+
+def sweep_wait_watching_field(sw, typed=None):
+    """the tick for sweep.wait_while_watching (off unless set), with what it does"""
+    on = ("sw_wait_while_watching" in typed) if typed else (sw if isinstance(sw, dict) else {}).get("wait_while_watching") is True
+    return ("<input type=hidden name=sw_ww_shown value=1><label><input type=checkbox class=sw name=sw_wait_while_watching"
+            f"{' checked' if on else ''}> <span>wait while people are watching</span></label>"
+            + field_help("Ticked, the upgrade search and the integrity scan wait while Plex, Jellyfin or Emby plays a movie or an "
+                         "episode. Paused and music don't count. After 4 hours the search goes on anyway, and the scan waits for "
+                         "at most half of its time. A media server that doesn't answer holds nothing.", block=True))
 
 
 def sweep_day_ceiling(sw):

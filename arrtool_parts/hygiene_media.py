@@ -564,7 +564,7 @@ def lidarr_report_one(cli):
 
 def cmd_lidarr_report(model, args):
     """read-only: each Lidarr's quality profiles, size limits, Wanted totals and artists per profile. Writes
-    lidarr-report.json for the Apps page; Lidarr is never written (version_gate)."""
+    lidarr-report.json for the Apps page; this job never writes to Lidarr."""
     banner(model, "lidarr-report")
     missed = []
     clients = connect_lidarr(model, only=getattr(args, "only", None), missed=missed)

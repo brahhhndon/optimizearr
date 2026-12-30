@@ -3471,6 +3471,8 @@ def sweep_next_words(st, sn, back, run=True):
         m = re.search(r"(?:at|until) (\d{1,2}:\d{2})", plain)
         nxt = (f"at {_e(m.group(1))}" if m and word in ("between runs", "quiet hours") else
                "as older searches age out" if word in ("limit reached", "making room") else
+               "as older downloads age out" if word == "weekly limit" else
+               "when nobody is watching, or after 4 hours" if word == "people watching" else
                "once that check is set up" if sweep_wait_unset(sw.get("reason")) else
                "when the check clears" if word == "waiting on a safety check" else "by itself")
     elif st.get("sweep_quiet"):
@@ -3695,6 +3697,14 @@ def sweep_reason_words(state, reason):
             per = "a day" if m.group(2) == "24 h" else "an hour"
             return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
                     "older searches age out.", "")
+        m = re.fullmatch(r"([\d,]+) GB grabbed by searches in the last 7 days \(limit ([\d,]+) GB, sweep\.max_gb_per_week\)", raw)
+        if m:
+            return ("weekly limit", f"Weekly download limit reached: searches grabbed {m.group(1)} GB in the last 7 days, of {m.group(2)} "
+                    "GB. It goes on by itself as older downloads age out.", "")
+        m = re.fullmatch(r"(\d+) streams? playing \(sweep\.wait_while_watching\)", raw)
+        if m:
+            return ("people watching", f"Waiting while people are watching ({plural(_int(m.group(1)), 'stream', 'streams')} playing). It goes "
+                    "on by itself when nothing plays, or after 4 hours.", "")
         m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)"
                          r"(?:, for (.+))?", raw)
         if m:
@@ -4003,7 +4013,8 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room", "plan first",
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching",
+                     "plan first",
                      "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
@@ -4069,6 +4080,29 @@ def about_days(d):
     """a time to go: "under a day", "about 40 days", past 60 days "about 5 months" """
     return "under a day" if d < 1 else f"about {plural(round(d), 'day')}" if d <= 60 else \
         f"about {round(d / 30.4)} months"
+
+
+def sweep_extra_now(sw, state):
+    """1.3.0 (M6-4): the extra searches: how many a day, how many of the last 24 h, the kinds that may get them and the
+    titles each got. state: sweep-state.json"""
+    used, turns = arrtool.extra_used(state)
+    sw = sw if isinstance(sw, dict) else {}
+    return {"per_day": arrtool.extra_per_day(sw), "used": used, "kinds": arrtool.extra_lanes(sw), "turns": turns}
+
+
+def sweep_extra_words(x):
+    """whether the extra searches may be used and were, in a sentence or two (escaped), "" when not known"""
+    if not isinstance(x, dict):
+        return ""
+    n, kinds, used = _int(x.get("per_day")), x.get("kinds") or [], _int(x.get("used"))
+    was = f"{plural(used, 'extra search', 'extra searches')} {'was' if used == 1 else 'were'} used in the last 24 hours" if used else \
+        "No extra search was used in the last 24 hours"
+    if not n:
+        return "Extra searches are off." + (f" {was}." if used else "")
+    if not kinds:
+        return "No kind may get extra searches: each has a daily number of your own, or is off." + (f" {was}." if used else "")
+    return (f"{was}, of up to {n}. They go to {_e(and_words([sweep_lane_words(k) for k in kinds]))}, only when no other kind has a "
+            "title to search now and their own daily number is used up.")
 
 
 def sweep_finish_words(sw):
@@ -4975,6 +5009,8 @@ def sweep_status_line(st, back="/"):
 # the private trackers question in one sentence: Setup's step and the wizard's step 5 say the same (J17)
 PRIVATE_TRACKERS_ASK = ("If you use private trackers, list them: queue cleaning never removes their torrents, so your "
                         "ratio is safe. (Ones qBittorrent or Prowlarr already mark private are kept anyway.)")
+# 1.3.0 (M6-5): the number itself is on Schedule with the other pace numbers, off until it is set
+WEEK_GB_ASK = "Is your ratio tight? How many GB may the upgrade search download in a week? No limit unless you set one."
 SETUP_STEPS = {
     "page password": ("Set a page password", "It takes the one-time setup code from the container's log "
                       "(docker logs optimizearr). You then log in once, as in Radarr and Sonarr. The risky buttons "
@@ -5123,7 +5159,9 @@ def setup_action(key, st):
     if key == "private trackers":
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list private trackers →</a> " +
-                post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
+                post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers")
+                + f"<div class='mut fhelp'>{WEEK_GB_ASK} <a href='/settings?tab=schedule&amp;open=sweep#job-sweep-pace'>Set the limit "
+                "on Settings → Schedule</a>.</div>")
     if key == "phone alerts":
         return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "
                 + post_form("/fix/ignore", {"id": PHONE_ALERTS_ID, "days": "forever"}, "No thanks"))

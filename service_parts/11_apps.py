@@ -2640,7 +2640,7 @@ def why_not_file_only_html(t):
     return "<section class=warn>" + "".join(out) + "</section>"
 
 
-def render_search_caps(caps, day=None):
+def render_search_caps(caps, day=None, extra=None):
     """Upgrade search → Caps: the hourly and daily caps with what they counted, and the build-5 settings (season
     searches for the cutoff lane, the retry window after release, tag excludes per lane). Read-only. day:
     sweep_day_counts, so "last 24 h" here is Now's number and not the report's older one (1.1.3, C-03)"""
@@ -2660,6 +2660,10 @@ def render_search_caps(caps, day=None):
             cap_row("Searches in the last 24 h", "max_searches_per_day", caps.get("last_24h"), caps.get("per_day"),
                     f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>",
                     "no overall cap: each kind has its own daily limit")]
+    x = extra if isinstance(extra, dict) else caps.get("extra") if isinstance(caps.get("extra"), dict) else None
+    if x:                                               # 1.3.0 (M6-4)
+        rows.append(cap_row("Extra searches in the last 24 h", "extra_searches_per_day", x.get("used"), x.get("per_day"),
+                            f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>", "off"))
     rr = caps.get("recent_release_retry") if isinstance(caps.get("recent_release_retry"), dict) else None
     facts = [("Cutoff unmet, Sonarr", "one season search per season" if caps.get("cutoff_season_search") is True
               else "episode search for 1 or 2 episodes, season search for more", "cutoff_season_search"),
@@ -2925,7 +2929,7 @@ def search_cut_note(shown, listed, real):
     return f"<p class=mut>Showing the first {min(shown, listed):,} of {n:,}.</p>" if n > min(shown, listed) else ""
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None):
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None, trial=""):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
@@ -2943,6 +2947,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         top = render_sweep_block(st, libs, lead_said=bool(rep), cap=((rep or {}).get("caps") or {}).get("per_day")
                                  if isinstance((rep or {}).get("caps"), dict) else None, anchor=not summ) \
             + render_safety(st.get("guards"), st.get("sweep") or {})
+    top += trial                                 # 1.3.0 (M6-2): Try 10 titles
     tail_ = render_sweep_activity(activity)
     act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
     tail_ = search_fold(tail_, search_totals_words(activity) if act_libs else "")
@@ -2969,20 +2974,27 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
               "<th title='Titles each kind searched in the 24 h before this search report'>titles searched</th>")
            + "<th>daily limit</th></tr>"]
     lanes_ = rep.get("lanes") or {}
+    extra = ((st or {}).get("sweep") or {}).get("extra") if isinstance(st, dict) else None
+    extra = extra if isinstance(extra, dict) else None
     for k in sorted(lanes_, key=lambda x: (x in SWEEP_FIX_LANES, list(SWEEP_LANE_WORDS).index(x)
                                            if x in SWEEP_LANE_WORDS else 99)):
         v = lanes_[k]
         cap = v.get("per_day")
         fix = k in SWEEP_FIX_LANES
         limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if k in SWEEP_SET_LANES else "off") if cap == 0 else _e(cap))
+        if extra and k in (extra.get("kinds") or []):
+            limit += " <span class=mut>and extra searches</span>"
+        got = _int((extra.get("turns") or {}).get(k)) if extra else 0
+        got = f" <span class=mut>({got} extra)</span>" if got and day else ""
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
                    + (f"<td class=nw>{plan['lanes'].get(k, (0, 0))[0]:,} of {plan['lanes'].get(k, (0, 0))[1]:,}</td>"
                       if plan and plan["lanes"] else "")
-                   + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}</td>"
+                   + f"<td>{_int(day['lanes'].get(k)) if day else _e(v.get('today'))}{got}</td>"
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
+               + (f"<p class=mut>{sweep_extra_words(extra)}</p>" if extra else "")
                + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
                + sweep_over_titles(plan, libs) + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
@@ -3010,7 +3022,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     own_ = render_own_scores(rep, libs)
     out.append(search_fold(own_, plural(len(own_score_rows(rep)), "library", "libraries")))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
-    out.append(search_fold(render_search_caps(rep.get("caps"), day),
+    out.append(search_fold(render_search_caps(rep.get("caps"), day, extra),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
                            (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
                             else "no daily cap") if cp_ else ""))

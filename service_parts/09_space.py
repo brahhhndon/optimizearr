@@ -338,7 +338,8 @@ def _storage_backup(d, q):
         "A search that found nothing doesn't put a file here. It only means that no better copy was found.") if x]
     foot = "<details class=hfold open><summary>About this list</summary>" + help_list(notes) + "</details>"
     if not rows:
-        return "<p class=mut>No file was imported or picked by hand, and no title is in Keep.</p>" + foot
+        return ("<p class=mut>No file is known to have been imported or picked by hand, and no title with a file is in "
+                "Keep.</p>") + foot
     pages = max(1, -(-len(rows) // BACKUP_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     trs = "".join(f"<tr><td>{title_link(title_words(r['title'], None, r['season']), r['lib'], r['item'], libs)}<div class=mut>{_e(r['path'])}</div></td>"
