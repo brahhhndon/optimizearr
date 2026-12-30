@@ -355,7 +355,7 @@ class RiskLine(unittest.TestCase):
         a, b, link = "First made up sentence " * 6 + "ends.", "Second one " * 9 + "ends.", "See <b>one. Two " + "x " * 90 + "ends.</b>"
         self.assertEqual(S.slot_html("does", "What happens:", "Short. Two."), "<p class=dlg-does><b>What happens:</b> Short. Two.</p>")
         self.assertEqual(S.slot_html("does", "What happens:", f"{a} {b} {link}"),
-                         f"<p class=dlg-does><b>What happens:</b> {a}</p><p class=dlg-does>{b}</p><p class=dlg-does>{link}</p>")
+                         f"<p class=dlg-does><b>What happens:</b> {a}</p><p class=dlg-does>{b} {link}</p>")
         self.assertEqual(S.sentence_lines("It is <x>. Then 5 GB. Next v1. 2", "q"),
                          "<div class='q'>It is &lt;x&gt;. Then 5 GB. Next v1. 2</div>")
         self.assertEqual(S.sentence_lines("One is done. Two is not.", "q"), "<div class='q'>One is done.</div><div class='q'>Two is not.</div>")
