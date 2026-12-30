@@ -246,7 +246,7 @@ for _n in [n for n in dir(G.HeldSeason) if n.startswith("test_")]:
 class TwoADay(G._Radarr):
     def test_the_limit_of_two_a_day_holds(self):
         """three such films: the list gets no more than its two searches"""
-        self.model.c["sweep"] = dict(SW, batch=5, pause=0)
+        self.model.c["sweep"] = dict(SW, batch=5, pause=0, extra_searches_per_day=0)      # the list's own two, no extra ones
         path, _, _ = self.plan()
         self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
         self.run_cmd(T.cmd_verify)

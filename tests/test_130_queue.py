@@ -473,6 +473,17 @@ class Left(SR.WholeRuns):
         self.runs(20)
         self.assertEqual(self.sent, self.BOTH)
 
+    def test_a_queue_that_was_not_read_whole(self):
+        with mock.patch.object(T, "queue_truncated", lambda q: "too long"):
+            self.assertIn("not every queue was read whole", self.runs(20)["held"])
+        self.assertEqual(self.sent, [])
+
+    def test_a_read_only_library(self):
+        real = self.model.protected
+        with mock.patch.object(self.model, "protected", lambda n: n == "radarr" or real(n)):
+            self.assertIn("Read only library: report only", self.runs(20)["held"])
+        self.assertEqual(self.sent, [])
+
     def test_a_damaged_strikes_file_starts_the_count_again(self):
         self.runs(10)
         with open(T.state_path(self.model, "queue-strikes.json"), "w") as fh:
