@@ -437,7 +437,8 @@ Dictionarry differences, and titles that never find anything.
   on Status. Files whose name lacks the codec, and every other problem, show and count as always.
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
-  from before 2008 with a low bitrate when the upgrade search has noted no better release, audio in the title's original
+  from before 2008 with a low bitrate when no search of the title since the file came in brought or grabbed a better copy
+  (the row says how many searches and when the last was; a search with no known result says so), audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
   language), and titles replaced with worse or going back and forth that the upgrade search is resting. Of those titles
   these are filed too (1.1.3), each with its reason: a low import score of a good release that the next audit has yet to
@@ -598,6 +599,11 @@ Dictionarry differences, and titles that never find anything.
   Its advice names the media server's own library and the scan that clears all its rows at once; **Refresh in Plex** rereads
   one item only, so it shows only where that helps. A Plex row links to the item in Plex. Two different films joined
   into one item are both yours: the row says to split them apart and to delete neither. Its page lists 20 rows, as many as one press takes.
+- **Had a better copy before** and **Shows still downloading that nobody watches** (Suggestions, 1.3.0) only show; neither sends
+  an alert or has a button that changes something. The first lists titles whose file scores lower than one they had since the upgrade
+  report began to note it, both scored by today's ladder. Titles you put on Efficient or picked by hand stay out. The second lists
+  monitored shows with new files in the last 90 days and no play for 90 days or more, with their GB, the last play and the next
+  episode. It says *never played* only when the watch history covers the show's whole time in the library.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why
@@ -1342,8 +1348,15 @@ back to the page it was opened from and its library (with a **disk use →** lin
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
   list and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
   and says how many.
+  - Since 1.3.0 a style you choose keeps its day and, if you type one beside the button, your reason. Both show under where the
+    choice comes from. A choice from before has no day.
+  - **Old choices → worth a second look** lists the choices that may be out of date: a kept movie whose file was replaced after
+    you chose, a kept title nobody plays, and an Efficient title that is played. Plays come from the watch history check
+    (`watch-audit`); a title whose plays aren't known is never listed for that.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
-  this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
+  this move on the Ladder →** to fill the move in (What if itself stages nothing). It also says what the move costs (1.3.0): how
+  many files would become worth an upgrade, the GB to download, the GB that could come back, the searches, and the days at
+  your daily limits. These are estimates, and a number that can't be worked out says so. It starts from your staged changes and
   says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
   (marked **(now)**) says **Nothing would change**. The rank list starts with the ranks every Managed library shares,
   then **Only <libraries>**. Every rank a file would match is shown, joined by +, with a warning when two would add up;
@@ -1811,6 +1824,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   and To fix's **Skip the ticked for 30 days…** still work, because they only hide rows here and never write to an
   app; each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
+  - **Remind me on** (optional, 1.3.0): a day on which one notice says that Report only is still on. The banner shows that day.
+    The notice never turns a writer back on: that stays the red confirm. Without a day nothing changes.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
   a field of the General card (its one **Save general…** sets it; nothing goes into the config). The header's
   **Full width** button sets the same cookie from any page (not on a phone, where a page is one column).

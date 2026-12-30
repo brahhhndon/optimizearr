@@ -51,10 +51,13 @@ them for every library; it opens on the x265 share:
   still get better* (the Estimate's own numbers), and *left alone* (on profiles with upgrades off, not monitored, or specials
   the search skips). It counts the files of the last audit with the scores of the last plan, so it needs a plan.
   - Once the upgrade search has made its list (1.2.11) the table also says why files wait. *Asked 3 times or more*: the last three
-    searches or more found nothing better, and the search asks again after a longer rest. *Waits*: a safety check holds the file, its
+    searches or more took no better copy, by their own results, and the search asks again after a longer rest. *Waits*: a safety check holds the file, its
     kind of search is off, or it isn't in the search's list yet. *Left alone* then also has what you skipped or picked by hand.
   - A file that Radarr or Sonarr want in a better quality isn't done, whatever it scores. An audit from before 1.2.11 doesn't know
     these; the page says so.
+- **x265 and x264 on your players** (1.3.0): how often each player had the picture converted when it played an x265 file, beside
+  the same for x264. It needs Tautulli and at least 10 plays of each on that player. Only a converted picture counts, not
+  converted sound. A play counts only when the file it played is still there. The Estimate shows the same numbers in one line.
 - **Free space,** over up to 90 days, with the [disk forecast](#disk-forecast).
 
 The upgrade search's searches and grabs per library are on its own page, **Upgrade search**; Trends links to it.
