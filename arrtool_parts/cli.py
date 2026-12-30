@@ -3,7 +3,13 @@
 def cli_parser():
     """arrtool's whole command line (main parses with it; the lookup worker never does: it builds its few read
     commands' arguments itself, LOOKUP_WORKER_CMDS)"""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    class Parser(argparse.ArgumentParser):        # add_subparsers makes each command's parser of this class too
+        def error(self, message):
+            """1.3.0 (U9-7): "apply --only radarr PLAN" took PLAN for a second library and only said planfile is missing"""
+            word = {"planfile": "plan file", "journal": "journal"}.get(message.rpartition(" are required: ")[2])
+            super().error(message + (f". Put the {word} first, before --only and --exclude: they take every name after them"
+                                     if word else ""))
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config")
     ap.add_argument("--data")
     ap.add_argument("--overlay")
@@ -15,7 +21,7 @@ def cli_parser():
 
     def p(name, **kw):
         sp = sub.add_parser(name, **kw)
-        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries")
+        sp.add_argument("--only", nargs="+", metavar="NAME", help="work on just these libraries (spaces or commas between them)")
         sp.add_argument("--exclude", nargs="+", metavar="NAME",
                         help="leave these libraries out (the opposite of --only)")
         sp.add_argument("--app", choices=("radarr", "sonarr"), help="only the Radarr or only the Sonarr libraries")
@@ -413,6 +419,13 @@ def cli_parser():
 def main(argv=None):
     ap = cli_parser()
     a = ap.parse_args(argv)
+    for k in ("only", "exclude"):        # U9-7: "radarr,sonarr" too (a library's name never holds a comma, INSTANCE_NAME_RX)
+        v = getattr(a, k, None)
+        if v:
+            names = [x.strip() for w in v for x in w.split(",") if x.strip()]
+            if not names:                # never an empty list: that would mean every library
+                ap.error(f"--{k} names no library")
+            setattr(a, k, names)
     if a.cmd == "explain" and not (a.title or a.titles_file):
         ap.error("explain needs --title (repeat it for several) or --titles-file")
     if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
@@ -431,6 +444,15 @@ def run_parsed(a):
         model = Model(a.data, a.config, a.overlay, moves_path=a.rank_moves)
         model.secrets_file = secrets_file_arg(getattr(a, "secrets", None))
         lib_filter(model, a)
+        for k in ("journal", "undo") if a.cmd != "undo-search-run" else ():      # that one takes the name itself, never a path
+            v = getattr(a, k, None)
+            # U9-7: a run's journal by its name alone, or journals/NAME, is looked up in the journals folder. A file that
+            # is there as typed comes first, as before
+            if isinstance(v, str) and not os.path.exists(v):
+                name = v.removeprefix("journals/")
+                path = os.path.join(model.state_dir, "journals", name)
+                if name == os.path.basename(name) and os.path.isfile(path):
+                    setattr(a, k, path)
         if getattr(a, "url", None):
             draft_urls(model.c, a.url)
         if getattr(a, "draft_lib", None):
