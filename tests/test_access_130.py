@@ -342,7 +342,8 @@ class ListsRollback(VR.Base):
         # live: Heat in Efficient, Alien in Keep. The copy: Heat in Keep, Smart House in Lossless, and one that left
         self.write(self.svc.overlay_path, lists_doc(Efficient=[self.HEAT], Keep=[film("Alien", 1979, 348)]))
         self.copy = os.path.join(sd, "config-backups", LISTS)
-        self.write(self.copy, lists_doc(Keep=[{"title": "heat", "year": 1995}, self.GONE], Lossless=[self.HOUSE]))
+        self.write(self.copy, lists_doc(Keep=[{"title": "heat", "year": 1995, "since": "2026-10-02", "note": "why"}, self.GONE],
+                                        Lossless=[self.HOUSE]))
         with open(self.svc.overlay_path) as fh:
             self.before = fh.read()
 
@@ -394,7 +395,8 @@ class ListsRollback(VR.Base):
             self.assertEqual(fh.read(), self.before)                             # only an Apply writes the live file
         with open(self.svc.pending_files()["overlay.json"]) as fh:
             new = json.load(fh)["instances"]["radarr"]["variants"]
-        self.assertEqual((new["Keep"], new["Efficient"], new["Lossless"]), ([self.HEAT], [], [self.HOUSE]))
+        self.assertEqual((new["Keep"], new["Efficient"], new["Lossless"]), ([dict(self.HEAT, since="2026-10-02", note="why")], [], [self.HOUSE]))
+        # 1.3.0 (M2-6): the day and the reason are the copy's own, and one without a day gets none
         # staged now: worked out against the live lists, so a second one waits, and its button is off
         code, _, h = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS, "confirmed": "1"})
         self.assertIn("error=", h["Location"])

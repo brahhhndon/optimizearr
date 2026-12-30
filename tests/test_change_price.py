@@ -27,7 +27,7 @@ def found(better, judged):
 
 class Words(unittest.TestCase):
     def say(self, lanes, got=None, sw=None):
-        return " ".join(S.price_words(lanes, got, sw))
+        return " ".join(S.price_words(lanes, got, sw)).replace("\xa0", " ")
 
     def test_download_and_freed(self):
         self.assertEqual(self.say({"x264": lane()}), "40 files (400 GB now) can be replaced. If every one finds a copy, that is about "
@@ -72,7 +72,7 @@ class Words(unittest.TestCase):
 
     def test_what_if_says_gb_and_days(self):
         h = S.whatif_line_html({"counts": {"files_start": 12, "files_stop": 3, "bytes_start": 34 * GB, "bytes_stop": 5 * GB},
-                                "searches": {"cf_score": 12}}, SWEEP)
+                                "searches": {"cf_score": 12}}, SWEEP).replace("\xa0", " ")
         self.assertIn("better releases can replace 12 more files (34 GB now) and 3 files (5 GB now) can no longer be replaced", h)
         self.assertIn("at least 3 days", h)
         old = S.whatif_line_html({"counts": {"files_start": 12, "files_stop": 0}})
@@ -80,7 +80,7 @@ class Words(unittest.TestCase):
 
     def test_the_estimate_shows_it(self):
         sim = {"instances": {"radarr": {"files": 60, "mix": [], "lanes": {"x264": lane()}}}}
-        h = S.render_simulate(sim, beside={"radarr": found(30, 60)}, conf=SWEEP)
+        h = S.render_simulate(sim, beside={"radarr": found(30, 60)}, conf=SWEEP).replace("\xa0", " ")
         for w in ("about 252 GB to download", "about 126 GB", "at least 1 day"):
             self.assertIn(w, h)
 
@@ -100,7 +100,7 @@ class Switch(C.ServiceBase):
 
     def test_from_the_last_audit_by_codec(self):
         svc = self.svc_with(self.rows(10, "x264", 4 * GB) + self.rows(6, "x265", GB) + self.rows(3, "h264", GB, monitored=False))
-        said, = S.switch_price_words([{"instance": "addon", "mode": "tiered"}], svc)
+        said = S.switch_price_words([{"instance": "addon", "mode": "tiered"}], svc)[0].replace("\xa0", " ")
         for w in ("addon: by the last audit, counting only its x264 files: 10 files (40 GB now)", "about 10 GB to download, to free about 30 GB",
                   "5 searches", "The plan's Estimate counts by rank."):
             self.assertIn(w, said)

@@ -57,7 +57,7 @@ them for every library; it opens on the x265 share:
     these; the page says so.
 - **x265 and x264 on your players** (1.3.0): how often each player had the picture converted when it played an x265 file, beside
   the same for x264. It needs Tautulli and at least 10 plays of each on that player. Only a converted picture counts, not
-  converted sound. A play counts only when the file it played is still there. The Estimate shows the same numbers in one line.
+  converted sound. A play counts only when the file it played is still there. The Estimate shows the same numbers for up to 5 players.
 - **Free space,** over up to 90 days, with the [disk forecast](#disk-forecast).
 
 The upgrade search's searches and grabs per library are on its own page, **Upgrade search**; Trends links to it.

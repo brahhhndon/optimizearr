@@ -7100,6 +7100,10 @@ class Service(PushRetry):
             snap["instances"][n] = {"files": fs}
             items.update({(n, f.get("tvdbId") or f.get("tmdbId")): f.get("item") for f in fs})
         edits, left = collections.OrderedDict(), []
+        # 1.3.0 (M2-6): a choice put back keeps its own day and reason, and has none when the copy holds none
+        was = {(n, v, x.get("tvdbId") or x.get("tmdbId") or (str(x.get("title")).lower(), x.get("year"))): x
+               for n, i in (self._lists_backup(name).get("instances") or {}).items() if isinstance(i, dict) and isinstance(i.get("variants"), dict)
+               for v, xs in i["variants"].items() if isinstance(xs, list) for x in xs if isinstance(x, dict)}
         for r in rows:
             n = r["instance"]
             try:
@@ -7107,6 +7111,9 @@ class Service(PushRetry):
                                         "title": r["title"], "year": r["year"]}, ov, model, snap)
                 if r["id"] and e["id"] != r["id"]:
                     raise ValueError(f"{n}: {r['title']} is another title now")
+                old = was.get((n, r["then"], e["id"])) or was.get((n, r["then"], (r["title"].lower(), r["year"]))) or {}
+                e = {k: v for k, v in e.items() if k not in ("since", "note")}
+                e.update({k: old[k] for k in ("since", "note") if isinstance(old.get(k), str) and old[k]})
             except ValueError as ex:
                 left.append(str(ex)[:200])
                 continue

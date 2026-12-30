@@ -89,7 +89,7 @@ class Words(unittest.TestCase):
         self.assertNotIn("known result", h)                    # the other count, with other numbers, isn't said beside it
         self.assertIn(said, S.title_looked_html({"app": "radarr", "mode": "tiered", "looked": {"": x}}))
         many = S.title_looked_html({"app": "sonarr", "mode": "tiered", "looked": {"2": x, "10": since(), "0": since()}})
-        self.assertLess(many.index("Season 2:"), many.index("Season 10: The upgrade search hasn't looked"))
+        self.assertLess(many.index("Season 2:"), many.index("Season 10: The upgrade search hasn&#x27;t looked"))
         self.assertNotIn("Season 0", many)
         for quiet in ({}, {"looked": {"": since()}, "mode": "addon"}, {"looked": {"": since()}, "mode": "tiered", "protected": True}):
             self.assertEqual(S.title_looked_html(dict(quiet, app="radarr")), "")
@@ -105,7 +105,7 @@ class Job(RV.Base):
         f = self.radarr.files[0]
         it = next(x for x in self.radarr.items if x["id"] == f["movieId"])
         it.update(year=1994, runtime=100)
-        f.update(size=600_000_000, dateAdded="2026-01-01T00:00:00Z",
+        f.update(size=150_000_000, dateAdded="2026-01-01T00:00:00Z",
                  mediaInfo={"videoCodec": "XviD", "width": 640, "height": 480, "resolution": "640x480", "runTime": "1:40:00",
                             "audioCodec": "MP3", "audioChannels": 2, "audioLanguages": "eng"},
                  quality={"quality": {"name": "DVD", "resolution": 480, "source": "dvd"}})

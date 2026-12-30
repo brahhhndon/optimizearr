@@ -270,9 +270,9 @@ def players_html(p, short=False):
     if not rows:
         return ""
     if short:
-        said = "; ".join(f"{_e(r.get('player'))}: {_int(r['x265'][1]):,} of {_int(r['x265'][0]):,} x265 plays, "
-                         f"{_int(r['x264'][1]):,} of {_int(r['x264'][0]):,} x264 plays" for r in rows[:5])
-        return f"<p class=mut>Plays here whose picture was converted: {said}. <a href='/trends#players'>All players →</a></p>"
+        said = "".join(f"<li>{_e(r.get('player'))}: {_int(r['x265'][1]):,} of {_int(r['x265'][0]):,} x265 plays, "
+                       f"{_int(r['x264'][1]):,} of {_int(r['x264'][0]):,} x264 plays</li>" for r in rows[:5])
+        return f"<p class=mut>Plays here whose picture was converted (<a href='/trends#players'>all players →</a>):</p><ul class=mut>{said}</ul>"
     cell = lambda r, c: f"<td class=num>{_int(r[c][1]):,} of {_int(r[c][0]):,}</td>"                      # noqa: E731
     wait = _int(p.get("waiting"))
     return ("<section id=players><h2>x265 and x264 on your players</h2><table><tr><th>player</th><th class=num>x265 plays converted</th>"

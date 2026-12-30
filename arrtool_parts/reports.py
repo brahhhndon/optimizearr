@@ -2033,7 +2033,7 @@ def switch_price(snap, lib):
     got = (snap.get("instances") or {}).get(lib) if isinstance(snap, dict) else None
     if not isinstance(got, dict) or not isinstance(got.get("files"), list):
         return None
-    rows = [dict(f, of=(f.get("item"), f.get("season"))) for f in got["files"] if isinstance(f, dict) and _plain_int(f.get("size"))]
+    rows = [dict(f, of=(f.get("item"), f.get("season"))) for f in got["files"] if isinstance(f, dict) and _cf_int(f.get("size")) and f["size"] >= 0]
     return {"x264": lane_price([f for f in rows if f.get("monitored") is not False and re.search("264|avc", str(f.get("codec") or ""), re.I)],
                                [f for f in rows if re.search("265|hevc", str(f.get("codec") or ""), re.I)])}
 

@@ -5791,7 +5791,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if left and not picks:
                     # 1.1.3 (G-02): rows were ticked, none can be staged like this: which, and why
                     raise ValueError(f"nothing staged: {left_out_words(left)}.")
-                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1", note=f.get("note", ""))
+                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1", **({"note": f["note"]} if f.get("note") else {}))
                 lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
                 if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
                     # 1.1.2 (R08-7): Titles by style says the move and the library
