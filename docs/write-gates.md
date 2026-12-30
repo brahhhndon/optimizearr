@@ -698,7 +698,7 @@ everywhere.
 - **Turn on and run now…** saves `service.jobs.<job>` and then calls Run now, only where `turn_on_ok`
   allows it: jobs in `RUN_NOW`, with no `--apply`, not in `TURN_ON_NEVER` or `CONFIG_HELD_WRITERS` (never
   queue-clean, the sweep, apply, repair-imports, plex-addedat, media-addedat, leaving-soon or detect-deletions).
-- **Stop checking** (danger confirm, below) takes a library the last fleet run could not reach and that is
+- **Stop checking** (an amber confirm page, `confirmed=1`, no tick box since 1.3.0: the owner's approval of 2026-12-29) takes a library the last fleet run could not reach and that is
   marked `"archived": true` (or named `_archive…`) out of this tool's config through the same save (`save_config`); its **Put it back…** restores that one backup while nothing else in the config changed.
   Like Remove…, it is refused while another block still names the library (`config_refs`, the same words), checked
   again on the file under the write lock. Apps offers the button only when that check passes (`render_fleet` gets the
@@ -709,7 +709,8 @@ everywhere.
   `skip_instances`, `detect_deletions.instances`, `fleet.skip`, both sides of `fleet.pairs`, and the libraries a
   `plex` / `jellyfin` / `emby` `sections` object lists. A qBittorrent category, a section name or `fleet.baseline`'s
   app keys are never a reference.
-  Remove… (not Stop checking) doesn't count a `leaving_soon` block that is off: it takes the library's entry out of
+  Remove… has the same amber confirm page without a tick box (1.3.0); both name the saved key that goes and say that no
+  job reads the library again. Remove… (not Stop checking) doesn't count a `leaving_soon` block that is off: it takes the library's entry out of
   `leaving_soon.libraries` in the same save, and the confirm's Details list it.
   Its saved key that no other library or app names is removed from `secrets.json` right after the save
   (`keys_going_after`, then `wizard_drop_unused_keys`), as Integrations' Remove… does: the confirm page names it,
@@ -1768,7 +1769,6 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
   and whose definition is absent from `/indexer/schema` (both read again inside the gate), enabled or not: Prowlarr
   answers 404 to reading or saving such an indexer, so it can't be disabled first; journaled with name,
   implementation and id only; no undo.
-- **Stop checking** (above).
 - **Restore…** and the Naming fix's batch rename (below).
 - qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).

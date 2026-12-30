@@ -2176,13 +2176,6 @@ def danger_check(do, quarantine=None):
     return CLIENT_UNDERSTOOD.get(do, UNDERSTOOD)
 
 
-def stop_understood(name=""):
-    """the Stop checking tick: what leaves, and that the app itself is not touched"""
-    return (f"I understand Optimizearr stops reading {name} (nothing changes in the app itself)" if name else
-            "I understand Optimizearr stops reading this library (nothing changes in the app itself)")
-
-
-STOP_UNDERSTOOD = stop_understood()
 FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "Test the indexers now",
                      "prowlarr-sync": "Sync the indexers now",
                      "indexer-disable": "Disable it", "indexer-priority": "Set priority to 50",

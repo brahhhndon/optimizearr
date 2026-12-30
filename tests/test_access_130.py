@@ -96,6 +96,21 @@ def skipped(n, on=True, **kw):
                                         "snoozed": on}, **kw))
 
 
+class RemoveLibraryTone(VR.Base):
+    """X11-4: Remove… is as amber as Stop checking (test_apps_buttons test_stop_then_undo), and says the jobs stop"""
+    def test_amber_no_tick_and_no_job_reads_it(self):
+        self.go()
+        ck = self.set_password()
+        n = sorted(self.cfg["instances"])[-1]
+        page = self.req("POST", S.CONFIG_POST, self.html(ck), {"section": "instance_remove", "instance": n})[1].decode()
+        self.assertIn(f"Remove the library {n} from Optimizearr?", page)
+        self.assertIn("No job reads it again.", page)
+        self.assertNotIn("name=understood", page)
+        self.assertRegex(page, "class='[^']*dlg-warn")
+        with open(self.svc.config_path) as fh:
+            self.assertIn(n, json.load(fh)["instances"])
+
+
 class IndexerWords(unittest.TestCase):
     def test_the_line_under_the_table_says_which_button_asks(self):
         h = S.render_fleet_indexers(P15.fleet([dict(P15.ON, name="Slowpoke", id=4, flags=["FAILING"])]))

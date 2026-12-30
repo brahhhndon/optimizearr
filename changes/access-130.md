@@ -9,6 +9,9 @@
   button that changes an app still asks.
 - **Refresh in Jellyfin or Emby is one press for one title.** For several ticked titles the confirm page and its tick box stay.
 
+- **Stop checking… and Remove… have the same amber confirm page.** Stop checking a library that is gone no longer needs a tick:
+  a config backup brings it back. Both pages name the saved key that goes and say that no job reads the library again.
+
 **Storage**
 
 - **Tick boxes on the list of biggest files.** With 25 rows a page, tick rows and press Stage selected: Efficient. It is only

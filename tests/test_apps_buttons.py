@@ -763,12 +763,12 @@ class StopChecking(SCF.Base):
         form = {"section": "stop_checking", "instance": "_archive-radarr"}
         page = self.req("POST", "/settings/config", self.html(self.ck), form)[1].decode()
         self.assertIn("Stop checking _archive-radarr?", page)
-        self.assertIn("name=understood value=1 required", page)
-        self.assertIn("class='danger'", page)
-        code, _, h = self.save(form)                                         # confirmed, not ticked
-        self.assertIn("error=", h["Location"])
-        self.assertIn("_archive-radarr", self.file()["instances"])
-        code, _, h = self.save(dict(form, understood="1"))
+        # 1.3.0 (X11-4): amber without a tick box, like Remove… (it was red with one)
+        self.assertNotIn("name=understood", page)
+        self.assertNotIn("class='danger'", page)
+        self.assertIn("banner warn", page)
+        self.assertIn("_archive-radarr", self.file()["instances"])           # the page alone changes nothing
+        code, _, h = self.save(form)
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/apps?msg="), h["Location"])
         self.assertNotIn("_archive-radarr", self.file()["instances"])

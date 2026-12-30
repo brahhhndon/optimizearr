@@ -2179,9 +2179,9 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Set Do not Prefer…** | Propers and Repacks |
 | **Set Only for Bulk Season Releases…** | Sonarr's Episode Title Required |
 
-Two have a red confirm page with a tick box the server checks too: **Delete…** a Prowlarr indexer whose definition is
-gone (Prowlarr can't open or save it, so it can't be disabled first; no undo), and **Stop checking…** for an
-unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
+**Delete…** a Prowlarr indexer whose definition is gone has a red confirm page with a tick box the server checks too
+(Prowlarr can't open or save it, so it can't be disabled first; no undo). **Stop checking…** has an amber confirm page
+without a tick box (1.3.0), like Remove… on Settings → Libraries. It is for an unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
 (the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
 the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
 above what a profile's formats can reach has no button on a Managed library: the row says why and links to Changes to
