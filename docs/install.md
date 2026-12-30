@@ -319,6 +319,9 @@ Pull the new image (pin `:v<VERSION>` to update on purpose), restart the contain
 `plan` and read the plan before applying it. Nothing is written until you apply. From 1.2.10 on, each
 version's part of the [changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
 
+- **To 1.3.0 from any older version:** run the plan and Apply. Every Managed library has format changes, also when you changed
+  nothing. If a file's score falls, the plan lists it under `FILES DEMOTED` and Apply asks for a tick. The upgrade search waits
+  until you Apply.
 - **To 1.2.12 from 1.2.11, or 1.2.11 from 1.2.10:** nothing to apply.
 - **To 1.2.10 or later from an older version:** run the plan and Apply. Movies then stop upgrading at 4,100 instead of
   3,700 (unless the library sets its own number), and releases named NOGRP or NoGroup are no longer blocked. The plan

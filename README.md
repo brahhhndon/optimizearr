@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts the formats,
   profiles and naming settings back. <a href="docs/install.md#undoing-and-uninstalling">What to undo before you remove it</a>.<br>
-  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · about&nbsp;14,000&nbsp;offline&nbsp;tests</sub>
+  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;15,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -340,7 +340,7 @@ While a torrent still seeds the old file, both copies take space.
 Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
 night on the maintainer's own Unraid server. What keeps that honest:
 
-- **About 14,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **More than 15,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
   Deluge, rTorrent and qBittorrent. The Jellyfin and Emby date fix was tried once on a real server of each. NZBGet and
   Lidarr have only met made-up answers.
