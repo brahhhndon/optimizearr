@@ -719,13 +719,5 @@ class ReplaceLabel(C.ServiceBase):
         self.assertNotIn("'s file…\" if ep", _testenv.service_source())
 
 
-class JumpLinks(unittest.TestCase):
-    def test_long_name_wraps_in_its_column(self):
-        # R16
-        # 1.0.6 V12: the label wraps in its column and its count follows the last word
-        self.assertIn("ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}", S.CSS)
-        self.assertIn("ul.arealinks a{overflow-wrap:anywhere;white-space:normal;min-width:0}", S.CSS)
-
-
 if __name__ == "__main__":
     unittest.main()

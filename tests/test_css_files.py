@@ -91,6 +91,23 @@ class CssFiles(unittest.TestCase):
                 self.assertEqual(S._css_file("y.css"), "g{h:i}\n")
                 self.assertEqual(S.css_files(), ["x.css", "y.css"])
 
+    def test_every_class_with_a_rule_is_on_a_page(self):
+        """1.3.0: 72 rules styled classes no page had any more. A class counts as used when its whole name stands in the
+        page code or the script, or when that code puts it together: 'f-' + a word, or a chart line's c0 to c5"""
+        root = os.path.dirname(HERE)
+        src = _testenv.service_source()
+        for d, dirs, files in os.walk(os.path.join(root, "ui", "js")):
+            dirs[:] = [x for x in dirs if x != "vendor"]
+            src += "".join(_testenv.read(os.path.join(d, n)) for n in files if n.endswith((".mjs", ".js")))
+        words = set(re.findall(r"[A-Za-z_][\w-]*", src))
+        stems = set(re.findall(r"(?<![\w-])([A-Za-z][\w-]*-)(?:\$?\{|['\"]\s*\+)", src))
+        css = re.sub(r"/\*.*?\*/|\"[^\"\n]*\"|'[^'\n]*'|url\([^)]*\)", "", S.CSS, flags=re.S)
+        used = {c for sel in re.findall(r"([^{};]+)\{", css) if not sel.strip().startswith("@")
+                for c in re.findall(r"\.(-?[A-Za-z_][\w-]*)", sel)}
+        self.assertGreater(len(used), 500)
+        gone = {c for c in used - words if not any(c.startswith(x) for x in stems)}
+        self.assertEqual(gone - {"zz", "c4", "c5"}, set())            # zz: a :not() that only adds weight
+
     def test_the_image_copies_the_folder(self):
         df = _testenv.read(os.path.join(os.path.dirname(HERE), "Dockerfile"))
         self.assertIn("COPY ui/ ./ui/", df)

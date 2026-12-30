@@ -183,11 +183,9 @@ class Pages(unittest.TestCase):
                       "{display:none}section#matrix div.mxphone{display:block}", S.CSS)
 
     def test_mid_width_fits(self):
-        # Copies, To fix's area links, Libraries' address field, Keys' action column between 761 and 1099 px
+        # Copies, Libraries' address field, Keys' action column between 761 and 1099 px
         self.assertIn("table.sbs{width:100%;table-layout:fixed}", S.CSS)
         self.assertIn("p.btnrow,div.btnrow{display:flex", S.CSS)                         # LY18
-        self.assertIn("ul.arealinks{grid-auto-columns:minmax(0,1fr)}", S.CSS)
-        self.assertIn("ul.arealinks>li,ul.arealinks a{white-space:normal}", S.CSS)   # a long area name wraps at 1100
         self.assertIn("table.libs input[name^=url_]{width:100%", S.CSS)
         self.assertIn("@media (min-width:68.75em){table:has(form.keyform) td.act{min-width:440px}}", S.CSS)
 

@@ -2,15 +2,11 @@
     service.load_css joins ui/css/*.css in name order and serves it as /ui/site.<hash>.css.
     A note like this one (slash, two stars) and the line break after it are dropped when served.
     Each file's last line break is dropped too: the parts join with nothing between them. */
-/** ---- Changes after Apply: the next-steps line under What Apply changes is a plain list (the steps carry the numbers) */
-
-ul.nextsteps{display:flex;flex-wrap:wrap;gap:6px 22px;margin:12px 0 6px;padding-left:18px;font-weight:600}
 /** What Apply changes: a row per library; Look at these first: one table, a group row per library; one Apply bar */
 table.applytab{table-layout:fixed;width:100%;margin:0 0 8px}table.applytab col.c-lib{width:17%}table.applytab col.c-fm{width:28%}table.applytab col.c-pr{width:8%}table.applytab col.c-ot{width:8%}table.applytab col.c-up{width:21%}table.applytab col.c-sp{width:18%}/** Space wraps inside its column (a library's figure can have two parts); Profiles and Other are mostly a dash, so narrow */
 table.applytab td:nth-child(6){white-space:normal}table.applytab td{overflow-wrap:anywhere;vertical-align:top}table.applytab tr.tnote td{padding-top:0;border-top:0}table.applytab tr.tnote .warn{font-size:13px}
 details.libfold{margin:14px 0 6px;border-top:1px solid var(--line);padding-top:8px}details.libfold>summary{cursor:pointer}details.libfold>summary>h3{display:inline;margin:0}
 details.qsizes>summary>h3{display:inline;margin:0}details.qsizes>summary>h3 span{font-weight:400;font-size:13px}details.qsizes{margin:14px 0 6px}
-div.lookfirst{margin:18px 0 8px;padding-top:14px;border-top:1px solid var(--line)}div.lookfirst>h3{margin:0 0 6px}div.lookfirst>details.hmore{margin:0 0 8px}
 table.fmttab{table-layout:fixed;width:100%}table.fmttab col.c-fn{width:46%}table.fmttab col.c-lib{width:13%}table.fmttab col.c-sc{width:13%}table.fmttab col.c-act{width:28%}table.fmttab td{overflow-wrap:anywhere;vertical-align:top}table.fmttab td.act.fx{width:auto;min-width:0}/** a descendant, not a child: cardify puts <div class=v> between the cell and .acts; 0-4-2 beats the ≥1100 px
     nowrap, so the two buttons wrap inside their column at every width */
 table.fmttab td.act.fx .acts{justify-content:flex-start;flex-wrap:wrap}/** a library's group row reads as a band, as tr.grp does */
@@ -19,7 +15,7 @@ table.fmttab tr.tsub th{background:var(--surf2);padding:8px 10px;border-top:1px 
     card keeps it a block */
 @media (min-width:47.5625em){table.cards tr.tsub th{display:table-cell}}
 /** a plan's notes in words, and the held-back moves at the top */
-ul.plannotes{margin:4px 0 8px;padding-left:18px}ul.plannotes>li{margin:3px 0;overflow-wrap:anywhere}div.heldmoves{margin:0 0 12px}div.heldmoves>p{margin:4px 0}span.fkhead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}span.fkhead>form.inline{margin:0}span.fkhead>span.mut{font-weight:400;font-size:13px}span.fkhead>span.fkhint{flex-basis:100%;margin-left:0!important}table.fmttab .pill{margin-left:6px;white-space:normal;border-radius:var(--rs)}
+ul.plannotes{margin:4px 0 8px;padding-left:18px}ul.plannotes>li{margin:3px 0;overflow-wrap:anywhere}div.heldmoves{margin:0 0 12px}div.heldmoves>p{margin:4px 0}table.fmttab .pill{margin-left:6px;white-space:normal;border-radius:var(--rs)}
 div.applygo{margin:16px 0 8px;padding:14px 18px;border:1px solid var(--line);border-radius:var(--r);background:var(--surf2)}div.applygo p.golook{margin:0 0 6px}div.applygo form.applyform p{margin:4px 0}div.applygo details.applyfacts{margin:8px 0 0}
 @media (max-width:47.5em){table.cards.applytab td.nil{display:none}table.cards.fmttab td.act.fx .acts{justify-content:flex-start}}
 /** ---- Changes, at a glance: one answer at the top, held back in a box, the optional formats calm, finished steps one line */

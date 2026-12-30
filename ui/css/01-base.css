@@ -137,7 +137,6 @@ background:var(--head);color:var(--sidehi);font-weight:600;font-size:17px;letter
 nav img.brand{width:32px;height:32px;display:block;border-radius:50%}
 nav .bname em{font-style:italic;font-weight:600;color:var(--sideacc);padding-right:.08em}
 .logo-head{display:block;max-width:100%;height:auto;margin:0 auto 14px}
-.arealinks a{white-space:nowrap}
 section.login{max-width:380px;margin:8vh auto 0;padding:24px 28px}
 body.bare{padding-left:0}body.bare main{margin:0}body.bare .content{padding:16px}section.login h1{margin:0 0 14px;text-align:center}
 body.bare section.login{box-sizing:border-box;width:100%;max-width:380px}
@@ -366,7 +365,6 @@ div.hub a[aria-current=page]{color:var(--hi);border-bottom-color:var(--accent)}
 /* navigation: a title's way back, the sidebar's "(not set up)", Status' Needs you */
 p.crumb{margin:0 0 12px;font-size:13px}nav .links a .offw{font-size:12px;color:var(--sidemut);margin-left:4px}
 section.needs{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:16px;padding:10px 14px}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:0 18px;align-items:stretch}.grid2>section{min-width:0}
 section.seasons details.ssn{border:1px solid var(--line);border-radius:4px;margin:0 0 10px;background:var(--panel)}
 section.seasons details.ssn>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 12px;
 color:var(--hi);font-size:14px;background:var(--panel2);border-radius:4px}
@@ -552,10 +550,10 @@ table.hogs td:first-child .hpfull{white-space:normal;overflow-wrap:anywhere;marg
 table.hogs th:first-child,table.hogs td:first-child{width:34%}
 /* the Queue's groups share their column widths, so Library, Why and State line up from group to group; the
    actions have a column of their own wide enough for two buttons, More and Explain */
-@media (min-width:80em){table:has(>colgroup.qcols),table:has(>colgroup.qcols3){table-layout:fixed}
+@media (min-width:80em){table:has(>colgroup.qcols){table-layout:fixed}
 col.qc-dl{width:21%}col.qc-lib{width:10%}col.qc-st{width:13%}col.qc-act{width:290px}
-table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4)),table:has(>colgroup.qcols3) td:nth-child(2){overflow-wrap:anywhere;white-space:normal}
-table:has(>colgroup.qcols) div.rel,table:has(>colgroup.qcols3) div.rel{white-space:nowrap;overflow:hidden;
+table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4)){overflow-wrap:anywhere;white-space:normal}
+table:has(>colgroup.qcols) div.rel{white-space:nowrap;overflow:hidden;
 text-overflow:ellipsis}}
 /* between a phone and a wide screen a queue row is a grid: download, library, why and state side by side, the
    buttons on a line of their own under them (five columns don't fit next to the sidebar) */
@@ -569,7 +567,6 @@ table:has(>colgroup.qcols) td.act.fx>.acts{justify-content:flex-start;flex-wrap:
 }
 /* a To fix row: its tick box first, and the actions past the first two under More */
 label.pick{display:inline-flex;align-items:center;gap:4px;margin:0 8px 0 0}
-details.more-acts>summary::before{display:none}
 /* list posters and their placeholders: one size, so rows line up whether or not a poster came */
 .tw>.pst{width:32px;height:48px}.tw>.pst.ph{font-size:12px;color:var(--mut)}.tw>.pst.ph:empty::before{width:16px;height:16px}
 /* field help inside a table cell: say it quietly (it repeats per row) */

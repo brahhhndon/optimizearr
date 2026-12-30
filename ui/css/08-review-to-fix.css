@@ -37,10 +37,6 @@ td.act.fx .acts>form.stagepick{display:contents}/** G1 S6: with its suggested ra
 td.act.fx .acts:has(>form.stagepick>span.stagehint){flex-wrap:wrap}td.act.fx .acts>form.stagepick>span.stagehint{flex:1 1 100%}td.act.fx .acts>form.stagepick>select{flex:none;min-width:min(240px,100%)}/** room for the list, Stage this rank and More on the line under the sentence */
 @media (min-width:68.75em){td.act.fx:has(span.stagehint){min-width:480px}}@media (max-width:47.5em){td.act.fx .acts>form.stagepick>select{flex:1 1 100%}/** a phone: a button's wait ("(1–2 min)") goes under its words, so More fits beside it, not on a line alone (R6) */
 td.act.fx .acts button .wt{display:block;font-size:12px;line-height:1.15}td.act.fx .acts button:has(.wt){height:auto;flex-direction:column;align-items:flex-start;padding-top:4px;padding-bottom:4px}}
-/** the jump links: the same three columns on every tab, however few links it has (D14)
-    a long name wraps inside its column, never past the content's edge (R16) */
-@media (min-width:47.5625em){ul.arealinks{grid-template-columns:repeat(3,minmax(0,1fr))}/** V12 (1.0.6 fix pass): the count follows the label's last word (never pushed to the column's edge) */
-ul.arealinks>li{min-width:0;white-space:normal;display:block;padding-right:12px}ul.arealinks>li>:is(b,span){white-space:nowrap}ul.arealinks>li>span{margin-left:4px}ul.arealinks a{overflow-wrap:anywhere;white-space:normal;min-width:0}}
 /** R6: To decide's tiles share the row evenly (two halves, or one across), never two thirds and a gap: a 2-column
     grid up to 1279 px, then 6 columns where a Problems tile takes 2 (three a row) and a To decide tile 3 (two a row) */
 @media (min-width:47.5625em){ol.todo{grid-template-columns:repeat(2,minmax(0,1fr))}ol.todo>li.tdc1{grid-column:1/-1}}@media (min-width:80em){ol.todo{grid-template-columns:repeat(6,minmax(0,1fr))}ol.todo>li.dec{grid-column:span 2}ol.todo>li.tdc{grid-column:span 3}ol.todo>li.tdc1{grid-column:1/-1}}
