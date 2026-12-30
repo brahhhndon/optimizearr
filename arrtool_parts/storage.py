@@ -4246,6 +4246,20 @@ VARIANT_RULE_STAGES = {"efficient": "Efficient", "keep": "Keep"}
 # plays_max: finished plays in watch-audit's window
 VARIANT_RULE_WHEN = {"unwatched_days": (True, 1, True), "min_gbh": (False, 0, False), "max_gbh": (False, 0, False),
                      "min_gb": (False, 0, False), "plays_min": (True, 1, True), "plays_max": (True, 0, True)}
+# 1.3.0 (M2-4): condition -> (is this value one?, what it is). What isn't known of a title never meets one of these
+VARIANT_RULE_FACTS = {
+    "ended": (lambda v: isinstance(v, bool), "true (the series has ended) or false (it goes on)"),
+    "codec": (lambda v: isinstance(v, str) and bool(ls_codec(v)), "a video codec, such as x264, x265 or av1"),
+    "added_before": (lambda v: isinstance(v, str) and _iso_ts(f"{v}T00:00:00Z") is not None and len(v) == 10,
+                     'a date like "2024-01-31"')}
+
+
+def variant_facts(app, it, files):
+    """{"ended": True, False or None (a movie, or a series whose status says neither), "codecs": its files' codecs, None among
+    them for a file whose codec isn't known}, for variant_rule_match"""
+    st = str(it.get("status") or "").lower() if app == "sonarr" else ""
+    return {"ended": True if st == "ended" else False if st in ("continuing", "upcoming") else None,
+            "codecs": {ls_codec((f.get("mediaInfo") or {}).get("videoCodec")) for f in files}}
 
 
 def variant_rules_errors(rules, instances):
@@ -4278,13 +4292,17 @@ def variant_rules_errors(rules, instances):
             errs.append(f'{at}.stage is "efficient" or "keep"')
         w = r.get("when")
         if not isinstance(w, dict) or not [k for k in w if not str(k).startswith("_")]:
-            errs.append(f"{at}.when needs at least one of {sorted(VARIANT_RULE_WHEN)}")
+            errs.append(f"{at}.when needs at least one of {sorted([*VARIANT_RULE_WHEN, *VARIANT_RULE_FACTS])}")
             continue
         for k, v in w.items():
             if str(k).startswith("_"):
                 continue
+            if k in VARIANT_RULE_FACTS:
+                if not VARIANT_RULE_FACTS[k][0](v):
+                    errs.append(f"{at}.when.{k} is {VARIANT_RULE_FACTS[k][1]}")
+                continue
             if k not in VARIANT_RULE_WHEN:
-                errs.append(f"{at}.when: unknown condition {k!r} (one of {sorted(VARIANT_RULE_WHEN)})")
+                errs.append(f"{at}.when: unknown condition {k!r} (one of {sorted([*VARIANT_RULE_WHEN, *VARIANT_RULE_FACTS])})")
                 continue
             whole, lo, incl = VARIANT_RULE_WHEN[k]
             num = _plain_int(v) if whole else (isinstance(v, (int, float)) and not isinstance(v, bool))
@@ -4311,9 +4329,9 @@ def variant_rules_errors(rules, instances):
     return errs
 
 
-def variant_rule_match(rule, w, gb, gbh, added, now_ts, unknown=False):
+def variant_rule_match(rule, w, gb, gbh, added, now_ts, unknown=False, facts=None):
     """does one title meet every condition of a variant rule? w: its watch stats (None: no play in the window).
-    unknown: some of its plays weren't read or matched, so it is never called unwatched or little played"""
+    unknown: some of its plays weren't read or matched, so it is never called unwatched or little played. facts: variant_facts"""
     cond = {k: v for k, v in (rule.get("when") or {}).items() if not str(k).startswith("_")}
     plays = (w or {}).get("plays", 0) or 0
     if "unwatched_days" in cond:
@@ -4329,6 +4347,12 @@ def variant_rule_match(rule, w, gb, gbh, added, now_ts, unknown=False):
     if "plays_min" in cond and plays < cond["plays_min"]:
         return False
     if "plays_max" in cond and (unknown or plays > cond["plays_max"]):
+        return False
+    if "ended" in cond and (facts or {}).get("ended") is not cond["ended"]:
+        return False
+    if "codec" in cond and (facts or {}).get("codecs") != {ls_codec(cond["codec"])}:
+        return False
+    if "added_before" in cond and (added is None or added >= _iso_ts(f"{cond['added_before']}T00:00:00Z")):
         return False
     return True
 
@@ -4744,6 +4768,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 return sum((f.get("size") or 0) / 1e9 - runtime_hours(f.get("mediaInfo"), it.get("runtime")) *
                            wa["efficient_gbh"] for f in files)
             added = _iso_ts(it.get("added"))
+            facts = variant_facts(app, it, [it["movieFile"]] if app == "radarr" else fs) if rules else None
             # unwatched for the whole window, and in the library that long: a title added last week isn't
             # "not watched in 730 days"
             if not young and variant in (None, "Lossless") and not (small_first and variant is None) and \
@@ -4770,10 +4795,10 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 # already there, or (for Efficient) kept by the owner: a Keep title is never suggested as Efficient
                 if variant == target or listed == target or (target == "Efficient" and "Keep" in (variant, listed)):
                     continue
-                if not variant_rule_match(rule, w, gb, gbh, added, now_ts) or \
+                if not variant_rule_match(rule, w, gb, gbh, added, now_ts, facts=facts) or \
                         history_too_young(since, rule["when"].get("unwatched_days") or 0, now_ts):
                     continue
-                if unknown and not variant_rule_match(rule, w, gb, gbh, added, now_ts, True):
+                if unknown and not variant_rule_match(rule, w, gb, gbh, added, now_ts, True, facts):
                     unruled.add(it.get("id"))
                     continue
                 left = replaceable() if target == "Efficient" else []

@@ -32,6 +32,32 @@ class Config(unittest.TestCase):
             {"_comment": "x", "name": "small", "when": {"max_gbh": 1.5, "plays_max": 0, "min_gb": 2},
              "stage": "efficient"}]), [])
 
+    def test_ended_codec_and_added_before(self):
+        """1.3.0 (M2-4): three more conditions; what isn't known never matches"""
+        self.assertEqual(self.errs([{"when": {"ended": True, "codec": "x264", "added_before": "2024-02-29"}, "stage": "efficient"},
+                                    {"when": {"ended": False}, "stage": "keep"}, {"when": {"codec": "HEVC"}, "stage": "keep"}]), [])
+        for k, bad in (("ended", ("yes", 1, None)), ("codec", ("betamax", "", 264, None, ["x264"])),
+                       ("added_before", ("2024-02-30", "2024", 2024, None, "2024-01-31T10:00:00Z", "31-01-2024"))):
+            for v in bad:
+                with self.subTest(k, v=v):
+                    self.assertEqual(len(self.errs([{"when": {k: v}, "stage": "keep"}])), 1)
+        now, day = 1_800_000_000, T._iso_ts("2024-01-31T00:00:00Z")
+        f = lambda c: {"mediaInfo": {"videoCodec": c}}                                                         # noqa: E731
+
+        def match(when, app="sonarr", status="ended", files=("x264",), added=day - 1):
+            return T.variant_rule_match({"when": when}, None, 5, 5, added, now,
+                                        facts=T.variant_facts(app, {"status": status}, [f(c) for c in files]))
+        self.assertEqual([match({"ended": True}, status=s) for s in ("ended", "continuing", "upcoming", "deleted", None)],
+                         [True, False, False, False, False])
+        self.assertEqual([match({"ended": False}, status=s) for s in ("ended", "continuing", "upcoming", "deleted", None)],
+                         [False, True, True, False, False])
+        self.assertFalse(match({"ended": True}, app="radarr") or match({"ended": False}, app="radarr"))
+        self.assertEqual([match({"codec": "x264"}, files=c) for c in (("x264", "h264", "AVC"), ("x264", "x265"), ("x264", None), ())],
+                         [True, False, False, False])
+        self.assertEqual([match({"added_before": "2024-01-31"}, added=a) for a in (day - 1, day, None)], [True, False, False])
+        self.assertFalse(T.variant_rule_match({"when": {"codec": "x264"}}, None, 5, 5, day, now))              # nothing known
+        self.assertFalse(match({"ended": True, "min_gb": 9}))                                                 # every one must hold
+
     def test_bad_rules_are_refused(self):
         bad = [
             "nope", [1], [{"when": {"plays_min": 5}}],                                     # no stage
@@ -93,7 +119,14 @@ class Audit(WA.Base):
             {"name": "huge", "when": {"min_gb": 5}, "stage": "efficient"},
             {"name": "loved", "when": {"plays_min": 3}, "stage": "keep"},
             {"name": "sonarr only", "when": {"min_gb": 0.5}, "stage": "keep", "libraries": ["sonarr"]},
-            {"name": "nobody", "when": {"plays_max": 0, "min_gb": 1}, "stage": "efficient"}]}}
+            {"name": "nobody", "when": {"plays_max": 0, "min_gb": 1}, "stage": "efficient"},
+            {"name": "over", "when": {"ended": True}, "stage": "keep"}]}}
+
+    def test_a_series_that_has_ended(self):
+        show = next(s for s in self.sonarr.items if s["title"] == "Big Show")
+        for status, there in (("ended", True), ("continuing", False)):
+            show["status"] = status
+            self.assertEqual(("sonarr", "Big Show") in self.rule_rows(self.audit()[2], "over"), there)
 
     def rule_rows(self, rep, name):
         return sorted((r["instance"], r["title"]) for r in rep["rows"] if r["kind"] == "rule" and r["rule"] == name)
