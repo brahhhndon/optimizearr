@@ -1064,7 +1064,8 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
 
 
 # a per-title exception as people read it (its value stays the overlay's variant name)
-VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient", "Standard": "Standard"}
+VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient", "Standard": "Standard",
+                 "Lossless": "Lossless"}
 # the per-title buttons say what Efficient does once; the bulk buttons name it only
 VARIANT_BUTTON = {"Keep": "Keep this copy", "Efficient": "Efficient (prefer smaller)",
                   "Standard": "Standard (the library's own ladder)"}

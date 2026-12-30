@@ -2037,7 +2037,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   here; its own section, each row's "Now:" reading first, each row's box `#guard-cache`, `#guard-mover`,
   `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups**: first how
   many settings differ from their defaults, with **Show** for each one now and by default (read only; addresses, keys, folders,
-  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest under **Older**: each
+  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest under **Older** (below them the rank moves copies and, from 1.3.0, the copies of the
+  Keep, Efficient and style lists, whose **Roll back…** stages the difference on Changes): each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
   a staged config live, kept in `state/config-backup-notes.json` and written once the new file is in place; older

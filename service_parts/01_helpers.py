@@ -2577,6 +2577,7 @@ QBIT_SWITCH_WHERE = "Settings → Integrations → qBittorrent (Turn qBittorrent
 TORRENT_SWITCH_WHERE = ("Settings → Integrations, on the torrent client's card (Turn qBittorrent buttons on…, Turn "
                         "Transmission buttons on…, …)")
 MOVES_BACKUP_RX = re.compile(r"rank-moves-\d{8}-\d{6}\.json\Z")  # the rank-moves copies Apply keeps
+LISTS_BACKUP_RX = re.compile(r"overlay-\d{8}-\d{6}\.json\Z")   # the copies of the Keep, Efficient and style lists Apply keeps
 CONFIG_DIFF_CAP = 500
 # in the state folder, not among the copies: {copy name: "Before a save: Schedule, 2 changes"} (names, never values)
 CONFIG_SUMMARIES = "config-backup-notes.json"

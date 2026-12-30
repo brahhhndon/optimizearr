@@ -2739,8 +2739,9 @@ BUNDLE_POST = "/settings/bundle"
 VIEWER_POST = "/settings/viewer"
 ROLLBACK_POST = "/settings/rollback"
 MOVES_ROLLBACK_POST = "/settings/rollback-moves"     # a rank-moves.json copy Apply kept
+LISTS_ROLLBACK_POST = "/settings/rollback-lists"     # an overlay.json copy Apply kept: staged on Changes, never written live
 MUTE_POST = "/settings/notify-mute"
-OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
+OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, LISTS_ROLLBACK_POST, MUTE_POST)
 VIEWER_ACTIONS = {"token-create": "Make a viewer token", "token-rotate": "Rotate the viewer token",
                   "token-remove": "Remove the viewer token", "password-set": "Set the viewer password",
                   "password-remove": "Remove the viewer password"}

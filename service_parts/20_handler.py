@@ -1524,12 +1524,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     view["dl_pool"] = downloads_pool(svc, view["pools"])
                 view["backup_rows"] = svc.config_backup_rows()
                 view["moves_backup_rows"] = svc.moves_backup_rows()
+                view["lists_backup_rows"] = svc.lists_backup_rows()
+                view["lists_staged"] = svc.lists_staged()
                 view["default_changes"] = changed_from_defaults(svc.cfg)
                 if q.get("diff") == "defaults":
                     view["diff"] = {"name": "defaults"}
                 elif q.get("diff"):
                     try:
-                        view["diff"] = {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
+                        view["diff"] = {"name": q["diff"], "lists": svc.lists_backup_diff(q["diff"])} \
+                            if LISTS_BACKUP_RX.match(q["diff"]) else \
+                            {"name": q["diff"], "rows": svc.config_backup_diff(q["diff"])}
                     except (ValueError, OSError) as e:
                         err = err or arrtool.redact(e)
             mp_ = (view.get("qbit_writes") or {}).get("mover_pause")
@@ -5340,6 +5344,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         svc = self.service
         html_ = "text/html" in (self.headers.get("Accept") or "")
         tab = {VIEWER_POST: "login", HOME_POST: "login", ROLLBACK_POST: "general", MOVES_ROLLBACK_POST: "general",
+               LISTS_ROLLBACK_POST: "general",
                MUTE_POST: "notifications"}[path]
         back = "/settings" + ("" if tab == SETTINGS_FIRST else f"?tab={tab}")
 
@@ -5428,6 +5433,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return confirm(moves_rollback_confirm(name, svc.moves_rollback_words(name)), {"backup": name},
                                    f"Roll the rank moves back to {name}")
                 msg = svc.moves_rollback(name)
+            elif path == LISTS_ROLLBACK_POST:
+                name = f.get("backup", "")
+                if not sure:
+                    rows, edits, left = svc.lists_rollback_plan(name)       # refused before the confirm page, too
+                    return confirm(lists_rollback_confirm(name, rows, len(edits), left), {"backup": name},
+                                   f"Stage {plural(len(edits), 'title')}" if edits else None)
+                msg = svc.stage_lists_rollback(name)
+                back = "/changes"
             else:
                 act = f.get("action", "")
                 if act == "mute":

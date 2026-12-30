@@ -6884,6 +6884,126 @@ class Service(PushRetry):
                 out.append({"name": name, "at": _stamp_iso(name), "size": st.st_size})
         return out
 
+    # -- 1.3.0 (C14-4, the owner's yes of 2026-12-29): the overlay.json copies Apply keeps (the Keep, Efficient and
+    # style lists), listed with a Diff, and a Roll back… that stages the difference on Changes like any other change
+    def lists_backup_rows(self):
+        """Settings → General → Config backups: each copy's name, time and size, newest first"""
+        d = os.path.join(self.state_dir, "config-backups")
+        try:
+            names = sorted((f for f in os.listdir(d) if LISTS_BACKUP_RX.match(f)), reverse=True)
+        except OSError:
+            return []
+        out = []
+        for name in names:
+            try:
+                st = os.lstat(os.path.join(d, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                out.append({"name": name, "at": _stamp_iso(name), "size": st.st_size})
+        return out
+
+    def _lists_backup(self, name):
+        """an overlay.json copy, by a name the list gives (never a path from the request) -> the document"""
+        if not isinstance(name, str) or not LISTS_BACKUP_RX.match(name) or \
+                name not in {r["name"] for r in self.lists_backup_rows()}:
+            raise ValueError("no such copy of the lists")
+        try:
+            doc = self._read_json(os.path.join(self.state_dir, "config-backups", name))
+        except (OSError, ValueError) as e:
+            raise ValueError(f"{name} can't be read ({type(e).__name__})")
+        if not isinstance(doc, dict) or not isinstance(doc.get("instances"), dict):
+            raise ValueError(f"{name} holds no lists")
+        return doc
+
+    @staticmethod
+    def _list_places(ov):
+        """{(library, id or "title|year"): (list, title, year)} of an overlay document. A title on Standard counts as on
+        no list: both leave it on its library's own profile"""
+        out = {}
+        for n, inst in (ov.get("instances") or {}).items():
+            block = inst.get("variants") if isinstance(inst, dict) else None
+            for v, lst in block.items() if isinstance(block, dict) else ():
+                for x in lst if isinstance(lst, list) and not str(v).startswith("_") else ():
+                    if isinstance(x, dict) and v != "Standard":
+                        t = str(x.get("title") or "")
+                        out[(n, x.get("tvdbId") or x.get("tmdbId") or f"{t.lower()}|{x.get('year')}")] = (v, t, x.get("year"))
+        return out
+
+    def lists_backup_diff(self, name):
+        """what the lists had in this copy against the live ones: [{instance, title, year, id, now, then}] (a list's name,
+        or None for a title on no list)"""
+        now, then = self._list_places(self.live_overlay()), self._list_places(self._lists_backup(name))
+
+        def named(a, b):
+            """a title that one side holds without its id is the same title as the other side's"""
+            by = {(n, t.lower(), y): (n, k) for (n, k), (_v, t, y) in b.items() if not isinstance(k, str)}
+            return {(by.get((n, t.lower(), y), (n, k)) if isinstance(k, str) else (n, k)): (v, t, y)
+                    for (n, k), (v, t, y) in a.items()}
+        now, then = named(now, then), named(then, now)
+        out = []
+        for k in set(now) | set(then):
+            a, b = now.get(k), then.get(k)
+            if (a or (None,))[0] != (b or (None,))[0]:
+                _v, t, y = b or a
+                out.append({"instance": k[0], "title": t, "year": y, "id": None if isinstance(k[1], str) else k[1],
+                            "now": a[0] if a else None, "then": b[0] if b else None})
+        return sorted(out, key=lambda r: (r["instance"], r["title"].lower(), str(r["year"])))
+
+    def lists_staged(self):
+        """is a change to the lists staged now? A roll back is worked out against the live lists, so it waits"""
+        return any(e.get("kind") in ("overlay", "unlist") for e in self.pending_edits())
+
+    def lists_rollback_plan(self, name):
+        """what Roll back… of this copy would stage -> (its diff, the edits, [why each other title is left out]). Each
+        title is checked as one staged by hand is (_overlay_edit): its id comes from the last audit or the live lists"""
+        if self.lists_staged():
+            raise ValueError("a change to the Keep, Efficient or style lists is staged on Changes: apply or discard it "
+                             "first. Nothing was staged.")
+        rows = self.lists_backup_diff(name)
+        try:
+            ov, model = self.overlay_choices(), self.load_model()
+        except arrtool.Abort as e:
+            raise ValueError(f"the current config doesn't load: {e}")
+        # Lossless too, where the library has it: no page button stages it, but a copy may hold such a list
+        ov = {n: [v for v in ("Keep", "Efficient", "Lossless") if v in ((c.get("features") or {}).get("variants") or [])]
+              + [v for v in ov.get(n) or () if v not in OVERLAY_VARIANTS]
+              for n, c in model.c["instances"].items() if c.get("mode") not in ("protect", "addon") and c.get("app") in OVERLAY_ID}
+        ids, names = {r["id"] for r in rows if r["id"]}, {r["title"].lower() for r in rows}
+        snap, items = {"instances": {}}, {}
+        for n, inst in (self._overlay_snapshot().get("instances") or {}).items():
+            fs = [f for f in (inst or {}).get("files") or [] if isinstance(f, dict) and (
+                (f.get("tvdbId") or f.get("tmdbId")) in ids or str(f.get("title") or "").lower() in names)]
+            snap["instances"][n] = {"files": fs}
+            items.update({(n, f.get("tvdbId") or f.get("tmdbId")): f.get("item") for f in fs})
+        edits, left = collections.OrderedDict(), []
+        for r in rows:
+            n = r["instance"]
+            try:
+                e = self._overlay_edit({"instance": n, "variant": r["then"] or "Standard", "item": items.get((n, r["id"])),
+                                        "title": r["title"], "year": r["year"]}, ov, model, snap)
+                if r["id"] and e["id"] != r["id"]:
+                    raise ValueError(f"{n}: {r['title']} is another title now")
+            except ValueError as ex:
+                left.append(str(ex)[:200])
+                continue
+            edits[self._edit_key(e)] = e
+        return rows, list(edits.values()), left
+
+    def stage_lists_rollback(self, name):
+        """Roll back… of a lists copy: stage every title whose list differs, in one step, beside what else is staged.
+        Nothing reaches the live lists or an app before the plan and Apply on Changes. -> message"""
+        with self.pending_lock:
+            rows, new, left = self.lists_rollback_plan(name)
+            if not rows:
+                return f"Nothing to stage: the lists already match {name}."
+            if not new:
+                raise ValueError("nothing staged: " + "; ".join(left[:3]))
+            keys = {self._edit_key(e) for e in new}
+            self._write_pending([e for e in self.pending_edits() if self._edit_key(e) not in keys] + new)
+        return (f"Staged {plural(len(new), 'title')} as in {name}. Run the plan and Apply to put them in place."
+                + (f"\nLeft out ({len(left)}): " + "; ".join(left[:3]) + ("; …" if len(left) > 3 else "") if left else ""))
+
     def _moves_backup(self, name):
         """a rank-moves copy, by a name the list gives (never a path from the request), checked as a rank-moves
         file. -> (its text, the checked document), or ValueError"""

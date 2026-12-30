@@ -1,7 +1,7 @@
 """1.3.0, logins and quicker buttons: the tests and the single media server refresh are one press; Stop skipping
 for several.
 Offline: a real page server on 127.0.0.1 and a fake arrtool. Run: python3 -m unittest discover -s tests -v"""
-import json, os, re, subprocess, sys, unittest
+import gzip, json, os, re, subprocess, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -179,6 +179,110 @@ class ViewerTokenLastUsed(VR.Base):
         self.make_token(ck)
         self.svc.viewer_used = {"day": "2026-12-01", "made": "another token"}
         self.assertIn("no use seen yet", self.shown(ck))
+
+
+LISTS = "overlay-20261201-010203.json"
+
+
+def film(t, y, i):
+    return {"title": t, "year": y, "tmdbId": i}
+
+
+def lists_doc(**lists):
+    return {"schema": 1, "instances": {"radarr": {"variants": lists}}}
+
+
+class ListsRollback(VR.Base):
+    """C14-4: the copies Apply keeps of the Keep, Efficient and style lists: a Diff, and a Roll back… that only stages"""
+    HEAT, HOUSE, GONE = film("Heat", 1995, 949), film("Smart House", 1999, 26229), film("Left Long Ago", 2001, 77)
+
+    def setUp(self):
+        super().setUp()
+        self.cfg["instances"]["radarr"]["features"]["variants"] = ["Lossless", "Keep", "Efficient"]
+        self.go()
+        self.ck = self.set_password()
+        sd = self.svc.state_dir
+        os.makedirs(os.path.join(sd, "config-backups"), exist_ok=True)
+        with gzip.open(os.path.join(sd, "snapshot-files.json.gz"), "wt", encoding="utf-8") as fh:
+            json.dump({"at": "2026-12-19T04:00:00", "instances": {"radarr": {"app": "radarr", "files": [
+                dict(self.HEAT, item=5, name="a.mkv"), dict(self.HOUSE, item=6, name="b.mkv"),
+                dict(film("Alien", 1979, 348), item=7, name="c.mkv")]}}}, fh)
+        # live: Heat in Efficient, Alien in Keep. The copy: Heat in Keep, Smart House in Lossless, and one that left
+        self.write(self.svc.overlay_path, lists_doc(Efficient=[self.HEAT], Keep=[film("Alien", 1979, 348)]))
+        self.copy = os.path.join(sd, "config-backups", LISTS)
+        self.write(self.copy, lists_doc(Keep=[{"title": "heat", "year": 1995}, self.GONE], Lossless=[self.HOUSE]))
+        with open(self.svc.overlay_path) as fh:
+            self.before = fh.read()
+
+    def write(self, p, d):
+        with open(p, "w") as fh:
+            json.dump(d, fh)
+
+    def staged(self):
+        return {e["title"]: e["variant"] for e in self.svc.pending_edits() if e["kind"] == "overlay"}
+
+    def test_listed_with_a_diff(self):
+        page = self.req("GET", "/settings?tab=general", self.html(self.ck))[1].decode()
+        self.assertIn("Copies of the Keep, Efficient and style lists", page)
+        self.assertIn(LISTS, page)
+        self.assertIn(f"action='{S.LISTS_ROLLBACK_POST}'", page)
+        page = self.req("GET", f"/settings?tab=general&diff={LISTS}", self.html(self.ck))[1].decode()
+        cell = r"<td[^>]*><div class=v>(.*?)</div></td>"
+        rows = [(t, a, b) for t, lib, a, b in re.findall("<tr[^>]*>" + cell * 4 + "</tr>", page[page.index("id=diff"):])
+                if lib == "radarr"]
+        none = "<span class=mut>on no list</span>"
+        self.assertEqual(rows, [("Alien (1979)", S.variant_words("Keep"), none),
+                                ("heat (1995)", S.variant_words("Efficient"), S.variant_words("Keep")),
+                                ("Left Long Ago (2001)", none, S.variant_words("Keep")),
+                                ("Smart House (1999)", none, S.variant_words("Lossless"))])
+
+    def test_confirm_then_staged_and_the_live_lists_stay(self):
+        code, body, _ = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS})
+        page = body.decode()
+        self.assertEqual(code, 200)
+        self.assertIn("name=confirmed value=1", page)
+        self.assertIn("Stage 3 titles", page)
+        self.assertIn("Left out (1)", page)
+        self.assertEqual(self.staged(), {})                                     # nothing yet
+        code, _, h = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS, "confirmed": "1"})
+        self.assertEqual(code, 303)
+        self.assertRegex(h["Location"], r"^/changes\?msg=")
+        self.assertEqual(self.staged(), {"Heat": "Keep", "Smart House": "Lossless", "Alien": "Standard"})
+        with open(self.svc.overlay_path) as fh:
+            self.assertEqual(fh.read(), self.before)                             # only an Apply writes the live file
+        with open(self.svc.pending_files()["overlay.json"]) as fh:
+            new = json.load(fh)["instances"]["radarr"]["variants"]
+        self.assertEqual((new["Keep"], new["Efficient"], new["Lossless"]), ([self.HEAT], [], [self.HOUSE]))
+        # staged now: worked out against the live lists, so a second one waits, and its button is off
+        code, _, h = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS, "confirmed": "1"})
+        self.assertIn("error=", h["Location"])
+        page = self.req("GET", "/settings?tab=general", self.html(self.ck))[1].decode()
+        self.assertNotIn(f"action='{S.LISTS_ROLLBACK_POST}'", page)
+
+    def test_a_title_on_standard_is_on_no_list(self):
+        self.write(self.copy, lists_doc(Efficient=[self.HEAT]))
+        self.write(self.svc.overlay_path, lists_doc(Efficient=[self.HEAT], Standard=[self.HOUSE]))
+        self.assertEqual(self.svc.lists_backup_diff(LISTS), [])
+        self.assertIn("Nothing to stage", self.svc.stage_lists_rollback(LISTS))
+
+    def test_other_staged_changes_stay(self):
+        self.svc.stage({"kind": "move", "group": "0bsidian", "tier": "sev"})
+        self.svc.stage_lists_rollback(LISTS)
+        self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["move"] + ["overlay"] * 3)
+
+    def test_refusals(self):
+        for bad in ("../overlay.json", "overlay.json", "instances-20261201-010203.json", "overlay-20261201-010204.json", ""):
+            code, _, h = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": bad, "confirmed": "1"})
+            self.assertEqual(code, 303)
+            self.assertIn("error=", h["Location"])
+        with open(self.copy, "w") as fh:
+            fh.write("[1]")
+        code, _, h = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(self.ck), {"backup": LISTS, "confirmed": "1"})
+        self.assertIn("error=", h["Location"])
+        code, _, h = self.req("POST", S.LISTS_ROLLBACK_POST, self.html(), {"backup": LISTS, "confirmed": "1"})
+        self.assertNotIn("msg=", h.get("Location", ""))                       # no login
+        self.assertNotIn(S.LISTS_ROLLBACK_POST, S.JS_POSTS)
+        self.assertEqual(self.staged(), {})
 
 
 if __name__ == "__main__":

@@ -866,6 +866,15 @@ everywhere.
   `pending_lock` and `config_write_lock`, and the actions journal records it (attempt → ok / error / nothing
   changed, the copy's name and the copy it kept). Never an arr, `instances.json`, overlay.json or `secrets.json`.
   Undo: roll back to the copy it kept.
+- **Config backups → Copies of the Keep, Efficient and style lists → Roll back…** (1.3.0, the owner's approval of 2026-12-29;
+  `POST /settings/rollback-lists`, `stage_lists_rollback`) only stages: each title whose list differs between the live
+  `overlay.json` and one copy Apply kept becomes an ordinary staged list change in `config/pending` (`_overlay_edit`, then
+  `_write_pending` with its model check, once for all). Only a name the list gives (`overlay-YYYYmmdd-HHMMSS.json`,
+  `LISTS_BACKUP_RX`, a regular file; never a path from the request). A title on a list now and on none in the copy goes to
+  Standard. A title's id must be one the last audit or the live lists confirm, and the library must take the list; the rest
+  are left out and named. Refused while a change to these lists is staged. A confirm page each time (every title, what is left out),
+  the owner's login, same origin; never by page script. The live file and the apps change only at the next plan and Apply.
+  Undo: Unstage or Discard; after an Apply, the copy it kept. **Diff** only reads.
 - **Safe mode** (the config was refused at start, `Service.safe_mode`) is not a write: it holds every other
   one. The page takes only `SAFE_MODE_POSTS` (login, logout, the first password, Roll back… with its usual confirm
   pages, and Discard); every other POST gets 503, webhooks 503, Run now refuses, tick runs no job, the upgrade search
