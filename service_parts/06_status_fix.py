@@ -1064,7 +1064,8 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
 
 
 # a per-title exception as people read it (its value stays the overlay's variant name)
-VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient", "Standard": "Standard"}
+VARIANT_WORDS = {"Keep": "Keep this copy", "Efficient": "Efficient", "Standard": "Standard",
+                 "Lossless": "Lossless"}
 # the per-title buttons say what Efficient does once; the bulk buttons name it only
 VARIANT_BUTTON = {"Keep": "Keep this copy", "Efficient": "Efficient (prefer smaller)",
                   "Standard": "Standard (the library's own ladder)"}
@@ -2187,13 +2188,6 @@ def danger_check(do, quarantine=None):
     return CLIENT_UNDERSTOOD.get(do, UNDERSTOOD)
 
 
-def stop_understood(name=""):
-    """the Stop checking tick: what leaves, and that the app itself is not touched"""
-    return (f"I understand Optimizearr stops reading {name} (nothing changes in the app itself)" if name else
-            "I understand Optimizearr stops reading this library (nothing changes in the app itself)")
-
-
-STOP_UNDERSTOOD = stop_understood()
 FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "Test the indexers now",
                      "prowlarr-sync": "Sync the indexers now",
                      "indexer-disable": "Disable it", "indexer-priority": "Set priority to 50",
@@ -2222,7 +2216,7 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "plex-refresh": "Plex re-reads this item's metadata now",
             "plex-fix-date": "Shows the date Plex would get back, then asks",
             "ms-fix-date": "Shows the date the media server would get back, then asks",
-            "ms-refresh": "Asks first, then the media server re-reads this item's metadata",
+            "ms-refresh": "The media server re-reads this item's metadata now",
             "nzbget-resume": "Starts NZBGet's downloads again",
             "ls-keep": "Holds it out of Leaving Soon now and stages Keep this copy on Changes (no Plex, Radarr or Sonarr change)",
             "snooze": "The upgrade search skips it for a while (this tool's own state only)",
@@ -2234,7 +2228,8 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "sweep-allow": "Shows the file(s) and the guard it lifts, then asks: the upgrade search may then replace "
                            "it (this tool's own state only)",
             "sweep-hold": "The upgrade search's guards hold it again (this tool's own state only, nothing is searched)",
-            "prowlarr-retest": "Shows what is tested, then asks", "arr-retest": "Shows what is tested, then asks",
+            "prowlarr-retest": "Prowlarr runs its own test now. No setting changes",
+            "arr-retest": "Radarr/Sonarr tests every enabled indexer now. No setting changes",
             "prowlarr-sync": "Asks first", "indexer-disable": "Shows the setting before and after, then asks", "indexer-suggested": "Shows each indexer's priority now and after, then asks",
             "indexer-priority": "Shows the setting before and after, then asks",
             "indexer-reject-blocklisted": "Shows the setting before and after, then asks",
@@ -2512,6 +2507,15 @@ def render_undo_confirm(p):
               "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes Radarr/Sonarr holds as Remux</a> sets them "
               "again after the next audit."
               if QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo adds its own entry to the Activity log and renames the files back. The next upgrade "
+              "search can set a file again that was imported since it last looked."
+              if SWEEP_QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo adds its own entry to the Activity log and renames nothing. The next upgrade search "
+              "can set a group again for a file that was imported since it last looked."
+              if str(p.get("journal") or "").startswith("sweep-repairs-") else
+              "none by button. The undo adds its own entry to the Activity log and renames nothing. A file whose name ends "
+              "in another group is listed on <a href='/fix?area=group'>To fix → Release group stored wrong</a> again."
+              if LABELS_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo adds its own entry to the Activity log, and the items it puts back are kept "
               "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
               "for Leaving Soon)."),
@@ -2991,8 +2995,9 @@ def render_relabel_confirm(p):
         tone="warn", check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,       # amber: the label can be put back
         does=f"This corrects what {lib} remembers as each file's release group.",
         keeps="The files themselves: nothing is renamed, moved or deleted.",
-        undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
-             "group that is still as this left it (it is in Details).",
+        undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
+              "lists each file whose group is still as this left it, asks, and puts the old one back. Each change is "
+              "recorded in the Activity log first."),
         detail=f"{cli_code('undo-labels', 'JOURNAL', '--apply')} (without --apply it lists what it would put back). The journal is "
                "<code>journals/labels-….jsonl</code>, named in the result.")
 
@@ -4107,7 +4112,7 @@ def ms_refresh_acts(kind, rk, title):
     if kind not in arrtool.MS_KINDS or not arrtool.MS_ID_RX.match(str(rk or "")):
         return []
     return [{"do": "ms-refresh", "server": kind, "rk": str(rk), "title": str(title or "")[:200],
-             "label": f"Refresh in {arrtool.MS_LABEL[kind]}…"}]
+             "label": f"Refresh in {arrtool.MS_LABEL[kind]}"}]
 
 
 def upgrade_acts(n, app, r, libs):
@@ -4674,7 +4679,7 @@ FIX_BULK_ACTS = collections.OrderedDict([
                       "keeps": "Your files, Radarr and Sonarr.",
                       "undo": "none needed: Plex only reads the item again."}),
     # 1.3.0 (M7-1, the owner's yes of 2026-12-29): the same for Jellyfin and Emby, 20 a press, with the tick box
-    ("ms-refresh", {"dos": ("ms-refresh",), "button": "Refresh the ticked in Jellyfin or Emby…", "row": "Refresh in Jellyfin/Emby…",
+    ("ms-refresh", {"dos": ("ms-refresh",), "button": "Refresh the ticked in Jellyfin or Emby…", "row": "Refresh in Jellyfin/Emby",
                     "verb": "Refresh in Jellyfin or Emby", "cap": "refresh in Jellyfin or Emby",
                     "head": "Refresh {n} in Jellyfin or Emby?", "go": "Refresh {n}", "check": "refresh {these}",
                     "does": "The media server each row names reads that item's metadata and files again, as its Refresh button does.",
@@ -4709,7 +4714,17 @@ FIX_BULK_ACTS = collections.OrderedDict([
                 "does": "The upgrade search skips each title (or season, or whole series) listed for 30 days, as "
                         "its Skip 30 days button does.",
                 "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes.",
-                "undo": "Stop skipping on each title (Upgrades, or the row here), one at a time. Or wait 30 days."}),
+                "undo": "Stop skipping the ticked… on this bar (or Stop skipping on each title). Or wait 30 days."}),
+    # 1.3.0 (X11-3, the owner's yes of 2026-12-29): the way back for several, with the same page, tick box and cap
+    ("unsnooze", {"dos": ("unsnooze", "unsnooze-series"), "button": "Stop skipping the ticked…", "row": "Stop skipping",
+                  "cap": "stop skipping", "verb": "Stop skipping",
+                  "head": "Stop skipping {n} in the upgrade search?", "go": "Stop skipping {n}",
+                  "check": "stop skipping {these} in the upgrade search",
+                  "does": "The upgrade search may pick each title (or season, or whole series) listed again in its turn, "
+                          "as its Stop skipping button does. Nothing is searched right now.",
+                  "keeps": "Everything in Radarr and Sonarr: only this tool's own upgrade-search state changes. A season "
+                           "you skipped on its own stays skipped when its series is listed.",
+                  "undo": "Skip the ticked for 30 days… on this bar, or Skip on each title."}),
     ("sweep-allow", {"dos": ("sweep-allow",), "button": "Allow upgrades for the ticked…", "row": "Allow an upgrade…", "tone": "warn",
                      "verb": "Let the upgrade search replace", "cap": "let through",
                      "head": "Let the upgrade search replace {n}?", "go": "Let it replace {n}",
@@ -4738,6 +4753,8 @@ def fix_row_bulk_fs(i, kind):
     if not spec or not isinstance(i, dict) or i.get("ignored") or i.get("area") == "problem" or \
             str(i.get("id") or "").startswith("problem:"):
         return []
+    if kind == "unsnooze":
+        return fix_row_unskip_fs(i)
     if kind == "snooze":
         t = i.get("snooze")
         if not isinstance(t, dict) or t.get("snoozed") or not t.get("instance") or _int(t.get("item")) <= 0:
@@ -4762,6 +4779,20 @@ def fix_row_bulk_fs(i, kind):
                 f["files_words"] = str(a.get("bulk_files") or "")[:400]
             out.append(f)
     return out
+
+
+def fix_row_unskip_fs(i):
+    """Stop skipping the ticked…: the row's own Stop skipping as an /act form ([] when the upgrade search doesn't skip
+    it now)"""
+    t = i.get("snooze")
+    if not isinstance(t, dict) or not t.get("snoozed") or not t.get("instance") or _int(t.get("item")) <= 0:
+        return []
+    whole = bool(t.get("series"))
+    f = {"do": "unsnooze-series" if whole else "unsnooze", "instance": str(t["instance"]),
+         "item": str(_int(t["item"])), "title": str(t.get("title") or "")[:200]}
+    if t.get("season") not in (None, "", "*") and not whole:
+        f["season"] = str(t["season"])
+    return [f]
 
 
 def fix_bulk_key(f):
@@ -4916,6 +4947,8 @@ def fix_row_refuses(i, kind, ov=None, libs=None):
         return "a language you want is already in the file, just not first: nothing to search for"
     if kind == "snooze" and isinstance(i.get("snooze"), dict) and i["snooze"].get("snoozed"):
         return "the upgrade search skips it already"
+    if kind == "unsnooze" and isinstance(i.get("snooze"), dict):
+        return "the upgrade search isn't skipping it"
     if kind == "sweep-allow" and any(isinstance(a, dict) and a.get("do") == "sweep-allow" for a in i.get("acts") or ()):
         return "the last look at the upgrade search didn't read its files: use Allow an upgrade… on the row"
     if kind == "sweep-allow" and isinstance(i.get("allow_no"), str) and i["allow_no"]:
@@ -5035,6 +5068,8 @@ def fix_bulk_what(f):
     do = f.get("do")
     if do == "snooze-series":
         return "Skip the whole series for 30 days"
+    if do == "unsnooze-series":
+        return "Stop skipping the whole series"
     if do == "episode-search":
         return f"Search episode #{f.get('episode')}" if f.get("episode") else "Search the episode"
     if do == "sweep-allow":
@@ -5044,7 +5079,7 @@ def fix_bulk_what(f):
                 + (f": {f['files_words']}" if f.get("files_words") else "")
                 + (f" (lifts: {sweep_allow_words([g for g in gs if g])})" if any(gs) else ""))
     words = {"search": "Search", "subs": "Search subtitles", "refresh": "Rescan", "plex-refresh": "Refresh in Plex",
-             "ms-refresh": f"Refresh in {arrtool.MS_LABEL.get(f.get('server'), 'the media server')}", "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days"}.get(do, str(do))
+             "ms-refresh": f"Refresh in {arrtool.MS_LABEL.get(f.get('server'), 'the media server')}", "unmonitor": "Unmonitor", "monitor": "Monitor", "snooze": "Skip for 30 days", "unsnooze": "Stop skipping"}.get(do, str(do))
     sn = str(f.get("season") or "")
     return words + (" Specials" if sn == "0" else f" season {sn}" if sn else "")
 

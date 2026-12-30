@@ -518,12 +518,13 @@ Dictionarry differences, and titles that never find anything.
     over theirs and change nothing).
   - **Bulk commands on the bar.** The bar also has a button for each one-title command a row of that section offers:
     **Search the ticked…**, **Search subtitles for the ticked…**, **Rescan the ticked…**, **Refresh the ticked in
-    Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…** and **Skip the ticked for 30 days…**. Each lists every
+    Plex…**, **Unmonitor the ticked…**, **Monitor the ticked…**, **Skip the ticked for 30 days…** and
+    **Stop skipping the ticked…** (1.3.0, on rows the upgrade search skips now). Each lists every
     command on a confirm page first, then sends each one as its row's own button would, with a cap a press (10
-    searches or unmonitors, 25 monitors, 20 rescans or media server refreshes, 40 skips). Jellyfin and Emby have their
+    searches or unmonitors, 25 monitors, 20 rescans or media server refreshes, 40 skips or stops). Jellyfin and Emby have their
     own button, **Refresh the ticked in Jellyfin or Emby…**. Monitor the ticked…'s confirm is
     red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
-    may download. Unmonitor, Monitor and Skip need the tick box *I checked the list: unmonitor these 3
+    may download. Unmonitor, Monitor, Skip and Stop skipping need the tick box *I checked the list: unmonitor these 3
     titles*; without it nothing is sent. Search, subtitles, Rescan and Refresh in Plex delete nothing and have
     no tick box. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
@@ -658,7 +659,7 @@ Dictionarry differences, and titles that never find anything.
   and *Open in Sonarr ↗*. A title never shows its year twice.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): an amber confirm with a tick box lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
-  stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+  stored release group in the arr. Journaled; **Undo this run…** on Activity log → Undo puts the old groups back.
 - **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on
   Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
   upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
@@ -1168,7 +1169,8 @@ backups, where Optimizearr's own settings are kept.
   back): then Set the format… is offered again.
 - **Storage** (`/storage`, only reads): **Space hogs** lists every library file from the weekly `storage-audit`:
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
-  Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; Read only
+  Efficient (prefer smaller)** where that library takes it, and with 25 rows a page a tick box on those rows and **Stage
+  selected: Efficient** under them (1.3.0: at most 50 a press, staged on Changes, nothing else; rows replaced since the audit are marked; Read only
   libraries are hidden unless asked, and the count line says so: "Showing 641 of 651 files (961 GB of 1.37 TB)";
   an episode file names its episode; 25/50/100/all rows a page), under one bar per library (x265, x264, other), whose
   numbers open those files. **Free up space** adds up what could come back, surest first, for the space you type, and
@@ -2051,7 +2053,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   here; its own section, each row's "Now:" reading first, each row's box `#guard-cache`, `#guard-mover`,
   `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups**: first how
   many settings differ from their defaults, with **Show** for each one now and by default (read only; addresses, keys, folders,
-  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest under **Older**: each
+  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest
+  under **Older** (below them the rank moves copies and, from 1.3.0, the copies of the
+  Keep, Efficient and style lists, whose **Roll back…** stages the difference on Changes): each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
   a staged config live, kept in `state/config-backup-notes.json` and written once the new file is in place; older
@@ -2135,7 +2139,7 @@ With a confirm page that says what will happen:
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
 | **Turn Leaving Soon on…** | Settings → Rules → Leaving Soon, and Leaving Soon's step 2 | Sets `leaving_soon.enabled` on; red confirm with a tick box. **Turn off…** is one plain save | Turn off… (or Roll back…) |
 | **Rename…** | Mis-scored files | One title, or one season of a series, after listing the arr's own old → new names | Rename back in the arr |
-| **Refresh in Jellyfin/Emby…** | Media servers, To fix | One item | None: it only rescans |
+| **Refresh in Jellyfin/Emby** (one press) | Media servers, To fix | One item | None: it only rescans |
 | **Put the date back…** | Media servers, To fix | One item's date added (plex-addedat's or media-addedat's own rules, journaled) | Undo this run… |
 | **Keep this copy** / **Hold out (this run only)** | Leaving Soon | Holds the title out in Leaving Soon's own state; **Keep this copy** also stages it as a Keep this copy entry (no Plex or arr call) | Unstage the staged entry |
 | **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** / **Stage: Standard** | Upgrade search give-ups, Upgrades, To fix, Why not, title pages, Leaving Soon (bulk: **Stage selected**, at most 50). A style and Standard: title pages; a style also To fix's bars and a held row's suggestion | Stages the title into `overlay.json`'s Keep or Efficient list, one of the library's own styles, or its Standard list (out of them), for libraries that aren't Read only and take that variant or define that style. The id comes from the last audit or an entry already in `overlay.json`, never from the page | Unstage on Changes to apply |
@@ -2174,8 +2178,8 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 
 | Button | What it changes |
 |---|---|
-| **Retest…** / **Retest all…** | A failing Prowlarr indexer: Prowlarr's own test (no setting changes) |
-| **Retest indexers…** | The arr's Test All |
+| **Retest** / **Retest all** | A failing Prowlarr indexer: Prowlarr's own test, one press (no setting changes) |
+| **Retest indexers** | The arr's Test All, one press |
 | **Disable…** | A failing, slow or never-grabbing Prowlarr indexer |
 | **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50: it loses ties, and no search gets faster |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
@@ -2186,9 +2190,10 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Set Do not Prefer…** | Propers and Repacks |
 | **Set Only for Bulk Season Releases…** | Sonarr's Episode Title Required |
 
-Two have a red confirm page with a tick box the server checks too: **Delete…** a Prowlarr indexer whose definition is
-gone (Prowlarr can't open or save it, so it can't be disabled first; no undo), and **Stop checking…** for an
-unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
+**Delete…** a Prowlarr indexer whose definition is gone has a red confirm page with a tick box the server checks too
+(Prowlarr can't open or save it, so it can't be disabled first; no undo). **Stop checking…** has an amber confirm page
+without a tick box (1.3.0), like Remove… on Settings → Libraries. It is for an unreachable library marked
+`"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
 (the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
 the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
 above what a profile's formats can reach has no button on a Managed library: the row says why and links to Changes to

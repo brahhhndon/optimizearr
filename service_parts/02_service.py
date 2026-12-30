@@ -553,6 +553,7 @@ class Service(PushRetry):
         self.running_at = None           # when the running job started
         self.run_batch = None            # the last Run all: {"at", "kinds", "jobs"} (Tasks' queue panel)
         # when a saved key last tested OK (older missing-key failures are stale), kept across a restart
+        self.viewer_used = st.get("viewer_used") if isinstance(st.get("viewer_used"), dict) else None
         self.key_ok_at = parse_iso(st.get("key_ok_at")) if isinstance(st.get("key_ok_at"), str) else None
         self.running = None
         self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
@@ -2472,6 +2473,7 @@ class Service(PushRetry):
                     "page_cut": getattr(self, "page_cut", None) or [],
                     "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
+                    "viewer_used": getattr(self, "viewer_used", None),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
                     "sweep_hold": {"user_stopped": bool(self.sweep.get("user_stopped")),
                                    "user_stopped_at": iso(self.sweep.get("user_stopped_at")),
@@ -6583,8 +6585,9 @@ class Service(PushRetry):
         except ValueError:
             return {"token": False, "password": False, "unreadable": True}
         vt, vp = d.get("viewer"), d.get("viewer_password")
+        made, used = vt.get("created") if isinstance(vt, dict) else None, getattr(self, "viewer_used", None) or {}
         return {"token": isinstance(vt, dict) and bool(vt.get("sha256")),
-                "token_created": vt.get("created") if isinstance(vt, dict) else None,
+                "token_created": made, "token_used": used.get("day") if made and used.get("made") == made else None,
                 "password": isinstance(vp, dict) and bool(vp.get("hash")),
                 "password_created": vp.get("created") if isinstance(vp, dict) else None}
 
@@ -6621,7 +6624,19 @@ class Service(PushRetry):
         except ValueError:
             v = None
         want = str(v.get("sha256") or "") if isinstance(v, dict) else ""
-        return hmac.compare_digest(self._viewer_hash(given), want) if want else False
+        ok = hmac.compare_digest(self._viewer_hash(given), want) if want else False
+        if ok:
+            self._viewer_token_used(v.get("created"))
+        return ok
+
+    def _viewer_token_used(self, made):
+        """1.3.0 (M4-4): the day the viewer token was last used, for Settings, so an owner sees whether anything still
+        reads with it. The day only, saved once a day in this tool's own state, with the time the token was made: a new
+        token starts without one. Never who used it or for what"""
+        now = {"day": iso(self.clock())[:10], "made": made}
+        if made and getattr(self, "viewer_used", None) != now:
+            self.viewer_used = now
+            self.save()
 
     def set_viewer_password(self, new, again):
         """a password for people who may look but not change anything. Hashed like the page password; a new one ends
@@ -6965,6 +6980,126 @@ class Service(PushRetry):
             if stat.S_ISREG(st.st_mode):
                 out.append({"name": name, "at": _stamp_iso(name), "size": st.st_size})
         return out
+
+    # -- 1.3.0 (C14-4, the owner's yes of 2026-12-29): the overlay.json copies Apply keeps (the Keep, Efficient and
+    # style lists), listed with a Diff, and a Roll back… that stages the difference on Changes like any other change
+    def lists_backup_rows(self):
+        """Settings → General → Config backups: each copy's name, time and size, newest first"""
+        d = os.path.join(self.state_dir, "config-backups")
+        try:
+            names = sorted((f for f in os.listdir(d) if LISTS_BACKUP_RX.match(f)), reverse=True)
+        except OSError:
+            return []
+        out = []
+        for name in names:
+            try:
+                st = os.lstat(os.path.join(d, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                out.append({"name": name, "at": _stamp_iso(name), "size": st.st_size})
+        return out
+
+    def _lists_backup(self, name):
+        """an overlay.json copy, by a name the list gives (never a path from the request) -> the document"""
+        if not isinstance(name, str) or not LISTS_BACKUP_RX.match(name) or \
+                name not in {r["name"] for r in self.lists_backup_rows()}:
+            raise ValueError("no such copy of the lists")
+        try:
+            doc = self._read_json(os.path.join(self.state_dir, "config-backups", name))
+        except (OSError, ValueError) as e:
+            raise ValueError(f"{name} can't be read ({type(e).__name__})")
+        if not isinstance(doc, dict) or not isinstance(doc.get("instances"), dict):
+            raise ValueError(f"{name} holds no lists")
+        return doc
+
+    @staticmethod
+    def _list_places(ov):
+        """{(library, id or "title|year"): (list, title, year)} of an overlay document. A title on Standard counts as on
+        no list: both leave it on its library's own profile"""
+        out = {}
+        for n, inst in (ov.get("instances") or {}).items():
+            block = inst.get("variants") if isinstance(inst, dict) else None
+            for v, lst in block.items() if isinstance(block, dict) else ():
+                for x in lst if isinstance(lst, list) and not str(v).startswith("_") else ():
+                    if isinstance(x, dict) and v != "Standard":
+                        t = str(x.get("title") or "")
+                        out[(n, x.get("tvdbId") or x.get("tmdbId") or f"{t.lower()}|{x.get('year')}")] = (v, t, x.get("year"))
+        return out
+
+    def lists_backup_diff(self, name):
+        """what the lists had in this copy against the live ones: [{instance, title, year, id, now, then}] (a list's name,
+        or None for a title on no list)"""
+        now, then = self._list_places(self.live_overlay()), self._list_places(self._lists_backup(name))
+
+        def named(a, b):
+            """a title that one side holds without its id is the same title as the other side's"""
+            by = {(n, t.lower(), y): (n, k) for (n, k), (_v, t, y) in b.items() if not isinstance(k, str)}
+            return {(by.get((n, t.lower(), y), (n, k)) if isinstance(k, str) else (n, k)): (v, t, y)
+                    for (n, k), (v, t, y) in a.items()}
+        now, then = named(now, then), named(then, now)
+        out = []
+        for k in set(now) | set(then):
+            a, b = now.get(k), then.get(k)
+            if (a or (None,))[0] != (b or (None,))[0]:
+                _v, t, y = b or a
+                out.append({"instance": k[0], "title": t, "year": y, "id": None if isinstance(k[1], str) else k[1],
+                            "now": a[0] if a else None, "then": b[0] if b else None})
+        return sorted(out, key=lambda r: (r["instance"], r["title"].lower(), str(r["year"])))
+
+    def lists_staged(self):
+        """is a change to the lists staged now? A roll back is worked out against the live lists, so it waits"""
+        return any(e.get("kind") in ("overlay", "unlist") for e in self.pending_edits())
+
+    def lists_rollback_plan(self, name):
+        """what Roll back… of this copy would stage -> (its diff, the edits, [why each other title is left out]). Each
+        title is checked as one staged by hand is (_overlay_edit): its id comes from the last audit or the live lists"""
+        if self.lists_staged():
+            raise ValueError("a change to the Keep, Efficient or style lists is staged on Changes: apply or discard it "
+                             "first. Nothing was staged.")
+        rows = self.lists_backup_diff(name)
+        try:
+            ov, model = self.overlay_choices(), self.load_model()
+        except arrtool.Abort as e:
+            raise ValueError(f"the current config doesn't load: {e}")
+        # Lossless too, where the library has it: no page button stages it, but a copy may hold such a list
+        ov = {n: [v for v in ("Keep", "Efficient", "Lossless") if v in ((c.get("features") or {}).get("variants") or [])]
+              + [v for v in ov.get(n) or () if v not in OVERLAY_VARIANTS]
+              for n, c in model.c["instances"].items() if c.get("mode") not in ("protect", "addon") and c.get("app") in OVERLAY_ID}
+        ids, names = {r["id"] for r in rows if r["id"]}, {r["title"].lower() for r in rows}
+        snap, items = {"instances": {}}, {}
+        for n, inst in (self._overlay_snapshot().get("instances") or {}).items():
+            fs = [f for f in (inst or {}).get("files") or [] if isinstance(f, dict) and (
+                (f.get("tvdbId") or f.get("tmdbId")) in ids or str(f.get("title") or "").lower() in names)]
+            snap["instances"][n] = {"files": fs}
+            items.update({(n, f.get("tvdbId") or f.get("tmdbId")): f.get("item") for f in fs})
+        edits, left = collections.OrderedDict(), []
+        for r in rows:
+            n = r["instance"]
+            try:
+                e = self._overlay_edit({"instance": n, "variant": r["then"] or "Standard", "item": items.get((n, r["id"])),
+                                        "title": r["title"], "year": r["year"]}, ov, model, snap)
+                if r["id"] and e["id"] != r["id"]:
+                    raise ValueError(f"{n}: {r['title']} is another title now")
+            except ValueError as ex:
+                left.append(str(ex)[:200])
+                continue
+            edits[self._edit_key(e)] = e
+        return rows, list(edits.values()), left
+
+    def stage_lists_rollback(self, name):
+        """Roll back… of a lists copy: stage every title whose list differs, in one step, beside what else is staged.
+        Nothing reaches the live lists or an app before the plan and Apply on Changes. -> message"""
+        with self.pending_lock:
+            rows, new, left = self.lists_rollback_plan(name)
+            if not rows:
+                return f"Nothing to stage: the lists already match {name}."
+            if not new:
+                raise ValueError("nothing staged: " + "; ".join(left[:3]))
+            keys = {self._edit_key(e) for e in new}
+            self._write_pending([e for e in self.pending_edits() if self._edit_key(e) not in keys] + new)
+        return (f"Staged {plural(len(new), 'title')} as in {name}. Run the plan and Apply to put them in place."
+                + (f"\nLeft out ({len(left)}): " + "; ".join(left[:3]) + ("; …" if len(left) > 3 else "") if left else ""))
 
     def _moves_backup(self, name):
         """a rank-moves copy, by a name the list gives (never a path from the request), checked as a rank-moves
@@ -13313,7 +13448,7 @@ class Service(PushRetry):
                              "Radarr/Sonarr")
         spec = undo_spec(name)
         if not spec:
-            raise ValueError("journal: the name of a Plex, Jellyfin/Emby, Leaving Soon or Set to 1080p… run's journal")
+            raise ValueError("journal: the name of a run's journal that has an Undo on the page")
         d = os.path.join(self.state_dir, "journals")
         try:
             listed = set(os.listdir(d))
@@ -13321,6 +13456,9 @@ class Service(PushRetry):
             listed = set()
         if name not in listed:
             raise ValueError(f"no journal named {name} in the journals folder")
+        if spec["job"] == "sweep" and (self.sweep_alive() or self.sweep_lock_held()):     # a process of its own, never self.running
+            raise BlockingIOError("the upgrade search is running and still adds to its journals: stop it on Upgrade search first, "
+                                  "then undo")
         with self.lock:
             busy = self.running == spec["job"]
         if busy:
@@ -13365,7 +13503,7 @@ class Service(PushRetry):
                 raise BlockingIOError(too_soon_words("Undo this run", last))
             self.act_at[("undo", name)] = now
         args = spec["argv"] + [path, "--page", "--apply", "--understood"]
-        what = " ".join(spec["argv"][:-1] + ["--undo", name, "--apply"])
+        what = " ".join(spec["argv"] + [name, "--apply"])
         try:
             res = self._undo_exec(args, UNDO_TIMEOUT)
         except (ValueError, RuntimeError, BlockingIOError) as e:
@@ -13541,7 +13679,7 @@ class Service(PushRetry):
         j = str(res.get("journal") or "")
         msg = "; ".join(map(str, res.get("summary") or [])) or "done"
         if re.match(r"^labels-\d{8}-\d{6}\.jsonl\Z", j):
-            msg += f". Undo: undo-labels journals/{j} --apply (the command line; Activity log lists the journal)"
+            msg += ". Undo: Undo this run… on Activity log → Undo"
         return {"ok": bool(res.get("ok")), "message": f"Relabel in {t[0]}: {msg}"[:600]}
 
     def remuxlabel_rows(self):

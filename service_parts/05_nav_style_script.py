@@ -1245,8 +1245,8 @@ def stick_scrollers(body):
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
 # (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
-# (1.1.1) Styles' lists (prefc)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Styles' lists (prefc); (1.3.0) Config backups (cfgbk: its Roll back… was cut off on a phone)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl|cfgbk))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -2094,7 +2094,7 @@ PAGE_INTRO = {
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
                  "When the Apps check flags an indexer (failing, slow, nothing grabbed or backed off), its health "
-                 "row gets Retest…, Set priority to 50 (lowest)… (it is still searched, and only loses a tie) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
+                 "row gets Retest, Set priority to 50 (lowest)… (it is still searched, and only loses a tie) or Disable…, whichever fit (the last two ask first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, the Ladder, Other guides or To fix), run the plan, read it, then "

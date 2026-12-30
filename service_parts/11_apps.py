@@ -353,7 +353,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         ix = pid("indexer")
         out = []
         if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
-            out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all…"})
+            out.append({"do": "prowlarr-retest", "target": "all", "label": "Retest all"})
         if key == "prowlarr-missing" and not ref.get("stays"):    # stays: more syncs haven't added it (APPS-3)
             out.append({"do": "prowlarr-sync", "label": "Sync now…"})
         if key == "prowlarr-proxy" and pid("proxy"):
@@ -362,7 +362,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         if ix is None:
             return out
         if key in ("prowlarr-failing", "indexer-failing"):
-            out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest…"})
+            out.append({"do": "prowlarr-retest", "target": str(ix), "label": "Retest"})
         if key in ("prowlarr-failing", "indexer-failing", "indexer-slow", "indexer-zero-yield"):
             if ref.get("enable") is not False:
                 out.append({"do": "indexer-disable", "target": str(ix), "label": "Disable…"})
@@ -377,7 +377,7 @@ def fleet_acts(kind, n, row, libs=None, read_only=False):
         return []
     base = {"instance": n}
     if key in ("IndexerStatusCheck", "IndexerLongTermStatusCheck"):
-        return [dict(base, do="arr-retest", label="Retest indexers…")]
+        return [dict(base, do="arr-retest", label="Retest indexers")]
     if key == "indexer-blocklist":
         # 1.1.10: where Prowlarr's own switch for this library is known, its indexers get only the button that lasts
         # (none when it is on there already), and the library's own indexers keep theirs
@@ -2135,6 +2135,7 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "jellyfin-addedat": "Jellyfin date fix", "jellyfin-addedat-undo": "Jellyfin date fix undo",
                       "emby-addedat": "Emby date fix", "emby-addedat-undo": "Emby date fix undo",
                       "quality": "Quality repair", "quality-undo": "Quality repair undo", "labels": "Relabel files",
+                      "labels-undo": "Relabel files undo",
                       "rename": "Renames", "scenenames": "Scene-name repair", "queue-clean": "Queue cleaning",
                       "queue": "Queue removals", "sweep": "Upgrade search", "sweep-quality": "Upgrade search quality fix",
                       "sweep-repairs": "Upgrade search repairs", "import-as": "Import", "cross-seed": "Cross-seed",

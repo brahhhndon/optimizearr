@@ -208,7 +208,7 @@ class UpgradeSearchRuns(LE.Pages):
         # its time is its last write (as the Activity log says), not the file name's start
         self.assertEqual(sw["at"], "2026-12-21T13:40:00")
         rep = next(r for k, r in got.items() if "sweep-repairs" in k)
-        self.assertIn("undo-labels", rep["undo"])
+        self.assertIn(f"action='{S.UNDO_POST}'", rep["undo"])            # 1.3.0 (M7-2): a button, no command
         # the Activity log's Undo filter no longer lists the search run as undoable
         h = self.req("GET", "/activity?kind=undo")[1].decode()
         self.assertNotIn("undo-labels " + os.path.join(self.svc.state_dir, "journals", "sweep-20261221-115300"), h)

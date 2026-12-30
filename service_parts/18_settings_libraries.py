@@ -500,6 +500,8 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     sec = (f or {}).get("section")
     does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
             else f"{_e(sentence(what))}.")
+    if sec == "instance_remove":
+        does += " No job reads it again."
     staged = any(e.get("mode") is not None for e in mode_edits or [])
     ranked = any(e.get("kind") == "files" and e.get("value") for e in mode_edits or [])
     keeps = (f"Radarr, Sonarr and your files. {'A change of type' if staged else 'What its files are ranked for'} is staged "
@@ -6075,11 +6077,15 @@ def render_fleet_indexers(rep, total=None, suggested=None):
     ui = str(pr.get("ui") or "")
     opn = _open_a(ui.rstrip("/") + "/indexers", "prowlarr") if ui else ""
     # the buttons are named only when a row shows them (each the Apps page's own, behind its confirm page)
+    # 1.3.0 (X11-5): one without "…" (Retest) is sent at once, so it is not said to ask
+    now_, labels_ = [x for x in labels if not x.endswith("…")], labels
+    labels = [x for x in labels if x.endswith("…")]
     btn_words = (", ".join(labels[:-1]) + " and " + labels[-1]) if len(labels) > 1 else (labels[0] if labels else "")
-    out.append("<p class=mut>" + (f"{_e(btn_words)} on a row {'shows' if len(labels) == 1 else 'show'} what "
+    one_press = f"{_e(' and '.join(now_))} on a row tests the indexer at once and changes nothing. " if now_ else ""
+    out.append("<p class=mut>" + one_press + (f"{_e(btn_words)} on a row {'shows' if len(labels) == 1 else 'show'} what "
                                   f"{'it changes' if len(labels) == 1 else 'they change'} and "
                                   f"{'asks' if len(labels) == 1 else 'ask'} first (the same buttons as on Apps). "
-                                  "Anything else: " if labels else "To change an indexer: ")
+                                  "Anything else: " if labels else "Anything else: " if labels_ else "To change an indexer: ")
                + "Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
                + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit: a priority makes no search faster, "
                   "only turning it off does), <b>nothing grabbed</b> "
