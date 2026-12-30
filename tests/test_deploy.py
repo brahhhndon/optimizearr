@@ -1,5 +1,5 @@
 """deploy/: the Helm chart and the plain manifests stay locked down, agree with each other, and match the image."""
-import json, os, re, sys, unittest
+import json, os, re, subprocess, sys, tempfile, textwrap, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -64,7 +64,7 @@ class DeployTests(unittest.TestCase):
             self.assertIn("path: /healthz?live=1", ready[2])
         # the image's own HEALTHCHECK is a liveness check too: an autoheal container restarting on a bad config
         # edit would stop at start and crash-loop the same way
-        self.assertIn("/healthz?live=1'", read(ROOT, "Dockerfile"))
+        self.assertIn("/healthz?live=1\"", read(ROOT, "Dockerfile"))
 
     def test_plain_manifests_match_chart_defaults(self):
         for key in ("runAsUser", "runAsGroup", "fsGroup"):
@@ -114,11 +114,82 @@ class DeployTests(unittest.TestCase):
         update check reads releases/latest), without moving the tag"""
         wf = read(ROOT, ".github", "workflows", "image.yml")
         self.assertIn('echo "release=true"', wf)
-        self.assertIn("if: steps.meta.outputs.release == 'true'", wf)
+        self.assertIn("release: ${{ steps.meta.outputs.release }}", wf)
+        self.assertIn("needs.image.outputs.release == 'true'", wf.split("\n  release:\n")[1])
         self.assertNotIn("if: steps.meta.outputs.new == 'true'", wf)
         rel = wf.split("echo \"release=true\"")[0].rsplit("\n", 2)[-2]
         self.assertIn("private", rel)                 # never for a private repo
-        self.assertIn('gh release view "v${VER}"', wf)  # the step re-checks: one release only
+        self.assertIn('gh release view "v${VER}"', wf)  # the job re-checks: one release only
+
+    def test_the_package_token_and_the_code_token_are_never_in_one_job(self):
+        """1.3.0 (S16-5): the image job runs Docker's actions and holds the package token; only the release job may write to the
+        repository, and it uses nothing but the checkout"""
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        jobs = dict(re.findall(r"(?m)^  ([a-z-]+):\n((?:(?:    .*|  #.*)\n|\n)+)", wf.split("\njobs:\n")[1]))
+        self.assertEqual([n for n, b in jobs.items() if re.search(r"(?m)^      contents: write\b", b)], ["release"])
+        self.assertEqual([n for n, b in jobs.items() if re.search(r"(?m)^      packages: write\b", b)], ["image"])
+        self.assertEqual(re.findall(r"uses: ([\w./-]+)@", jobs["release"]), ["actions/checkout"])
+        self.assertNotRegex(wf, r"write-all")
+        for f in os.listdir(os.path.join(ROOT, ".github", "workflows")):
+            if f != "image.yml":
+                self.assertNotRegex(read(ROOT, ".github", "workflows", f), r"(?m)^\s+[a-z-]+: write\b|write-all", f)
+
+    def release_step(self, commit, sha="a" * 40, there=False):
+        """run the release job's shell with a made-up gh -> (exit code, what it said, gh's calls)"""
+        wf = read(ROOT, ".github", "workflows", "image.yml")
+        sh = wf.split("\n  release:\n")[1].split("        run: |\n")[1]
+        self.assertNotIn("${{", sh)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "gh"), "w") as fh:
+                fh.write('#!/bin/sh\necho "$*" >> "$CALLS"\n[ "$2" != view ] || exit %d\n' % (0 if there else 1))
+            os.chmod(os.path.join(d, "gh"), 0o755)
+            with open(os.path.join(d, "python3"), "w") as fh:      # the notes are tests/test_release.py's
+                fh.write("#!/bin/sh\necho notes\n")
+            os.chmod(os.path.join(d, "python3"), 0o755)
+            calls = os.path.join(d, "calls")
+            r = subprocess.run(["bash", "-e", "-c", textwrap.dedent(sh).replace("/tmp/notes.md", os.path.join(d, "notes.md"))],
+                               env={"PATH": d + os.pathsep + os.environ["PATH"], "CALLS": calls, "VER": "9.9.9", "COMMIT": commit,
+                                    "GITHUB_SHA": sha, "GITHUB_REPOSITORY": "someone/optimizearr"},
+                               capture_output=True, text=True, timeout=60)
+            return r.returncode, r.stdout + r.stderr, read(calls).splitlines()
+
+    def test_a_release_is_made_only_for_the_commit_its_image_was_built_from(self):
+        """1.3.0 (I8-5): a run after a failed release step would name its own, newer commit"""
+        rc, said, calls = self.release_step("a" * 40)
+        self.assertEqual((rc, len(calls)), (0, 2), said)
+        self.assertIn("release create v9.9.9 --target " + "a" * 40, calls[1])
+        for other in ("b" * 40, ""):
+            rc, said, calls = self.release_step(other)
+            self.assertEqual((rc, len(calls)), (1, 1), said)
+            self.assertIn("No release made for v9.9.9", said)
+        self.assertEqual(self.release_step("b" * 40, there=True)[0], 0)          # it has one: nothing to make
+
+    def packages_step(self, docker):
+        """run the weekly job's shell with a made-up docker"""
+        sh = read(ROOT, ".github", "workflows", "packages.yml").split("        run: |\n")[1]
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "docker"), "w") as fh:
+                fh.write('#!/bin/sh\n[ "$1" = run ] || exit 0\n' + docker + "\n")
+            os.chmod(os.path.join(d, "docker"), 0o755)
+            r = subprocess.run(["bash", "-e", "-c", textwrap.dedent(sh).replace("${OWNER,,}", "${OWNER}")],     # bash 3 on a Mac
+                               env={"PATH": d + os.pathsep + os.environ["PATH"], "OWNER": "someone",
+                                    "GITHUB_STEP_SUMMARY": os.path.join(d, "summary")}, capture_output=True, text=True, timeout=60)
+            return r.returncode, r.stdout
+
+    def test_the_weekly_package_job_only_reports(self):
+        """1.3.0 (S16-7)"""
+        wf = read(ROOT, ".github", "workflows", "packages.yml")
+        self.assertIn("\npermissions: {}\n", wf)
+        self.assertNotRegex(wf, r"docker (?:build|push|login|tag)\b|uses:|secrets\.")
+        rc, said = self.packages_step("echo 'Installed:   Available:'")
+        self.assertEqual(rc, 0, said)
+        self.assertIn("Alpine's current one", said)
+        rc, said = self.packages_step("echo 'Installed:   Available:'; echo 'ffmpeg-8.0-r1   < 8.0-r2'")
+        self.assertEqual(rc, 1)
+        self.assertIn("ffmpeg-8.0-r1   < 8.0-r2", said)
+        rc, said = self.packages_step("exit 2")                                    # Alpine's list wasn't read
+        self.assertNotEqual(rc, 0)
+        self.assertNotIn("current one", said)
 
     def test_values_schema_covers_every_value(self):
         """values.schema.json refuses a misspelled key; every top-level and nested key of values.yaml must be in it,
@@ -179,7 +250,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
         self.assertIn("timeout-minutes: 75", test_job)                  # per shard: each matrix entry is its own job
         self.assertIn("python3 -m unittest discover -s tests", test_job)   # what each shard's share is taken from
-        self.assertIn("PYTHONPATH=tests python3 -m unittest -v ${mods}", test_job)
+        self.assertIn("exec python3 tools/run_tests.py --jobs 3 --job \"${SHARD}\" --of 4\n", test_job)
         self.assertIn("needs: [plan, lint, js]", test_job)             # ruff once, in its own job, before the shards
         self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
 
@@ -190,8 +261,12 @@ class DeployTests(unittest.TestCase):
         self.assertIn("load: true", job)
         self.assertIn("tags: optimizearr:check", job)
         runs = [ln.strip() for ln in job.splitlines() if ln.strip().startswith("docker run ")]
-        self.assertEqual(len(runs), 4, runs)
-        for ln in runs:
+        self.assertEqual(len(runs), 5, runs)
+        # 1.3.0 (P6-2): the image's own health check, read from the image, tried with its own wget
+        self.assertEqual(runs[4], "docker run --rm -i --network none --entrypoint python3 optimizearr:check - "
+                         "\"${check}\" < tools/check_health_command.py")
+        self.assertIn("check=$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' optimizearr:check)\n", job)
+        for ln in runs[:4]:
             self.assertIn("--rm --network none --entrypoint python3 optimizearr:check", ln)   # no network, no keys
             self.assertNotIn(" -e ", ln)
             self.assertNotIn("-v ", ln)
@@ -271,17 +346,18 @@ class DeployTests(unittest.TestCase):
 
 
 class HealthCheck(unittest.TestCase):
-    """the image's HEALTHCHECK, run as Docker runs it, against a page on one address"""
+    """the image's HEALTHCHECK, run as Docker runs it, against a page on one address. The machine that runs the tests may have no
+    wget, or another one, so a stand-in asks here; the image's own is tried in CI's image-check"""
 
     def test_the_page_is_asked_where_it_answers(self):
-        import http.server, subprocess, tempfile
-        cmd = re.search(r'HEALTHCHECK [^\n]*\n\s*CMD python3 -c "([^"]*)"', read(ROOT, "Dockerfile")).group(1)
-        asked = []
+        import http.server
+        cmd = re.search(r'(?m)^HEALTHCHECK [^\n]*\n\s*CMD (.+)$', read(ROOT, "Dockerfile")).group(1)
+        asked, answer = [], [200]
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 asked.append(self.path)
-                self.send_response(200)
+                self.send_response(answer[0])
                 self.end_headers()
 
             def log_message(self, *a):
@@ -292,14 +368,22 @@ class HealthCheck(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         with tempfile.TemporaryDirectory() as d:
             f = os.path.join(d, "port")
-            run = lambda c: subprocess.run([sys.executable, "-c", c.replace("/tmp/optimizearr.port", f)],   # noqa: E731
+            with open(os.path.join(d, "wget"), "w") as fh:
+                fh.write(f"#!{sys.executable}\nimport sys, urllib.request as u\n"
+                         "u.build_opener(u.ProxyHandler({})).open(sys.argv[-1], timeout=10)\n")
+            os.chmod(os.path.join(d, "wget"), 0o755)
+            run = lambda c: subprocess.run(["/bin/sh", "-c", c.replace("/tmp/optimizearr.port", f)],   # noqa: E731
+                                           env=dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"]),
                                            capture_output=True, timeout=30).returncode
             with open(f, "w") as fh:
                 fh.write(f"127.0.0.1:{srv.server_address[1]}")
             self.assertEqual(run(cmd), 0)
+            answer[0] = 503
+            self.assertEqual(run(cmd), 1)
+            answer[0] = 200
             os.remove(f)                                          # a read-only container with no /tmp
             self.assertEqual(run(cmd.replace(":8484", f":{srv.server_address[1]}")), 0)
-        self.assertEqual(asked, ["/healthz?live=1"] * 2)
+        self.assertEqual(asked, ["/healthz?live=1"] * 3)
 
     def test_an_ipv6_bind_is_refused_by_the_config_check(self):
         with self.assertRaises(ValueError):

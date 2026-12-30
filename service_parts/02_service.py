@@ -13329,6 +13329,9 @@ class Service(PushRetry):
             listed = set()
         if name not in listed:
             raise ValueError(f"no journal named {name} in the journals folder")
+        if spec["job"] == "sweep" and (self.sweep_alive() or self.sweep_lock_held()):     # a process of its own, never self.running
+            raise BlockingIOError("the upgrade search is running and still adds to its journals: stop it on Upgrade search first, "
+                                  "then undo")
         with self.lock:
             busy = self.running == spec["job"]
         if busy:

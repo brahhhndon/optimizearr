@@ -26,6 +26,7 @@ RULES = 'X = 1\nRESULTS_CHANGED_IN = "1.1.0"\nRESULTS_ASKED_IN = "%s"\n'
 LOG = "# Changelog\n\nHow versions work.\n\n## Version 1.1.0 (2026-01-02)\n\n- Old.\n"
 LINE = R.APPLY_LINES["needed"]
 TODAY = datetime.date.today().isoformat()
+DONE = "".join(f"{v} | {name} | 2026-01-02 | fine\n" for v in ("1.2.0", "1.2.1") for name in R.CHECKS)
 
 
 class Tree(unittest.TestCase):
@@ -39,6 +40,7 @@ class Tree(unittest.TestCase):
         self.put("arrtool_parts/two.py", "B = 2\n")
         self.put("CHANGELOG.md", LOG)
         self.put("service_parts/07_help_tasks.py", RULES % "1.2.0")       # answered for this version
+        self.put("tools/release_checks.txt", DONE)                        # and written down (test class ByHand)
 
     def put(self, name, text):
         path = os.path.join(self.root, *name.split("/"))
@@ -270,6 +272,87 @@ class Apply(Tree):
             self.assertIn(f"{LINE}\n\n- One.\n- Late.\n", self.get("CHANGELOG.md"))
 
 
+class ByHand(Tree):
+    """1.3.0 (I8-4): a version needs a dated line for each check that nobody runs by itself"""
+
+    def setUp(self):
+        super().setUp()
+        self.put("changes/a.md", "- One.\n")
+        self.steps()
+
+    def test_each_missing_line_is_named_and_an_older_versions_doesnt_count(self):
+        self.assertEqual(self.run_it("--check")[0], 0)
+        for name, (what, command) in R.CHECKS.items():
+            self.put("tools/release_checks.txt", "# About\n\n" + DONE.replace(f"1.2.0 | {name} |", f"1.1.9 | {name} |"))
+            rc, out = self.run_it("--check")
+            self.assertEqual(rc, 1, name)
+            self.assertIn(what, out)
+            self.assertIn(command, out)
+            self.assertEqual(out.count("no line that says"), 1)
+        os.remove(os.path.join(self.root, "tools", "release_checks.txt"))
+        self.assertEqual(self.run_it("--check")[1].count("no line that says"), 3)
+
+    def test_checked_writes_the_line_once_with_the_day(self):
+        self.put("tools/release_checks.txt", "# About\n1.1.0 | layout | 2026-01-01 | old\n")
+        for name in R.CHECKS:
+            self.assertEqual(self.run_it("--checked", name, "--said", "first")[0], 0)
+        self.assertEqual(self.run_it("--checked", "layout", "--said", " 813 pages,\n 0 findings ")[0], 0)
+        self.assertEqual(self.get("tools/release_checks.txt"), "# About\n1.1.0 | layout | 2026-01-01 | old\n"
+                         f"1.2.0 | template | {TODAY} | first\n1.2.0 | clients | {TODAY} | first\n"
+                         f"1.2.0 | layout | {TODAY} | 813 pages, 0 findings\n")
+        self.assertEqual(self.run_it("--check")[0], 0)
+
+    def test_an_empty_answer_or_a_line_it_cant_read_stops(self):
+        before = self.files()
+        for said in ("", "  ", "x" * (R.MAX_SAID + 1)):
+            self.assertEqual(self.run_it("--checked", "layout", "--said", said)[0], 1)
+        self.assertEqual(self.files(), before)
+        for bad in ("1.2.0 | layout | 2026-01-02 |", "1.2.0 | layout | 2026-13-02 | x", "1.2.0 | other | 2026-01-02 | x", "yes"):
+            self.put("tools/release_checks.txt", DONE + bad + "\n")
+            before = self.files()
+            self.assertEqual(self.run_it("--check")[0], 1, bad)
+            self.assertEqual(self.run_it("--checked", "layout", "--said", "x")[0], 1, bad)
+            self.assertEqual(self.files(), before)
+
+    def test_the_file_in_this_repository_can_be_read(self):
+        self.assertIsInstance(R.checks_done(ROOT), dict)
+
+
+class GitHub(Tree):
+    """what CI asks this script for when it makes the release"""
+
+    def test_the_release_page_gets_the_versions_own_words(self):
+        """1.3.0 (I9-3): it said "What changed: CHANGELOG.md." and nothing else"""
+        self.put("CHANGELOG.md", LOG.replace("## Version 1.1.0", "## Version 1.2.0 (2026-02-03)\n\nAbout this\nversion.\n\n"
+                                             f"{LINE}\n\n- One.\n\n**Speed**\n\n- Fast.\n  More.\n- Faster.\n\n## Version 1.1.0"))
+        self.assertEqual(self.run_it("--github-notes", "Some-One/optimizearr"), (0, (
+            f"About this\nversion.\n\n{LINE}\n\nWhat changed:\n\n- General: 1 entry\n- Speed: 2 entries\n\n"
+            "[Everything in this version](https://github.com/Some-One/optimizearr/blob/v1.2.0/CHANGELOG.md"
+            "#version-120-2026-02-03)\n\nImage: `ghcr.io/some-one/optimizearr:v1.2.0`\n")))
+
+    def test_no_section_or_a_strange_repository_stops(self):
+        self.assertEqual(self.run_it("--github-notes", "a/b")[0], 1)               # the log has 1.1.0 only
+        self.put("CHANGELOG.md", LOG.replace("1.1.0", "1.2.0"))
+        self.assertEqual(self.run_it("--github-notes", "a/b")[0], 0)
+        for bad in ("a", "a/b/c", "a b/c", ""):
+            self.assertEqual(self.run_it("--github-notes", bad)[0], 1, bad)
+
+    def test_the_commit_of_an_image(self):
+        """1.3.0 (I8-5): every platform must name the same one; anything else is "not known", never a guess"""
+        one, two = "a" * 40, "b" * 40
+
+        def img(sha):
+            return {"config": {"Labels": {R.REVISION: sha, "other": "x"}}}
+        for got, want in ((img(one), one), ({"linux/amd64": img(one), "linux/arm64": img(one)}, one),
+                          ({"linux/amd64": img(one), "linux/arm64": img(two)}, ""), (img("main"), ""), (img(one + "\n"), ""),
+                          ({"linux/amd64": img(one), "linux/arm64": {"config": {}}}, ""), ({"config": {"Labels": None}}, ""),
+                          ({}, ""), ([], ""), ({"x": 1}, "")):
+            self.put("image.json", R.json.dumps(got))
+            self.assertEqual(self.run_it("--image-commit", os.path.join(self.root, "image.json")), (0, want + "\n"), got)
+        self.put("image.json", "not json")
+        self.assertEqual(self.run_it("--image-commit", os.path.join(self.root, "image.json")), (0, "\n"))
+
+
 class OnlyForANewVersion(Tree):
     """--check --if-new-since REV: skipped only when git says VERSION at REV is the same"""
 
@@ -314,6 +397,12 @@ class Workflow(unittest.TestCase):
         self.assertEqual(job.count(check), 1)
         self.assertLess(job.index(check), job.index("tools/release.py --parts"))     # the committed number is judged
         self.assertLess(job.index("tools/release.py --parts"), job.index("docker/build-push-action"))
+
+    def test_the_release_job_uses_the_scripts_own_words_and_commit(self):
+        self.assertIn('python3 tools/release.py --image-commit /tmp/image.json)', self.jobs["image"])
+        self.assertIn(R.REVISION + "=${{ github.sha }}", self.jobs["image"])          # the label it reads is the one it wrote
+        self.assertIn('--github-notes "${GITHUB_REPOSITORY}" > /tmp/notes.md\n', self.jobs["release"])
+        self.assertIn("--notes-file /tmp/notes.md", self.jobs["release"])
 
     def test_the_checked_image_gets_the_number_the_same_way(self):
         job = self.jobs["image-check"]

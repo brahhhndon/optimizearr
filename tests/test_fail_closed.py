@@ -875,7 +875,14 @@ class Health(C.ServiceBase):
 
     def test_dockerfile_uses_healthz(self):
         with open(os.path.join(os.path.dirname(HERE), "Dockerfile")) as fh:
-            self.assertIn("/healthz", fh.read())
+            df = fh.read()
+        check = re.search(r"(?m)^HEALTHCHECK [^\n]*--timeout=(\d+)s[^\n]*\\\n  CMD ([^\n]+)$", df)
+        # what it answers is tried in the image itself (tools/check_health_command.py, CI's image-check): it needs that wget
+        self.assertIn("/healthz?live=1", check.group(2))
+        self.assertIn("wget -q -Y off ", check.group(2))                  # a proxy setting is not asked about the own page
+        self.assertLess(int(re.search(r" -T (\d+) ", check.group(2)).group(1)), int(check.group(1)))
+        self.assertIn(S.PORT_FILE, check.group(2))
+        self.assertIn(":-127.0.0.1:%d}" % S.DEFAULTS["port"], check.group(2))
 
 
 # ---------------------------------------------------------------- version gate and redirected writes

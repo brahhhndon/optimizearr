@@ -2089,7 +2089,8 @@ is sent. A line counts as cut only when it starts as a journal row does and ends
   that one field put back, and only while the file still has the group the run gave it. No rename and no search. A file
   replaced, changed or under another title's number since is left alone and counted, and so is one in a library that is
   Read only now. Journal: `labels-undo-….jsonl`. An answer that is not known stops the run and says what was done.
-  The two `sweep-…` journals are written all day, so their undo is refused while the upgrade search runs.
+  The two `sweep-…` journals are written all day, so their undo is refused while the upgrade search runs, the
+  page's own or one from the command line: stop it on Upgrade search first.
 - Undo of the undo: none by button. The undo's journal is on the Activity log; run the job again to redo a title's
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
 - Other journals on the Activity log (scene names, queue removals, imports, the page's commands) keep their command
