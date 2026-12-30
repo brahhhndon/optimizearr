@@ -492,9 +492,10 @@ def torrent_rows_all(snap):
 # qBittorrent only; Transmission, Deluge, rTorrent, SABnzbd and NZBGet stay read-only. Off until qbit_writes.enabled.
 # Each write is a page button with a confirm page (a danger confirm with a tick box when files are deleted), capped
 # per confirm, journaled before it is sent (hash, name, category, tracker host, size: never the cookie, the password
-# or the key), and never scheduled. QbitWriter takes only the exact shapes in QB_WRITE_SHAPES. The one scheduled
-# exception is mover-pause (below): it only stops seeding torrents on the cache before the Unraid mover and starts
-# exactly those again, off until the owner turns qbit_writes.mover_pause.enabled on.
+# or the key), and never scheduled. QbitWriter takes only the exact shapes in QB_WRITE_SHAPES. The scheduled
+# exceptions: mover-pause (below), which only stops seeding torrents on the cache before the Unraid mover and starts
+# exactly those again, off until the owner turns qbit_writes.mover_pause.enabled on; and (1.3.0, the owner's yes of
+# 2026-12-29) queue cleaning's own leftovers, one torrent a writer, off until queue_clean.remove_left_behind is on.
 QB_FILE_IDS_MAX = 1000          # file indexes in one torrents/filePrio write
 QB_WRITE_SHAPES = {"torrents/delete": ("deleteFiles", "hashes"), "torrents/filePrio": ("hash", "id", "priority"),
                    "torrents/addTags": ("hashes", "tags"), "torrents/removeTags": ("hashes", "tags"),
@@ -708,7 +709,7 @@ class QbitWriter(QbitClient):
     the key) before the request goes, then its outcome. A redirected write is refused (_NoWriteRedirect). Reads stay
     QbitClient's (get() and its allowlist)."""
 
-    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False):
+    def __init__(self, read_client, journal, cap, pause_ok=False, category_ok=False, left_ok=None):
         super().__init__(read_client.base[:-len("api/v2/")], api_key=read_client.api_key, user=read_client.user,
                          password=read_client.password, timeout=read_client.timeout, opener=read_client.opener)
         self.sid, self.sid_name = read_client.sid, read_client.sid_name
@@ -716,11 +717,17 @@ class QbitWriter(QbitClient):
         # only mover-pause (True or "mover", and its Resume button) and space-pause ("space") may stop or start torrents
         self.pause_ok = pause_ok if pause_ok is True or pause_ok in QB_PAUSE_ROLES else False
         self.category_ok = category_ok is True      # only qbit-category and its Undo may set a category
+        # 1.3.0, queue cleaning's leftovers (left_send): this writer then takes one delete of that one torrent, and nothing else
+        self.left_ok = left_ok
         self.sent = []
 
     def write(self, path, params, summary):
         report_only_gate(f"qBittorrent {path}")
         why = qbit_write_refusal(path, params, self.cap)
+        if self.left_ok is not None:
+            if not why and (path != "torrents/delete" or not self.left_ok or params != {"hashes": self.left_ok, "deleteFiles": "true"}):
+                why = "queue cleaning's leftovers: only the one torrent it checked, with its files, once"
+            self.left_ok = ""                              # used up by the first call, sent or not
         if not why and path in QB_PAUSE_PATHS and not self.pause_ok:
             why = "stop and start are mover-pause's and space-pause's alone"
         if not why and path == "torrents/setCategory" and not self.category_ok:

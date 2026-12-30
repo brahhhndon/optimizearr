@@ -319,7 +319,7 @@ class NeverGotAByte(Folders):
         self.torrents["ok"] = dict(Q.torrent("ok", private=False, progress=1, size=10, state="stalledUP", name="Done",
                                              save_path="/data/movies", content_path="/data/movies/Done"), **kw)
 
-    def stays(self, words="aren't readable here", **kw):
+    def stays(self, words="nothing is downloaded yet", **kw):
         why, used = self.ask(**kw)
         self.assertIn(words, why)
         self.assertIsNone(used)

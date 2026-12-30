@@ -49,10 +49,14 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Removing imported fake episodes is off** (`queue_clean.remove_imported_fakes`). A red confirm turns it on. Then at most two
   files a day go, into Sonarr's Recycle Bin, never without one ([what is proven](queue-cleaning.md#fake-episodes)). While queue
   cleaning removes downloads, a proven fake that is still in the queue goes at once, without strikes.
+- **Removing torrents left behind is off** (`queue_clean.remove_left_behind`). A red confirm turns it on. Then queue cleaning deletes a
+  stalled torrent that it once took off a queue but had to leave in qBittorrent, with its data, once nothing keeps it there.
+- **A nearly finished torrent that stopped is given up on after 3 days**, but only if you set *Leave alone past*. It goes with all
+  it already has (`queue_clean.give_up_days`; 0 is never).
 - **Slow torrents are blocklisted and searched again** once *Remove: slow* (off by default) and queue cleaning's *remove* are
   both on. This is on by default (`queue_clean.slow_blocklist`); its **Turn off…** is on the same card.
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
-  ticked…**, the torrent clients' removals. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
+  ticked…**, the torrent clients' removal buttons. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
   and **Delete this copy…** for one library file, a queue item's **Remove…**) need only the page login. Each shows a
   confirm page naming that one file or download, red with a tick box when the arr has no Recycle Bin or when a
   torrent's files leave its client. A queue item's **Remove from the queue, keep the torrent…** takes only the arr's

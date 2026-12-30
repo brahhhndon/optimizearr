@@ -2159,6 +2159,9 @@ def library_place_reason(t, snap, save=False):
 
 
 NOT_HERE_WORDS = "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
+# 1.3.0: a torrent with 0 bytes has no file yet, so nothing is unreadable about it
+EMPTY_UNPROVEN_WORDS = "nothing is downloaded yet, and no other torrent here shows that the folder setting (path_map) is right"
+EMPTY_WORDS = "nothing is downloaded yet, but it can't be told that its folder here is empty"
 NOT_TORRENT_FOLDER_WORDS = "its unfinished file isn't in a known torrent download folder"
 UNFINISHED_WORDS = "it is unfinished, with data in its client's folder for incomplete torrents"
 # not checking or waiting for a check, moving, in error or stopped halfway
@@ -2322,6 +2325,17 @@ def never_downloaded(t, snap):
         return False
 
 
+def _not_here_words(t, snap):
+    """NOT_HERE_WORDS, or what is true of a torrent that has 0 bytes by its client's own word (words only: it stays)"""
+    if any(isinstance(t.get(k), bool) or not isinstance(t.get(k), (int, float)) or t[k] != 0 for k in ("completed", "downloaded")):
+        return NOT_HERE_WORDS
+    temp, save = _unfinished_folders(t, snap), t.get("save_path")
+    if (snap.get("path_maps") or {}).get(tid(t)) and temp is not None and isinstance(save, str) and save and \
+            not _map_proven(t, snap, (save, *temp)):
+        return EMPTY_UNPROVEN_WORDS
+    return EMPTY_WORDS
+
+
 def queue_clean_shared_reason(t, snap, limit=0, used=None):
     """removal_shared_reason for queue cleaning alone, with the two exceptions the owner approved on 2026-12-27 (AGENTS.md,
     docs/write-gates.md). Every other check still runs, and wins:
@@ -2336,7 +2350,7 @@ def queue_clean_shared_reason(t, snap, limit=0, used=None):
         return why
     if why == NOT_HERE_WORDS:
         if not never_downloaded(t, snap):
-            return why
+            return _not_here_words(t, snap)
         out = shared_payload_reason(t, _with_unfinished(t, snap)[0] or snap, empty=True) or \
             library_place_reason(t, snap, save=True)
         if not out and used is not None:
@@ -2976,6 +2990,13 @@ def rarbg_marker(files, rules):
     return None
 
 
+def wanted_video(files, rules):
+    """does the torrent have a video its client is to download, that is no sample?"""
+    video = tuple("." + x.lower() for x in rules["video"])
+    return any(isinstance(f, dict) and str(f.get("name") or "").lower().endswith(video) and f.get("priority") != 0 and
+               not re.search(r"\bsample\b", str(f["name"]).rsplit("/", 1)[-1], re.I) for f in files or [])
+
+
 def classify_files(files, rules, app=None):
     """torrents/files -> (verdict, detail, junk names). verdict: "malware" (an executable or other blocked file),
     "junk" (no video, or junk next to the video: report only) or None. Disc structures (BDMV, VIDEO_TS, .iso, .m2ts) are video."""
@@ -3422,7 +3443,8 @@ def loop_our_removals(model, days):
 
 def torrents_we_left(model, torrents):
     """1.1.3 (OPS-4): {hash (upper): {"at", "by" ("queue-clean" or "page"), "left" (the removal kept it in the client),
-    "why", and for queue cleaning's own the "instance" and the "category" it had}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
+    "why", and for queue cleaning's own the "instance" and the "category" it had, its "detail", and whether it was "blocked"
+    and "searched" again}} for the torrents ({hash: row}) this tool took off an app's queue since they were added, newest removal
     first in line. From the journals only: a torrent not in it was taken off by something else, or never was in a queue.
     Reads only."""
     have = {str(h).upper(): t for h, t in (torrents or {}).items()}
@@ -3434,7 +3456,12 @@ def torrents_we_left(model, torrents):
                 (h not in out or str(e["at"]) > out[h]["at"]):
             out[h] = {"at": str(e["at"])[:19], "by": by, "left": bool(left), "why": str(why or "")[:200]}
             if by == "queue-clean":
-                out[h].update(instance=e.get("instance"), category=e.get("category"))
+                out[h].update(instance=e.get("instance"), category=e.get("category"), detail=str(e.get("detail") or "")[:200],
+                              blocked=bool(e.get("blocklisted")), searched=bool(e.get("searched")))
+                # what its removal from the client asks (left_behind): where it came from, and for what
+                out[h].update({k: e.get(k) for k in ("downloadId", "movieId", "seriesId", "indexer", "client", "title", "release")})
+                if e.get("by_hand"):
+                    out[h]["by_hand"] = True         # the page's list that somebody confirmed
     for r in queue_clean_removals(model):
         add(r, "queue-clean", r.get("left_in_client"), r.get("kept_why"))
     for e in page_queue_removals(model):

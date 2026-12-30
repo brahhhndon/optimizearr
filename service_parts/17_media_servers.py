@@ -2020,6 +2020,7 @@ def _config_labels():
         labels[f"{k}.writes"] = f"{arrtool.DL_CLIENT_LABELS[k]}'s buttons"
     labels["queue_clean.remove_from_client"] = "Queue cleaning: remove torrents from the client too, with their files"
     labels["queue_clean.remove_imported_fakes"] = "Queue cleaning: remove imported fake episodes"
+    labels["queue_clean.remove_left_behind"] = "Queue cleaning: remove torrents it had to leave behind"
     labels["queue_clean.slow_blocklist"] = "Queue cleaning: blocklist slow torrents and search again"
     # 1.3.0 (F19-7): the torrent jobs' cards
     labels.update({f"qbit_writes.{sub}.{k}": f"{name}: {w}" for sub, name, fields in (
@@ -2315,6 +2316,9 @@ ROLLBACK_SWITCH_WORDS = {
                                         "blocklists the release of each slow torrent it removes and searches again (only "
                                         "while Remove: slow is on; never a Usenet download)"),
     ("queue_clean", "remove_imported_fakes"): ("Queue cleaning: remove imported fake episodes", EARLY_FAKES_DOES),
+    ("queue_clean", "remove_left_behind"): ("Queue cleaning: remove torrents it had to leave behind",
+                                            "deletes a stalled torrent it once left in qBittorrent, with its data, blocklists the "
+                                            "release and searches again"),
     ("integrity_scan", "replace_corrupt"): ("Replace file… (integrity scan)", "offers deleting a file that fails to decode and "
                                             "searching again (each one still behind its own confirm)"),
     ("sub_audit", "low_score_real_groups"): ("Low score for dubbed and unsubtitled files (Subtitle check)",

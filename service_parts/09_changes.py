@@ -5173,7 +5173,7 @@ def render_queue_normal(rows, libs, q=None, open_=False, marks=None, flash=""):
         bar = (f"<span class=pbar style='--p:{_e(pv)}' aria-hidden=true></span>" if pct else "")
         mark, rid = queue_mark(r, marks), row_id("qn", r.get("instance"), r.get("downloadId") or r.get("release"))
         trs.append(f"<tr id='{rid}'><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
-                   f"<div class=mut>{_e(r.get('release') or '')}</div></td><td class=qlib>{_e(r.get('instance') or '')}"
+                   f"<div class=mut>{_e(shown_release(r.get('release')))}</div></td><td class=qlib>{_e(r.get('instance') or '')}"
                    f"<div>{proto_pill(r.get('protocol'))}</div></td><td class=num>{_e(pct)}{bar}</td>"
                    f"<td class=num>{_e(size)}</td><td class=num>{_e(eta)}</td><td class='act fx'><div class=acts>"
                    + (f"<span class='pill p-run'>{_e(mark)}</span>" if mark else "")
@@ -5210,8 +5210,8 @@ def qb_only_group(x):
     (taken off by this tool, still unfinished) or "" (nobody knows)"""
     if not qb_left_words(x):
         return ""
-    if x.get("left_kind") == "nofile" or x["took_off"].get("category") in ("malware", "fake"):
-        return "fake"
+    if x.get("left_kind") == "nofile" or x["took_off"].get("category") in ("malware", "fake") and x.get("video") is not True:
+        return "fake"                 # 1.3.0: not one that still downloads a video
     return {"finished": "done", "unread": "unread"}.get(x.get("left_kind"), "left")
 
 
@@ -5223,14 +5223,27 @@ def qb_left_words(x):
     if not d:
         return ""
     by_page = t.get("by") == "page"
-    head = (f"{'Remove… on this page' if by_page else 'Queue cleaning'} took it off the queue "
+    # 1.3.0: a torrent with a real video isn't under Fakes, so its row says what it was taken off for
+    bad = f" as {t['category']}" if x.get("video") is True and t.get("category") in ("malware", "fake") else ""
+    what = str(t.get("detail") or "").removeprefix("blocked file(s) in the torrent: ") if bad else ""
+    head = (f"{'Remove… on this page' if by_page else 'Queue cleaning'} took it off the queue{bad}"
+            f"{f' because of {what}' if what else ''} "
             f"{short_when(d, local_dt(time.time()))}")
     where = str(x.get("client") or "the download client")[:60]        # 1.3.0 (M7-4): a report from before names none
     if not t.get("left"):
         return head + f" and asked for the torrent to go too, but {where} still has it"
     why = keep_in_client_words(t.get("why"))
     return (head + f" and left it in {where}"
-            + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say"))
+            + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say") + left_after_words(t)
+            + (f". {arr_word(t.get('instance'))} won't import it by itself" if bad else ""))
+
+
+def left_after_words(t):
+    """1.3.0: what queue cleaning's removal that left a torrent in its client did besides ("" when the record doesn't say)"""
+    if not isinstance(t.get("blocked"), bool):
+        return ""
+    return ". " + ("It was blocklisted" if t["blocked"] else "It isn't blocklisted") + (
+        " and searched again" if t.get("searched") else ", and no new search started")
 
 
 QB_ONLY_DONE = ("Finished, but never imported: Optimizearr took these off an app's queue while they were stuck, so "
@@ -5258,10 +5271,16 @@ def availability_text(v):
         return str(v)
 
 
+def shown_release(name):
+    """1.3.0: a release or torrent name to show. Some indexers send one with HTML in it ("Don&#039;t"): decoded once, for
+    the page alone (never to match, score or journal), and escaped again where it is shown"""
+    return html.unescape(str(name or ""))
+
+
 def queue_rel_html(release):
     """a queued release's name under its title: one line on a wide screen, cut with … and the whole name on hover
     (it wraps on a phone, where the row is a card)"""
-    rel = str(release or "")
+    rel = shown_release(release)
     return f"<div class='mut rel' title='{_e(rel)}'>{wrap_name(rel)}</div>" if rel else "<div class=mut></div>"
 
 
@@ -5351,7 +5370,7 @@ def queue_title_cell(r, libs, name=""):
     if str(r.get("title") or "").strip() not in ("", "?"):
         return title_link(name or queue_name(r), r.get("instance"), queue_item(r), libs) + queue_rel_html(r.get("release"))
     # unmatched: the release name in the title's place, wrapping only between its parts, then a quiet line saying so
-    return (f"<span class=unmatched>{wrap_name(queue_name(r))}</span>"
+    return (f"<span class=unmatched>{wrap_name(shown_release(queue_name(r)))}</span>"
             "<div class=mut>Radarr/Sonarr couldn't match it to a title</div>")
 
 
@@ -6234,7 +6253,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # live review core-11: one column, the name taking the width, where it is and what the client says on
             # one quiet line under it (a 190 px name column wrapped names to 5 lines beside 700 px of "metaDL")
             def part(rows, what, key):
-                trs = [f"<tr><td>{rel_wbr(x.get('name') or x.get('title') or '')}<div class='mut qwhere'>"
+                trs = [f"<tr><td>{rel_wbr(shown_release(x.get('name') or x.get('title')))}<div class='mut qwhere'>"
                        + " · ".join(_e(w) for w in (queue_where_words(k, x), x.get("message") or
                                                     qb_state_words(x.get("state")) or x.get("downloadId")) if w)
                        + "</div>" + (f"<div class='mut qwhere'>{_e(qb_left_words(x))}.</div>" if qb_left_words(x) else "")

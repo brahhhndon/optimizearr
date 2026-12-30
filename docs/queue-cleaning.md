@@ -125,6 +125,8 @@ slow rules on, look at **Queue** once after updating: they work now.
   - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
     (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
     such a torrent stays, a season's folder too.
+- **A stalled torrent past your Leave alone past limit**, for the first days. Since 1.3.0 it goes after all when not one new
+  byte came in for `give_up_days` (3). See [Nearly finished, and stopped](#nearly-finished-and-stopped).
 - **A stuck upgrade whose torrent has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
   finishes", so Radarr or Sonarr still imports it when it does. It gets no more strikes than it needs, and once the reason
   is gone it is removed. The upgrade search doesn't wait for it. A title with no file yet (or a pack with one such episode)
@@ -222,6 +224,8 @@ no restart):
   new download or upgrade.
 - `min_progress_reset_pct` (0): how much of the size, in percent, must move before the strikes start again. For a slow
   download 0 means only a good speed starts them again.
+- `never_above_percent` (0) and `give_up_days` (3): [Nearly finished, and stopped](#nearly-finished-and-stopped).
+- `remove_left_behind` (false): [Left behind in qBittorrent](#left-behind-in-qbittorrent).
 - `keep_in_client_indexers`: private trackers whose torrents keep seeding.
 - `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
   are off by default).
@@ -230,6 +234,32 @@ no restart):
 - `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count). Your own buttons still work.
 - `extra_malware_patterns`: your own file-name patterns. A download already checked and found clean isn't read again for a
   new pattern; one flagged as malware is, when the patterns change.
+
+## Nearly finished, and stopped
+
+**Leave alone past (% done)** keeps a stuck torrent that is nearly done. Many of those never finish. So since 1.3.0 a stalled
+one past the limit is removed after 3 days without one new byte: with its data, blocklisted, and searched again. Queue shows
+the day.
+
+- **Give up on those after (days)** (`give_up_days`, Settings → Rules → Queue cleaning rules) sets the days. 0 keeps them for ever,
+  as before 1.3.0. Without a Leave alone past limit it does nothing.
+- Any new byte starts the days again. Time in which qBittorrent couldn't be read or wasn't connected doesn't count. The days
+  start at the first check after the update.
+- A private or cross-seeded torrent, and any other that has to stay in its client, stays in the queue too.
+
+## Left behind in qBittorrent
+
+A stalled torrent that has to stay in qBittorrent (because Prowlarr didn't answer, or its files couldn't be checked) only leaves
+the queue. Radarr or Sonarr no longer waits for it, and it sits in qBittorrent. Queue lists it under **Left behind**.
+
+**Settings → Rules → Queue cleaning rules → Turn removing leftovers on…** (`remove_left_behind`, off by default) lets queue cleaning
+look at them again. Once nothing keeps such a torrent there any more, and it is still stalled with all its strikes and hours
+again, it is deleted with its data. Then its release is blocklisted and searched again.
+
+- It needs queue cleaning's removals, **Removing torrents from the client** and a **Leave alone past** limit. qBittorrent only.
+- It never touches a torrent you removed from a queue yourself, a finished one, or one taken off as malware or a fake.
+- Nothing is searched when the title isn't monitored any more, has too many failed grabs, or its grab can't be found.
+- What it already downloaded is lost. The exact rules: [write-gates.md](write-gates.md).
 
 ## Fake episodes
 

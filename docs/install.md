@@ -327,8 +327,8 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.11 to 1.2.9 | `queue_clean.remove_imported_fakes`, which **Turn removing imported fakes on…** sets, and `service.jobs.early-fakes`, which a change to that job on the Schedule sets |
-| 1.2.8 | both, `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
+| 1.2.11 to 1.2.9 | `queue_clean.remove_imported_fakes`, which **Turn removing imported fakes on…** sets, `queue_clean.remove_left_behind` (**Turn removing leftovers on…**), `queue_clean.give_up_days`, which a save of the Queue cleaning rules sets, and `service.jobs.early-fakes`, which a change to that job on the Schedule sets |
+| 1.2.8 | all of those, `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
 | 1.2.7 to 1.2.5 | all of those, and `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
 | 1.2.4 to 1.2.2 | all of those, and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
 | 1.2.1, 1.2.0 | all of those, and `service.jobs.indexer-retest` (testing indexers again) |
