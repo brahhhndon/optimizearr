@@ -151,7 +151,7 @@ def lib_filter(model, a):
     on). Local and SSH discovery also know the ones they find that the config doesn't list, Lidarr among them"""
     ex = set(getattr(a, "exclude", None) or ())
     named = [(k, n) for k in ("only", "exclude") for n in getattr(a, k, None) or ()]
-    known = [n for n in model.c.get("instances") or {} if not n.startswith("_")]
+    known = [n for n, c in (model.c.get("instances") or {}).items() if isinstance(c, dict)]      # "_archive-…" is one too, a note isn't
     if any(n not in known for _, n in named) and \
             (model.c.get("connection") or {}).get("method") in ("local", "ssh-discovery"):
         known += [n for n in discover(model) if n not in known]
@@ -555,10 +555,11 @@ def other_arrs_not_found(prev, found, only, skip, at, missed):
     return out
 
 
-def connect_lidarr(model, only=None, missed=None):
+def connect_lidarr(model, only=None, missed=None, every=False):
     """{name: (client, "lidarr", version)} for queue-clean. Lidarr is never in the config, so it is protected:
     report only, unless queue_clean.protected_libraries lists it (then one queued download may be removed).
-    missed: a list that gets each Lidarr found but not reachable ("?" when discovery itself failed)."""
+    missed: a list that gets each Lidarr found but not reachable ("?" when discovery itself failed).
+    every: --exclude and --app don't count: for a check that must see every app before a torrent is called unowned"""
     out = {}
     if (model.c.get("connection") or {}).get("method") not in ("local", "ssh-discovery"):
         return out                       # a static config lists Radarr/Sonarr only: there is no Lidarr to find
@@ -571,7 +572,7 @@ def connect_lidarr(model, only=None, missed=None):
             missed.append("?")
         return out
     for n, (base, key) in sorted(disc.items()):
-        if "lidarr" not in n.lower() or (only and n not in only) or lib_skipped(model, n, "lidarr"):
+        if "lidarr" not in n.lower() or (only and n not in only) or not every and lib_skipped(model, n, "lidarr"):
             continue
         cli = Client(re.sub(r"/api/v3$", "/api/v1", base), key, "lidarr", n, True,
                      allow_queue_delete=n in allowed)

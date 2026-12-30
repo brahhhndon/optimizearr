@@ -1386,7 +1386,7 @@ def arr_queue_ids(clients, model=None, why=None):
                 return None
         if not any(c[1] == "lidarr" for c in (clients or {}).values()):
             missed = []
-            lid = connect_lidarr(model, missed=missed)
+            lid = connect_lidarr(model, missed=missed, every=True)
             if missed:
                 why.append(("Lidarr", "it can't be reached"))
                 return None

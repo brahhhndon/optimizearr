@@ -190,10 +190,10 @@ class LidarrQueueCountsAsTracked(unittest.TestCase):
         def qread(cli, app):
             return {"records": [{"downloadId": x} for x in cli.ids], "totalRecords": len(cli.ids)}
         with mock.patch.object(T, "queue_read", qread):
-            with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {"lidarr": lid}):
+            with mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {"lidarr": lid}):
                 self.assertEqual(T.arr_queue_ids({}, self.model()), {"lidarrhash"})
 
-            def unreachable(model, only=None, missed=None):
+            def unreachable(model, only=None, missed=None, every=False):
                 missed.append("lidarr")
                 return {}
             with mock.patch.object(T, "connect_lidarr", unreachable):

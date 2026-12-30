@@ -37,7 +37,7 @@ class EveryArrClient(unittest.TestCase):
     def run_it(self, disc):
         with mock.patch.object(T, "discover", lambda model: disc), \
                 mock.patch.object(T, "_probe_status", self.probe), \
-                mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {}):
+                mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {}):
             return T.every_arr_client(self.m, self.clients)
 
     def base_disc(self):

@@ -105,7 +105,7 @@ class TorrentKeepFailsClosed(unittest.TestCase):
         m = T.Model(config_path=I.CONFIG, need_overlay=False)
         m.c["instances"] = {k: v for k, v in m.c["instances"].items() if k in ("radarr", "sonarr")}
         with mock.patch.object(T, "discover", lambda model: {}), \
-                mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None: {}):
+                mock.patch.object(T, "connect_lidarr", lambda model, only=None, missed=None, every=False: {}):
             got = T.queue_id_owners(m, {"radarr": (Q(["AB", "CD"]), "radarr", "6"),
                                         "sonarr": (Q(["ab"]), "sonarr", "4")})
             self.assertEqual(got, {"ab": {"radarr", "sonarr"}, "cd": {"radarr"}})

@@ -1939,7 +1939,7 @@ def every_arr_client(model, clients, why=None):
     if not any(c[1] == "lidarr" for c in allc.values()):
         missed = []
         try:
-            allc.update(connect_lidarr(model, missed=missed))
+            allc.update(connect_lidarr(model, missed=missed, every=True))
         except (Exception, SystemExit):         # noqa: BLE001
             return None
         if missed:

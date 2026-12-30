@@ -139,6 +139,28 @@ class NoSuchLibrary(unittest.TestCase):
             self.assertEqual(T.connect_lidarr(m), {})
             client.assert_not_called()
 
+    def test_a_check_for_unowned_torrents_still_sees_an_excluded_lidarr(self):
+        """a Lidarr left out of the run that has a torrent queued, or can't be read, must never make it look unowned"""
+        m = self.model("local")
+        m.c["instances"] = {}
+        for left_out in ({"exclude": ["lidarr"], "app": None}, {"exclude": None, "app": "radarr"}):
+            with self.subTest(left_out), \
+                    mock.patch.object(T, "discover", return_value={"lidarr": ("http://127.0.0.1:1/api/v3", "k")}), \
+                    mock.patch.object(T, "Client") as client, mock.patch.object(T, "version_gate", return_value=("", ())), \
+                    mock.patch.object(T, "queue_unread", return_value=({"records": [{"downloadId": "ABC"}]}, "")):
+                T.lib_filter(m, types.SimpleNamespace(only=None, **left_out))
+                client.return_value.get.return_value = {"version": "3.1.0"}
+                self.assertEqual(T.arr_queue_ids({}, m), {"abc"})
+                self.assertEqual(list(T.every_arr_client(m, {})), ["lidarr"])
+                client.return_value.get.side_effect = OSError("down")
+                self.assertIsNone(T.arr_queue_ids({}, m))
+                self.assertIsNone(T.every_arr_client(m, {}))
+
+    def test_a_library_whose_name_starts_with_an_underscore_may_be_named(self):
+        m = self.model()
+        m.c["instances"]["_archive-radarr"] = {"app": "radarr", "mode": "protect"}
+        T.lib_filter(m, types.SimpleNamespace(only=["_archive-radarr"], exclude=None, app=None))
+
 
 if __name__ == "__main__":
     unittest.main()
