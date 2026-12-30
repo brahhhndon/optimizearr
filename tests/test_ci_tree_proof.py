@@ -235,7 +235,7 @@ class Workflow(unittest.TestCase):
         body = self.jobs["tested-tree"]
         self.assertIn("    name: %s${{ needs.plan.outputs.tree }}\n" % P.MARK, body)
         needs = re.search(r"(?m)^    needs: \[([^\]]*)\]", body).group(1).split(", ")
-        self.assertEqual(set(needs), set(self.jobs) - {"tested-tree", "image"})
+        self.assertEqual(set(needs), set(self.jobs) - {"tested-tree", "image", "release"})
         # no status function in its if: GitHub then adds "every needed job passed" by itself
         self.assertIn("    if: github.event_name == 'pull_request'\n", body)
         self.assertIn("    permissions: {}\n", body)

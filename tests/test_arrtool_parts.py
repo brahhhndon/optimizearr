@@ -356,7 +356,8 @@ class Image(unittest.TestCase):
 
     def test_what_the_image_holds_starts_only_with_the_number_set(self):
         """the files the Dockerfile copies, in a folder with no .git, as /app is: released, both programs start and the
-        page's module loads; with the number not set, the import the Dockerfile's build ends with fails"""
+        page's module loads; with the number not set, or a part of either program broken, the import the Dockerfile's
+        build ends with fails"""
         app = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, app, True)
         df = _testenv.read(os.path.join(ROOT, "Dockerfile"))
@@ -373,7 +374,7 @@ class Image(unittest.TestCase):
                     shutil.copy(os.path.join(ROOT, s), to)
         self.assertFalse(os.path.exists(os.path.join(app, ".git")))
         self.assertIn(".git/", _testenv.read(os.path.join(ROOT, ".dockerignore")).splitlines())
-        self.assertIn('PYTHONPATH=/app python3 -c "import arrtool"', df)
+        self.assertIn('PYTHONPATH=/app python3 -c "import service"', df)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
 
         def start(*argv):
@@ -383,6 +384,15 @@ class Image(unittest.TestCase):
         for argv in (("-c", "import service"), ("arrtool_main.py", "--help"), ("service.py", "--help")):
             r = start(*argv)
             self.assertEqual(r.returncode, 0, (argv, r.stderr))
+        part = os.path.join(app, "service_parts", "21_server.py")
+        with open(part, encoding="utf-8") as fh:
+            good = fh.read()
+        with open(part, "a", encoding="utf-8") as fh:
+            fh.write("\nNOT_THERE\n")
+        self.assertNotEqual(start("-c", "import service").returncode, 0)
+        with open(part, "w", encoding="utf-8") as fh:
+            fh.write(good)
+        self.assertEqual(start("-c", "import service").returncode, 0)
         with open(os.path.join(app, "arrtool_parts", "gates.py"), "a") as fh:
             fh.write("# changed\n")
         self.assertNotEqual(start("-c", "import arrtool").returncode, 0)
