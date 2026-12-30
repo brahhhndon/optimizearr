@@ -2127,6 +2127,19 @@ write. The owner approved it on 2026-12-29, for exactly this:
 - **Journal:** `journals/legacy-group-….jsonl`, `kind: legacy-group`: the library, the file ids, the title, and the label and
   the name before and after. Never a record, never a history row (a grab's holds download links with keys).
 
+| Button | Where | POST | What runs (fixed argv) |
+|---|---|---|---|
+| Give the real group… | To fix → **Legacy files with a known group**, and **Legacy files that can be replaced after a fix** | `/fix/legacy-group` `id=` | `legacy-relabel --page --library=LIB --list=safe\|replace --files=ID,…` (dry run), then `… --apply --understood`, with `--checked` after a library's first title |
+| Give the ticked their real group… | each section's bar (its ticked rows, of one library) | `/fix/legacy-group` `id=` (several) | the same |
+| Finish it… | the row a cut-off run leaves | `/fix/legacy-group` `id=` | `legacy-relabel --page --finish` (dry run), then `… --apply --understood` |
+
+- **The page:** refused until a page password is set, cross-origin, and for a viewer. `id` is a To fix row id, mapped to the
+  library, the list and the file from the report the service read itself (`Service.legacy_group_rows`). The confirm carries the
+  files it lists (`file=`), and the press sends only those. Both tick boxes are checked by the service and by arrtool.
+- **Time:** no new title starts after 15 minutes (`LEGACY_RELABEL_MINUTES`). What is left waits for the next press.
+- **Undo:** `legacy-relabel --undo JOURNAL`, then `--apply --understood`: the old group and the old name, title by title, under
+  the same checks. A file that was replaced or changed since is left alone.
+
 ### Fix a Remux label from To fix (the page's "Fix the label…")
 
 To fix → **Encodes Radarr/Sonarr holds as Remux** (`area=mislabeled-remux`, from the audit's repair-quality rows): a

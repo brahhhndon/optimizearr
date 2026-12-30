@@ -229,6 +229,17 @@ Files imported before you had tiers carry no group. `relabel-lo`, `label-imports
 - `LEGACY264HQ` scores 2450, like a Large x264 file. `relabel-hq` gives it to x264 files at or above `hq_gbh` (3.5 GB per hour), at any size from 1.1.0 (before, only under the Large x264 size), when the instance sets `features.hq_label`. Above the Large size this lifts a big listed file (a 15.8 GiB CtrlHD at 6 GB/h, about 1965) to 2450, so plain Tier 7 x265 no longer replaces it; Tier 6 and up still do. The label replaces the file's real group name (undo-labels puts it back). `audit` counts these files ("listed files are over the HQ rate above the Large size"). No x264 release replaces them (a bigger x264 is not an upgrade); Tier 6 x265 and above still do.
 - `LEGACYREPLACE` scores 100 (`legacyreplace`). `relabel-replace` (To fix → Audio language and Files far smaller than usual: **Let the upgrade search replace…**) gives it to a legacy-labeled file a new copy would fix: its first (or default) audio track is a language you don't want while a wanted one is in the file, it has no audio in a wanted language, or it is a `LEGACY265` file far smaller than the library's other `LEGACY265` files (group-audit's own size rule). 100 is under every rank (Tier 8 compact 600, MeGusta and fallback 650, `LEGACY264LO` 1050) by more than the upgrade step plus the small bonuses, so any ranked release replaces it; a group the tiers don't know (0) needs 200 points of bonuses to, and a low-quality one never does. The language guards don't score these files (like the other labels), so their own score is what they score. A remux keeps its label (`legacy_remux` keeps it on purpose). The format reaches the arr through the plan: apply it before the first relabel.
 
+### Giving legacy files their real group
+
+From 1.3.0 Optimizearr can look for the group a legacy file really came from. It reads what Radarr and Sonarr recorded about the
+file: press **Run now** on Tasks → **Real groups of legacy files**. To fix then lists what it is sure of, and **Give the real
+group…** puts the group in Radarr/Sonarr and in the file name.
+
+- The gain is a true name. A real group rarely scores higher than `LEGACY265` (5600).
+- Some files can be replaced afterwards: their new score is lower, and under the score where upgrades stop. They are in a list of
+  their own, **Legacy files that can be replaced after a fix**, with nothing ticked. Leave them as they are unless you want that.
+- A file with no sure group keeps its label. So does `LEGACYREPLACE`.
+
 ### Moving a legacy label
 
 The scores above are defaults. To keep legacy files longer (or let them go sooner) in one library, open **Ladder →
