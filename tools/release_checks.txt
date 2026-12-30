@@ -1,0 +1,3 @@
+# What came out of the checks of a release that nobody runs by itself, one line for each: tools/release.py --checked writes
+# it, and --check asks for all three before a new version can go out (CONTRIBUTING.md, Versions).
+# VERSION | layout, template or clients | date | what came out
