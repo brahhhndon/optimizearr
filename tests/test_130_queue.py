@@ -111,6 +111,22 @@ class Ends(F.QueueClean):
         self.assertIsNone(T.queue_ends(dict(base, category="slow_client"), cfg, {}))
 
 
+class ByHand(F.QueueClean):
+    def test_the_journal_says_who_confirmed_a_removal(self):
+        """both ways: left_behind takes only a row that says no"""
+        exe = "Caution: Found executable file with extension: '.exe'"
+        for picked in (False, True):
+            self.radarr.queue = [F.blocked(1, exe, downloadId="H7")]
+            kw = {}
+            if picked:
+                _rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True, only_ids=None, max=None, understood=False)
+                ids = [x["id"] for x in json.loads(out.strip().splitlines()[-1])["preview"]]
+                kw = {"preview": False, "only_ids": ",".join(ids), "max": len(ids), "understood": True}
+            shutil.rmtree(T.state_path(self.model, "journals"), True)
+            self.run_cmd(T.cmd_queue_clean, apply=True, **kw)
+            self.assertEqual([x["by_hand"] for x in T.queue_clean_removals(self.model)], [picked])
+
+
 class Regrets(F.QueueClean):
     """Q5: the same release that came later is no regret"""
     A = "Quiet.Pines.S01.1080p.BluRay.EAC3.5.1.x265-GRP"
@@ -886,7 +902,7 @@ class IdleList(F.QueueClean):
 for _k in [k for k in dir(SR.WholeRuns) if k.startswith("test_")]:
     setattr(GiveUp, _k, None)
     setattr(Left, _k, None)
-for _c in (Ends, Regrets, IdleList):
+for _c in (Ends, ByHand, Regrets, IdleList):
     for _k in [k for k in dir(F.QueueClean) if k.startswith("test_")]:
         setattr(_c, _k, None)
 
