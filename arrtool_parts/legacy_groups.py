@@ -605,13 +605,13 @@ def _legacy_undo_step(cli, app, journal, n, it, rows, off):
 def legacy_relabel_title(model, n, cli, app, it, rows, journal):
     """one title: checks, label, rename, read again. -> ("done" | "skipped" | "busy" | "back" | "stuck", words, [(file, why)])"""
     item = it["id"]
-    f_now = _legacy_files(cli, app, [r["file"] for r in rows])
-    if any(r["file"] not in f_now or _legacy_mark(model, f_now[r["file"]]) != r["mark"] for r in rows):
-        return "skipped", "a file of it was changed since the list", []
     lock = _legacy_lock(model, cli)
     if isinstance(lock, str):
         return "busy", lock, []
     try:
+        f_now = _legacy_files(cli, app, [r["file"] for r in rows])     # under the lock: another press may just have done it
+        if any(r["file"] not in f_now or _legacy_mark(model, f_now[r["file"]]) != r["mark"] for r in rows):
+            return "skipped", "a file of it was changed since the list", []
         if get_list(cli, f"/queue/details?movieId={item}" if app == "radarr" else f"/queue/details?seriesId={item}"):
             return "skipped", "a download of it is in the queue", []
         if set(_legacy_waiting(cli, app, item)) & set(f_now):

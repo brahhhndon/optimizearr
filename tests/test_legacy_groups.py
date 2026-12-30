@@ -622,6 +622,22 @@ class Relabel(Live):
         self.odd_name = False
         self.assertIn("it is finished now", self.go()[1]["summary"][0])
 
+    def test_a_second_press_never_undoes_what_the_first_just_finished(self):
+        """the second press has the title too, and waits for the lock while the first finishes it"""
+        real, first = T._legacy_lock, []
+
+        def lock(model, cli):
+            if not first:
+                first.append(None)
+                first[0] = self.go()[1]
+            return real(model, cli)
+        with mock.patch.object(T, "_legacy_lock", lock):
+            d = self.go()[1]
+        self.assertTrue(first[0]["ok"])
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", SAFE_NAME))
+        self.assertEqual([m for m, _p, _b in self.sent], ["PUT", "POST"])
+        self.assertIn("a file of it was changed since the list", [r["why"] for r in d["refused"]])
+
     def cut(self):
         self.dead_rename = True
         with self.assertRaises(KeyboardInterrupt):
