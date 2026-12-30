@@ -44,7 +44,7 @@ service.py is still the one module (`import service`, `service.X`, `mock.patch("
 ## Running the tests
 
 ```bash
-python3 tools/run_tests.py              # 3 processes side by side; --jobs 2 with little memory (one can take 1 GB)
+python3 tools/run_tests.py --jobs 3     # 3 processes side by side; one can take 1 GB, so not beside other heavy work
 python3 -m unittest discover -s tests   # the same tests in one process
 ```
 

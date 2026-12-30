@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Run the test suite in several processes side by side (dev-only, standard library).
 
-    python3 tools/run_tests.py                       # the whole suite, 3 processes
-    python3 tools/run_tests.py --jobs 2              # fewer, on a machine with little memory
-    python3 tools/run_tests.py --job 2 --of 4        # CI: the second of 4 machines, 3 processes on each
+    python3 tools/run_tests.py                       # the whole suite in one process
+    python3 tools/run_tests.py --jobs 3              # 3 side by side: only when nothing else heavy runs on the machine
+    python3 tools/run_tests.py --jobs 3 --job 2 --of 4   # CI: the second of 4 machines, 3 processes on each
+
+Side by side has to be asked for: one process can take 1 GB, and a limit on how many test runs a shared machine starts counts this
+whole command as one.
 
 The modules are split by tools/test_shards.py into one lane for each process, so every module runs in exactly one lane. A
 lane is `PYTHONPATH=tests python3 -m unittest -v <its modules>` from the repository root, with a log of its own; the logs are
@@ -112,7 +115,7 @@ def run(todo, folder, show_all):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    ap.add_argument("--jobs", type=int, default=3, help="processes side by side on this machine (3; one can take 1 GB)")
+    ap.add_argument("--jobs", type=int, default=1, help="processes side by side on this machine (1; one can take 1 GB)")
     ap.add_argument("--job", type=int, help="with --of: this machine's number")
     ap.add_argument("--of", type=int, help="with --job: the number of machines that share the suite")
     a = ap.parse_args(argv)

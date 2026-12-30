@@ -24,7 +24,7 @@
   built from another commit, and the release page now shows the version's own words.
 - **A release needs a line for three checks nobody runs by itself**: the layout check, the Unraid template's and the live
   client tests (`tools/release.py --checked`).
-- **`tools/run_tests.py` runs the suite in several processes.** GitHub runs three on each machine.
+- **`tools/run_tests.py` can run the suite in several processes.** `--jobs` says how many; GitHub runs three on each machine.
 - **Once a week GitHub looks for newer packages than the published image has.** It only reports.
 
 - **Ranks and scores change at most once every two to four weeks**, unless the shipped ones do harm. Fixes in the code don't wait.

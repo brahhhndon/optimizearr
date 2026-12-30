@@ -123,6 +123,12 @@ class TestAssign(unittest.TestCase):
 class TestRunTests(unittest.TestCase):
     """tools/run_tests.py (1.3.0, P8-1): lanes side by side, and one that failed or ran nothing never passes"""
 
+    def test_side_by_side_only_when_asked(self):
+        # a shared machine counts the whole command as one test run
+        with mock.patch.object(RT, "run", return_value=True) as run, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual([RT.main([]), RT.main(["--jobs", "3"])], [0, 0])
+        self.assertEqual([len(c.args[0]) for c in run.call_args_list], [1, 3])
+
     def test_the_jobs_together_run_every_module_once(self):
         for jobs, of in ((3, 4), (3, 1), (1, 4), (2, 3)):
             got = [RT.lanes(jobs, job, of) for job in range(1, of + 1)]
