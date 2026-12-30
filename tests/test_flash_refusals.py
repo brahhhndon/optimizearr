@@ -206,7 +206,7 @@ class Pages(unittest.TestCase):
     def test_error_page_titles(self):
         h = S.Handler.__new__(S.Handler)
         h.path, h.headers = "/x", {"Accept": "text/html", "Referer": ""}
-        h.command = "POST"
+        h.command, h._readable = "POST", True              # logged in: a visitor who isn't gets the words alone
         body, _ = S.Handler._error_page(h, 400, "use POST", "text/plain")
         body = html.unescape(body)
         self.assertIn("Not done", body)

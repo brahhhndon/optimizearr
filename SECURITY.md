@@ -49,6 +49,8 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   this network**. Until then every page is the one that asks, every API and button answers 401, and only `/healthz`,
   the stylesheet, the font and the icons are served. Scheduled jobs run as configured, and webhooks keep their own
   secret: the lock is on the page, not on the service.
+- `/version` gives only the version number, with no login, to a direct request from your own network, by the same rule as
+  **No login on this network** below, so with the same limits. Anyone else gets the answer of an unknown address.
 - **No login on this network** lets anyone on your network read every page, stage changes and run the jobs that only
   read, hide rows and stop the upgrade search. Every press that changes an app, a key or a setting still needs a
   password; jobs you turned on keep running. It is meant only for a direct connection from a private, loopback or
