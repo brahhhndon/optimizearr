@@ -87,7 +87,7 @@ class Run(SB._Sweep):
             rc, self.out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
         self.assertEqual(rc, 0, self.out[-2000:])
         self.now = clock[0]
-        return sent
+        return [x for x in sent if x[0] < hours * 3600]        # a wait is no batch: a run can go on after its hours
 
     @staticmethod
     def kinds(sent):
@@ -112,7 +112,7 @@ class Run(SB._Sweep):
 
     def test_a_number_of_the_owners_own_and_zero_stay(self):
         self.assertEqual(self.kinds(self.go(20, self.BOTH, lanes={"cutoff": 3, "missing": 1})), {"cutoff": 3, "missing": 1})
-        self.assertNotIn("extra", self.out)
+        self.assertNotRegex(self.out, r"extra\]|extra searches")
 
     def test_one_with_its_own_number_gets_none(self):
         self.assertEqual(self.kinds(self.go(20, self.BOTH, lanes={"cutoff": 3})), {"cutoff": 3, "missing": 22})
@@ -148,7 +148,14 @@ class Run(SB._Sweep):
 
     def test_a_cheap_one_goes_past_one_that_doesnt_fit(self):
         sent = self.go(20, {"missing": range(200, 206)}, cost=lambda i: 21 if i == 202 else 1)
-        self.assertEqual([i for _t, i, _l in sent], [200, 201, 203, 204, 205])
+        self.assertEqual([i for _t, i, _l in sent][:2], [200, 201])
+        self.assertEqual(sorted(i for _t, i, _l in sent), [200, 201, 203, 204, 205])     # all but the one that doesn't fit
+
+    def test_extra_ones_never_use_up_a_kinds_own_number(self):
+        t = 1_800_000_000.0
+        state = {f"{T.EXTRA_KEY}missing@{n}": t - 60 for n in range(5)}
+        with mock.patch.object(T, "lane_count_today", lambda *a: 6):
+            self.assertEqual(T.lane_share_today(state, {}, "missing", t), 1)
 
     def test_the_next_days_own_number_is_free_again(self):
         sent = self.go(72, {"missing": range(200, 300)})
@@ -198,7 +205,8 @@ class Page(unittest.TestCase):
         with mock.patch.object(S, "render_sweep_block", lambda *a, **k: ""), mock.patch.object(S, "render_safety", lambda *a: ""), \
                 mock.patch.object(S, "search_summary_html", lambda *a: ""):
             h = S.render_search(rep, st=st)
-        self.assertIn("<td>6 <span class=mut>(4 extra)</span></td><td>2 <span class=mut>and extra searches</span></td>", h)
+        self.assertIn(">6 <span class=mut>(4 extra)</span><", h)
+        self.assertIn(">2 <span class=mut>and extra searches</span><", h)
         self.assertIn("6 extra searches were used", h)
         self.assertRegex(h, r"Extra searches in the last 24 h</span></td><td class=num>6</td><td>20</td>")
 

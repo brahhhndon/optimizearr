@@ -473,6 +473,11 @@ class Gate(Base):
                 self.bind()
                 self.blocked(m, p, b)
 
+    def test_nothing_another_button_may_send_goes_out_while_it_is_bound(self):
+        self.bind()
+        with mock.patch.object(T.Client, "_safe_write", lambda *a: True):
+            self.blocked("POST", "/command", {"name": "RefreshArtist"})
+
     def test_each_once(self):
         self.bind()
         self.cli.put("/album/7", self.album())
