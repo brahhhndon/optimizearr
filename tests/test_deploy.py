@@ -179,7 +179,7 @@ class DeployTests(unittest.TestCase):
         self.assertIn("env:\n      OPTIMIZEARR_STATE_DB: ${{ matrix.statedb }}\n", test_job)
         self.assertIn("timeout-minutes: 75", test_job)                  # per shard: each matrix entry is its own job
         self.assertIn("python3 -m unittest discover -s tests", test_job)   # what each shard's share is taken from
-        self.assertIn("PYTHONPATH=tests python3 -m unittest -v ${mods}", test_job)
+        self.assertIn("exec python3 tools/run_tests.py --jobs 3 --job \"${SHARD}\" --of 4\n", test_job)
         self.assertIn("needs: [plan, lint, js]", test_job)             # ruff once, in its own job, before the shards
         self.assertIn('os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")', read(ROOT, "tests", "_testenv.py"))
 

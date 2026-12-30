@@ -43,8 +43,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 tools/ci_tree_proof.py
 
-  # the suite in 4 shards per leg, balanced by tests/shard_times.json (tools/test_shards.py). The split comes from the
-  # files in tests/, so a new test module always runs in one shard; test-all below checks that and every shard's result
+  # the suite in 12 lanes per leg, balanced by tests/shard_times.json (tools/test_shards.py): 4 jobs, each with 3 lanes side
+  # by side (tools/run_tests.py). The split comes from the files in tests/, so a new test module always runs in one lane;
+  # test-all below checks that and every job's result
   test:
     # a lint error stops the run in a minute instead of after every shard. Skipped only when plan proved this very
     # tree passed; a plan job that failed or said nothing means every test runs
@@ -54,8 +55,8 @@ jobs:
       && !(needs.plan.result == 'success' && needs.plan.outputs.tested == 'true')
     runs-on: ubuntu-latest
     # a broken gate in a test can turn a quick failure into retries that wait for hours: fail the job instead.
-    # The whole suite took 35 to 52 min per leg for 1.1.2; a shard is about a quarter
-    # of that, and 75 still leaves room for a slow runner
+    # The whole suite took 35 to 52 min per leg for 1.1.2; a job is about a quarter
+    # of that even when its lanes gain nothing, and 75 still leaves room for a slow runner
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -76,18 +77,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # nothing later needs git's copy of the token
-      # the modules discover would run (python3 -m unittest discover -s tests), this shard's share, with the same
-      # names and from the same folder
+      # the modules discover would run (python3 -m unittest discover -s tests), this job's share, with the same names and
+      # from the same folder. It says how many cores and how much memory the runner has, and what each lane took. exec: a
+      # cancelled job's signal reaches it, and it prints what was still running
       - name: tests, one shard
         run: |
           set -eu
           python3 --version && echo "OPTIMIZEARR_STATE_DB=${OPTIMIZEARR_STATE_DB} shard ${SHARD} of 4"
-          mods=$(python3 tools/test_shards.py --of 4 --shard "${SHARD}")
-          test -n "${mods}"
-          # shellcheck disable=SC2086  # one argument per module name, split on purpose
-          PYTHONPATH=tests python3 -m unittest -v ${mods}
+          exec python3 tools/run_tests.py --jobs 3 --job "${SHARD}" --of 4
 
-  # one result for all the shards: fails unless every module in tests/ is in exactly one shard (from the file list,
+  # one result for all the shards: fails unless every module in tests/ is in exactly one lane (from the file list,
   # never the timing file) and every shard job passed, or all of them were skipped because plan proved this tree was
   # already tested. Runs even when a shard failed or was cancelled, so it reports
   # that instead of being skipped; the image job needs it and the shards both
@@ -100,8 +99,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # nothing later needs git's copy of the token
-      - name: every test module is in exactly one shard
-        run: python3 tools/test_shards.py --of 4 --check
+      - name: every test module is in exactly one lane
+        run: python3 tools/test_shards.py --of 12 --check
       - name: every shard passed
         env:
           RESULT: ${{ needs.test.result }}

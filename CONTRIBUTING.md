@@ -44,7 +44,8 @@ service.py is still the one module (`import service`, `service.X`, `mock.patch("
 ## Running the tests
 
 ```bash
-python3 -m unittest discover -s tests
+python3 tools/run_tests.py              # 3 processes side by side; --jobs 2 with little memory (one can take 1 GB)
+python3 -m unittest discover -s tests   # the same tests in one process
 ```
 
 The suite is offline: fake arrs, no network. It takes about 25 minutes (CI's container runs it in 25 to 30). Every test module imports
@@ -60,9 +61,9 @@ A change to a download-client reader or writer also needs the opt-in live tests 
 (`OPTIMIZEARR_LIVE=1`; see [docs/download-clients.md](docs/download-clients.md#live-tests)).
 
 CI runs the suite on Python 3.14 twice, the second time with `OPTIMIZEARR_STATE_DB=1` (the state database on,
-as an owner's container runs it), each leg in 4 shards (`tools/test_shards.py`, balanced by
-`tests/shard_times.json`; a module the file doesn't list still runs, weighed at the median). A final job fails
-unless every module in tests/ ran in exactly one shard and every shard passed. Refresh the timings after a big change
+as an owner's container runs it), each leg in 4 shards of 3 lanes side by side (`tools/run_tests.py`; `tools/test_shards.py` splits
+them by `tests/shard_times.json`; a module the file doesn't list still runs, weighed at the median). A final job fails
+unless every module in tests/ is in exactly one lane and every shard passed. Refresh the timings after a big change
 in the suite: each module on its own, at most two at once. It also checks the page script (below), lints and renders
 the Helm chart, and builds the image for amd64 and arm64 on every run, then starts it with no network (every module
 imports, a page renders, both entry points answer `--help`). Main publishes the image only after all of that passes.
