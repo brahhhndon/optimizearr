@@ -139,7 +139,7 @@ def cli_parser():
     p("blocklist-report", help="only reads: the blocklist of Radarr and Sonarr, by reason")
     p("removal-regret", help="only reads: downloads queue cleaning removed that you may have wanted")
     p("torrent-audit", help="only reads: orphaned, unregistered, cross-seeded and done-seeding torrents")
-    p("storage-audit", help="only reads: duplicates across libraries, space by codec and variant; with a storage "
+    p("storage-audit", help="only reads: duplicates across libraries, space by codec and style; with a storage "
                             "block, untracked and not-hardlinked files and the recycle bins")
     p("search-report", help="only reads: what the upgrade search looks for, what it skips and gave up on, and why")
     p("cross-seed-trigger", help="only reads: the torrent imports the upgrade search caused that cross-seed would be "

@@ -1838,7 +1838,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
   something is refused ("All changes are paused"), except Skip: a row's **Skip in upgrade search** (and Stop skipping)
   and To fix's **Skip the ticked for 30 days…** still work, because they only hide rows here and never write to an
-  app; each job keeps its own setting. Turning it on is a plain save; turning
+  app; each job keeps its own setting. Alerts, checks that only read and Interactive Search (it asks your indexers) still run, and
+  Radarr, Sonarr and your download clients go on with what they do by themselves. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
   - **Remind me on** (optional, 1.3.0): a day on which one notice says that all changes are still paused. The banner shows that day.
     The notice never turns a writer back on: that stays the red confirm. Without a day nothing changes.

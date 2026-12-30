@@ -14,7 +14,7 @@ change touches. Read the whole file when you add or change a gate, a journal or 
 security (a login, a token, a CSP, a confirm, what script may send). Not sure which it is? Read all of it.
 
 arrtool's code is in `arrtool_parts/` (1.1.0; CONTRIBUTING.md, "arrtool's files"). The arr client's write gate,
-the version gate, protect mode's refusals, Report only and the journal are in `arrtool_parts/gates.py`. The other
+the version gate, protect mode's refusals, Report only (the page's Pause all changes) and the journal are in `arrtool_parts/gates.py`. The other
 writers' gates stay with their own client (`qbit.py`, `torrent_clients.py`, `plex.py`, ...). A name below such as
 `Client._req` is arrtool's, whichever part holds it.
 
@@ -306,7 +306,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     stages exactly as above (same cap, same checks). From Storage's Space hogs (1.3.0, the owner's approval of 2026-12-29) the
     ticks are the rows that have their own **Stage: Efficient**, with 25 rows a page only, and the bar offers Efficient alone:
     same endpoint, cap and checks, and no button for the whole list.
-  - **One title's list** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
+  - **One title's style** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
@@ -342,7 +342,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - **Templates page**: `POST /changes/template` stages one TRaSH or Dictionarry quality-profile
     template as a `quality_profiles` entry, through the same `_profile_edit` and model check as the Profiles page.
     The form names the template by id only; its value is read again from `profile-templates.json` and only
-    `QP_KEYS` are kept (scores never). Unusable templates, the wrong app, variants and protected libraries are
+    `QP_KEYS` are kept (scores never). Unusable templates, the wrong app, a style's copy of a profile and protected libraries are
     refused. The `profile-templates` job that fills the report only fetches public files and writes nothing else.
   - **TRaSH formats and size presets** (Templates page, no new write): `POST /changes/trash-format` stages one
     format (by TRaSH id, with the owner's score, -10000 to 10000) or a cf-group's required and default formats (score
@@ -757,8 +757,8 @@ everywhere.
   would be left, which then stay). A line with a second `=`, a `.` or `..` part, a control character (`\x7f` too)
   or a left-hand path already on another line is refused, and at most 50 lines are taken, counted as typed. It reads files only; nothing turns on. Undo: save the old lines
   again, or Config backups → Roll back.
-- **Libraries → Per-title copies** (`vk~`, `vkshown~` in the Libraries form) is the same config save: it sets
-  `instances.<name>.features.variants` to the ticked Keep and Efficient (Lossless and any other variant kept), only
+- **Libraries → Styles** (`vk~`, `vkshown~` in the Libraries form) is the same config save: it sets
+  `instances.<name>.features.variants` to the ticked Keep and Efficient (Lossless and any other style kept), only
   on a Managed library with a ladder that isn't 4K (`variants_settable`; refused otherwise). Nothing is written to an
   arr until the next plan and Apply. Undo: untick, or Config backups → Roll back.
 - **Rules → Leaving Soon → Libraries** (`ls_libraries`) is the same config save: per Radarr/Sonarr library that isn't
@@ -993,6 +993,9 @@ everywhere.
 
 ### Report only (Settings → General)
 
+- **Its name:** the page calls this switch **Pause all changes** since 1.3.0. The config key (`report_only`), the code and the
+  logs keep the old name, and so does this file: "Report only is on" here means that all changes are paused. A job that is
+  "report only" is another thing: it only lists what it would do.
 - `report_only.until` ("2027-01-31", optional, 1.3.0) is a day for one notice that Report only is still on (`_report_only_tick`).
   No gate reads it: on and after that day every writer is held as before.
 - `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,
@@ -1005,9 +1008,9 @@ everywhere.
 - The service: the page's write POSTs (`REPORT_ONLY_POSTS`, Apply to all and its Undo all included), Recommended
   setup's Apply the ticked… (its Check my setup again still runs: it only reads), Keep it fixed's date fix config
   save, To fix's bulk commands except Skip the ticked for 30 days…, and every `/act` that isn't a read or the Skip
-  family are refused (409, "Report only is on"); the scheduled jobs run with `--apply` taken off their argument list
+  family are refused (409, "All changes are paused"); the scheduled jobs run with `--apply` taken off their argument list
   (a report); the upgrade search is stopped and stays paused; queue cleaning's, the tag jobs' and the category job's
-  holds say "writes held: Report only is on". A banner on every page says it is on.
+  holds say "changes held: all changes are paused". A banner on every page says it is on.
 - **Skip works while Report only is on** (owner decision, 1.0.9), single and bulk: Skip in upgrade search, Stop
   skipping, Skip the whole series, Stop skipping the series (`ACT_REPORT_ONLY_OK`: `snooze`, `unsnooze`,
   `snooze-series`, `unsnooze-series`) and **Skip the ticked for 30 days…**. They only hide rows here: they write
@@ -1676,7 +1679,7 @@ Since 1.2.10 the record must also still have the name it had then; of several re
 - `mm-propers`: `PUT /api/v3/config/mediamanagement/{id}`, `downloadPropersAndRepacks` = `doNotPrefer`.
 - `mm-episode-title` (Sonarr): `PUT /api/v3/config/mediamanagement/{id}`, `episodeTitleRequired` =
   `bulkSeasonReleases`.
-- `cutoff-score` (1.0.7, **Set it to what the formats reach…**, Apps finding "Cutoff score out of reach"): `PUT
+- `cutoff-score` (1.0.7, **Set it to what the formats reach…**, Apps finding "Upgrade until score is out of reach"): `PUT
   /api/v3/qualityprofile/{id}` in one arr, `cutoffFormatScore` set to the most the profile's own formats can reach
   together (the sum of its positive format scores, worked out by arrtool from the profile it reads just before; never
   a value from the request), only when Upgrades Allowed is on and the cutoff is above that sum. Offered only where the

@@ -73,8 +73,8 @@ versions.
    `"enforce"`; **Password for me, home can look**, `home_look` in `secrets.json`: never turn it on);
    `plex.watch_history`, `jellyfin.watch_history` and `emby.watch_history` (never set one false: Leaving Soon can then delete
    what was watched only there);
-   and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
-   writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
+   and `report_only` (never turn it off: once **Pause all changes** on Settings → General is off, every writer that
+   is on sends again). A setting that no list names but that makes the tool send or change something is a writer too:
    when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every
    one.
 

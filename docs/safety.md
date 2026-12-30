@@ -20,7 +20,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 | You might ask | The answer |
 |:---|:---|
 | **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
-| **A way to stop everything?** | **Pause all changes** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
+| **A way to stop everything?** | **Pause all changes** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page. Alerts, checks that only read and Interactive Search still run, and Radarr, Sonarr and your download clients go on by themselves |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
 | **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |

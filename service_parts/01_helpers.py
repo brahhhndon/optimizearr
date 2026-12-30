@@ -519,12 +519,22 @@ STOP_PROTECT_VERBS = (("import", "import downloads into"), ("add the title", "ad
                       ("groups are never changed", "relabel files in"))
 
 
+PAUSED_NOTHING_SENT = "All changes are paused (Settings → General). Nothing was sent."
+
+
+def paused_words(text):
+    """a report's words, with a gate's "Report only is on" said by the switch's name on the pages"""
+    return str(text or "").replace(arrtool.REPORT_ONLY_WORDS, PAUSED_NOTHING_SENT.rstrip("."))
+
+
 def stop_line_words(line):
     """one arrtool refusal line ("STOP: …" or the text after it) in the page's words, or None when it isn't one of
     the shapes the page knows (the caller then shows the line as it is)"""
     t = re.sub(r"^\s*(?:STOP:\s*)+", "", str(line or "")).strip()
     if not t:
         return None
+    if t.endswith(arrtool.REPORT_ONLY_WORDS):          # every gate's own words: the page calls the switch Pause all changes
+        return PAUSED_NOTHING_SENT
     m = _STOP_BLOCKED_RX.match(t)
     if m:
         lib, why = m.group(2), (m.group(3) or "").strip()
@@ -1771,7 +1781,7 @@ def indexer_retest_lines(rep, now=None):
     fresh = seen and (local_dt(iso(now)) if now else datetime.datetime.now()) - seen < day
     for n, r in _retest_rows(rep):
         if fresh and r.get("state") == "held" and isinstance(r.get("off"), list) and r["off"] and isinstance(r.get("words"), str):
-            out.append(f"{n}: not tested again: {r['words'][:240]}")
+            out.append(f"{n}: not tested again: {paused_words(r['words'])[:240]}")
         last = r.get("last") if isinstance(r.get("last"), dict) else {}
         at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
         if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:

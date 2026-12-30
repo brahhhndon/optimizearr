@@ -7,3 +7,5 @@
   which they stop is the upgrade until score, on every page.
 - **Keep, Efficient and Lossless are styles.** The pages also called them variants, per-title copies, exceptions and lists.
   Settings → Libraries now says Styles, the word the Styles page uses.
+- **Pause all changes says what goes on while it is on.** Alerts, checks that only read and Interactive Search still run, and
+  Radarr, Sonarr and your download clients go on with what they do by themselves. That was so before; the page now says it.

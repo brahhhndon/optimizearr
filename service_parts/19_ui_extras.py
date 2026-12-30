@@ -1387,7 +1387,7 @@ def render_indexer_retest(rep, now=None):
         res, total = indexer_retest_result_words(r.get("last"), now), _int(r.get("all"))
         rows.append(f"<tr><td>{_e(n)}</td><td>{f'{len(off)} of {total}' if off else 'none'}"
                     + (f"<div class=mut>{_e(', '.join(off[:12]))}</div>" if off else "") + "</td>"
-                    f"<td>{_e(sentence(str(r.get('words') or '')[:300]))}</td><td>{_e(sentence(res)) if res else 'none yet'}"
+                    f"<td>{_e(sentence(paused_words(r.get('words'))[:300]))}</td><td>{_e(sentence(res)) if res else 'none yet'}"
                     + (f"<div class=mut>Still failing: {_e(', '.join(failing[:12]))}</div>" if failing else "") + "</td></tr>")
     body = ("<table><tr><th>library</th><th>indexers left alone after failures</th><th>last look</th><th>last test</th></tr>"
             + "".join(rows) + "</table>" if rows else

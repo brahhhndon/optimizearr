@@ -86,6 +86,9 @@ REPORT_ONLY_UNDERSTOOD = "I understand every writer that is on sends changes aga
 REPORT_ONLY_HOLD = "changes held: all changes are paused (Settings → General)"
 REPORT_ONLY_REFUSAL = ("All changes are paused (Settings → General): buttons that change things are off, so nothing was "
                        "sent. Turn writers back on there first.")
+# what the pause doesn't stop: said on the card, its confirm page and in Help
+PAUSE_STILL_RUNS = ("Alerts, checks that only read and Interactive Search still run, and Radarr, Sonarr and your download "
+                    "clients go on with what they do by themselves.")
 REPORT_ONLY_FN = lambda: False   # noqa: E731  the running Service's report_only_on(): every page's banner
 REPORT_ONLY_BANNER = ("<section class='warn robanner' id=report-only-on role=status><p><b>All changes are paused:</b> no "
                       "writer sends anything. Jobs run as reports, and buttons that change things are refused. Each "
@@ -130,7 +133,7 @@ def report_only_confirm_text(want, until=""):
                  "waits, and every button that would change an app, a torrent or a file is refused. A banner says "
                  "so on every page.",
             keeps=(f"The reminder on {_e(day_label(until))} is one notice: it never turns a writer back on. " if until else "")
-                  + "Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
+                  + PAUSE_STILL_RUNS + " Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
                   "stay stopped until you turn writers back on.",
             undo="Turn writers back on here (a red confirm).",
             detail="Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
@@ -173,6 +176,7 @@ def render_report_only_switch(v, auth):
             + " " + gloss_link("What the pause does", "pause-all-changes") + "</div>"
             + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting. The config file and the logs call it "
               "report only.</p>"
+            + "<p class='mut ronote'>" + PAUSE_STILL_RUNS + "</p>"
             + "<p class='mut ronote'>Each job keeps its own setting, so ending the pause brings back exactly what "
               "was on.</p>"
             + "<p class='mut ronote'>A reminder is one notice on the day you pick. It never turns a writer back on.</p>"

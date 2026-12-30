@@ -8,6 +8,7 @@ import os
 import re
 import unittest
 
+import arrtool as T
 import service as S
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,10 +19,11 @@ OLD = {
         r"\AReport only is on \(Settings → General\)\Z",     # the search's stored state; the page says _SWEEP_PAUSE_REASONS
         r"\A Report only is on: \Z"),                        # a job's log line
     r"[Cc]utoff scores?\b|[Ss]core cutoff|[Tt]arget score|score target": (
-        r"\bquality profiles upgrade until score cutoff score\b",       # the search box still finds the old word
-        r"\ASet the cutoff score\Z"),                                  # a button's name in To fix, not changed yet
+        r"\bquality profiles upgrade until score cutoff score\b",     # the search box still finds the old word
+        r": Upgrade until score \(cutoff score before 1\.3\.0\)\."),       # Help names the old word beside the new one
     r"[Pp]er-title (?:cop|exception)|\b(?:Keep|Efficient|Lossless) variant|Keep ?/ ?Efficient (?:lists?|copies)": (
         r"\bpreferences prefer taste per-title copies variants\b",       # the search box still finds the old word
+        r"Before 1\.3\.0 the pages also called them variants or per-title copies\.",      # Help, the same
         r"\Ais a Keep variant\Z"),                                       # reads the upgrade search's own words
 }
 
@@ -61,10 +63,30 @@ class OneNameEach(unittest.TestCase):
         self.assertIn("Upgrade until score", g["Cutoff"])
         self.assertFalse([t for t in g if re.search(r"(?i)variant|exception|per-title", t)])
         self.assertIn("styles", S.GLOSSARY_IDS)
+        for term, old in (("Pause all changes", "report only"), ("Cutoff", "cutoff score before 1.3.0"),
+                          ("Styles (Standard, Efficient, Lossless, Keep)", "variants or per-title copies")):
+            self.assertIn(old, g[term])                 # someone who knows the old name finds the new one
 
     def test_the_search_box_finds_the_new_and_the_old_name(self):
         for q in ("report only", "pause all changes", "stop everything"):
             self.assertEqual(S.jump_match(q)[0][1], "/settings?tab=general#report-only", q)
+
+    def test_a_gates_refusal_is_said_by_the_switchs_name(self):
+        for what in ("PUT /movie/1 on radarr", "qBittorrent torrents/delete", "a quarantine move"):
+            said = S.stop_line_words(f"STOP: BLOCKED: {what}: {T.REPORT_ONLY_WORDS}")
+            self.assertEqual(said, "All changes are paused (Settings → General). Nothing was sent.", what)
+        rep = {"libraries": {"radarr": {"state": "held", "off": ["X"], "words": T.REPORT_ONLY_WORDS}}, "at": T.now().isoformat()}
+        for page in (S.render_indexer_retest(rep), " ".join(S.indexer_retest_lines(rep))):
+            self.assertIn("ll changes are paused (Settings → General)", page)
+            self.assertNotIn("Report only", page)
+
+    def test_the_pause_says_what_goes_on(self):
+        """it holds this tool's writers: not the alerts, the reads, Interactive Search or what the apps do by themselves"""
+        self.assertIn("releases", S.ACT_READS)
+        for text in (S.render_report_only_switch({"report_only": True}, True), S.report_only_confirm_text("on"),
+                     dict(S.GLOSSARY)["Pause all changes"]):
+            for w in ("Alerts", "checks that only read", "Interactive Search", "still run", "Radarr, Sonarr and your download clients"):
+                self.assertIn(w, text)
 
     def test_the_switch_its_banner_and_its_notice_say_what_stops(self):
         card = S.render_report_only_switch({"report_only": False}, True)

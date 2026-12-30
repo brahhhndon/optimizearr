@@ -16,7 +16,7 @@ login work with JavaScript off, every write behind its own exact-shape gate, fai
 arrtool is one module kept in several files (1.1.0):
 - `arrtool.py` holds the imports, `VERSION`, the loader and `run_script`. Owners still run `python3 arrtool.py`.
 - `arrtool_parts/*.py` hold the code, one file an area. `gates.py` holds the arr client's write gate, the version
-  gate, protect mode's refusals, Report only and the journal.
+  gate, protect mode's refusals, Report only (the page's Pause all changes) and the journal.
 - Each part runs in arrtool's own namespace, in the order of `PARTS`. So `arrtool.X` and
   `mock.patch("arrtool.X")` reach every call, as before.
 - A new part goes in `PARTS`. Code that runs at load time must come after the names it uses.

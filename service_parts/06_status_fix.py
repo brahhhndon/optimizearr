@@ -68,8 +68,8 @@ ALERT_DO = {
     "disk running out": "Free some space, or let the upgrade search shrink files (Storage).",
     DISK_LOW_ALERT: "Free some space, or let the upgrade search shrink files (Storage).",
     DISK_STEADY_ALERT: "Nothing to do while you keep cleaning up.",
-    REPORT_ONLY_ALERT: "Nothing is changed, sent or deleted in your apps while the pause is on. Turn writers back on there when "
-                       "you are ready, or pick another day.",
+    REPORT_ONLY_ALERT: "While the pause is on, nothing is changed, sent or deleted in your apps by Optimizearr. Turn writers back "
+                       "on there when you are ready, or pick another day.",
     "service error": "If this repeats, it is a bug: the container log has the details.",
     "apply from the page failed": "Run plan again on Changes, then Apply.",
     "page restore or rename failed": "The Activity log has the details.",
@@ -2235,7 +2235,7 @@ FIX_CONFIRM_LABEL = {"prowlarr-retest": "Test the indexers now", "arr-retest": "
                      "delay-protocol": "Prefer it",
                      "mm-propers": "Set Do not Prefer", "mm-episode-title": "Set Only for Bulk Season Releases",
                      "indexer-delete": "Delete the indexer",
-                     "indexer-suggested": "Set these priorities", "cutoff-score": "Set the cutoff score",
+                     "indexer-suggested": "Set these priorities", "cutoff-score": "Set upgrade until score",
                      "proxy-host": "Point it here"}
 ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive Search: can take a minute or two",
             "subs": "Bazarr searches its providers for this title now",
@@ -7350,8 +7350,10 @@ GLOSSARY = (
      "its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry "
      "run. To stop every job and button at once, see Pause all changes."),
     ("Pause all changes", "One switch on Settings → General that stops every writer at once. While it is on, nothing is "
-     "changed, sent or deleted in your apps: jobs run as reports, and buttons that change things are refused, except "
-     "Skip in upgrade search. Each job keeps its own setting. The config file and the logs call it report only."),
+     "changed, sent or deleted in your apps by Optimizearr: jobs run as reports, the upgrade search waits, and buttons that "
+     "change things are refused, except Skip in upgrade search. Alerts and checks that only read still run, and so does "
+     "Interactive Search, which asks your indexers when you press it. Radarr, Sonarr and your download clients go on with "
+     "what they do by themselves. Each job keeps its own setting. The config file and the logs call it report only."),
     ("Buttons (… asks first)", "A button whose name ends in … shows what it will do on the next page (a preview) "
      "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They "
      "delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page "
@@ -7395,7 +7397,7 @@ GLOSSARY = (
      "the higher score."),
     ("Cutoff", "The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on "
      "Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it. The score "
-     "where upgrades stop has a name of its own: Upgrade until score."),
+     "where upgrades stop has a name of its own: Upgrade until score (cutoff score before 1.3.0)."),
     # review 6 (F1-14): the quality cutoff only; Organize's count is the score cutoff, said there by name
     ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality "
      "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: "
@@ -7459,7 +7461,7 @@ GLOSSARY = (
     ("Styles (Standard, Efficient, Lossless, Keep)", "What you pick for a title: how its files are chosen. Standard is "
      "the library's own ladder. In Radarr and Sonarr each other style is a copy of the quality profile. Efficient "
      "prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, and Keep never replaces "
-     "what you have. You can add styles of your own."),
+     "what you have. You can add styles of your own. Before 1.3.0 the pages also called them variants or per-title copies."),
     ("Lossless audio", "TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless "
      "style keeps them. The default ranks prefer smaller files."),
     ("TRaSH Guides", "A popular community set of custom formats and scores. TRaSH compare (Ladder → Other guides) compares its lists with "

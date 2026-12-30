@@ -48,7 +48,7 @@ A custom format is a rule in Radarr/Sonarr that matches release names (a group, 
 
 ## Cutoff
 
-The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it. The score where upgrades stop has a name of its own: Upgrade until score.
+The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it. The score where upgrades stop has a name of its own: Upgrade until score (cutoff score before 1.3.0).
 
 ## Decision
 
@@ -204,7 +204,7 @@ The file (overlay.json) with your list of titles for each style, such as Keep an
 
 ## Pause all changes
 
-One switch on Settings → General that stops every writer at once. While it is on, nothing is changed, sent or deleted in your apps: jobs run as reports, and buttons that change things are refused, except Skip in upgrade search. Each job keeps its own setting. The config file and the logs call it report only.
+One switch on Settings → General that stops every writer at once. While it is on, nothing is changed, sent or deleted in your apps by Optimizearr: jobs run as reports, the upgrade search waits, and buttons that change things are refused, except Skip in upgrade search. Alerts and checks that only read still run, and so does Interactive Search, which asks your indexers when you press it. Radarr, Sonarr and your download clients go on with what they do by themselves. Each job keeps its own setting. The config file and the logs call it report only.
 
 ## Plan and Apply
 
@@ -308,7 +308,7 @@ One failed check on a stuck or stalled download. After the number of strikes the
 
 ## Styles (Standard, Efficient, Lossless, Keep)
 
-What you pick for a title: how its files are chosen. Standard is the library's own ladder. In Radarr and Sonarr each other style is a copy of the quality profile. Efficient prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, and Keep never replaces what you have. You can add styles of your own.
+What you pick for a title: how its files are chosen. Standard is the library's own ladder. In Radarr and Sonarr each other style is a copy of the quality profile. Efficient prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, and Keep never replaces what you have. You can add styles of your own. Before 1.3.0 the pages also called them variants or per-title copies.
 
 ## TRaSH Guides
 
