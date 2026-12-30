@@ -411,17 +411,26 @@ class StreamRead(unittest.TestCase):
             self.assertIsNone(S.SSE_AT_RX.match(bad), bad)
 
 
+SHIPPED = S.SSE_LIFETIME, S.SSE_HEARTBEAT
+
+
 class Stream(OX.Base):
     auth = {}
+    life = 0.3                   # seconds a stream stays open: what a test reads is there at its first look
 
     def setUp(self):
         super().setUp()
-        for k, v in (("SSE_LIFETIME", 1.2), ("SSE_POLL", 0.05), ("SSE_HEARTBEAT", 0.3)):
+        for k, v in (("SSE_LIFETIME", self.life), ("SSE_POLL", 0.05), ("SSE_HEARTBEAT", 0.3)):
             p = mock.patch.object(S, k, v)
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(S._SSE_OPEN.clear)
         self.addCleanup(S._SSE_PEER.clear)
+
+    def lives(self, secs):
+        p = mock.patch.object(S, "SSE_LIFETIME", secs)
+        p.start()
+        self.addCleanup(p.stop)
 
     def log_path(self):
         return os.path.join(self.svc.state_dir, "logs", "audit.log")
@@ -446,6 +455,7 @@ class Stream(OX.Base):
         return r.status, body, dict(r.getheaders()), took
 
     def test_new_lines_redacted_heartbeat_and_lifetime(self):
+        self.lives(1.2)                                              # long enough for new lines and a heartbeat
         self.go()
         with open(self.log_path(), "w") as fh:
             fh.write("before\n")
@@ -515,8 +525,9 @@ class Stream(OX.Base):
     def test_caps_stay_inside_the_page_servers(self):
         self.assertLessEqual(S.SSE_PER_ADDRESS * 4, S.PER_ADDRESS)          # most of one address's slots stay for pages
         self.assertLessEqual(S.SSE_MAX * 4, S.MAX_CONNECTIONS)
-        self.assertLessEqual(S.SSE_LIFETIME, 60)
-        self.assertLess(S.SSE_HEARTBEAT, S.SSE_LIFETIME)
+        life, beat = SHIPPED                                         # not this class's short ones
+        self.assertLessEqual(life, 60)
+        self.assertLess(beat, life)
         self.assertTrue(S.sse_enter("x"))
         self.assertTrue(S.sse_enter("x"))
         self.assertFalse(S.sse_enter("x"))
@@ -528,6 +539,7 @@ class Stream(OX.Base):
         # code review round 2, item 2: a stream counts in its own pool, so behind one proxy (one TCP peer) open
         # streams never take the per-address places pages, pulse polls and in-place POSTs need
         self.go()
+        self.lives(1.2)                                              # open while the counts are read
         seen = {}
 
         def during():

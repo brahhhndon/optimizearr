@@ -2,7 +2,7 @@
 unmonitor them and apply writes it. Nothing is ever deleted. A fake Plex (real HTTP on 127.0.0.1, with the collection
 endpoints python-plexapi uses) next to MemArr; Tautulli and Seerr are fed as data. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import ast, contextlib, copy, glob, http.server, io, json, os, re, shutil, sys, tempfile, time, unittest
+import ast, contextlib, copy, datetime, glob, http.server, io, json, os, re, shutil, sys, tempfile, time, types, unittest
 import urllib.parse
 from unittest import mock
 
@@ -192,6 +192,18 @@ class Base(unittest.TestCase):
     def tearDown(self):
         self.srv.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def later(self, secs=2):
+        """the tool's clock moves on: the next run is a later one than the last, with no wait"""
+        self.ahead = ahead = getattr(self, "ahead", 0) + secs
+        real, now = time.time, T.now
+        clock = types.SimpleNamespace(**dict(vars(time), time=lambda: real() + ahead))
+        first = getattr(self, "_now", None) or now
+        self._now = first
+        for k, v in (("time", clock), ("now", lambda: first() + datetime.timedelta(seconds=ahead))):
+            p = mock.patch.object(T, k, v)
+            p.start()
+            self.addCleanup(p.stop)
 
     def write_cfg(self):
         self.cpath = os.path.join(self.tmp, "instances.json")
@@ -500,7 +512,7 @@ class UnclearAdds(Base):
         self.plex.items["12"]["lastViewedAt"] = NOW - DAY
         self.run_ls(apply=True, only=["radarr"])                     # Alpha
         self.plex.items["12"]["lastViewedAt"] = None
-        time.sleep(1.1)
+        self.later()
         back = self.unclear("PUT")
         self.run_ls(apply=True, only=["radarr"])                     # Bravo: added, and answered 504
         back()
@@ -520,7 +532,7 @@ class UnclearAdds(Base):
         played = self.plex.items["12"]
         self.run_ls(apply=True, only=["radarr"])
         for at in (NOW - DAY, None):
-            time.sleep(1.1)
+            self.later()
             played["lastViewedAt"] = at
             back = self.unclear("PUT") if at is None else None
             self.run_ls(apply=True, only=["radarr"])
@@ -880,7 +892,7 @@ class Sync(Base):
         self.plex.items["12"]["lastViewedAt"] = NOW - DAY
         self.run_ls(apply=True, only=["radarr"])                   # a whole run before: Alpha
         self.plex.items["12"]["lastViewedAt"] = None
-        time.sleep(1.1)
+        self.later()
         self.stopped("PUT")                                        # Bravo added in Plex and not saved
         self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
         es = self.state()["instances"]["radarr"]["entries"]
@@ -903,7 +915,7 @@ class Sync(Base):
     def test_a_stopped_removal_is_not_a_removal_by_hand(self):
         self.run_ls(apply=True, only=["radarr"])
         self.plex.items["11"]["lastViewedAt"] = NOW - DAY
-        time.sleep(1.1)
+        self.later()
         self.stopped("DELETE")
         self.plex.items["11"]["lastViewedAt"] = NOW - 800 * DAY
         self.run_ls(apply=True, only=["radarr"])
