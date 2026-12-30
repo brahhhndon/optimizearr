@@ -356,7 +356,7 @@ class NoWriterGainsAField(unittest.TestCase):
         # keep files from being searched for; nothing else joins
         self.assertEqual(S.form_config_paths(h), ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause",
                                                   "sweep.max_searches_per_day", "sweep.extra_searches_per_day", "sweep.max_gb_per_week",
-                                                  "sweep.skip_file_only",
+                                                  "sweep.skip_file_only", "sweep.wait_while_watching",
                                                   "sweep.library_priority", "sweep.hold_hdr", "sweep.hold_lossless"])
 
 

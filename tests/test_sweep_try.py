@@ -236,6 +236,13 @@ class Page(D.HttpBase):
         self.assertNotIn(S.SWEEP_TRY_POST, S.JS_POSTS)
         self.assertIn(S.SWEEP_TRY_POST, S.REPORT_ONLY_POSTS)
 
+    def test_no_page_password_no_searches(self):
+        with mock.patch.object(self.svc, "auth_on", lambda: False):
+            self.assertIn("password", S.sweep_try_refusal(self.svc))
+            with self.assertRaisesRegex(ValueError, "password"):
+                S.sweep_try_start(self.svc, self.at, ["radarr:1:"])
+        self.assertEqual(self.spawned, [])
+
     def test_nothing_to_try(self):
         self.n = 0
         code, _, h = self.post()

@@ -2764,8 +2764,9 @@ def _plex_watch_last(model, conf, now_ts):
 def plex_last_plays(conf, now_ts):
     """{watch key: last played} of the movies and shows in plex.sections (none listed: every such library). Plex sends the last
     played first, so the read of a library ends at its first title not played in WATCH_MS_DAYS days"""
-    pc, out = PlexClient(conf), {}
+    out = {}
     try:
+        pc = PlexClient(conf)                      # no token: said like any other read that fails, and the search goes on
         secs = plex_resolve_sections(pc, conf)[0] if plex_sections_conf(conf) else [
             d for d in pc.get("/library/sections").get("Directory") or [] if d.get("type") in ("movie", "show")]
         for d in secs:
