@@ -6,7 +6,26 @@
   login goes, and quality sizes move into the profiles ([docs/sonarr-v5.md](docs/sonarr-v5.md)).
 - **The Unraid app page has a shorter description.** It starts with what the tool does and which tools it covers.
 
+- **The README starts with five steps** and says who makes this and how. Is it for you, Quick start and Is it safe come first. All
+  the safety answers are in [docs/safety.md](docs/safety.md#questions-people-ask-first).
+- **There is a guide for moving, and for starting again**: another server, last week's folder, or a rebuilt Radarr or Sonarr
+  ([docs/install.md](docs/install.md#moving-or-starting-again)).
+- **The install guide says that Windows needs Docker Desktop**, and gives Docker its own last steps. The FAQ has a list of its
+  questions and shorter paragraphs.
+
+**The image**
+
+- **The health check is lighter.** It asks with the image's small `wget` instead of starting Python every minute, and no longer
+  asks through a proxy set for the container.
+
 **For contributors**
+
+- **The release has its own job on GitHub.** Only that job may write to the repository. It stops when the version's image was
+  built from another commit, and the release page now shows the version's own words.
+- **A release needs a line for three checks nobody runs by itself**: the layout check, the Unraid template's and the live
+  client tests (`tools/release.py --checked`).
+- **`tools/run_tests.py` runs the suite in several processes.** GitHub runs three on each machine.
+- **Once a week GitHub looks for newer packages than the published image has.** It only reports.
 
 - **Ranks and scores change at most once every two to four weeks**, unless the shipped ones do harm. Fixes in the code don't wait.
 - **There is a "Question or idea" form** beside the ones for bugs and scores.
