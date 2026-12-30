@@ -33,3 +33,7 @@
   without one.
 - **Copies of the Keep, Efficient and style lists are under Config backups.** Diff shows each title whose list differs. Roll back…
   stages those titles on Changes, and nothing is put back before the plan and Apply.
+
+**Everywhere**
+
+- **A confirm page's heading has no gaps around a name.** "Remove the library radarr from Optimizearr?" reads as one line again.

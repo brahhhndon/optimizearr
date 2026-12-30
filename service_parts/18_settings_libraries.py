@@ -500,8 +500,6 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     sec = (f or {}).get("section")
     does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
             else f"{_e(sentence(what))}.")
-    if sec == "instance_remove":
-        does += " No job reads it again."
     staged = any(e.get("mode") is not None for e in mode_edits or [])
     ranked = any(e.get("kind") == "files" and e.get("value") for e in mode_edits or [])
     keeps = (f"Radarr, Sonarr and your files. {'A change of type' if staged else 'What its files are ranked for'} is staged "

@@ -105,7 +105,8 @@ class RemoveLibraryTone(VR.Base):
         n = sorted(self.cfg["instances"])[-1]
         page = self.req("POST", S.CONFIG_POST, self.html(ck), {"section": "instance_remove", "instance": n})[1].decode()
         self.assertIn(f"Remove the library {n} from Optimizearr?", page)
-        self.assertIn("No job reads it again.", page)
+        self.assertIn("Every job stops reading it", page)
+        self.assertRegex(page, r"<h2 class=dlg-h[^>]*><span>Remove the library <[^>]*>[^<]*</[^>]*> from Optimizearr\?</span></h2>")
         self.assertNotIn("name=understood", page)
         self.assertRegex(page, "class='[^']*dlg-warn")
         with open(self.svc.config_path) as fh:

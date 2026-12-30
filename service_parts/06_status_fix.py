@@ -2325,6 +2325,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
         else "info"
     m = re.match(r"\s*<h2>(.*?)</h2>", body, re.S)
     head = m.group(1) if m else _e(title)
+    head = f"<span>{head}</span>" if "<" in head else head      # the bar is a flex row: a name in its own tag got gaps around it
     rest = _DLG_H2_RX.sub("", body, count=1)
     alerts = _DLG_ALERTS_RX.match(rest)
     alerts, rest = (alerts.group(0), rest[alerts.end():]) if alerts else ("", rest)
