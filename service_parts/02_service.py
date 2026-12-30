@@ -16767,10 +16767,14 @@ class Service(PushRetry):
     def _say(self, s, now):
         """1.3.0 (M4-2): the summary in one or a few plain sentences, for a voice, a widget or a tile: problems first, then
         what needs the owner, then the week. From its own numbers, no titles. Never "all fine" over something it
-        doesn't know: a check that never ran, or a queue last read over 2 days ago"""
+        doesn't know: a check that never ran, a list from before the update, or one made over 2 days ago"""
         bad = list(dict.fromkeys(s["open_problems_text"] + [f"{x} failed" for x in s["failing_jobs_text"]]))
-        n_q, q_at = s["queue_needs_you"], parse_iso(s["queue_at"])
-        q_old = q_at is not None and (now - q_at).total_seconds() > 2 * 86400
+        n_q = s["queue_needs_you"]
+
+        def old_day(at):                                 # the day of a reading over 2 days old, else ""
+            t = parse_iso(at)
+            return day_label(t.isoformat(), now) if t is not None and (now - t).total_seconds() > 2 * 86400 else ""
+        q_old, audit_old, up_old = old_day(s["queue_at"]), old_day(s["audit_at"]), old_day(s["upgrades_at"])
         tf, old_ = s["to_fix_by_area"], old_fix_areas(s["to_fix_by_area"], JOB_INFO_FN)
         rows = tab_counts({a: n for a, n in tf.items() if a not in old_ and a not in ("problem", "queue")})["problems"]
         out = []
@@ -16782,18 +16786,22 @@ class Service(PushRetry):
             out.append("No config check has passed in the last 2 days.")
         elif None in (n_q, s["upgrades_7d"], s["audit_at"], s["to_fix"]):
             out.append("No problems found, but not every check has run yet.")
-        elif not rows and not n_q and not q_old:
+        elif not (rows or n_q or q_old or audit_old or up_old or s["to_fix_old"]):
             out.append("All fine.")
         else:
             out.append("No open problems.")
         if q_old:
-            out.append(f"The queue was last read on {day_label(q_at.isoformat(), now)}.")
+            out.append(f"The queue was last read on {q_old}.")
         elif n_q:
             out.append(f"{plural(n_q, 'download')} {'needs' if n_q == 1 else 'need'} you.")
         if rows:
             out.append(f"{plural(rows, 'more row')} under Problems on To fix.")
+        if s["to_fix_old"]:
+            out.append(f"{plural(s['to_fix_old'], 'row')} on To fix {'is' if s['to_fix_old'] == 1 else 'are'} from before the update.")
+        if audit_old:
+            out.append(f"The files were last scored on {audit_old}.")
         if s["upgrades_7d"] is not None:
-            out.append(f"{plural(s['upgrades_7d'], 'upgrade')} in 7 days.")
+            out.append(f"{plural(s['upgrades_7d'], 'upgrade')} in {f'the 7 days before {up_old}' if up_old else '7 days'}.")
         return " ".join(out)
 
     def metrics(self):

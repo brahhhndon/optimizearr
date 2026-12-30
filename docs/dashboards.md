@@ -62,7 +62,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `queue_at` | text or null | when the queue was last read (the server's local time, `2026-12-20T05:10:00`): an old time means an old number |
 | `upgrades_at` | text or null | when the upgrades were last read |
 | `audit_at` | text or null | when the audit last read the libraries (`misscored`, `cutoff_unmet`) |
-| `say` | text | the above in a sentence or a few, for a voice or a tile: `All fine. 12 upgrades in 7 days.` or `1 problem: Config check failed. 2 downloads need you.` Counts and names of checks only |
+| `say` | text | the above in a sentence or a few, for a voice or a tile: `All fine. 12 upgrades in 7 days.` or `1 problem: Config check failed. 2 downloads need you.` Counts and names of checks only. Never `All fine.` over a list from before the update, or one made over 2 days ago |
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
