@@ -269,7 +269,9 @@ class ViewerTokenLastUsed(VR.Base):
 
     def shown(self, ck):
         page = self.req("GET", "/settings?tab=login", self.html(ck))[1].decode()
-        return re.search(r"<th>Viewer token</th><td>.*?\((made [^)]*)\)", page).group(1)
+        cell = re.search(r"<th>Viewer token</th><td>(.*?)<form", page).group(1)
+        self.assertEqual(cell.count("<span class=nw>"), 2)                      # a date never breaks in two on a phone
+        return re.search(r"\((made [^)]*)\)", re.sub(r"<[^>]*>", "", cell)).group(1)
 
     def state(self):
         with open(self.svc.state_path) as fh:
