@@ -107,8 +107,8 @@ class PhoneFixCount(unittest.TestCase):
     def test_broken_demo(self):
         h = page("/", True)
         # owner, 2026-12-19: the demo's amber Broken now row counts with the more problems, never in the red count
-        self.assertIn("<a class='mfix bad' href='/fix' title='9 broken now, 14 more problems'><span aria-hidden=true>"
-                      "9</span>", h)
+        self.assertIn("<a class='mfix bad' href='/fix' title='7 broken now, 14 more problems'><span aria-hidden=true>"
+                      "7</span>", h)
 
 
 class BrokenNowWhole(unittest.TestCase):
@@ -117,11 +117,12 @@ class BrokenNowWhole(unittest.TestCase):
     def test_broken_demo(self):
         t = text(page("/fix", True))
         # 13: Plex's key failure is one row now (its check leads, Leaving Soon's sync under it). 1.1.2 (R04-1):
-        # Status' own list, 9 red rows, all shown; the amber one (stopped itself) in its own section below
-        self.assertIn("Broken now (9)", t)
+        # Status' own list, 7 red rows (1.3.0: the three apps that can't be read are one), all shown; the amber
+        # one (stopped itself) in its own section below
+        self.assertIn("Broken now (7)", t)
         self.assertIn("Stopped itself, nothing removed (1)", t)
         self.assertIn("Config check failed", t)
-        self.assertNotIn("Showing 9 of", t)
+        self.assertNotIn("Showing 7 of", t)
         # more than FIX_PREVIEW rows are never cut: Broken now is Status' whole list
         with open(os.path.join(ROOT, "service_parts", "06_status_fix.py"), encoding="utf-8") as fh:
             self.assertIn('cap = max(1, len(rows)) if a == "problem" else fix_page_size(a) if area else FIX_PREVIEW', fh.read())

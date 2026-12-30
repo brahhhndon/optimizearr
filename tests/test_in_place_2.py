@@ -494,10 +494,10 @@ class Routes(OX.Base):
     def test_a_rename_that_was_refused_stays_on_its_card(self):
         self.review()
         back = "/fix/review?area=hdr&i=1&row=" + "a" * 12
-        form = {"confirmed": "1", "back": back, "t0": S.rename_pick(("radarr", 1, None), [3])}
+        form = {"confirmed": "1", "understood": "1", "back": back, "t0": S.rename_pick(("radarr", 1, None), [3])}
         with mock.patch.object(S.Service, "auth_on", lambda _s: True):
             for said, want in (("Renamed 0 titles. Not renamed (1): Bravo: no files", back), ("Renamed 1 title.", S.review_answered(back))):
-                with mock.patch.object(S.Service, "bulk_rename", lambda _s, _p, m=said: m):
+                with mock.patch.object(S.Service, "bulk_rename", lambda _s, _p, understood=False, m=said: m):
                     url = self.req("POST", S.BULK_RENAME_POST, dict(self.origin, **self.ck, Accept="text/html"), form)[2]["Location"]
                 self.assertTrue(url.startswith(want + "&"), url)
         self.assertIn("a" * 12, self.svc.review_seen())

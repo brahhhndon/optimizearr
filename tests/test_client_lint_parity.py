@@ -232,7 +232,8 @@ class BulkRename(unittest.TestCase):
                 raise BlockingIOError("wait")
             return {"ok": True}
         sv.act = act
-        msg = sv.bulk_rename([("radarr", "1", "", "3", "k" * 16), ("radarr", "2", "", "4"), ("radarr", "9", "", "")])
+        msg = sv.bulk_rename([("radarr", "1", "", "3", "k" * 16), ("radarr", "2", "", "4"), ("radarr", "9", "", "")],
+                             understood=True)
         self.assertEqual([f["key"] for f in sent], ["k" * 16, ""])
         self.assertEqual([f["files"] for f in sent], ["3", "4"])
         self.assertTrue(all(f["do"] == "rename" for f in sent))
