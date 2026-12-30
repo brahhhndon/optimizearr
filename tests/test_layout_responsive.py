@@ -200,6 +200,22 @@ class States(unittest.TestCase):
         dele = S.render_confirm("Confirm", "<h2>Delete CleanTree?</h2>", "/act", {"do": "delete-file"},
                                 "Delete the file", "/title?lib=radarr&id=1", danger=True)
         self.assertIn("<section class='dlg dlg-bad dlg-del' ", dele)
+        # 1.3.0 (X11-2): the bin is a fact of the action, never of the button's words
+        def sign(f, preview, label, **kw):
+            return "dlg-del" in S.render_confirm("Confirm", "<h2>x</h2>", "/act", f, label, "/fix", danger=True,
+                                                 deletes=S.act_deletes_files(f, preview), **kw)
+        for f, p, label in (({"do": "delete-file", "after": "search"}, {}, "Replace file"),
+                            ({"do": "queue-remove"}, {"protocol": "torrent"}, "Remove and delete its files"),
+                            ({"do": "qbit-remove-done-files"}, {"quarantine": False}, "Remove"),
+                            ({"do": "replace-corrupt"}, None, "x"), ({"do": "remove-fake"}, None, "x"),
+                            ({"do": "quarantine-expire"}, None, "x"),
+                            ({"do": "force-import"}, {"files": [{"replaces": [{"id": 1}]}]}, "Import 1 file")):
+            self.assertTrue(sign(f, p, label), f)
+        for f, p, label in (({"do": "queue-remove"}, {"protocol": "usenet"}, "Delete it"),
+                            ({"do": "qbit-remove-done-files"}, {"quarantine": True}, "Remove with files"),
+                            ({"do": "quarantine"}, {}, "Move"), ({"do": "indexer-delete"}, {}, "Delete the indexer"),
+                            ({"do": "force-import"}, {"files": [{"replaces": []}]}, "Import 1 file")):
+            self.assertFalse(sign(f, p, label), f)
         self.assertRegex(undo, r"<a [^>]*href='/activity'[^>]*aria-current=page")   # the sidebar keeps its place
 
     def test_tab_counts_read_apart(self):

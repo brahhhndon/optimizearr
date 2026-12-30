@@ -126,5 +126,26 @@ class PastTimes(unittest.TestCase):
         self.assertIn("in 4 h", S.when_text(ahead, self.now, future=True))
 
 
+
+class EmptyNetDate(unittest.TestCase):
+    """1.3.0 (C9-2): an app's empty .NET date is no date; west of UTC it raised, and the whole page with it"""
+
+    def test_it_is_no_date_in_any_zone(self):
+        was = os.environ.get("TZ")
+
+        def back():
+            os.environ.pop("TZ", None) if was is None else os.environ.__setitem__("TZ", was)
+            time.tzset()
+        self.addCleanup(back)
+        for tz in ("America/New_York", "UTC", "Europe/Berlin"):
+            os.environ["TZ"] = tz
+            time.tzset()
+            for s in ("0001-01-01T00:00:00Z", "0001-01-01T00:00:00", "0001-01-01", "9999-12-31T23:59:59-11:00"):
+                got = S.local_dt(s)
+                self.assertTrue(got is None or s[0] == "9", (tz, s, got))
+            self.assertIsNone(S.arrtool._iso_ts("0001-01-01T00:00:00Z"))
+            self.assertIsNone(S.arrtool._iso_ts("0001-01-01T00:00:00+05:00"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3663,7 +3663,7 @@ def big_import_check(sd):
     for i, r in enumerate(_big_titles("radarr-kids", "x264", 50)):
         g = ("LEGACY264", "LEGACY264", "LEGACY264HQ", "FLUX", "NTb")[i % 5]
         nm = os.path.basename(r["path"]).rsplit("-", 1)[0] + f"-{g}.mkv"
-        add("radarr-kids", r, [f"{1.1 + (i % 9) / 10:.2f} Mbit/s overall: small for 1080p, maybe too small: play a "
+        add("radarr-kids", r, [f"{0.35 + (i % 9) / 20:.2f} Mbit/s overall: small for 1080p, maybe too small: play a "
                                "minute of it"], name=nm)
     r = _big_titles("radarr-classics", "x265", 1)[0]
     add("radarr-classics", r, ["no runtime: the file may be unreadable"],

@@ -1058,7 +1058,8 @@ everywhere.
   page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row
   (Ignore, or **Hide selected for 30 days** / **Hide selected for good**, on a
   section of rows that sum up several things **Hide selected until something new**, on
-  up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
+  up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, or `show` (1.3.0: **Show the ticked again**,
+  and with `undo=` the message's Undo of the last ten presses, both only end a Hide), never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
   breaks up, and its Show again brings them back too), note that qBittorrent's upload cap or a Ladder's order note is on purpose (the same
@@ -1763,14 +1764,16 @@ only with the `slow` category on, which is off by default). A test compares this
 ## Danger confirms
 
 A red banner, `button.danger`, and a required tick box that the service and arrtool both check (without
-`understood=1` nothing runs):
+`understood=1` nothing runs). Every one that deletes files shows the bin sign, others the warning sign
+(`act_deletes_files`: from the action and its dry run, never from the button's words):
 
 - `indexer-delete`: `DELETE /api/v1/indexer/{id}` only for an indexer Prowlarr's IndexerNoDefinitionCheck lists,
   and whose definition is absent from `/indexer/schema` (both read again inside the gate), enabled or not: Prowlarr
   answers 404 to reading or saving such an indexer, so it can't be disabled first; journaled with name,
   implementation and id only; no undo.
 - **Restore…** and the Naming fix's batch rename (below).
-- qBittorrent **Remove with files**, **Quarantine**, **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
+- qBittorrent **Remove with files**, **Quarantine** (amber since 1.3.0, the owner's yes of 2026-12-29: Undo moves the
+  files back; the tick box and both checks are the same), **Empty expired…**, **Leaving Soon Delete ticked…** and **Clear in
   Seerr…** (below).
 - Queue's **Remove…** and **Remove and blocklist…** of a torrent (its files leave the client; 1.1.2, above): the
   service and arrtool both check the tick box.
@@ -1783,9 +1786,9 @@ A red banner, `button.danger`, and a required tick box that the service and arrt
 - To fix's **Monitor the ticked…** (1.1.1, above): at most 25 titles or seasons a press; it turns searching on.
 - Settings → Schedule turning on a job that writes on its own (`SCHEDULE_WRITERS`, or an `APPLY_JOBS` job whose
   `apply` is true), Queue's **Remove the N flagged
-  downloads…**, **Undo this run…**, To fix's **Relabel…** (To fix → 4K HDR's **Set to 1080p…** and To fix's
-  **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back; each
-  described in its own section). Red, no tick box: a webhook's **Remove…** (making a new one puts it right, but its
+  downloads…**, **Undo this run…** (To fix's **Relabel…**, amber since 1.3.0 by the same yes, 4K HDR's **Set to
+  1080p…** and **Let the upgrade search replace…** are amber with the same kind of tick box: the label can be put back;
+  each described in its own section). Red, no tick box: a webhook's **Remove…** (making a new one puts it right, but its
   address must then be changed in the app too). Amber, no tick box (1.0.6: the change can be put right again):
   Changes to apply's **Discard staged changes…**, Keys' **Remove…**, a webhook's **Rotate…**, the viewer token's
   **Rotate…** and Login's **Log out everywhere…**.
@@ -2113,8 +2116,8 @@ stored group, so these score as the wrong group.
   itself, only for a Radarr/Sonarr library in the config that isn't protected; library, stored and found never come
   from the request. Stored and found must match `RELABEL_STORED_RX` / `RELABEL_GROUP_RX` (ending in `\Z`); arrtool
   checks them again, and that found is a group in the tier data.
-- The first press runs the dry run (only reads) and shows each file (title, file, stored → new group), counted, on a
-  **danger confirm** with the tick box *I read the list: change the stored release group of these files*. The
+- The first press runs the dry run (only reads) and shows each file (title, file, stored → new group), counted, on an
+  **amber confirm** (red before 1.3.0) with the tick box *I read the list: change the stored release group of these files*. The
   service refuses without it, and arrtool refuses `relabel-files --apply` without `--understood` before it reads
   anything.
 - At most 200 files a confirm (`RELABEL_MAX`; arrtool caps `--max` at the same); the rest are counted, for another
@@ -3205,7 +3208,8 @@ rule at the top of this file.
   6) the page with the support bundle's form (About) load no script (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in `service_parts/19_ui_extras.py`, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
     may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
-    page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected),
+    page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected; 1.3.0: with
+    `days=show` only with a well-formed `undo=`, its own Undo),
     `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
     `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons

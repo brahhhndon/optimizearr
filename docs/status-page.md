@@ -213,7 +213,8 @@ The page has a sidebar like Radarr's. From the top:
 - **Queue**: what queue cleaning found in your downloads.
 - **Changes to apply**: every change you staged on any page. Nothing reaches Radarr or Sonarr until you press
   **Run plan** and then **Apply…** here.
-- **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends.
+- **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends. On a wide screen it stays open when the whole menu
+  fits the window (1.3.0).
 - **Ranks and profiles**: Ladder (your ranks and scores, with What if, Explain and the other guides), Styles (what
   each list does with a title) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
@@ -502,6 +503,7 @@ Dictionarry differences, and titles that never find anything.
   within the 30 days too (1.1.9): also a library that can't be read, a refused key or another tool's writing beside a
   hidden edit, and a file past the first 500 a report lists. That ends the Hide, also when the new thing goes away
   again. A Hide on such a row from before 1.1.9 ends once, as it doesn't say what it was for.
+  An Audio language row and a folder nothing tracks work the same (1.3.0); a Hide from before on those stays.
   Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
@@ -528,8 +530,10 @@ Dictionarry differences, and titles that never find anything.
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
     **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
     until you turn it on).
-  - **Hidden** above the list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**. New
-    items send one quiet alert.
+  - **Hidden** above the list shows the hidden rows (*hidden for good* or *until* a date) with **Show again**, and tick
+    boxes with **Show the ticked again** (1.3.0). New items send one quiet alert.
+  - **Undo** (1.3.0): the message after Hide selected has **Undo: show them again**, for the last ten such presses, until
+    a restart. A list you filtered stays filtered after every button of the bar.
 - **Group rows.** One finding in several places is one row, counted once, with **See the N titles** (episodes,
   libraries) opening its list of rows underneath, each with its own buttons and tick box: the *just not first* tip,
   a library's legacy-labeled *just not first* titles (one row per language in the file, with **Let the upgrade
@@ -551,7 +555,8 @@ Dictionarry differences, and titles that never find anything.
   none is passed over: a row whose title got a command a short time ago only has the list's label ("Search sent 2 min
   ago", "Fixed just now"). A review opened again starts at the first row that has no answer yet; one whose command
   failed, or that is still found after the fix, counts as such. After the last card the review says how many rows were
-  answered and how many weren't. On a phone the main answer, Hide 30 days and Next stay in view above the menu.
+  answered and how many weren't. On a phone the main answer, Hide 30 days and Next stay in view above the menu. The
+  sections come in the page's own order (1.3.0). A tab with more than 100 rows has **Review the first list one by one**.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -561,6 +566,8 @@ Dictionarry differences, and titles that never find anything.
   **Replace file…**: it deletes the one file through the arr (into its Recycle Bin when it has one), then searches
   for the title again; undo is the Recycle Bin, and the search can't be taken back. The import check
   also lists empty files (0 bytes) and files far too small for their run time, even with no media info (1.1.3).
+  A row that asks you to play the file (1.3.0) has **Looks fine** beside it (it hides the row until the file changes)
+  and a link that finds the title in Plex, Jellyfin or Emby. The count says how many look broken and how many may be fine.
   With
   `integrity_scan.replace_corrupt: true` (off by default) an integrity-scan row uses a single danger confirm instead,
   which checks the scan's finding again right before the delete and is refused on a Read only library and for a file
@@ -635,7 +642,7 @@ Dictionarry differences, and titles that never find anything.
   *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
   **Encodes Radarr/Sonarr holds as Remux** says in plain words that they are safe to leave, with the command in a **Command line**
   fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back and forth** gives short steps with links (*See the
-  grabs* among them): once above the list, and on Review one by one and the title page. Each row has a one-line verdict,
+  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list, and on Review one by one and the title page. Each row has a one-line verdict,
   a *Before* / *Now* pair in two aligned columns (rank, score and the change; *Now* is the file on disk when the last
   audit scored it after the import), the scores at the grab and import in a fold, and one **Explain**, with Interactive
   Search filled. A title grabbed again and again without an import says so, here and on its title page, and says another
@@ -650,7 +657,7 @@ Dictionarry differences, and titles that never find anything.
   and isn't counted. **Media server** rows carry a library (a Plex library that holds one arr library counts as it), the
   file, and a link to the title when it is known. **Library setup**'s anime fold counts series, each with its title page
   and *Open in Sonarr ↗*. A title never shows its year twice.
-- **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
+- **Release group stored wrong** has **Relabel…** (a library that isn't Read only): an amber confirm with a tick box lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
   stored release group in the arr. Journaled; **Undo this run…** on Activity log → Undo puts the old groups back.
 - **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on
@@ -751,7 +758,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
   torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
   grab it again). Every queued release has an Explain link. A needs-you row without Import…
-  says so in one line in its Why cell ("No Import… here: import it in Radarr (Activity → Queue → Manual Import).");
+  says so in one line in its Why cell ("Import it in Radarr: Activity → Queue → Manual Import."), each with its own app's
+  name, Lidarr's too (1.3.0);
   for a Usenet one whose Import… was withheld the reason (Remove Completed not known off) and where to import it are
   in the Needs you group's lead line, the row has **Open in Radarr ↗** instead of that line (when the arr's address is
   known), and it offers no import-as command either. A Needs you row's Why says the arr's reason in plain words
@@ -1091,7 +1099,7 @@ backups, where Optimizearr's own settings are kept.
     but unreadable (a missing mount) says **can't be read**, waits "always, until it can be read or is turned off",
     the exact reading on hover; with
     every check in use OK the section is one line ("Queue OK (9 of 25) · 3 need Unraid", the checks that can't run here
-    in gray), and the cache tip shows
+    in gray), also while the search only waits (1.3.0), and the cache tip shows
     only when the cache check is in use.
   - **Caps:** searches in the last hour and the last 24 hours against their limits, with where each is set (the daily
     total on Settings → Schedule, the hourly cap and each kind's daily limit in the config file; the key on hover),
@@ -1604,7 +1612,8 @@ button at all.
   has run) lists each library's indexers left alone after failures, what the job's last look decided, and its last
   test: *Tested again at 14:05: 3 passed, 1 still failing*.
 - **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming
-  its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
+  its jobs (eight, then *and N more*; on a phone these lines are folded under **How they went**, and the jobs that need a
+  look come first, 1.3.0) with **Show them** for the filter that shows only those: *2 failing: Library
   audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *7 done, their results
   counted on another page: Apps check, Library audit, …*, *3 not run yet*. Each job's name carries a badge for
   what it does now: amber
@@ -1934,7 +1943,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     set up: does nothing yet** in gray, with a link to their section of
     [download-clients.md](download-clients.md), until their config block is finished (a torrent client's buttons on,
     the block turned on, with a `cache_map` for the mover and a rule for category moves); their keys stay in a
-    folded Config file keys block, and they don't count as changing things. A job ticked for an app that isn't set
+    folded Config file keys block, and they don't count as changing things. Without an Unraid connection the mover's job
+    isn't listed until it is used (1.3.0). A job ticked for an app that isn't set
     up reads "Not running: only needed if you use …" in gray.
   - **Test failing indexers again** (1.2.2, under Writers, off) helps an upgrade search that waits because too many of a
     library's indexers failed. Turned on, it looks every 15 minutes and only reports. With its own box ticked too, it

@@ -630,9 +630,10 @@ def unproven_words(name, ops, mark=True):
         p = u["profiles"]
         now_ = p.get("now") or {}
         return head + "; ".join(
-            f"{k} names {'a profile' if len(p[k]) == 1 else 'profiles'} {app} doesn't have: " + ", ".join(
+            f"{words} ({k} in the config file) name {'a profile' if len(p[k]) == 1 else 'profiles'} {app} doesn't have: " + ", ".join(
                 repr(n) + (f" (it is called {now_[n]!r} now)" if n in now_ else "") for n in p[k])
-            for k in ("score_profiles", "quality_profiles") if p.get(k)) + (
+            for k, words in (("score_profiles", "The profiles to score"), ("quality_profiles", "The quality profile settings"))
+            if p.get(k)) + (
             f". Its profiles: {', '.join(map(repr, p.get('have') or [])) or 'none'}. Pick the profile again on Settings → "
             f"Libraries, or give it its old name back in {app}, then run plan again")
     if u.get("broken"):

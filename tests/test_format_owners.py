@@ -1140,7 +1140,8 @@ class NextToTheRest(Case):
         self.radarr.writes.clear()
         ops, text, _ = self.once()
         self.assertEqual(ops["unproven"]["profiles"]["now"], {was: "HD"})
-        said = f"radarr: nothing planned. score_profiles names a profile Radarr doesn't have: '{was}' (it is called 'HD' now)"
+        said = f"radarr: nothing planned. The profiles to score (score_profiles in the config file) name "\
+                f"a profile Radarr doesn't have: '{was}' (it is called 'HD' now)"
         self.assertIn(said, text)
         self.assertEqual(self.radarr.writes, [])
         for cmd in (T.cmd_verify, T.cmd_drift):                     # never "nothing to change", and the search stays locked
@@ -1159,7 +1160,7 @@ class NextToTheRest(Case):
         self.settle()
         self.inst()["quality_profiles"] = {"Nope": {"upgrade_allowed": False}}
         words = T.unproven_words("radarr", self.ops())
-        self.assertIn("quality_profiles names a profile Radarr doesn't have: 'Nope'. Its profiles: ", words)
+        self.assertIn("The quality profile settings (quality_profiles in the config file) name a profile Radarr doesn't have: 'Nope'. Its profiles: ", words)
         rc, out = self.run_cmd(T.cmd_doctor)                      # L2-2: doctor fails on it, as before 1.2.8
         self.assertEqual(rc, 1)
         self.assertIn("radarr: nothing planned. ", out.split("DOCTOR FAILED:")[1])

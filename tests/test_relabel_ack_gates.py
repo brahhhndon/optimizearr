@@ -221,7 +221,8 @@ class RelabelPage(D.HttpBase):
                 f"--max={S.RELABEL_MAX}"]
         self.assertEqual(self.ran[0][-6:], want)
         self.assertNotIn("--apply", self.ran[0])
-        self.assertIn("dlg-bad", body)
+        self.assertIn("dlg-warn", body)                            # 1.3.0 (X11-2): amber, the tick box stays
+        self.assertIn("name=understood value=1 required", body)
         self.assertIn(S._e(S.one_file_words(S.RELABEL_UNDERSTOOD, 1)), body)
         self.assertIn("Fix the group of 1 file", body)             # 1.2.8: what it lists, never the 3 beyond the limit
         self.assertIn("3 more are not listed here: press again for them after this.", body)

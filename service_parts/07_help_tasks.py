@@ -56,8 +56,8 @@ def render_help():
     return page("Help", "<section id=start><p class=pans><b>New here?</b> <a href='/setup'>Setup</a> walks you "
                 "through it. The words every page uses are explained below.</p>"
                 "<p><b>Buttons:</b> a button whose name ends in … shows what it will do on the next page and asks "
-                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days) and deletes "
-                "nothing. A gray button is off: the line at the top of its page says why. "
+                "first. One without … acts at once (Search now, Rescan files, Grab now, Skip 30 days). It deletes "
+                "nothing itself, but a search may bring a better copy that replaces your file. A gray button is off: the line at the top of its page says why. "
                 "<a href='#buttons'>More under Buttons</a>.</p>"
                 # B11 (1.1.0 review): the keys, which only the page script adds
                 "<p><b>Keys:</b> press <kbd>?</kbd> on any page for the list of keys (they need JavaScript).<br>"
@@ -553,12 +553,14 @@ def local_dt(s):
     s = s[:-1] + "+00:00" if s.endswith("Z") else s
     try:
         d = datetime.datetime.fromisoformat(s)
-    except ValueError:
+        if d.year == 1:
+            return None                 # 1.3.0 (C9-2): .NET's empty date is no date; west of UTC it raised, and the page with it
+        if d.tzinfo:
+            return d.astimezone().replace(tzinfo=None)
+        # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
+        return arrtool.zone_local(d) if ":" in s else d
+    except (OverflowError, OSError, ValueError):
         return None
-    if d.tzinfo:
-        return d.astimezone().replace(tzinfo=None)
-    # a zone-less stored time: in the zone it was written in (the TZ may have changed since); a date stays a date
-    return arrtool.zone_local(d) if ":" in s else d
 
 
 # a past time (a run, a check) up to this far ahead of the clock is "just now" (another process's clock, a slow page)
@@ -1771,7 +1773,9 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
            f"{tally}</p>"
-           + (f"<ul class='sc-facts mut'>{tally_ul}</ul>" if tally_ul else "") + f"{ood_line}</div>"
+           # 1.3.0 (F16-7): on a phone the lines fold, so the rows that need a look come sooner (99b-tasks-phone.css)
+           + (f"<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'>{tally_ul}</ul>{ood_line}"
+              "</details>" if tally_ul else ood_line) + "</div>"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
            + "".join(f"<li>{_e(x)}</li>" for x in legend) + "</ul></details>"]
     if view is not None:
@@ -1854,6 +1858,8 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
     if show != "off":
         html_, n = body(on, True, 6)
         needs_n = n
+        if needs_view and n:                # a phone puts this card before the upgrade search's (F16-7)
+            out[0] = out[0].replace("<section id=jobs>", "<section id=jobs class=tfirst>", 1)
         if needs_view and not n:
             out.append("<p class='mut tneeds'>Nothing to look at yet: the jobs start once the setup wizard is saved.</p>"
                        if any(x[4] == "presetup" for x in on) else
@@ -2712,6 +2718,13 @@ def old_lists_html(rows, soon=None):
             f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
+PRESS_CUT_ID = "press-cut:"      # 1.3.0: + the line's own hash: Hide on a cut-off press's line (Service.hide_press_cut)
+
+
+def press_cut_id(e):
+    return PRESS_CUT_ID + hashlib.sha256(json.dumps([e.get(k) for k in ("do", "at") + PRESS_SAME]).encode()).hexdigest()[:16]
+
+
 def press_cut_html(rows):
     """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off when Optimizearr stopped (pressed
     14:02)."""
@@ -2721,7 +2734,9 @@ def press_cut_html(rows):
         t = _e(e.get("title") or "")
         t = f"<a href='{_e(page_url('/title', lib=n, id=i))}'>{t or 'its title'}</a>" if n and i else t
         out.append(f"<li><b>{_e(e.get('name') or 'A button')}</b>{' of ' + t if t else ''} was cut off when Optimizearr stopped "
-                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
+                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again. "
+                   + post_form("/fix/ignore", {"id": press_cut_id(e), "days": "forever"}, "Hide", "small",
+                               aria=f"Hide this line: {str(e.get('name') or 'a button')[:80]}") + "</li>")
     return "".join(out)
 
 
@@ -2834,7 +2849,7 @@ def needs_you_html(st, hide=False):
         ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
-            ["{} saved in 30 days (free space: {}, Recycle Bins: {})".format(
+            ["{} saved in 30 days (change in free space: {}, Recycle Bins: {})".format(
                 saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
             if strip.get("saved_gb_30d") else [])
         # 1.2.9 (X1-2): last night in one sentence, with Last night's words; the space saved has its own tile
@@ -3243,7 +3258,9 @@ def status_tiles(st):
         # 1.1.8: the free space over the same days and the Recycle Bins beside it, and why on hover
         sb = st.get("space_beside")
         free_, bins_ = arrtool.space_beside_short(sb, 30)
-        sub_ = f"in the last 30 days. Free space: {free_}. Recycle Bins: {bins_}"
+        # 1.3.0 (U8-8): "Free space: not known" stood beside Disk's "4.1 TB free": it is the change that isn't known
+        sub_ = "in the last 30 days. " + (f"Free space: {free_}" if free_[:3] != "not" else
+                                          "Change in free space: not known yet") + f". Recycle Bins: {bins_}"
         hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), sub_, "", hint_, whole=True)
     return "<div class=tiles>" + "".join(tiles) + "</div>"
@@ -3330,7 +3347,9 @@ def sweep_next_words(st, sn, back, run=True):
             f": next one {_e(rel_time(vn, now, future=True) or when_plain(vn))}" if vn and not vj.get("queued")
             else ": it is queued" if vj.get("queued") or vj.get("running") else "")
         if sn["unset"] and word not in ("held", "error"):
-            nxt += ", then once that check is set up"     # R2 S05-04: both holds, in the order they clear
+            # R2 S05-04: both holds, in the order they clear. 1.3.0 (U6-6): each named, "that check" was neither
+            nxt = ("after two things: the config check passes" + nxt[len("after the config check passes"):]
+                   + f", and the {GUARD_WAIT_NAMES.get(sn['unset'], sn['unset'])} check is set up")
         if sn["check_config"] and run:
             nxt += " " + run_now_cell("verify", vj, back, "Check config now", "small")
     elif state == "paused":
@@ -4372,6 +4391,12 @@ def retest_lines_html(sw):
                    "</p>" for x in (lines if isinstance(lines, list) else [])[:20])
 
 
+def mover_job_hidden(static, on, ran, block):
+    """1.3.0 (U2-6): the job that pauses torrents for Unraid's mover isn't listed on a static connection (no Unraid)
+    while nobody set it up: off, never run, and nothing saved in Mover pause (Settings → Rules → Torrent jobs)"""
+    return bool(static) and not on and not ran and not any(v for k, v in (block or {}).items() if not str(k).startswith("_"))
+
+
 def render_safety(guards, sw):
     """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 not running (cache, mover, parity): a static connection can't
     run them") with the
@@ -4422,7 +4447,13 @@ def render_safety(guards, sw):
     rows = "".join(f"<tr{' class=gok' if g.get('state') in ('ok', 'n/a') and not fix(g) else ''}><td>{_e(g['guard'])}</td>"
                    f"<td>{pill(g)}</td>"
                    f"<td class=mut>{_e(when(g))}</td>"
-                   f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards)
+                   f"<td title='{_e(g.get('detail') or '')}'>{_e(detail(g))}</td><td>{fix(g)}</td></tr>" for g in guards
+                   if not (static and str(g.get("detail") or "").startswith("static connection")))
+    if static:
+        # 1.3.0 (U2-6): one line for the checks only Unraid has, not a row each
+        rows += ("<tr class=gok><td>" + _e(", ".join(str(g["guard"]) for g in guards if str(
+            g.get("detail") or "").startswith("static connection"))) + f"</td><td>{guard_pill('n/a')}</td>"
+            "<td class=mut>never here</td><td>needs Unraid: can't run here</td><td></td></tr>")
     if sweep_report_only_now(sw):
         rows += ("<tr><td colspan=5 class=warn>upgrade search paused: Report only is on (Settings → General)</td></tr>")
     elif sw.get("waiting_on"):
@@ -4454,7 +4485,10 @@ def render_safety(guards, sw):
         note += (f"<p>A check it can't read keeps the search waiting: <a href='{GUARD_SETUP_HREF}'>set the cache, mover and "
                  "parity checks on Settings → General → Safety checks →</a></p>")
     used = [g for g in guards if g.get("state") != "n/a"]
-    if used and all(g.get("state") == "ok" for g in used) and not sw.get("waiting_on"):
+    # 1.3.0 (S2-3): quiet hours, a limit, making room or the plan first is no check that says no: one line then too
+    calm = not sw.get("waiting_on") or not sweep_wait_list({"sweep": sw}) and sweep_reason_words(
+        "waiting", str(sw.get("reason") or ""))[0] in SWEEP_NORMAL_WAITS
+    if used and all(g.get("state") == "ok" for g in used) and calm:
         brief = " · ".join(f"{str(g['guard'])[:1].upper() + str(g['guard'])[1:]} OK"
                            + (f" ({guard_brief(g)})" if g.get("detail") else "") for g in used)
         na = len(guards) - len(used)

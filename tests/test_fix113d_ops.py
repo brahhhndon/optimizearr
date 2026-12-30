@@ -254,7 +254,7 @@ class Weekly(C.ServiceBase):
         d = svc.weekly_data()
         said = " | ".join(d["robots"])
         self.assertRegex(said, r"9 untracked files, 0 not hardlinked, in the report\. On To fix: 1 row\b")
-        self.assertRegex(said, r"7 for Keep, in the report\.")
+        self.assertRegex(said, r"keeping 7 titles and shrinking none, in the report\.")
 
     def test_a_lower_score_has_one_word(self):
         self.assertEqual(dict(S.UPGRADE_KIND_WORDS)["down"], "scored lower")
@@ -385,7 +385,7 @@ class OwnFormats(unittest.TestCase):
         pd = dict(self.PD, own_over={"films": 3780})
         for h in (S.fmt_block(pd)[0], S.render_plan_summary(pd), S.fmt_optional_line(2, 2, pd, {}), S.fmt_pointer(pd)):
             self.assertNotRegex(h, r"(?i)leaving them is safe")
-            self.assertIn("3,780 points over the room in films", text(h))
+            self.assertIn("3,780 points too many in films", text(h))
         for h in (S.fmt_block(self.PD)[0], S.render_plan_summary(self.PD), S.fmt_optional_line(2, 2, self.PD, {})):
             self.assertRegex(h, r"(?i)leaving them is safe")
 

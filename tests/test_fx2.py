@@ -223,5 +223,68 @@ class ReadmeRulesOpen(unittest.TestCase):
         self.assertEqual(make.demo_open(body, "/leaving-soon?__open=<x>"), body)
 
 
+class SafetyChecksStayOneLine(unittest.TestCase):
+    """1.3.0 (S2-3): the table opened under "waits while one says no" though every check said OK"""
+    OK = [{"guard": "queue", "state": "ok", "detail": "9 downloads in the queues (limit 25)", "checked": "12:00:00"}]
+
+    def test_a_wait_that_is_no_check(self):
+        for why in ("quiet hours (01:00-07:00)", S.SWEEP_PLAN_FIRST):
+            h = S.render_safety(self.OK, {"enabled": True, "state": "waiting", "reason": why, "waiting_on": why,
+                                          "waiting_since": "2026-12-20T01:00:00"})
+            self.assertIn("<details><summary><b>Safety checks:</b>", h, why)
+            self.assertNotIn("waits while one says no", h)
+
+    def test_a_check_that_says_no_stays_open(self):
+        h = S.render_safety([dict(self.OK[0], state="wait")], {"enabled": True})
+        self.assertIn("waits while one says no", h)
+        h = S.render_safety(self.OK, {"enabled": True, "state": "waiting", "waiting_since": "2026-12-20T01:00:00",
+                                      "reason": "indexers: 3 of 4 are backed off", "waiting_on": "indexers"})
+        self.assertIn("waits while one says no", h)
+
+
+class RisksAreNotRuledOut(unittest.TestCase):
+    """1.3.0 (U6-4)"""
+
+    def test_a_ban_and_lost_watch_history(self):
+        src = "".join(d for _n, d in S.GLOSSARY)
+        self.assertNotIn("don't ban you", src)
+        self.assertIn("lower the risk of an indexer limit or ban", src)
+        self.assertIn("usually keeps watch history: check it on the pilot", S.render_naming({"auth_on": True}))
+
+
+class ASearchCanReplaceAFile(unittest.TestCase):
+    """1.3.0 (X10-1): "None of those deletes anything" read as: my file is safe"""
+
+    def test_help_and_read_only_say_so(self):
+        self.assertIn("may download a better copy that replaces your file", dict(S.GLOSSARY)["Buttons (… asks first)"])
+        self.assertIn("a better copy that replaces your file", S.render_help())
+        self.assertIn("a better copy that replaces a file", S.KIND_DOES["protect"])
+
+
+class IndexerPriority(unittest.TestCase):
+    def test_a_low_priority_is_still_searched(self):
+        """1.3.0 (X10-5)"""
+        words = " ".join(S.PAGE_INTRO["Indexers"])
+        self.assertIn("still searched, and only loses a tie", words)
+        self.assertNotIn("after the others", words)
+
+
+class NoUnraid(unittest.TestCase):
+    """1.3.0 (U2-6): Unraid's rows on a server that isn't Unraid"""
+    WHY = "static connection: it needs the local or ssh-discovery connection"
+
+    def test_one_line_for_the_three_checks(self):
+        g = [{"guard": x, "state": "n/a", "detail": self.WHY} for x in ("cache", "mover", "parity")]
+        h = S.render_safety(g + [{"guard": "queue", "state": "wait", "detail": "30 downloads"}], {})
+        self.assertEqual(h.count("needs Unraid: can't run here"), 1)
+        self.assertIn("<td>cache, mover, parity</td>", h)
+
+    def test_the_mover_job_is_listed_once_it_is_used(self):
+        for want, args in ((True, (True, False, None, {})), (True, (True, False, None, {"_note": "x", "cache_map": {}})),
+                           (False, (False, False, None, {})), (False, (True, True, None, {})),
+                           (False, (True, False, "2026-12-20T01:00:00", {})), (False, (True, False, None, {"cache_map": {"/a": "/b"}}))):
+            self.assertEqual(S.mover_job_hidden(*args), want, args)
+
+
 if __name__ == "__main__":
     unittest.main()

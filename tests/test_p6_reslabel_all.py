@@ -37,15 +37,15 @@ class All(RL.Page):
     def test_all_runs_one_confirm_of_every_row_of_that_size(self):
         self.start()
         ck = self.login()
-        form = [("all", "1080"), ("id", "hdr:radarr:Made Up Walk|None|"), ("back", "/fix?area=hdr")]
+        form = [("all", "1080"), ("id", "hdr:radarr:i8|None|"), ("back", "/fix?area=hdr")]
         code, body, _ = self.req("POST", S.RESLABEL_POST, self.html(ck), form)
         self.assertEqual(code, 200, body)
         self.assertEqual(self.argv(0)[3:], ["--file=radarr:12:19:1920x800", "--file=radarr:16:19:1920x800"])
         body = body.decode()
-        for rid in (self.ROW, "hdr:radarr:Made Up Run|None|"):        # the confirm carries the row ids, not "all"
+        for rid in (self.ROW, "hdr:radarr:i11|None|"):        # the confirm carries the row ids, not "all"
             self.assertIn(f"name=id value='{S._e(rid)}'", body)
         self.assertNotIn("name=all", body)
-        self.assertEqual(self.svc.reslabel_all_ids(720), ["hdr:radarr:Made Up Walk|None|"])
+        self.assertEqual(self.svc.reslabel_all_ids(720), ["hdr:radarr:i8|None|"])
 
     def test_bad_size_and_the_cap(self):
         self.start()

@@ -808,8 +808,8 @@ def kinds_help(intro="", pick=True):
 
 
 KIND_DOES = {
-    "protect": "nothing. Its formats and profiles are never changed. Reports still read it, and the page's Search "
-               "buttons still work.",
+    "protect": "no formats or profiles. Reports still read it. The page's Search buttons still work, and a search can "
+               "bring a better copy that replaces a file.",
     "addon": "adds up to seven language guard formats and scores them in the profiles you name and in every profile "
              "that already has format scores. A dub or a release not in the original language is refused. Dual "
              "audio is ranked lower. Its own formats and scores stay as they are.",
