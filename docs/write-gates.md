@@ -310,7 +310,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - **Deleted titles off the lists** (1.2.8, `POST /changes/unlist`: `instance`, `plan`): stages taking them out of the
     pending `overlay.json`. Which ones comes from the plan the page showed (`overlay_gone`: an id the library doesn't
     have, and no title there of the same name), never from the request; refused when a newer plan ran, or when the
-    plan's answer held under 90% of the titles the last audit saw. `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
+    plan's answer held under 90% of the titles the last audit saw. The staged change's own plan looks at the library once more
+    (`plan --unlisted`, 1.3.0): a title it has again leaves the staged change and one more plan runs (`_relist_back`). `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
     stay held until a plan finds every entry. Not for page script (`JS_POSTS`). Undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
     there, filled in). Dictionarry's rows under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
@@ -1049,7 +1050,7 @@ everywhere.
   and with `undo=` the message's Undo of the last ten presses, both only end a Hide), never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
-  breaks up, and its Show again brings them back too), note that qBittorrent's upload cap is on purpose (the same
+  breaks up, and its Show again brings them back too), note that qBittorrent's upload cap or a Ladder's order note is on purpose (the same
   `/fix/ignore`, an id with the cap in it: Queue then stops mentioning it) and
   queue a `plan`.
 - **Webhooks** (`/api/webhooks/<source>/<secret>`, for Radarr, Sonarr, Tautulli, Seerr, Jellyfin and
@@ -2018,6 +2019,11 @@ item goes back through the same gate its run used (`plex_put_refusal`, `MediaSer
 Leaving Soon collection calls, and since 1.0.5 the arr's quality editor shape for a Set to 1080p… run), journaled as
 an undo (`…-undo-…` journal).
 
+Every undo reads its journal with one reader (`undo_journal`). A line that a crash or a full disk cut short is left out and
+named, whether it is the last one or has rows after it (1.3.0), and the rest is undone. A write that was started and has no
+outcome in the journal is named: it may have been applied. A line damaged in any other way stops the undo before anything
+is sent. A line counts as cut only when it starts as a journal row does and ends before that row does (`cut_row`).
+
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
 | Undo this run… | Media servers → Plex (newest run), Activity log (each `plex-addedat-*` journal) | `/undo/run` `journal=` | `plex-addedat --undo <journal> --page` (dry run), then `… --page --apply --understood` |
@@ -2316,6 +2322,8 @@ it wrongly.
     removes the tags it added; a removed torrent can't come back; a torrent whose client didn't take the undo is named,
     the others go on, up to 3 such torrents, and Undo stays offered for the rest). Skip unwanted files changes only files at priority 1, 6 or 7, the values its Undo can
     write back exactly.
+  - Since 1.3.0 **Recheck…** is also on Queue, on a torrent its client stopped with an error or with files missing. The same
+    `qbit-recheck` act, confirm page and gate: one hash a press, and only where that client's buttons are on.
   - At most `qbit_writes.max_per_confirm` torrents a confirm (default 20, hard max 100).
   - The same Remove… and Remove with files… (`qbit-remove-done`, `qbit-remove-done-files`) also show on To fix
     **stored twice** rows (storage-audit's `not_linked`), for the done-seeding torrents (from torrent-audit's report)
@@ -2549,7 +2557,9 @@ it wrongly.
   - **The scheduled job holds "not an upgrade" removals per library** (`--hold-not-upgrade`, with
     `--not-upgrade-libs lib=result,...`; `not_upgrade_lib_hold`).
     - A library the last Edits in Radarr or Sonarr check found edits in, couldn't reach, had its key refused or didn't
-      check keeps its own hold. So does one with an update's changes still to apply (`update`).
+      check keeps its own hold. So does one with an update's changes still to apply (`update`),
+      and one whose first Apply isn't done (`setup`, 1.3.0; it was `edits`)
+      or where a move to Keep is held (`keep`, 1.3.0; it was `move`).
     - A library that check found clean isn't held, even when another library is.
     - A check that crashed, timed out, was stopped or couldn't start holds every library.
     - Every library is held too while the live formats aren't verified for the current config (run verify). A check of
@@ -3362,7 +3372,7 @@ rule at the top of this file.
   (`delete_copy_form`), one file a press, with every check and the red confirm. It is there only when the file list has that very
   file and the HD copy could be checked on the disk. Never give the page another button, a tick box, a bulk form or one for a
   series. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
-- **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
+- **Undo an apply** (`/backups`, Changes to apply's third tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
 - **All undos** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest
   first, of every undo the app offers, each row saying what it undoes and when, with that undo's existing button (its
@@ -3370,11 +3380,12 @@ rule at the top of this file.
   Apply…** / **Undo this Restore…** (the Restore… form above, one library a button, for the backup it took first),
   **Undo this run…** of a run journal (`/undo/run`, the journal-undo gate below; a run whose undo runs only on the
   server shows its command, a run with no undo says "No undo" and why), the Apps fix buttons' **Undo…** (Apps →
-  Changed from this page: the same `/act` or config form, back to `/apps#changed`), To fix's **Undo…** of a torrent
-  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`, back to their To fix area),
+  Changed from this page: the same `/act` or config form), To fix's **Undo…** of a torrent
+  client change and **Move back…** of a quarantine move (`qbit-undo`, `quarantine-undo`),
   and each config backup's **Roll back…** (`/settings/rollback`, off while Changes holds staged edits). The page
-  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write, no gate and no back
-  URL. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
+  buttons' own day journals (`actions-*`) are listed by press, not as runs. It adds no write and no gate. From 1.3.0
+  every button carries the list as its way back (`UNDO_BACKS`: `/undo`, or with its Type filter; nothing else is
+  accepted), so Cancel and a refusal return to it. **Undo this Apply…** is also on the Apply's card on Changes (Applied and checked) and on the Apply result in
   step 3: the same Restore… form for the backup that Apply took first (`apply_undo_line`); an Apply of two libraries
   or more gets one button that opens the library picker (Restore and rename from the page, above). An upgrade search
   run (`sweep-YYYYmmdd-HHMMSS.jsonl`, `SWEEP_RUN_JOURNAL_RX`) has no undo, and the list says so with no button and no

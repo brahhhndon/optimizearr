@@ -112,7 +112,7 @@ class QueueCleanPerLibraryHold:
 
     def test_each_other_result_holds_with_its_own_reason(self):
         for tok, words in (("edits", "found formats edited in radarr"), ("down", "couldn't reach radarr"),
-                           ("key", "the key for radarr was refused")):
+                           ("key", "the key for radarr was refused"), ("setup", "radarr isn't set up yet")):
             self.radarr.writes.clear()
             self.queue()
             rc, out = self.run_cmd(T.cmd_queue_clean, apply=True, hold_not_upgrade="general",
@@ -122,7 +122,7 @@ class QueueCleanPerLibraryHold:
             self.assertIn(words, self.held()[2], tok)
             self.assertIn(f"kept for now in radarr: {self.held()[2]}", out)
             html = S.render_queue(self.report(), None, "cmd")
-            self.assertIn("Why: The " + ("key for radarr" if tok == "key" else "last Edits"), html)   # one held
+            self.assertIn({"key": "Why: The key for radarr", "setup": "set up yet"}.get(tok, "Why: The last Edits"), html)   # one held
 
     def test_the_queue_page_says_why_per_library(self):
         rep = {"rows": [{"instance": "radarr", "category": "not_upgrade", "held": "a"},
@@ -375,7 +375,7 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
         self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
 
     def test_clean_and_down_and_clean_and_refused_key(self):
-        for word, tok in (("not reachable", "down"), ("key refused", "key")):
+        for word, tok in (("not reachable", "down"), ("key refused", "key"), ("waits for setup", "setup")):
             svc = self.queue_svc()
             self.run_drift(svc, 1, [f"  by library: radarr clean, sonarr {word}", "DRIFT:", "  sonarr: x"])
             self.assertEqual(self.libs_arg(self.queue_args(svc)), f"radarr=clean,sonarr={tok}")

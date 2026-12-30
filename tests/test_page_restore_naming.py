@@ -1,6 +1,6 @@
 """Restore… on the Backups page, the Naming fix page, and the naming presets (docs/write-gates.md, "Restore and
 rename from the page"; docs/naming.md)"""
-import json, os, subprocess, sys, tempfile, types, unittest
+import json, os, re, subprocess, sys, tempfile, types, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -127,6 +127,16 @@ class RestorePage(A.PageBase):
         self.assertEqual(code, 303)
         self.assertIn("error=", h["Location"])
         self.assertNotIn("page-write", self.svc.queue)
+
+    def test_cancel_goes_back_to_the_undo_list(self):
+        # 1.3.0 (U3-4): pressed on All undos, Cancel goes back there; from anywhere else to Undo an apply, as before
+        h = self.ready()
+        for back, want in (("/undo?type=apply", "/undo?type=apply"), ("//x.example", "/backups"), ("", "/backups")):
+            body = self.post(h, back=back)[1].decode()
+            self.assertRegex(body, r"<a class=[^>]*href='" + re.escape(want) + "'[^>]*>Cancel")
+            self.assertEqual("name='back'" in body, want != "/backups")
+        hd = self.post(h, back="/undo", confirmed="1")[2]                                # no tick: refused
+        self.assertTrue(hd["Location"].startswith("/undo?error="), hd["Location"])
 
     def test_dry_run_confirm_then_queued(self):
         h = self.ready()
@@ -315,7 +325,6 @@ class UndoApplyPicker(RestorePage):
         return h
 
     def pick_form(self, body):
-        import re
         fs = re.findall(r"<form\b[^>]*action='" + S.RESTORE_POST + r"'[^>]*>.*?</form>", body, re.S)
         self.assertEqual(len(fs), 1, fs)
         return fs[0]

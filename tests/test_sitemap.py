@@ -46,12 +46,11 @@ class Sidebar(unittest.TestCase):
 
     def test_hubs_and_their_tabs(self):
         tabs = {hub: [u for u, _ in t] for hub, _, t in S.HUB_TABS}
-        self.assertEqual(tabs["/changes"], ["/changes", "/backups", "/undo"])
+        self.assertEqual(tabs["/changes"], ["/changes", "/undo", "/backups"])
         self.assertEqual(tabs["/upgrades"], ["/upgrades", "/search"])
         self.assertEqual(tabs["/mismatches"], ["/mismatches", "/naming", "/language"])
         self.assertEqual(tabs["/trends"], ["/trends", "/report/weekly"])
-        self.assertEqual(tabs["/ladder"], ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/what-if", "/explain",
-                                           "/trash"])
+        self.assertEqual(tabs["/ladder"], ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/explain", "/trash"])
         self.assertEqual([u for u, _ in S.SUB_TABS["/trash"][1]], ["/trash", "/templates"])
         self.assertEqual(tabs["/styles/about"], ["/styles/about", "/styles"])
         self.assertEqual(tabs["/profiles"], ["/profiles", "/profiles/lidarr"])
