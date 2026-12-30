@@ -270,7 +270,7 @@ class SmallerWords(unittest.TestCase):
               "checklist": [("page password", True), ("every library reachable", False)],
               "fleet": {"unreachable": ["radarr-4k", "sonarr-4k"]}}
         page = S.render(st)
-        self.assertIn("radarr-4k, sonarr-4k can't be read: their rows are under Broken now.", page)
+        self.assertIn("radarr-4k, sonarr-4k can't be read: their row is under Broken now.", page)
         self.assertNotIn("isn't answering: is it running? Its row", page)
         st["fleet"]["unreachable"] = ["radarr-4k"]
         self.assertIn("radarr-4k can't be read: its row is under Broken now.", S.render(st))

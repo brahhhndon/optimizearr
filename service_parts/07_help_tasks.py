@@ -4752,7 +4752,7 @@ def render(st, libs=None):
                 and gone_ else
                 # no cause here: Broken now says each one's (a refused key is not an app that is down)
                 f"{_e(', '.join(str(x) for x in down[:3]))} can't be read: "
-                f"{'its row is' if len(down) == 1 else 'their rows are'} under Broken now. "
+                f"{'its row is' if len(down) == 1 else 'their row is'} under Broken now. "
                 if nxt[0] == "every library reachable" and down else
                 f"next, <a href='{_e(SETUP_STEP_PAGE.get(nxt[0], '/setup'))}'>"
                 f"{_e(SETUP_STEPS.get(nxt[0], (nxt[0],))[0])} →</a> ")
