@@ -358,7 +358,8 @@ def watching_guard(model, sw, now_ts=None):
         if was:
             write_json_atomic(p, {})
         return None
-    since = was["since"] if was and 0 <= now_ts - was["seen"] < WATCHING_GAP and was["since"] <= now_ts else now_ts
+    gap = max(WATCHING_GAP, (sw["pause"] if _plain_int(sw.get("pause")) else 0) + 900)      # the search looks once a batch: a long pause is no new wait
+    since = was["since"] if was and 0 <= now_ts - was["seen"] < gap and was["since"] <= now_ts else now_ts
     write_json_atomic(p, {"since": since, "seen": now_ts})
     if now_ts - since >= WATCHING_WAIT:
         return None

@@ -77,6 +77,9 @@ class Watching(unittest.TestCase):
         self.plex = plex(("movie", "playing"))
         self.assertIsNotNone(look(320))                                    # somebody else, later: a new wait
         self.assertIsNotNone(look(320 + 300))                              # not looked at for hours: a new wait
+        slow = dict(ON, pause=7200)                                        # the search looks once a batch: every two hours is no gap
+        at = [T.watching_guard(self.model, slow, T0 + 2_000_000 + h * 3600) for h in (0, 2, 4, 6, 8)]
+        self.assertEqual([bool(x) for x in at], [True, True, False, False, False])
         self.assertIsNotNone(look(-500))                                   # a clock set back is no four hours
         with open(T.state_path(self.model, T.WATCHING_FILE), "w") as fh:
             json.dump({"since": "x", "seen": None}, fh)
