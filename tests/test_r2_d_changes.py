@@ -224,16 +224,6 @@ class Links(unittest.TestCase):
         self.assertIn("/ladder?lib=radarr#lr-legacy264'>Ladder →",
                       S.staged_edit_links({"kind": "place", "instance": "radarr", "key": "legacy264", "value": 1}))
 
-    def test_whatif_stage_form_is_hidden_in_the_section(self):
-        pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
-        h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
-        # 1.1.2: a link to the Ladder's Move a release group (staged there only), its library carried
-        self.assertTrue(h.endswith("</p></section>"))
-        self.assertIn("<p class=wistage data-oa=wistage hidden><a class=btn "
-                      "href='/ladder?lib=radarr&amp;tab=groups&amp;library=radarr#lmove'>", h)
-        self.assertNotIn("<form method=post", h)
-        self.assertEqual(S.whatif_stage_into("", "radarr", []), "")
-
 
 class Mismatches(unittest.TestCase):
     """S01-6: the first 25 rows of a library, then Show all"""

@@ -1596,7 +1596,9 @@ FIX_BACKS = frozenset([f"/fix?tab={t}" for t in FIX_TABS] + [f"/fix?area={a}" fo
                       [f"/fix?tab={FIX_NEW_TAB}"])
 # Media servers' tabs by their own address, so a button on Jellyfin or Emby comes back to that tab, not to Plex
 MEDIA_TAB_BACKS = frozenset({"/media?server=plex", "/media?server=jellyfin", "/media?server=emby"})
-ACT_BACKS = FIX_BACKS | MEDIA_TAB_BACKS | {"/queue", "/upgrades", "/search", "/leaving-soon", "/plex", "/media",
+# U3-4 (1.3.0): the Undo list, with its Type filter (UNDO_TYPES' keys): a button pressed there comes back to it
+UNDO_BACKS = frozenset(["/undo"] + [f"/undo?type={k}" for k in ("button", "apply", "run", "fix", "files", "config")])
+ACT_BACKS = FIX_BACKS | MEDIA_TAB_BACKS | UNDO_BACKS | {"/queue", "/upgrades", "/search", "/leaving-soon", "/plex", "/media",
                                           "/mismatches", "/apps", "/indexers", "/fleet", "/scorecard"}
 # folder names a download client files torrents under (categories, roots): never matched as a torrent's own folder
 STORED_TWICE_GENERIC_RX = re.compile(r"(?i)^(movies?|films?|tv|tv[ -]?shows?|shows?|series|anime|music|books?|4k|uhd|"
@@ -1678,12 +1680,14 @@ HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?
 LANGUAGE_BACK_RX = re.compile(r"^/language(?:\?(?=[a-z])(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100})?(?:&?q=[A-Za-z0-9%._~-]{1,1200})?"
                               r"(?:&?hidden=1)?(?:&?page=[1-9]\d{0,3})?)?\Z")
 HIDE_BACK_CAP = ("/queue", "/apps#clients")       # 1.1.3 (APPS-1)
+ORDER_NOTE_ID = "order-note:"                     # 1.3.0 (S14-7) + library:digest: a note about a ladder's order, on purpose
+ORDER_NOTE_BACK_RX = re.compile(r"^/ladder\?lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&at=order#lorder\Z")
 
 
 def hide_back(b):
     """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), or one of the two places
-    the upload cap's "It's on purpose" is on, or the list Not in your language, else /fix"""
-    if b in HIDE_BACK_CAP or LANGUAGE_BACK_RX.match(str(b or "")):
+    the upload cap's "It's on purpose" is on, or the list Not in your language, or a Ladder's order notes, else /fix"""
+    if b in HIDE_BACK_CAP or LANGUAGE_BACK_RX.match(str(b or "")) or ORDER_NOTE_BACK_RX.match(str(b or "")):
         return b
     m = HIDE_BACK_RX.match(str(b or ""))
     if m and ((m.group(1) and m.group(1) in FIX_AREAS) or (m.group(2) and (m.group(2) in FIX_TABS or
@@ -2343,6 +2347,14 @@ def confirm_lines(does=None, keeps=None, undo=None, detail=None, risk=None):
             + (f"<details class=fold><summary>Details</summary>{detail}</details>" if detail else ""))
 
 
+CLI_LINE_FN = lambda args: shlex.join(["python3", "arrtool.py", *args])   # noqa: E731  the running Service's cli_line()
+
+
+def cli_code(*args):
+    """U9-2: a command to paste, whole: with this install's files and, in a container, its docker exec"""
+    return f"<code>{_e(CLI_LINE_FN(list(args)))}</code>"
+
+
 class ConfirmText(str):
     """a confirm page's body (HTML) that also carries render_confirm's keyword slots in .slots (does, keeps, undo,
     detail): code that only wants the body still gets a plain string, _act_post passes the slots on"""
@@ -2512,8 +2524,8 @@ def render_remuxlabel_confirm(p):
         undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
               "lists each file still as this left it, asks, and puts the old quality back (and renames them again). "
               "Each change is recorded in the Activity log first."),
-        detail="<code>python3 arrtool.py repair-quality --undo JOURNAL --apply</code> (in the container: the "
-               "journal is under the state folder's journals)")
+        detail=f"{cli_code('repair-quality', '--undo', 'JOURNAL', '--apply')} (JOURNAL: the file under the state folder's "
+               "journals that the result names)")
 
 
 def render_reslabel_confirm(p):
@@ -2557,9 +2569,8 @@ def render_reslabel_confirm(p):
         undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
               "lists each label still as this left it, asks, and puts those back. Each change is recorded in the "
               "Activity log first."),
-        detail="<code>python3 arrtool.py fix-resolution-label --undo JOURNAL --apply</code> (in the container: "
-               "<code>docker exec optimizearr python3 arrtool.py fix-resolution-label --undo JOURNAL --apply</code>; "
-               "without --apply it lists what it would put back). The journal is "
+        detail=f"{cli_code('fix-resolution-label', '--undo', 'JOURNAL', '--apply')} "
+               "(without --apply it lists what it would put back). The journal is "
                "<code>journals/res-label-….jsonl</code>, named in the result.")
 
 
@@ -2791,9 +2802,8 @@ def render_replabel_confirm(p):
               "lists each file that still has the low-scoring label, asks, and puts its old label back. Each change "
               "is recorded in the Activity log first."),
         detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
-               "<code>python3 arrtool.py relabel-replace --undo JOURNAL --apply</code> (in the container: "
-               "<code>docker exec optimizearr python3 arrtool.py relabel-replace --undo JOURNAL --apply</code>; "
-               "without --apply it lists what it would put back). The journal is "
+               f"{cli_code('relabel-replace', '--undo', 'JOURNAL', '--apply')} "
+               "(without --apply it lists what it would put back). The journal is "
                "<code>journals/replace-label-….jsonl</code>, named in the result.")
 
 
@@ -2920,7 +2930,7 @@ def render_realow_confirm(p):
               "lists each file that still has the low-scoring label, asks, and puts its old release group back "
               "exactly. Each change is recorded in the Activity log first."),
         detail=f"The low-scoring label is {label} (its format: “{fmt}”). "
-               "<code>python3 arrtool.py relabel-real --undo JOURNAL --apply</code> (without --apply it lists what it "
+               f"{cli_code('relabel-real', '--undo', 'JOURNAL', '--apply')} (without --apply it lists what it "
                "would put back). The journal is <code>journals/replace-real-….jsonl</code>, named in the result. "
                "The switch is <code>sub_audit.low_score_real_groups</code>.")
 
@@ -2953,8 +2963,7 @@ def render_relabel_confirm(p):
         keeps="The files themselves: nothing is renamed, moved or deleted.",
         undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
              "group that is still as this left it (it is in Details).",
-        detail="<code>python3 arrtool.py undo-labels JOURNAL --apply</code> (in the container: <code>docker exec "
-               "optimizearr python3 arrtool.py undo-labels JOURNAL --apply</code>). The journal is "
+        detail=f"{cli_code('undo-labels', 'JOURNAL', '--apply')} (without --apply it lists what it would put back). The journal is "
                "<code>journals/labels-….jsonl</code>, named in the result.")
 
 

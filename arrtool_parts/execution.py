@@ -570,7 +570,9 @@ def rank_notes(model, name, R, hits=None):
       a file of the next one with the same bonuses (at least the minimum upgrade step);
     - two releases of one rank don't replace each other, and one small bonus doesn't make them;
     - a release gets one rank, no group of a rank is blocked, and a block stops the best release too;
-    - upgrades stop at a score a release reaches, and a rank is not half under it (reached with bonuses only).
+    - upgrades stop at a score a release reaches, and a rank is not half under it (reached with bonuses only);
+    - a last-resort group or a re-post (UTR) isn't lifted over a rank, and an old file with a legacy label isn't replaced
+      by the lowest rank (1.3.0, S14-6). Looked at on the Efficient and Lossless copies too.
     The owner's own formats (user_cfs) are never matched here: a slow pattern of theirs, run on thousands of made-up names,
     could keep verify from ending. rank_note_lines says so, and the until score's note counts their points (rank_ceiling).
     hits: what earlier libraries of the same check already matched, by their formats. The library's styles come after its
@@ -615,17 +617,65 @@ def rank_notes(model, name, R, hits=None):
             r.setdefault("all_plain", []).append((src, t))
         r["piles"] = {p: [(src, t) for src, t in ts if good.get(src) == t.rsplit("-", 1)[1]]
                       for p, ts in r["piles"].items()}
-    out = _rank_notes(name, R["scores"], R.get("thresholds") or {}, ranks, match, x265_levels(model, name, R), b, own)
-    for st in b.styles():
+    extra, said = _rank_extras(b), set()                    # said: a copy doesn't repeat what the library's note says
+    out = _rank_notes(name, R["scores"], R.get("thresholds") or {}, ranks, match, x265_levels(model, name, R), b, own) + \
+        _rank_extra_notes(name, R["scores"], R.get("thresholds") or {}, ranks, extra, match, b, said)
+    copies = [v for v in b.cfg.get("features", {}).get("variants") or [] if v in ("Efficient", "Lossless")]
+    for st in [*copies, *(x for x in b.styles() if x not in copies)]:       # 1.3.0 (S14-6): the tool's own two copies too
         try:
             sc, th, _ = b.variant_scores(R, st)
-            sb, Rs = b.style_build(st)
+            sb, Rs = (b, R) if st in copies else b.style_build(st)
         except Abort:                               # tiered_score_invariants says so
             continue
-        mine = _rank_notes(name, dict(R["scores"], **sc), dict(R.get("thresholds") or {}, **th), ranks, match,
-                           x265_levels(sb.m, name, dict(Rs, scores=dict(R["scores"], **sc))), sb, own)
-        out += [f"{name}: style {st}: {x[len(name) + 2:]}" for x in mine if x not in out]
+        Sv, thv = dict(R["scores"], **sc), dict(R.get("thresholds") or {}, **th)
+        mine = _rank_notes(name, Sv, thv, ranks, match, x265_levels(sb.m, name, dict(Rs, scores=Sv)), sb, own) + \
+            _rank_extra_notes(name, Sv, thv, ranks, extra, match, sb, said)
+        out += [f"{name}: {'copy' if st in copies else 'style'} {st}: {x[len(name) + 2:]}" for x in mine if x not in out]
     return out
+
+
+def _rank_extras(b):
+    """1.3.0 (S14-6): what is no rank but has a score of its own, as made-up releases -> {"soft": [last-resort titles],
+    "post": [re-posts], "legacy": [(its format, the old file's title)]}. A group "Smallest files" ranks on purpose is no last resort there"""
+    base, d = "Made.Up.Movie.2020" if b.app == "radarr" else "Made.Up.Show.S01E01", b.d
+    small = {str(g).lower() for g in b.small265_groups()} if b.scores().get("small265") else set()
+    soft = [f"{base}.1080p.{src}.{codec}-{g}" for codec in ("x265", "x264")
+            for g in [g for g in d["lq_soft"] if codec == "x264" or g.lower() not in small][:3] for src in ("BluRay", "WEB-DL")]
+    labels = d.get("legacy_labels") or {}
+    # Sonarr's re-post format may ask for a season pack
+    post = [f"{x}.1080p.{src}.x265-{n}" for x in (base, base.replace("S01E01", "S01")) for n in b.tier_names_of("fallback")[:1]
+            for src in ("BluRay", "WEB-DL")] if "fallback" in b.ladder() else []
+    return {"soft": soft, "post": post, "legacy": [(labels[k][0], f"{base}.1080p.BluRay.{codec}-{labels[k][1]}")
+                                     for k, codec in (("legacy265", "x265"), ("legacy264", "x264")) if k in labels]}
+
+
+def _rank_extra_notes(name, S, th, ranks, extra, match, b, said):
+    """rank_notes' lines for _rank_extras and the re-post rank, for one set of scores"""
+    step, floor = th.get("minUpgradeFormatScore", 1), th.get("minFormatScore", 0)
+    total = lambda t, file=False: sum(S.get(c) or 0 for c in match(t, None, file))
+    plain = sorted(((min(total(t) for _s, t in r["piles"]["plain"]), r["piles"]["plain"][0][1], r["cf"])
+                    for r in ranks if r["piles"]["plain"] and S[r["cf"]] > 0), reverse=True)     # 0: a copy leaves it out on purpose
+    post, out = (b.tier_def("fallback") or {}).get("cf") if "fallback" in b.ladder() else None, []
+
+    def lifted(t, by, what):
+        """the highest rank that t is over only because of these points of its own"""
+        n = total(t)
+        over = next((x for x in plain if n - by <= x[0] < n and x[2] != post), None) if by > 0 and n >= floor else None
+        return over and (n, f"{name}: '{t}' ({what}, {n:,} points) ranks above '{over[1]}' ({over[2]}, {over[0]:,})")
+    soft = S.get("LQ groups (last resort)") or 0
+    got = [x for x in (lifted(t, soft, "a last-resort group") for t in extra["soft"] if "LQ groups (last resort)" in match(t)) if x]
+    out += [("soft", max(got)[1])] if got else []
+    up = (S.get(post) or 0) - (b.d["scores"].get("fallback") or 0)
+    got = [x for x in (lifted(t, up, "a re-post") for t in extra["post"] if post in match(t)) if x]
+    out += [("post", max(got)[1])] if got else []
+    low = min((x for x in plain if x[0] >= floor), default=None)
+    for cf, t in extra["legacy"]:
+        if low and cf in match(t, None, True) and low[0] - total(t, True) >= step:
+            out.append((cf, f"{name}: an old file that has the label {t.rsplit('-', 1)[1]} ({total(t, True):,} points) is replaced "
+                            f"by any rank, the lowest one too: '{low[1]}' ({low[2]}, {low[0]:,})"))
+    new = [x for k, x in out if k not in said]
+    said.update(k for k, _x in out)
+    return new
 
 
 def rank_note_lines(model, name, R, hits=None):

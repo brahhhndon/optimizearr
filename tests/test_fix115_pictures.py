@@ -109,7 +109,7 @@ class Ladder(unittest.TestCase):
         wi = h[h.index("data-oa=whatif"):].split("</section>")[0]
         self.assertRegex(wi, r"<select name=lib")
         self.assertRegex(wi, r"<option[^>]*selected[^>]*>(?:Only )?radarr|<option value='radarr' selected")
-        self.assertIn("<button class=sec>Show</button>", wi)
+        self.assertIn("formmethod=get>What would change</button>", wi)
         self.assertRegex(words(h), r"no rank moves saved, 1 staged\)")
 
     def test_styles_says_today_and_after_apply(self):

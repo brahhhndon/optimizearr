@@ -374,6 +374,33 @@ def review_pacing(ctx):
         "Settings → Schedule → Upgrade search (Pace)", key="sweep.max_searches_per_day", link=REVIEW_SCHEDULE_PACE)]
 
 
+def review_one_address(ctx):
+    """1.3.0 (S5-6): two libraries of the config that are one Radarr or Sonarr, by their addresses in the config or by what
+    the last check reached (live "same": groups of names, never an address)"""
+    by, groups = collections.OrderedDict(), []
+    insts = dict(_rv_insts(ctx["c"]))
+    for n, i in insts.items():
+        if isinstance(i.get("url"), str) and i["url"].strip():
+            by.setdefault(_url_key(i["url"].strip()), []).append(n)
+    live = ctx["live"].get("same") if isinstance(ctx["live"].get("same"), list) else []
+    for g in [*by.values(), *live]:
+        g = sorted({n for n in _rv_list(g) if n in insts})
+        if len(g) > 1 and not any(set(g) <= set(x) for x in groups):
+            groups.append(g)
+    out = []
+    for g in groups:
+        writes = any(_rv_managed(insts[n]) for n in g)
+        out.append(review_finding(
+            f"one-address:{','.join(g)}", "problem" if writes else "look",
+            f"{_rv_and(g)} have one address: they are the same {arr_word_of(insts[g[0]].get('app'))}",
+            ("Both write to it: the first Apply can stop halfway, and with different settings each undoes the other. "
+             if len([n for n in g if _rv_managed(insts[n])]) > 1 else
+             "A change made for one of them is made in the other too, also where that one is Read only. " if writes else
+             "Every report counts its titles more than once. ") + "Correct one address, or remove one of the two.",
+            f"Settings → Libraries → {g[-1]}", key=f"instances.{g[-1]}.url", link=_rv_lib_link(g[-1]), library=g[-1]))
+    return out
+
+
 def review_guards_off(ctx):
     """7b. a guard of the upgrade search that is on unless set to false, set to false"""
     sw = ctx["c"].get("sweep") if isinstance(ctx["c"].get("sweep"), dict) else {}
@@ -521,6 +548,7 @@ def review_uncovered_profiles(ctx):
 
 # the checks, in the order they run: a later version adds one here (and a test, and a line in docs/diagnostics.md)
 CONFIG_REVIEW_CHECKS = collections.OrderedDict([
+    ("one-address", review_one_address),
     ("variants", review_variants),
     ("examples", review_examples),
     ("old-keys", review_old_keys),
@@ -568,7 +596,12 @@ def review_live_facts(model, clients, lives=None):
     carries a format score; Managed libraries only), and the apps the arrs' own download clients, notifications and
     indexers name (by implementation or a Prowlarr-synced indexer's name: never a field, an address or a key), or a
     folder in the appdata share is named like (names only). lives: {library: read_live()'s answer} already read"""
-    facts = {"instances": {}, "found": {}}
+    facts, same = {"instances": {}, "found": {}}, collections.defaultdict(list)
+    for n, u in (getattr(model, "connect_urls", None) or {}).items():
+        if n in (clients or {}):
+            same[_url_key(u)].append(n)
+    if any(len(g) > 1 for g in same.values()):
+        facts["same"] = [sorted(g) for g in same.values() if len(g) > 1]
     for n, (cli, app, _ver) in (clients or {}).items():
         if app not in ("radarr", "sonarr"):
             continue

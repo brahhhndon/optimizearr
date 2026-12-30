@@ -720,6 +720,36 @@ class RestoreSaysWhatItDoes(RV.Base):
         self.assertIn("seasons of 1 series an Apply unmonitored", T.restore_unmonitored_words(d, "sonarr", "sonarr"))
         self.assertEqual(T.restore_unmonitored_words(d, "radarr", "radarr"), "")
 
+    def test_an_apply_whose_journal_cannot_be_read_is_not_taken_for_none(self):
+        """1.3.0 (C15-6)"""
+        off = {"movieIds": [1, 2], "monitored": False}
+        d = self.journal("pre-apply-20261201-010101", ("radarr", "/movie/editor", off, "ok"))
+        p, log = os.path.join(d, "journal.jsonl"), os.path.join(d, "apply.log")
+
+        def words(n="radarr"):
+            return T.restore_unmonitored_words(d, "radarr", n)
+        unsure = ("couldn't tell whether an Apply unmonitored titles (Leaving Soon): its journal can't be read. "
+                  "Look in Radarr")
+        with open(p, encoding="utf-8") as fh:
+            whole = fh.read()
+        with open(p, "a", encoding="utf-8") as fh:
+            fh.write('{"cut')                                    # a crash: nothing was sent before a row is whole
+        self.assertNotIn("couldn't tell", words())
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("damaged\n" + whole)
+        self.assertEqual(words(), "2 titles an Apply unmonitored (Leaving Soon): turn monitoring on again in Radarr where "
+                                  "you want it; " + unsure)
+        os.remove(p)
+        os.mkdir(p)                                              # there, and can't be read
+        self.assertEqual(words(), unsure)
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write("--- applying radarr (3 changes)\n--- applying tv (0 changes)\n")
+        self.assertEqual((words(), words("tv"), words("other")), (unsure, "", ""))
+        os.rmdir(p)                                              # gone, though the log says this Apply wrote
+        self.assertEqual((words(), words("tv"), words("other")), (unsure, "", ""))
+        os.remove(log)                                           # no Apply ran here at all: a plain backup
+        self.assertEqual(words(), "")
+
     def test_an_answer_of_the_wrong_shape_is_never_no_difference(self):
         get = self.radarr.get
         self.radarr.get = lambda p, *a, **k: {} if p == "/qualityprofile" else get(p, *a, **k)

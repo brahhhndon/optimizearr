@@ -822,6 +822,7 @@ def find_pages():
     Settings' tabs and To fix's tabs. Never a path from a request"""
     out = [(u, lbl) for u, lbl in NAV]
     out += [(u, lbl) for _hub, _name, tabs in HUB_TABS for u, lbl in tabs]
+    out += [(u, lbl) for row in HUB_MORE.values() for u, lbl, _ in row]
     out += [(f"/settings?tab={k}", lbl) for k, lbl in SETTINGS_TABS]
     out += [(f"/fix?tab={k}", v[0]) for k, v in FIX_TABS.items()]
     return out
@@ -1462,6 +1463,11 @@ def when_date(at):
     """a report's own date for "As of …": "Dec 20 21:05", escaped ("the last check" when it has none)"""
     d = local_dt(at)
     return _e(f"{d:%b} {d.day} {d:%H:%M}") if d else "the last check"
+
+
+def queue_reports_fold(html):
+    """1.3.0 (F3-6): Queue's two weekly reports in one closed fold at the end: they are history, not what is in the queue"""
+    return fold_section("q-reports", "Weekly reports", html, open_=False) if html else ""
 
 
 def render_blocklist_report(rep, job=None):
@@ -2880,7 +2886,7 @@ def script_form_refusal(path, f):
             return "days must be 0, 7, 30, 90 or forever"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
-        if str(f.get("id") or "").startswith(UPLOAD_CAP_ID):
+        if str(f.get("id") or "").startswith((UPLOAD_CAP_ID, ORDER_NOTE_ID)):
             return "this answer changes the page around it: press it on the page"
         if f.get("id") == PHONE_ALERTS_ID and f.get("days") != "forever":
             return "only No thanks"

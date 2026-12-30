@@ -150,7 +150,7 @@ class Demo(unittest.TestCase):
         _, _, h = self.req("/what-if?group=NTb&tier=t1&lib=sonarr")
         self.assertIn("href='/ladder?lib=sonarr&amp;group=NTb&amp;tier=t1&amp;library=sonarr#lmove'", h)
         _, _, h = self.req("/ladder?tab=groups")
-        self.assertIn("data-oa=wistage hidden><a class=btn href='/ladder", h)
+        self.assertIn("formaction='/what-if' formmethod=get>What would change</button>", h)
         _, _, h = self.req("/changes?at=add")
         self.assertIn("<b>Move a group</b> <a href='/ladder?tab=groups#lmove'>on the Ladder →</a>", h)
         _, _, h = self.req("/fix?tab=suggestions")
@@ -162,7 +162,8 @@ class Demo(unittest.TestCase):
             return sec.form("/changes/move"), sec
         f, sec = move("&group=NTb&tier=t2&library=sonarr")
         self.assertEqual(f.sends(), {"group": "NTb", "tier": "t2", "library": "sonarr", "back": "ladder", "lib": "sonarr"})
-        self.assertTrue("/what-if?group=NTb&tier=t2&lib=sonarr" in sec.hrefs)
+        code, _, h = self.req("/what-if?back=ladder&lib=radarr&library=sonarr&group=NTb&tier=t2")     # What would change
+        self.assertIn("A move for sonarr only", h)
         self.assertEqual(move("&group=NTb&tier=shipped")[0].picked["tier"], "shipped")
         # odd values are left out, never echoed
         f, sec = move("&group=%3Cb%3E&tier=zz&library=nope")
@@ -356,16 +357,12 @@ class Units(unittest.TestCase):
         self.assertEqual([(f.hidden["group"], f.hidden.get("library", "")) for f in read(h).forms_to("/changes/move")],
                          [("NTb", ""), ("EVO", "sonarr")])
 
-    def test_whatif_link_is_set_by_script_as_url_parameters(self):
-        pv = "<section class=wipv data-oa=whatif hidden><form class=whatif></form></section>"
-        h = S.whatif_stage_into(pv, "radarr", ["radarr", "sonarr"])
-        self.assertIn("<p class=wistage data-oa=wistage hidden><a class=btn "
-                      "href='/ladder?lib=radarr&amp;tab=groups&amp;library=radarr#lmove'>", h)
-        self.assertNotIn("<form method=post", h)
+    def test_whatif_script_never_touches_stage_move(self):
         with open(os.path.join(os.path.dirname(HERE), "ui", "js", "lib", "power-whatif.mjs")) as fh:
             js = fh.read()
-        self.assertIn('u.searchParams.set("group", asked.group);', js)
+        self.assertIn("if (ev.submitter !== b", js)              # only What would change is answered in place
         self.assertNotIn("data-inplace", js)
+        self.assertNotIn("/changes/move", js)
 
     def test_js_posts_unchanged(self):
         self.assertIn("/changes/move", S.JS_POSTS)

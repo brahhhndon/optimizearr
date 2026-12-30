@@ -463,7 +463,7 @@ class FirstDayPages(unittest.TestCase):
         after = S.render_plan_rows(lib)                  # a library that was set up: as it was
         self.assertNotIn("plannew", after)
         self.assertIn("<td>Format New A</td><td>add it (new)</td>", after)
-        self.assertIn("minFormatScore: 0", after)
+        self.assertIn("Min score (Minimum Custom Format Score): 0", after)       # 1.3.0 (F4-6): in words here too
         one = S.render_plan_rows(dict(lib, setup="first", rows=S.plan_rows({"cf_create": [{"name": "File on disk"}]})))
         self.assertIn("Format File on disk", one)        # part 1's single format is no list
         self.assertNotIn("plannew", one)

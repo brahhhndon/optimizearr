@@ -962,7 +962,7 @@ class ToFix(C.ServiceBase):
         got = self.rows(qb_only=[x, dict(x, name="Slow.Hills"), dict(x, name="A.Fake", left_kind="nofile"),
                                  dict(x, name="Not.Read", left_kind="unread"), {"name": "Lost"}])
         self.assertEqual([(i["what"], i["detail"]) for i in got],
-                         [("2 downloads finished in qBittorrent but were never imported", "Quiet.Pines, Slow.Hills")])
+                         [("2 downloads finished in the download client but were never imported", "Quiet.Pines, Slow.Hills")])
         self.assertEqual(got[0]["link"], "/queue#q-qb_only")
         for bad in (None, {}, "x", [None, 3]):
             self.assertEqual(self.rows(qb_only=bad, early_imports=bad), [])

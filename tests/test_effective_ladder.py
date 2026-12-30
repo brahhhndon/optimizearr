@@ -231,7 +231,13 @@ class SmallestFiles(Base):
                 m = self.lib(app, key)
                 R = T.Builder(m, app).build()
                 self.assertEqual(T.tiered_score_invariants(m, app, R), [], (app, key))
-                self.assertEqual(T.rank_notes(m, app, R), [], (app, key))
+                n = T.rank_notes(m, app, R)
+                if (app, key) == ("radarr", "instances"):       # S14-6: its Lossless copy keeps this library's until score
+                    self.assertEqual(len(n), 1, n)
+                    self.assertTrue(n[0].startswith("radarr: copy Lossless: upgrades stop at 5,200 points. The best made-up"), n)
+                    self.assertIn("upgrades never stop at a rank", n[0])
+                    continue
+                self.assertEqual(n, [], (app, key))
 
     def test_a_style_leaves_every_other_title_as_it_was(self):
         for app in ("radarr", "sonarr"):
@@ -285,7 +291,10 @@ class RankNotes(Base):
         for lib in ("radarr", "sonarr"):
             ov = {k: v for k, v in SMALLEST.items() if lib == "sonarr" or k != "megusta"}
             until = {"cutoffFormatScore": 4700 if lib == "sonarr" else 4200}
-            self.assertEqual(self.notes(self.inst(lib, score_overrides=ov, large264=False, thresholds=until), lib), [])
+            n = self.notes(self.inst(lib, score_overrides=ov, large264=False, thresholds=until), lib)
+            if lib == "radarr":                      # S14-6: its Lossless copy scores fewer ranks, and the until score isn't its own
+                self.assertTrue(n.pop(0).startswith("radarr: copy Lossless: upgrades stop at 4,200 points"))
+            self.assertEqual(n, [])
             n = self.notes(self.inst(lib, score_overrides=dict(ov, t1=3650), large264=False, thresholds=until), lib)
             self.assertTrue(any("(x264 Tier 1, " in x and "ranks above" in x for x in n), n)
 
@@ -330,6 +339,36 @@ class RankNotes(Base):
         self.assertEqual(len(n), 2, n)
         self.assertIn("leave out your own formats", n[1])
         self.assertEqual(len(T.rank_note_lines(m, "sonarr", R)), 2)            # and with the slow pattern itself, it ends
+
+    def test_what_is_no_rank_is_looked_at_too(self):
+        """1.3.0 (S14-6): a last-resort group or a re-post over a rank, an old file under every rank"""
+        for lib in ("radarr", "sonarr"):
+            n = self.one(lib, "(a last-resort group, ", "ranks above", "(x265 ", score_overrides={"lq_soft": 4500})
+            self.assertFalse([x for x in n if "last-resort" not in x], n)
+            n = self.one(lib, "x265-UTR' (a re-post, 6,", "ranks above", "(x265 Prof, ", score_overrides={"fallback": 6000})
+            self.assertEqual(len(n), 1, n)
+            for label, pts in (("LEGACY265", 100), ("LEGACY264", 175)):
+                n = self.one(lib, f"an old file that has the label {label} ({pts} points) is replaced by any rank, the lowest one too",
+                             score_overrides={label.lower(): 100})
+                self.assertEqual(len(n), 1, n)
+        # an odd score that lifts nothing over a rank is no note, and neither is a rank a Lossless copy leaves out
+        self.assertEqual(self.notes(self.inst("radarr", score_overrides={"lq_soft": 50}), "radarr"), [])
+
+    def test_the_efficient_and_lossless_copies_are_looked_at(self):
+        """1.3.0 (S14-6): a stop above every release of a copy that Standard's best rank does reach"""
+        def copies(c):
+            c["instances"]["radarr"]["features"]["variants"] = ["Keep", "Efficient", "Lossless"]
+        self.assertEqual(self.notes(self.model(copies), "radarr"), [])
+        m = self.inst("radarr", score_overrides={k: v for k, v in SMALLEST.items() if k != "megusta"}, thresholds={"cutoffFormatScore": 5200})
+        self.assertTrue(any(x.startswith("radarr: copy Lossless: upgrades stop at 5,200") for x in self.notes(m, "radarr")))
+        real = T.Builder.variant_scores
+
+        def odd(b, R, v):
+            sc, th, f = real(b, R, v)
+            return dict(sc, **({"x264 Tier 1": 2650} if v == "Efficient" else {})), th, f
+        with mock.patch.object(T.Builder, "variant_scores", odd):
+            n = self.notes(self.model(copies), "radarr")
+        self.assertTrue(n and all(x.startswith("radarr: copy Efficient: ") for x in n), n)
 
     def test_a_step_too_small_to_replace(self):
         """the minimum upgrade step at 400: x264 Tier 1 is over the compact ranks by more, Tier 7 over x264 by less"""

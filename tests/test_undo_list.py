@@ -130,9 +130,33 @@ class UndoList(LE.Pages):
         h = S.render_undo_list(got)
         acts = forms(h, "/act")
         self.assertEqual(len(acts), 3)
-        self.assertTrue(any("value='qbit-undo'" in f and "value='/fix?area=torrents'" in f for f in acts))
-        self.assertTrue(any("value='quarantine-undo'" in f and "value='/fix?area=storage'" in f for f in acts))
+        self.assertTrue(any("value='qbit-undo'" in f and "name=back value='/undo'" in f for f in acts))
+        self.assertTrue(any("value='quarantine-undo'" in f and "name=back value='/undo'" in f for f in acts))
         self.assertIn("No undo: not read back: look in the app", text(h))
+
+    def test_a_button_pressed_here_comes_back_here(self):
+        """U3-4 (1.3.0): Cancel, a refusal and the result go to the Undo list, with its Type filter"""
+        self.assertEqual(S.UNDO_BACKS, {"/undo"} | {f"/undo?type={k}" for k, _w, _f in S.UNDO_TYPES})
+        self.assertEqual([S.act_back(b) for b in ("/undo", "/undo?type=fix", "/undo?type=x", "/undo#x")],
+                         ["/undo", "/undo?type=fix", "/fix", "/fix"])
+        self.seed()
+        self.svc.fix_recent = lambda days=7: [
+            {"at": "2026-12-20T12:00:00", "do": "stop-checking", "instance": "radarr", "what": "stopped", "undo":
+             {"form": "config", "section": "stop_checking_undo", "instance": "radarr", "backup": "x", "label": "Undo…"}}]
+        h = self.req("GET", "/undo?type=button")[1].decode()
+        for action in (S.RESTORE_POST, S.UNDO_POST, S.ROLLBACK_POST, S.CONFIG_POST):
+            got = forms(h, action)
+            self.assertTrue(got, action)
+            for f in got:
+                self.assertRegex(f, r"name='?back'? value='/undo\?type=button'", action)
+        page_ = dict(self.origin, **LE.HTML)
+        for path, form in ((S.RESTORE_POST, {"backup": "nope", "instance": "radarr"}),
+                           (S.ROLLBACK_POST, {"backup": "nope"})):
+            for back, want in (("/undo?type=apply", "/undo?type=apply&error="), ("https://x.example/", None)):
+                code, _b, hd = self.req("POST", path, dict(form, back=back), page_)
+                self.assertEqual(code, 303, path)
+                to = hd.getheader("Location")
+                self.assertTrue(to.startswith(want or "/") and "x.example" not in to, to)
 
     def test_old_entry_points_link_here(self):
         self.assertIn("href='/undo'", S.ALL_UNDOS)

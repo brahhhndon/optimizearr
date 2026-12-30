@@ -778,9 +778,13 @@ class StopChecking(SCF.Base):
         self.assertTrue(os.path.exists(os.path.join(self.svc.state_dir, "config-backups", u["backup"])))
         fleet = self.req("GET", "/apps", self.ck)[1].decode()
         self.assertIn(u["backup"], fleet)
-        code, _, h = self.save({"section": "stop_checking_undo", "instance": "_archive-radarr", "backup": u["backup"]})
+        # 1.3.0 (U3-4): pressed on All undos, a refusal and the result go back to that list
+        listed = {"section": "stop_checking_undo", "instance": "_archive-radarr", "back": "/undo?type=fix"}
+        code, _, h = self.save(dict(listed, backup="nope"))
+        self.assertTrue(h["Location"].startswith("/undo?type=fix&error="), h["Location"])
+        code, _, h = self.save(dict(listed, backup=u["backup"]))
         self.assertEqual(code, 303)
-        self.assertIn("msg=", h["Location"])
+        self.assertTrue(h["Location"].startswith("/undo?type=fix&msg="), h["Location"])
         self.assertEqual(self.file(), before)
 
     def test_what_goes_with_the_library_is_named_and_comes_back(self):

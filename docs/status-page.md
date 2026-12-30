@@ -224,11 +224,11 @@ Pages that belong together are one hub with tabs across the top:
 
 | Sidebar link | Tabs |
 |---|---|
-| Changes to apply | Changes to apply · Undo an apply · All undos |
+| Changes to apply | Changes to apply · All undos · Undo an apply |
 | Upgrades | Upgrades · Upgrade search |
 | Mis-scored files | Mis-scored files · Naming fix · Not in your language |
 | Trends | Trends · Weekly report |
-| Ladder | Ladder · Groups · Your ranks and formats · What if · Explain a release · Other guides (TRaSH and Dictionarry · Templates) |
+| Ladder | Ladder · Groups · Your ranks and formats · Explain a release · Other guides (TRaSH and Dictionarry · Templates) |
 | Styles | Styles · Titles by style |
 | Profiles | Profiles · Lidarr |
 | Media servers | Plex · Jellyfin · Emby |
@@ -766,7 +766,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
-- **In qBittorrent only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
+- **In the download client only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
   and were never imported, with their folder (To fix has one row for them), then the fakes, then the unfinished ones it
   took off, each with when and why it stayed. The rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
@@ -779,8 +779,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   post-processing) get no failed-import strikes for `queue_clean.unpack_wait_hours` (24).
 - **Blocklist:** **Unblock…** takes out one blocklist entry, with **Unblock and search** on its confirm page (from
   `blocklist-report`).
-- **Blocklist, by reason** and **Removals you might regret** (the weekly `blocklist-report` and `removal-regret`
-  jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
+- **Weekly reports** (one closed fold since 1.3.0): **Blocklist, by reason** and **Removals you might
+  regret** (the weekly `blocklist-report` and `removal-regret` jobs, on in a new config and off in an older one until you
+  turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message) in one table, folded, entries from an indexer the library no longer
   has in their own column (what that means said once above it), and good releases
   blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
@@ -883,7 +884,7 @@ Settings' Save buttons are off, with links to review or discard them.
    an apply**. A step that needs you stays open: staged changes, an out-of-date or failed plan, changes to apply, a
    failed Apply. Inside step 2 each library's plan and the **Estimate** (ranks best first, sizes as "about 5.9 TB
    smaller") are folded, as are what the plan printed and the Read only libraries it leaves out. When the plan
-   changes nothing, the Estimate is titled *what the upgrade search will do with today's scores*: its numbers come
+   changes nothing, the Estimate is titled *what the upgrade search is looking for with today's scores*: its numbers come
    from the scores already live.
 2. When the plan passes and the page has a login, **Apply…** applies that plan, puts the staged files in place and
    runs the config check, after a confirm page. While it runs, the top box and step 3 show **Applying the plan…**
@@ -951,14 +952,15 @@ label is placed against the ranks and its score worked out for you. Each format 
 library has now and where it comes from when that isn't the default (`x265 MeGusta · 3,700 now (placed with x265
 QxR) · default 650`; "varies by library" when your libraries differ, listed under the form).
 
-**All undos** (`/undo`, 1.1.2; the third tab) lists every undo the app offers, newest first: each
+**All undos** (`/undo`, 1.1.2; the second tab) lists every undo the app offers, newest first: each
 Apply's and Restore's **Undo this Apply…** / **Undo this Restore…** (Restore… of the backup it took first; with two
 libraries or more, one button that opens a page to pick the library, then that library's dry run and confirm), each
 run's **Undo this run…** (or its command, or "No undo" and why), an upgrade search run's **Undo this search run…**
 while a download it started is still in the queue (its searches themselves can't be taken back; with nothing of it
 left downloading, as the last queue check saw it, the row says so),
 the Apps fix buttons' **Undo…**, To fix's **Undo…** and **Move back…**, and each config backup's **Roll back…**. A
-Type filter shows one kind at a time. Each button is the one on the undo's own page, with its own confirm. The
+Type filter shows one kind at a time. Each button is the one on the undo's own page, with its own confirm;
+Cancel comes back to this list. The
 Apply's card on Changes has **Undo this Apply…** too.
 
 **Undo this search run…** first runs a dry run that sends nothing: it matches the run's searches to Radarr/Sonarr's
@@ -972,7 +974,7 @@ download client with its files unless another torrent shares them; a Usenet down
 leaves the queue. Nothing is blocklisted and no new search starts. Undo: none; Radarr/Sonarr searches for those titles
 again only when asked.
 
-**Undo an apply** (`/backups`, the second tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
+**Undo an apply** (`/backups`, the third tab) holds Optimizearr's pre-apply, pre-restore and manual backups. Each
 backup is one group, headed by what it was taken before ("Before the Apply 50 min ago: 5 changes in 2 libraries", the
 counts read from the apply log or journal kept beside it), with one line per library: **Compare with the next
 backup** and **Restore…**. The newest backup of a library has no Compare: nothing newer was saved, so its line says
@@ -1263,7 +1265,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
 ## Ladder, Styles and Profiles
 
 - **Ladder** (`/ladder?lib=…`): one Managed library's ranks, scores and profiles, best first. Pick the library with the
-  chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **What if**, **Explain a release**
+  chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **Explain a release**
   and **Other guides**. Every press only stages: nothing reaches Radarr or Sonarr until you plan and Apply on Changes.
   - **One row a level**: place, rank, files and score. Ranks that share a score are one row (*2 ranks, one level*), and
     none of them replaces another. **Count files** fills in the file counts from the last library audit. A library with
@@ -1278,7 +1280,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
     library scores; any number, the minimum and the step are in **When upgrades stop** above the table. A staged number moves
     the line, with today's kept as a thin mark.
   - **Move** on a row (**More** where it can't move) has everything for that rank:
-    - **▲** and **▼** pass one line. **Move to…** puts it just above or just below another rank, at the top, at its
+    - **▲** and **▼** pass one line. **Move to…** puts it between two ranks (or above the first, below the last), at the top, at its
       default place, or (only when you pick it) **Same level as** another rank.
     - Its release groups (pick one to move it), **Explain a sample**, its score in your other styles, and a score of
       your own under **Advanced**.
@@ -1300,8 +1302,10 @@ back to the page it was opened from and its library (with a **disk use →** lin
     the one after the next Apply when they differ. **Change these scores** lists the minimum score and the step too, stages
     new ones, and has **Show each rank's score per profile**. A title's page, Why not and Explain link to it where a file has
     reached its score.
-- **Ladder → Groups:** **Move a release group** (with What if beside it); **Release groups by rank**, every group with a
-  search box; **Suggested ranks**, groups none of your ranks or lists place that TRaSH's or Dictionarry's lists rank,
+- **Ladder → Groups:** **Move a release group**, one form with two buttons: **What would change** only reads and shows
+  what the move would do (What if), **Stage move** stages it, and says so when no list and no file has that name;
+  **Release groups by rank**, every group with a search box, a group with a staged move marked in its old rank and shown
+  in its new one; **Suggested ranks**, groups none of your ranks or lists place that TRaSH's or Dictionarry's lists rank,
   each with a Stage button (groups never grabbed, and names that look like a word, are folded at the end without one;
   only x264 Tier 1 to 3 and LQ, blocked are suggested: see [tiers.md](tiers.md#suggested-ranks)); and **Ranks in use**,
   your saved moves with **Stage: this version's rank**. A move this version leaves out reads **not used:** with the
