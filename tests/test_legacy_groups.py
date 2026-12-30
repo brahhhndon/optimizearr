@@ -317,5 +317,389 @@ class Scan(RV.Base):
         self.assertEqual((len(r["rows"]), r["done"], r["stopped"]), (2, False, "no answer"))
 
 
+SAFE_NAME = NOW_NAME.replace("LEGACY265", "Vialle")
+SCORES = {"LEGACY265": 1500, "": 1000, "Vialle": 1700, "NAN0": 1200, "Rezzo": 2100}
+FMT = "{Movie Title} ({Release Year}) [{Quality Full}][{MediaInfo VideoCodec}]{-Release Group}"
+
+
+class Live(RV.Base):
+    """Radarr as the write sees it: a rename preview and a rename that follow each file's stored group, scores by group,
+    and every write through the client's own gate. Two titles, both sure: Vialle (safe) and NAN0 (can be replaced)"""
+
+    def setUp(self):
+        super().setUp()
+        r = self.radarr
+        r.items = [{"id": i, "title": t, "year": 2011, "qualityProfileId": 1, "monitored": True, "runtime": 100, "tmdbId": 500 + i}
+                   for i, t in ((1, "Paper Lantern"), (2, "Tin Harbor"))]
+        two = NOW_NAME.replace("Paper Lantern", "Tin Harbor")
+        r.files = [legacy_file(sceneName=REL + "Vialle"),
+                   legacy_file(id=72, movieId=2, relativePath=two, path="/m/y/" + two, sceneName="Tin.Harbor.2011.1080p.BluRay.x265-NAN0")]
+        r.history, r.queue = [], []
+        r.profiles[0].update(id=1, cutoffFormatScore=2000)
+        r.naming = {"id": 1, "renameMovies": True, "standardMovieFormat": FMT}
+        r.legacy_group, r.protect, r.safe_actions = None, False, False
+        self.odd_name = self.no_parse = self.rename_fails = self.dead_rename = False
+        self.scores, self.sent = dict(SCORES), []
+        self.real = r.get, r.put, r.post
+        for k, fn in (("get", self.get), ("put", self.put), ("post", self.post)):
+            p = mock.patch.object(r, k, fn)
+            p.start()
+            self.addCleanup(p.stop)
+        for p in (mock.patch.object(T, "LEGACY_RELABEL_WAIT_S", 0), mock.patch.object(T.time, "sleep", lambda s: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.assertEqual(self.run_cmd(T.cmd_legacy_groups, minutes=5, again=False, only=["radarr"])[0], 0)
+
+    def new_name(self, f):
+        stem = f["relativePath"].rsplit("-", 1)[0]
+        g = f.get("releaseGroup") or ""
+        return stem + (" odd" if self.odd_name and g == "Vialle" else "") + (f"-{g}" if g else "") + ".mkv"
+
+    def get(self, path):
+        if path.startswith("/rename?movieId="):
+            return [{"movieId": f["movieId"], "movieFileId": f["id"], "existingPath": f["relativePath"], "newPath": self.new_name(f)}
+                    for f in self.radarr.files if f["movieId"] == int(path.split("=")[1]) and self.new_name(f) != f["relativePath"]]
+        if path.startswith("/parse?title="):
+            name = T.urllib.parse.unquote(path.split("=", 1)[1])
+            i = 1 if name.startswith("Paper") else 2
+            return {} if self.no_parse else {"movie": {"id": i}, "customFormatScore": SCORES[name.rsplit("-", 1)[1]]}
+        got = self.real[0](path)
+        if path.startswith("/moviefile/"):
+            got["customFormatScore"] = self.scores.get(got.get("releaseGroup") or "", 0)
+            got.pop("customFormats", None)
+        return got
+
+    def gate(self, method, path, body):
+        self.assertTrue(T.Client._legacy_group_write(self.radarr, method, path, body), (method, path))
+        self.sent.append((method, path, body.get("releaseGroup") if method == "PUT" else body["files"]))
+
+    def put(self, path, body):
+        self.gate("PUT", path, body)
+        return self.real[1](path, body)
+
+    def post(self, path, body):
+        self.gate("POST", path, body)
+        if self.dead_rename:
+            raise KeyboardInterrupt
+        if not self.rename_fails:
+            for f in self.radarr.files:
+                if f["id"] in body["files"]:
+                    f["relativePath"] = self.new_name(f)
+        return self.real[2](path, body)
+
+    def relabel(self, **kw):
+        a = dict({"library": "radarr", "list": "safe", "files": None, "undo": None, "page": True, "understood": False,
+                  "checked": False, "apply": False}, **kw)
+        rc, out = self.run_cmd(T.cmd_legacy_relabel, **a)
+        try:
+            return rc, json.loads(out.strip().splitlines()[-1]), out
+        except (ValueError, IndexError):
+            return rc, None, out
+
+    def go(self, **kw):
+        return self.relabel(**dict({"apply": True, "understood": True, "files": "71"}, **kw))
+
+    def stop(self, words, **kw):
+        """refused before anything is sent"""
+        try:
+            _rc, _d, out = self.relabel(**kw)
+        except T.Abort as e:
+            out = str(e)
+        self.assertIn(words, out)
+        self.assertEqual(self.sent, [])
+
+    def file(self, i=71):
+        return next(f for f in self.radarr.files if f["id"] == i)
+
+    def report(self):
+        with open(os.path.join(self.model.state_dir, T.LEGACY_GROUPS_REPORT)) as fh:
+            return {r["file"]: r for r in json.load(fh)["instances"]["radarr"]["rows"]}
+
+    def journal(self, d=None):
+        p = os.path.join(self.model.state_dir, "journals")
+        names = [d["journal"]] if d else sorted(f for f in os.listdir(p) if f.startswith("legacy-group-"))
+        return os.path.join(p, names[-1])
+
+    def as_it_was(self, i=71):
+        self.assertEqual((self.file(i)["releaseGroup"], self.file(i)["relativePath"]),
+                         ("LEGACY265", NOW_NAME if i == 71 else NOW_NAME.replace("Paper Lantern", "Tin Harbor")))
+        self.assertIsNone(self.radarr.legacy_group)
+        self.assertIsNone(T.sweep_lock_holder(self.model))
+
+
+class Relabel(Live):
+    def test_the_lists_say_which_file_can_be_replaced_afterwards(self):
+        r = self.report()
+        self.assertEqual([(r[i]["list"], r[i]["score"], r[i]["after"], r[i]["until"]) for i in (71, 72)],
+                         [("safe", 1500, 1700, 2000), ("replace", 1500, 1200, 2000)])
+
+    def test_a_lower_score_that_still_reaches_until_is_safe(self):
+        f = dict(legacy_file(), customFormatScore=2500)
+        with mock.patch.dict(SCORES, {"Rezzo": 2100}):
+            self.assertEqual(T.legacy_scores(self.radarr, {"id": 1}, f, "Rezzo", 2000)["list"], "safe")
+            self.assertEqual(T.legacy_scores(self.radarr, {"id": 1}, f, "Rezzo", 2200)["list"], "replace")
+
+    def test_no_score_is_unknown_and_never_offered(self):
+        self.no_parse = True
+        self.run_cmd(T.cmd_legacy_groups, minutes=5, again=True, only=["radarr"])
+        self.assertEqual({r["list"] for r in self.report().values()}, {"unknown"})
+        self.assertEqual(self.go()[1]["rows"], [])
+        self.assertEqual(self.sent, [])
+        # and another title's answer is no answer
+        self.no_parse = False
+        self.assertIsNone(T.legacy_score_after(self.radarr, {"id": 9}, legacy_file(), "Vialle")[0])
+
+    def test_a_dry_run_sends_nothing(self):
+        rc, d, _out = self.relabel()
+        self.assertEqual((rc, [(x["file"], x["from"], x["to"], x["new"]) for x in d["rows"]]),
+                         (0, [(71, "LEGACY265", "Vialle", SAFE_NAME)]))
+        self.assertEqual((self.sent, d["journal"], d["first"]), ([], None, None))
+
+    def test_label_then_name_and_nothing_else(self):
+        rc, d, out = self.go()
+        self.assertEqual((rc, d["ok"]), (0, True), out)
+        self.assertEqual(self.sent, [("PUT", "/moviefile/71", "Vialle"), ("POST", "/command", [71])])
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", SAFE_NAME))
+        self.assertNotIn(71, self.report())
+        self.assertEqual(T.last_report(self.model, T.LEGACY_RELABEL_PILOT)["radarr"]["title"], "Paper Lantern")
+        rows = T.undo_journal(self.journal(d))
+        self.assertEqual({r["kind"] for r in rows}, {"legacy-group"})
+        put = next(r for r in rows if r["method"] == "PUT" and r["phase"] == "ok")
+        self.assertEqual((put["title"], put["tmdb"], put["body"], put["old"]),
+                         ("Paper Lantern (2011)", 501, {"releaseGroup": "Vialle"}, {"releaseGroup": "LEGACY265"}))
+        self.assertNotIn("SECRETKEY", open(self.journal(d)).read())
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+
+    def test_the_tick_the_list_and_the_ids_are_needed(self):
+        self.stop("--understood", apply=True, files="71")
+        self.stop("name the files", apply=True, understood=True, list="replace")
+        self.stop("--files is 1 to 200", apply=True, understood=True, files=",".join(str(i) for i in range(1, 202)))
+        self.stop("--files is 1 to 200", apply=True, understood=True, files="71;72")
+        self.stop("is protected (Read only)", library="radarr-archive", apply=True, understood=True, files="71")
+        self.stop("not a Radarr or Sonarr", library="nowhere", apply=True, understood=True, files="71")
+
+    def test_a_file_is_only_taken_from_its_own_list(self):
+        d = self.go(files="71,72")[1]
+        self.assertEqual([r["file"] for r in d["rows"]], [71])
+        self.assertEqual([r["file"] for r in d["refused"]], [72])
+        self.assertEqual(self.file(72)["releaseGroup"], "LEGACY265")
+
+    def test_the_first_press_takes_one_title_and_the_next_needs_a_look(self):
+        self.radarr.files[1].update(sceneName="Tin.Harbor.2011.1080p.BluRay.x265-Vialle")
+        self.run_cmd(T.cmd_legacy_groups, minutes=5, again=True, only=["radarr"])
+        d = self.go(files="71,72")[1]
+        self.assertEqual((len(d["rows"]), d["more"]), (1, 1))
+        self.as_it_was(72)
+        self.sent.clear()
+        self.stop("--checked", apply=True, understood=True, files="72")
+        self.assertEqual(len(self.go(files="72", checked=True)[1]["rows"]), 1)
+        self.assertEqual(self.file(72)["releaseGroup"], "Vialle")
+
+    def test_a_library_that_does_not_name_the_group_is_refused(self):
+        for bad, words in (({"renameMovies": False}, "doesn't rename files"),
+                           ({"standardMovieFormat": FMT + " x"}, "doesn't end in the release group"),
+                           ({"standardMovieFormat": "{Movie Title}"}, "doesn't end in the release group")):
+            with mock.patch.dict(self.radarr.naming, bad):
+                self.stop(words, apply=True, understood=True, files="71")
+
+    def test_a_file_that_changed_since_the_look_is_left_alone(self):
+        for k, v in (("size", 1), ("releaseGroup", "Other"), ("relativePath", "x-LEGACY265.mkv")):
+            with mock.patch.dict(self.file(), {k: v}):
+                d = self.go()[1]
+                self.assertEqual((d["rows"], len(d["refused"]), self.sent), ([], 1, []), k)
+
+    def test_a_download_a_waiting_rename_or_a_busy_app_leaves_the_title(self):
+        self.radarr.queue = [{"id": 1, "movieId": 1, "status": "downloading"}]
+        self.assertIn("in the queue", self.go()[1]["refused"][0]["why"])
+        self.radarr.queue = []
+        real = self.new_name
+        with mock.patch.object(self, "new_name", lambda f: "Other " + real(f)):
+            self.assertIn("another rename", self.go()[1]["refused"][0]["why"])
+        for c in ("MoviesSearch", "MissingMoviesSearch", "RenameFiles", "RssSync"):
+            self.radarr.command_list = [{"name": c, "status": "started"}]
+            rc, d, _o = self.go()
+            self.assertEqual((rc, d["ok"]), (1, False), c)
+            self.assertIn("busy", d["summary"][-1])
+        self.radarr.command_list = [{"name": "MoviesSearch", "status": "completed"}]
+        lock = T.take_sweep_lock(T.state_path(self.model, "sweep.lock"), str)
+        try:
+            self.assertIn("the upgrade search", self.go()[1]["summary"][-1])
+        finally:
+            lock.release()
+        self.assertEqual(self.sent, [])
+        self.as_it_was()
+
+    def back(self, words):
+        rc, d, out = self.go()
+        self.assertEqual((rc, d["ok"]), (1, False), out)
+        self.assertIn(words, d["summary"][-1])
+        self.assertIn("its old label and name again", d["summary"][-1])
+        self.as_it_was()
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+        self.assertEqual(self.report()[71]["list"], "unknown")          # never offered again as it was
+        self.assertEqual(T.last_report(self.model, T.LEGACY_RELABEL_PILOT), {})
+
+    def test_another_new_name_is_put_back_and_never_renamed(self):
+        self.odd_name = True
+        self.back("another name than the old one")
+        self.assertEqual([m for m, _p, _b in self.sent], ["PUT", "PUT"])
+
+    def test_a_rename_that_did_nothing_is_put_back(self):
+        self.rename_fails = True
+        self.back("doesn't have its new name")
+
+    def test_a_lower_score_than_said_is_put_back_with_its_name(self):
+        self.scores["Vialle"] = 1400
+        self.back("its score is 1400 now")
+        self.assertEqual([m for m, _p, _b in self.sent], ["PUT", "POST", "PUT", "POST"])
+
+    def test_a_stop_after_one_title_leaves_the_rest_alone(self):
+        self.radarr.files[1].update(sceneName="Tin.Harbor.2011.1080p.BluRay.x265-Vialle")
+        self.run_cmd(T.cmd_legacy_groups, minutes=5, again=True, only=["radarr"])
+        T.write_json_atomic(T.state_path(self.model, T.LEGACY_RELABEL_PILOT), {"radarr": {"title": "x"}})
+        self.odd_name = True
+        self.go(files="71,72", checked=True)
+        self.assertEqual({p for _m, p, _b in self.sent}, {"/moviefile/71"})
+
+    def test_what_cannot_be_put_back_is_named(self):
+        self.odd_name, real, k = True, self.put, []
+
+        def put(path, body):
+            k.append(1)
+            if len(k) > 1:
+                raise RuntimeError("PUT: HTTP 500 no")
+            return real(path, body)
+        with mock.patch.object(self.radarr, "put", put):
+            d = self.go()[1]
+        self.assertIn("Not put back: " + NOW_NAME, d["summary"][-1])
+        self.assertEqual(len(T.legacy_open_titles(self.model.state_dir)), 1)       # and the next run tries again
+        self.odd_name = False
+        self.assertIn("it is finished now", self.go()[1]["summary"][0])
+
+    def cut(self):
+        self.dead_rename = True
+        with self.assertRaises(KeyboardInterrupt):
+            self.go()
+        self.dead_rename = False
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", NOW_NAME))
+        self.assertEqual([(o["library"], o["title"], len(o["files"])) for o in T.legacy_open_titles(self.model.state_dir)],
+                         [("radarr", "Paper Lantern", 1)])
+
+    def test_a_run_that_was_cut_off_is_finished_first(self):
+        self.cut()
+        self.assertIn("was cut off", self.relabel()[1]["summary"][-1])            # a dry run only says it
+        self.assertEqual(self.file()["relativePath"], NOW_NAME)
+        d = self.go(files="72", list="replace")[1]
+        self.assertIn("it is finished now", d["summary"][0])
+        self.assertEqual((self.file()["relativePath"], self.file(72)["releaseGroup"]), (SAFE_NAME, "NAN0"))
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+
+    def test_a_run_that_was_cut_off_is_put_back_when_it_cannot_be_finished(self):
+        self.cut()
+        self.odd_name = True
+        self.assertIn("put back as it was", self.go(files="72", list="replace")[1]["summary"][0])
+        self.as_it_was()
+        self.assertEqual(self.file(72)["releaseGroup"], "NAN0")
+
+    def test_nothing_new_starts_while_a_cut_off_title_is_open(self):
+        self.cut()
+        self.sent.clear()
+        self.radarr.command_list = [{"name": "MoviesSearch", "status": "started"}]
+        self.stop("nothing new was started", apply=True, understood=True, files="72", list="replace")
+
+    # ---- undo
+    def undo(self, d, **kw):
+        return self.relabel(**dict({"library": None, "undo": self.journal(d), "apply": True, "understood": True}, **kw))
+
+    def test_undo_puts_back_the_label_and_the_name(self):
+        d = self.go()[1]
+        u = self.undo(d, apply=False, understood=False)[1]
+        self.assertEqual([(x["title"], x["from"], x["to"]) for x in u["rows"]], [("Paper Lantern", "Vialle", "LEGACY265")])
+        self.assertEqual(self.file()["releaseGroup"], "Vialle")
+        rc, u, out = self.undo(d)
+        self.assertEqual((rc, u["ok"]), (0, True), out)
+        self.as_it_was()
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+        self.assertEqual(self.undo(d)[1]["rows"], [])                             # a second undo finds nothing
+
+    def test_undo_leaves_a_file_that_changed_alone_and_names_it(self):
+        d = self.go()[1]
+        self.sent.clear()
+        for k, v in (("size", 7), ("releaseGroup", "Other"), ("relativePath", "z.mkv"), ("dateAdded", "2099-01-01T00:00:00Z")):
+            with mock.patch.dict(self.file(), {k: v}):
+                u = self.undo(d)[1]
+            self.assertIn("1 left alone: " + NOW_NAME, " ".join(u["summary"]), k)
+        self.assertEqual(self.sent, [])
+
+    def test_undo_labels_refuses_this_journal(self):
+        d = self.go()[1]
+        with self.assertRaises(T.Abort) as e:
+            self.run_cmd(T.cmd_undo_labels, journal=self.journal(d), apply=True)
+        self.assertIn("legacy-relabel --undo", str(e.exception))
+        self.assertEqual(self.file()["releaseGroup"], "Vialle")
+
+    def test_undo_takes_only_its_own_journal_and_its_tick(self):
+        p = os.path.join(self.model.state_dir, "journals", "labels-20260101-000000.jsonl")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as fh:
+            fh.write(json.dumps({"instance": "radarr", "method": "PUT", "path": "/moviefile/71", "phase": "ok"}) + "\n")
+        self.stop("isn't a legacy-relabel run", library=None, undo=p, apply=True, understood=True)
+        self.stop("needs --understood", library=None, undo=p, apply=True)
+
+
+class Gate(unittest.TestCase):
+    """while it is bound, the client sends one title's group and rename, and nothing else"""
+
+    def client(self, protect=False, **t):
+        cli = T.Client("http://127.0.0.1:9", "k" * 32, "radarr", "radarr", protect, retry_waits=[])
+        self.sent, rec = [], {"id": 71, "releaseGroup": "LEGACY265", "quality": {"q": 1}}
+
+        def send(method, path, data):
+            if method == "GET":
+                return dict(rec)
+            self.sent.append((method, path))
+            return {}
+        cli._send = send
+        cli.legacy_group = dict({"item": 1, "files": {71: ("LEGACY265", "Vialle"), 72: ()}}, **t)
+        return cli, rec
+
+    def test_only_the_bound_writes_pass(self):
+        cli, rec = self.client()
+        cli.put("/moviefile/71", dict(rec, releaseGroup="Vialle"))
+        cli.post("/command", {"name": "RenameFiles", "movieId": 1, "files": [71, 72]})
+        self.assertEqual(len(self.sent), 2)
+        for m, p, b in (("PUT", "/moviefile/71", dict(rec, releaseGroup="Other")),
+                        ("PUT", "/moviefile/71", dict(rec, releaseGroup="Vialle", quality={"q": 2})),
+                        ("PUT", "/moviefile/72", dict(rec, id=72, releaseGroup="Vialle")),
+                        ("PUT", "/moviefile/73", dict(rec, id=73, releaseGroup="Vialle")),
+                        ("PUT", "/moviefile/71\n", dict(rec, releaseGroup="Vialle")),
+                        ("PUT", "/movie/editor", {"movieIds": [1], "monitored": False}),
+                        ("POST", "/command", {"name": "RenameFiles", "movieId": 2, "files": [71]}),
+                        ("POST", "/command", {"name": "RenameFiles", "movieId": 1, "files": [71, 73]}),
+                        ("POST", "/command", {"name": "RenameFiles", "movieId": 1, "files": []}),
+                        ("POST", "/command", {"name": "RenameFiles", "files": [71]}),
+                        ("POST", "/command", {"name": "MoviesSearch", "movieIds": [1]}),
+                        ("DELETE", "/moviefile/71", None)):
+            with self.assertRaises(T.Abort, msg=(m, p, b)):
+                cli._req(m, p, b)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_a_read_only_library_takes_none_of_it(self):
+        cli, rec = self.client(protect=True)
+        with self.assertRaises(T.Abort):
+            cli.put("/moviefile/71", dict(rec, releaseGroup="Vialle"))
+        self.assertEqual(self.sent, [])
+
+
+class Names(unittest.TestCase):
+    def test_only_the_group_changes(self):
+        n = T.legacy_new_name
+        self.assertEqual(n("S 1/a [x265]-LEGACY265.mkv", "LEGACY265", "Vialle"), "S 1/a [x265]-Vialle.mkv")
+        self.assertEqual(n("a [x265].mkv", "", "Vialle"), "a [x265]-Vialle.mkv")
+        self.assertIsNone(n("a [x265]-Other.mkv", "LEGACY265", "Vialle"))
+        self.assertIsNone(n("a [x265]-Other.mkv", "", "Vialle"))
+        self.assertIsNone(n("", "", "Vialle"))
+
+
 if __name__ == "__main__":
     unittest.main()

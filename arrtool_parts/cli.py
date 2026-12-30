@@ -316,6 +316,19 @@ def cli_parser():
                                  "Radarr and Sonarr's own records")
     sp.add_argument("--minutes", type=int, default=LEGACY_GROUPS_MINUTES, help="stop after this long; the next run goes on")
     sp.add_argument("--again", action="store_true", help="read every file again, not only those not read yet")
+    sp = p("legacy-relabel", help="give files the real group legacy-groups found, and the name that goes with it: one library, "
+                                  "title by title (dry run unless --apply --understood)")
+    sp.add_argument("--library", help="the library (required, unless --undo)")
+    sp.add_argument("--list", choices=("safe", "replace"), default="safe",
+                    help="safe: files that stay as safe as now; replace: files that can be replaced afterwards")
+    sp.add_argument("--files", metavar="IDS", help="only these files (Radarr/Sonarr's file ids, comma-separated, at most "
+                                                   f"{LEGACY_RELABEL_MAX}); required with --list=replace --apply")
+    sp.add_argument("--finish", action="store_true", help="only finish, or put back, what a run that was cut off left halfway")
+    sp.add_argument("--undo", metavar="JOURNAL", help="put back the old group and the old name of that run's files")
+    sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
+    sp.add_argument("--understood", action="store_true", help=f"required with --apply: {LEGACY_RELABEL_UNDERSTOOD}")
+    sp.add_argument("--checked", action="store_true", help=f"required with --apply after the first title: {LEGACY_RELABEL_CHECKED}")
+    sp.add_argument("--apply", action="store_true")
     sp = p("undo-labels"); sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
     sp = p("relabel-files", help="the page's Relabel…: one library, one stored group -> the group its files are named")
     sp.add_argument("--library", required=True); sp.add_argument("--stored", required=True)
@@ -428,7 +441,7 @@ def run_parsed(a):
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
-              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "legacy-groups": cmd_legacy_groups, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "legacy-groups": cmd_legacy_groups, "legacy-relabel": cmd_legacy_relabel, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
               "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,

@@ -3362,9 +3362,14 @@ def cmd_label_fragments(model, args):
     return 0
 
 
+LEGACY_RELABEL_KIND = "legacy-group"        # the kind of legacy-relabel's journals: they have an undo of their own
+
+
 def cmd_undo_labels(model, args):
     banner(model, "undo-labels")
     rows = before_rebuild(model, undo_journal(args.journal))
+    if any(r.get("kind") == LEGACY_RELABEL_KIND for r in rows):      # the label alone would leave the name behind
+        die("this run changed each file's group and name together: undo it with legacy-relabel --undo JOURNAL. Nothing was undone")
     unknown = [r for r in rows if r.get("phase") == "unknown" and (not args.only or r.get("instance") in args.only)]
     for r in unknown:
         print(f"  unknown outcome: {r.get('instance')} {r.get('method')} {r.get('path')} got no answer "
