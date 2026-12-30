@@ -110,7 +110,7 @@ class Page(D.HttpBase):
         self.assertEqual(len(self.ran), 1)
         self.post(ck, ("id", self.A), ("id", self.B), *ok, ("file", "radarr:12"))
         self.assertEqual(self.argv(1), want + ["--files=12", "--apply", "--understood"])
-        self.assertIn("legacy-group-20261214-101010.jsonl", list(self.svc.flash.values())[-1])
+        self.assertIn("Undo: Undo this run… on Activity log → Undo", list(self.svc.flash.values())[-1])
 
     def test_the_second_press_asks_for_a_look_at_the_first_title(self):
         self.start()
