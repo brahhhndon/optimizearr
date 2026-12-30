@@ -783,6 +783,38 @@ def force_import_body_ok(app, body):
     return len(dls) == 1 and "" not in dls
 
 
+# Import this edition… (1.3.0, opt-1019): Lidarr's album with one other edition monitored, then its download imported in copy mode
+LIDARR_EDITION_FILES_MAX = 100
+LIDARR_IMPORT_KEYS = {"path", "artistId", "albumId", "albumReleaseId", "trackIds", "quality", "indexerFlags", "downloadId",
+                      "disableReleaseSwitching"}
+
+
+def lidarr_edition_only(cur, body, album, old, new):
+    """is body the album Lidarr has now (cur), with the edition new monitored where old was, and nothing else changed?"""
+    def split(a):
+        rs = a.get("releases")
+        rest = {k: v for k, v in a.items() if k not in ("releases", "statistics")}
+        return rest, [{k: v for k, v in r.items() if k != "monitored"} for r in rs], [r["id"] for r in rs if r.get("monitored") is True]
+    if not all(isinstance(a, dict) and a.get("id") == album and isinstance(a.get("releases"), list) for a in (cur, body)) or \
+            old == new or not all(isinstance(r.get("monitored"), bool) for r in body["releases"]):
+        return False
+    a, b = split(cur), split(body)
+    return a[:2] == b[:2] and a[2] == [old] and b[2] == [new]
+
+
+def lidarr_import_body_ok(body, album, edition):
+    """the one ManualImport shape Import this edition… may send: copy mode, one download, each file one track of that edition"""
+    fs = body.get("files") if isinstance(body, dict) else None
+    if set(body or ()) != {"name", "importMode", "files"} or body["name"] != "ManualImport" or body["importMode"] != "copy" or \
+            not isinstance(fs, list) or not 1 <= len(fs) <= LIDARR_EDITION_FILES_MAX or not all(isinstance(f, dict) for f in fs):
+        return False
+    return all(set(f) == LIDARR_IMPORT_KEYS and isinstance(f["path"], str) and f["path"] and _plain_int(f["artistId"]) and
+               f["albumId"] == album and f["albumReleaseId"] == edition and f["disableReleaseSwitching"] is True and
+               isinstance(f["trackIds"], list) and len(f["trackIds"]) == 1 and _plain_int(f["trackIds"][0]) for f in fs) and \
+        len({f["trackIds"][0] for f in fs}) == len(fs) == len({f["path"] for f in fs}) and \
+        len({str(f["downloadId"] or "") for f in fs}) == 1 and bool(fs[0]["downloadId"])
+
+
 # Add to Radarr/Sonarr, and the Usenet folders nothing may touch (from storage.py)
 
 
@@ -1481,6 +1513,27 @@ class Client:
             return True
         return False
 
+    lidarr_edition = None      # set by act_lidarr_edition alone: {"album": 7, "from": 1, "to": 2, "import": body, "step": 0}
+
+    def _lidarr_edition_write(self, method, path, body):
+        """1.3.0 (opt-1019): Lidarr alone, though it is always Read only here. One album with another edition monitored and nothing
+        else changed (the album is read again right here), then the one import act_lidarr_edition built, each once, in that
+        order. Used up by the first call that fits, sent or not"""
+        t = self.lidarr_edition
+        if not self.safe_actions or self.app != "lidarr" or not isinstance(t, dict) or not isinstance(body, dict):
+            return False
+        if t.get("step") == 0 and method == "PUT" and _plain_int(t.get("album")) and path == f"/album/{t['album']}":
+            t["step"] = 1
+            try:
+                return lidarr_edition_only(self.get(path), body, t["album"], t["from"], t["to"])
+            except Exception:                       # noqa: BLE001  a read that fails: refused
+                return False
+        if t.get("step") == 1 and method == "POST" and path == "/command" and body == t.get("import") and \
+                lidarr_import_body_ok(body, t["album"], t["to"]):
+            t["step"] = 2
+            return True
+        return False
+
     legacy_group = None        # set by legacy-relabel alone: {"item": title id, "files": {file id: (group now, new group)}}
 
     def _legacy_group_write(self, method, path, body):
@@ -1514,6 +1567,10 @@ class Client:
         if method != "GET" and self.early_fake is not None and not fake:
             die(f"BLOCKED: {method} {path} on {self.name}: while a fake episode's removal is bound, only that one file and its "
                 "release's failed mark may be sent")
+        edition = method != "GET" and self.lidarr_edition is not None and self._lidarr_edition_write(method, path, body)
+        if method != "GET" and self.lidarr_edition is not None and not edition:
+            die(f"BLOCKED: {method} {path} on {self.name}: while an album's edition is bound, only that one edition and the import "
+                "of its download may be sent")
         retest = method != "GET" and self.indexer_retest is not None and self._indexer_retest_write(method, path, body)
         if method != "GET" and self.indexer_retest is not None and not retest:
             die(f"BLOCKED: {method} {path} on {self.name}: while the indexer test is bound, only that one test may be sent")
@@ -1533,7 +1590,7 @@ class Client:
             why = quality_editor_refusal(self.app, method, path, body)
             if why:                         # the file editor: quality only, one exact shape (repair-quality)
                 die(f"BLOCKED: {method} {path} on {self.name}: {why}")
-        if method != "GET" and self.safe_actions and not (fake or self._move_category_ok(method, path) or
+        if method != "GET" and self.safe_actions and not (fake or edition or self._move_category_ok(method, path) or
                                                           self._safe_write(method, path, body) or
                                                           self._grab_write(method, path, body) or
                                                           self._confirmed_write(method, path, body) or

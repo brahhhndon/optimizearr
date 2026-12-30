@@ -919,6 +919,31 @@ def note_library_ids(model, n, app, items):
                                f"title. Undo of runs from before, {len(reb['skips'])} skip(s) and hidden rows are held")
 
 
+def undo_connect(model, rows):
+    """1.3.0 (M7-2): connect() for a page undo -> (clients, the last line's words for the files of a library that can't be reached, or
+    that the config no longer has: they are counted and named, and the other libraries' files are still put back). Not one of
+    them answers: connect()'s own stop"""
+    names, clients = sorted({r["instance"] for r in rows}), {}
+    try:
+        clients = connect(model, names, undo=True)
+    except Abort:
+        for n in names if len(names) > 1 else ():
+            try:
+                clients.update(connect(model, [n], undo=True))
+            except Abort:
+                continue
+        if not clients:
+            raise
+    files = collections.defaultdict(set)
+    for r in rows:
+        if r["instance"] not in clients:
+            ids = [v for k, v in r["body"].items() if k in ("movieFileIds", "episodeFileIds")]
+            files[r["instance"]].add(f"{r['path']} {ids}")
+    known = model.c["instances"]
+    return clients, "".join(f"; {len(v)} skipped in {n} ({'it can\'t be reached' if n in known else 'no longer in the config'})"
+                            for n, v in sorted(files.items()))
+
+
 def before_rebuild(model, rows):
     """a journal's rows less the ones made before their library was rebuilt: their numbers are other titles' now"""
     at = {n: str(v["rebuilt"].get("at") or "") for n, v in library_ids(model).items() if isinstance(v.get("rebuilt"), dict)}
@@ -1921,7 +1946,7 @@ def repair_quality_undo(model, args):
     if not rows:
         print("nothing to undo in this journal (no applied quality change)")
         return 0
-    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    clients, lost = undo_connect(model, rows)
     journal = Journal(state_path(model, "journals", f"quality-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
     k, changed, gone, ronly, over, other, its = 0, 0, 0, 0, 0, 0, collections.defaultdict(dict)
@@ -1990,6 +2015,7 @@ def repair_quality_undo(model, args):
             body["seriesId" if app == "sonarr" else "movieId"] = item
             journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body))
     print(f"{k} file(s) {'put back and renamed' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + lost
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REMUX_LABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (changed since)" if changed else "")
@@ -2246,7 +2272,7 @@ def reslabel_undo(model, args):
     if not rows:
         print("nothing to undo in this journal (no quality label this command set)")
         return 0
-    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    clients, lost = undo_connect(model, rows)
     journal = Journal(state_path(model, "journals", f"res-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
     k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
@@ -2296,6 +2322,7 @@ def reslabel_undo(model, args):
                             title=str(r.get("title") or "")[:200], kind=RESLABEL_KIND + "-undo",
                             undo_of=os.path.basename(args.undo))
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + lost
           + (f"; {ronly} report only (the library takes no quality change now)" if ronly else "")
           + (f"; {over} more than this run's cap of {RESLABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
@@ -2761,7 +2788,7 @@ def replabel_undo(model, args):
     if not rows:
         print("nothing to undo in this journal (no label this command set)")
         return 0
-    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    clients, lost = undo_connect(model, rows)
     journal = Journal(state_path(model, "journals", f"replace-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
         else None
     k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
@@ -2806,6 +2833,7 @@ def replabel_undo(model, args):
                             file=r.get("file"), title=title, kind=REPLABEL_KIND + "-undo",
                             undo_of=os.path.basename(args.undo))
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + lost
           + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
@@ -3224,7 +3252,7 @@ def realow_undo(model, args):
     if not rows:
         print("nothing to undo in this journal (no label this command set)")
         return 0
-    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    clients, lost = undo_connect(model, rows)
     journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) \
         if args.apply else None
     k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
@@ -3269,6 +3297,7 @@ def realow_undo(model, args):
                             file=r.get("file"), title=title, kind=REALLOW_KIND + "-undo",
                             undo_of=os.path.basename(args.undo))
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + lost
           + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more than this run's cap of {REALLOW_UNDO_MAX}: undo again for the rest" if over else "")
           + (f"; {changed} left alone (their label changed since)" if changed else "")
@@ -3380,7 +3409,7 @@ def labels_page_undo(model, args):
     if not rows:
         print("this journal holds no release group that was set")
         return 0
-    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    clients, lost = undo_connect(model, rows)
     journal = Journal(state_path(model, "journals", f"labels-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
     stopped = None
@@ -3426,6 +3455,7 @@ def labels_page_undo(model, args):
     if stopped:
         print(f"stopped: {stopped}; the rest are as they were")
     print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + lost
           + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
           + (f"; {over} more past this run's cap of {RELABEL_MAX}: undo again for them" if over else "")
           + (f"; {changed} left alone (their group changed since)" if changed else "")

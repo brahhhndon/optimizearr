@@ -1230,6 +1230,95 @@ def plain_protocol_word(p):
     return m.group(1).lower() if m else str(p or "").lower()
 
 
+# 1.3.0 (opt-1019): a finished album whose tracks don't match the edition Lidarr expects. Which edition Lidarr knows has exactly
+# these tracks? Only reads, and only these four addresses
+LIDARR_EDITION_SAID = re.compile(r"album release not requested|has (missing|unmatched) tracks|tracks expected in this release", re.I)
+LIDARR_EDITION_READS = re.compile(r"/album/[1-9]\d{0,9}|/track\?albumReleaseId=[1-9]\d{0,9}|/command/[1-9]\d{0,9}|"
+                                  r"/manualimport\?downloadId=[A-Za-z0-9%._~-]{1,900}&filterExistingFiles=false&replaceExistingFiles=false")
+LIDARR_EDITIONS_MAX = 25      # editions of the right number of tracks that are compared; more: none is suggested
+LIDARR_NOT_COMPARED = "Its tracks don't match the edition Lidarr expects. Which edition fits could not be read"
+
+
+def lidarr_read(cli, path):
+    """one of LIDARR_EDITION_READS from a Lidarr"""
+    if cli.app != "lidarr" or not LIDARR_EDITION_READS.fullmatch(path):
+        die(f"not one of the reads of an album's editions: {path[:80]}")
+    return cli.get(path)
+
+
+def lidarr_edition_name(r):
+    """"the 5-track edition (deluxe, CD, Japan)": what tells one edition of an album from another"""
+    country = r.get("country") if isinstance(r.get("country"), list) else []
+    what = [str(x)[:60] for x in (r.get("disambiguation"), r.get("format"), "/".join(map(str, country[:3])) + "/…" * (len(country) > 3)) if x]
+    return f"the {r.get('trackCount')}-track edition" + (f" ({', '.join(what)})" if what else "")
+
+
+def _seconds(v):
+    """31000 (milliseconds) or "00:03:31.29" -> seconds, None when it says neither"""
+    if _plain_int(v):
+        return v / 1000
+    m = re.match(r"(\d+):(\d\d):(\d\d(?:\.\d+)?)\Z", str(v or ""))
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else None
+
+
+def lidarr_tracks_match(items, tracks):
+    """is each file exactly one track of this edition, in its place, and none left over? A file's tags give its disc, its number,
+    its name and its length: the place must fit, then the name (or the length within 3 seconds), and never 10 seconds apart. More
+    than half must have the name: lengths alone can be another album's"""
+    place, discs, by_name = {}, collections.defaultdict(list), 0
+    for t in tracks:
+        discs[t.get("mediumNumber")].append(t)
+    for d, ts in discs.items():
+        for i, t in enumerate(sorted(ts, key=lambda t: t.get("absoluteTrackNumber") or 0), 1):
+            place[(d, i)] = t
+    word = lambda s: "".join(ch for ch in str(s or "").casefold() if ch.isalnum())  # noqa: E731
+    for f in items:
+        tags = f.get("audioTags") if isinstance(f.get("audioTags"), dict) else {}
+        nums = tags.get("trackNumbers") if isinstance(tags.get("trackNumbers"), list) else []
+        t = place.pop((tags.get("discNumber") or 1, nums[0]), None) if len(nums) == 1 else None
+        if t is None:
+            return False
+        a, b = _seconds(tags.get("duration")), _seconds(t.get("duration"))
+        apart = abs(a - b) if a and b else None
+        named = bool(word(tags.get("title"))) and word(tags.get("title")) == word(t.get("title"))
+        if apart is not None and apart > 10 or not named and (apart is None or apart > 3):
+            return False
+        by_name += named
+    return not place and by_name * 2 > len(items)
+
+
+def lidarr_edition_fit(cli, rec):
+    """-> {"words", "fit", "now", "items", "album"}: which one edition of the album has exactly the tracks of this finished
+    download. fit is None unless exactly one does, and it isn't the one Lidarr expects already"""
+    out = {"words": "", "fit": None, "now": None, "items": [], "album": None}
+    album = lidarr_read(cli, f"/album/{int(rec['albumId'])}")
+    items = lidarr_read(cli, f"/manualimport?downloadId={urllib.parse.quote(str(rec['downloadId']), safe='')}"
+                             "&filterExistingFiles=false&replaceExistingFiles=false")
+    rs = [r for r in (album.get("releases") if isinstance(album, dict) else None) or [] if isinstance(r, dict) and _plain_int(r.get("id"))]
+    items = [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
+    now_ = [r for r in rs if r.get("monitored") is True]
+    if len(now_) != 1 or not items:
+        return dict(out, words=LIDARR_NOT_COMPARED)
+    out.update(now=now_[0], items=items, album=album)
+    same = [r for r in rs if r.get("trackCount") == len(items)]
+    wants = f"Lidarr expects {lidarr_edition_name(now_[0])}"
+    if len(same) > LIDARR_EDITIONS_MAX:
+        return dict(out, words=f"{len(same)} editions have {len(items)} tracks, too many to compare. {wants}")
+    fits = []
+    for r in same:
+        ts = lidarr_read(cli, f"/track?albumReleaseId={r['id']}")
+        if isinstance(ts, list) and lidarr_tracks_match(items, [t for t in ts if isinstance(t, dict)]):
+            fits.append(r)
+    if any(r["id"] == now_[0]["id"] for r in fits):
+        return dict(out, words="")                       # the edition isn't what stops it
+    if not fits:
+        return dict(out, words=f"None of the {len(rs)} editions Lidarr knows has exactly these {len(items)} tracks. {wants}")
+    if len(fits) > 1:
+        return dict(out, words=f"{len(fits)} editions have exactly these {len(items)} tracks, so none is suggested: "
+                               + "; ".join(lidarr_edition_name(r) for r in fits[:3]) + ("; …" if len(fits) > 3 else "") + f". {wants}")
+    return dict(out, fit=fits[0], words=f"This is {lidarr_edition_name(fits[0])}. {wants}")
+
+
 READ_ONLY_TORRENT = "a Lidarr torrent, only listed"
 
 
@@ -1446,6 +1535,15 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                     extra["file_score"] = fs
                     if isinstance(gs, (int, float)) and fs < gs:
                         extra["score_gap"] = f"the file scores {fs}, the release scored {gs} when grabbed"
+        if app == "lidarr" and cat == "needs_you" and state in ("importblocked", "importfailed", "importpending") and \
+                LIDARR_EDITION_SAID.search(queue_messages(r)) and _plain_int(r.get("albumId")) and dl and budget[0] > 0:
+            budget[0] -= 1
+            try:
+                ed = lidarr_edition_fit(cli, r)
+            except (Abort, RuntimeError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
+                ed = {"words": LIDARR_NOT_COMPARED, "fit": None}
+            if ed["words"]:
+                detail, extra["edition"] = ed["words"], bool(ed["fit"])
         # orphan / unmonitored / missing files (never blocklisted, never searched)
         if cat in (None, "stalled", "slow"):
             oc, od = _orphan_or_unmonitored(app, rs)
@@ -1639,7 +1737,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             row["strike_log"] = [list(x) for x in (lg.get("log") or [])[-STRIKE_LOG_SHOWN:]]
         row.update(strikes_need=n_str if needs else 0, hours_need=min_h if needs else 0,
                    first_seen=utc_from_ts(s["first"]).isoformat(timespec="seconds") + "Z")
-        if cat == "needs_you" and proto != "torrent" and app in ("radarr", "sonarr"):
+        if cat == "needs_you" and plain_protocol_word(proto) != "torrent" and (app in ("radarr", "sonarr") or extra.get("edition")):
             # the page offers Import… on a Usenet download only when its client has Remove Completed known off
             if "dcs" not in ctx.setdefault("_dc_cache", {}).setdefault(n, {}):
                 ctx["_dc_cache"][n]["dcs"] = _safe_get(cli, "/downloadclient", None)

@@ -66,7 +66,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - [Formats and profiles: plan → apply → verify](#formats-and-profiles-plan--apply--verify): the plan path, stale plans, what apply refuses;
   [the file marker](#the-file-marker-and-its-two-round-rollout-109)
 - [The page's own config (Settings)](#the-pages-own-config-settings): every config save;
-  [searched first](#searched-first-upgrade-search-112) · [Report only](#report-only-settings--general) ·
+  [searched first](#searched-first-upgrade-search-112) · [Try 10 titles](#try-10-titles-upgrade-search-130) · [Report only](#report-only-settings--general) ·
   [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
   [theme](#theme-switch-the-header)
 - [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
@@ -521,6 +521,10 @@ everywhere.
   confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
+  1.3.0: also `sweep.extra_searches_per_day`, a whole number from 0 (none) to 20 (the default; `EXTRA_SEARCHES`): searches for
+  the cutoff and missing lanes together once their shipped daily numbers are used up and nothing else may be searched. They
+  are ordinary searches: every cap, pause, guard and refusal below holds for them.
+  And `sweep.max_gb_per_week`, a whole number from 0 to 100,000 (blank or 0: no limit, the default): it only makes the search wait.
   1.2.9: also `sweep.root_free_margin_gb`, a whole number from 10 (the default) to 50,000. A lower one is for the config
   file only, and the page keeps it as it is.
   It saves the three fix lanes and own_score too, `sweep.lanes.language`, `hdr`, `badfile` and `own_score`
@@ -529,7 +533,9 @@ everywhere.
   turned on (below). They only search. And `sweep.own_score_under` (1.2.0, `_own_score_form`): a whole number for each
   library own_score may search, blank takes it out; a new or raised number is a writer turned on too. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
   tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
-  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. The same goes for
+  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. So is
+  `sweep.wait_while_watching` (1.3.0, `sw_ww_shown`/`sw_wait_while_watching`): it only makes the search and the integrity scan
+  wait. The same goes for
   `sweep.hold_hdr` and `sweep.hold_lossless` (1.2.9, `_sweep_holds_form`: a tick per library, `hold_shown`): ticked sets
   that library true, unticked takes a true out, and only an explicit true counts.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
@@ -609,7 +615,7 @@ everywhere.
 - **Settings → Rules → Files and checks** (1.0.5) are more `integration` saves, the same gate as every Rules card
   (`INTEGRATION_EDITORS`, `RULE_CARDS`: confirm page, staged-clash check, model check, backup): `quarantine`
   (`max_per_confirm` 1 to 100, `expire_days` 7 to 3650), `integrity_scan` (`files_per_run`, `timeout`,
-  `decode_seconds`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
+  `decode_seconds`, `recheck_per_run`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
   `failing_hours`), `watch_audit` (`unwatched_days`, `rewatch_plays`) and `sub_audit` (`languages`). Only those
   fields are read; every other key of the block stays (`quarantine.roots`, `detect_deletions.instances`,
   `watch_audit.variant_rules`, `sub_audit.instances` stay file-only). Blank takes the key out (its default). None is a
@@ -961,6 +967,28 @@ everywhere.
   `state/config-backups/`, refused while a staged change sets the same key); `journals/page-config-YYYYMMDD.jsonl`
   gets attempt → ok / error with the key, the new and the old value only.
 - Undo: the other button on the same row, or Roll back… under Settings → General → Config backups.
+
+### Try 10 titles (Upgrade search, 1.3.0)
+
+- **Try 10 titles…** and **Try 10 more…** (`POST /search/try`, `SWEEP_TRY_POST`; the owner's yes of 2026-12-29) on Upgrade search
+  (`/search#try`), only while the upgrade search is off. The switch stays off: nothing here writes the config.
+- **The first press only reads:** `arrtool.py sweep` without `--apply`, behind the Working… page. The confirm then names the first titles
+  of that list in the upgrade search's own order, at most 10 (`SWEEP_TRY_MAX`), each with its library, kind and reason.
+- **The confirmed press** runs `sweep --apply --try=library:id:season …` with exactly those titles: the upgrade search itself, so the
+  requests are its own (Radarr's `MoviesSearch`, Sonarr's `SeasonSearch` or `EpisodeSearch`, or a release it picks for a kind with a
+  minimum rank), each title once. The config check, the caps an hour and a day, each kind's daily number, every guard and the pause
+  between batches stay. It uses none of the extra searches a day.
+- **It never waits:** a check or a limit that says wait ends it, and the page says which. It sends searches only: no import repair, no
+  quality repair, no refresh of a title whose file is gone, no cross-seed run.
+- **Refused:** with no page login; while Report only is on (409, and arrtool's own gate); while the upgrade search is on; while a try, the
+  config check, a plan's Apply or a restore runs or waits; a list over an hour old, or made again since; a title that isn't on the
+  service's own list; the same title twice; more than 10; any other field. arrtool checks the count and the shape again
+  (`sweep_try_refusal`) and takes only titles its own new plan may search.
+- **Shape:** same origin only (never a bearer token), the owner's login, not in `JS_POSTS`: `at`, `key` (at most 10) and `confirmed`.
+- **Journal:** the search's own: `journals/sweep-*.jsonl` (attempt, then ok / error / unknown), `sweep-history.jsonl` and the searches of
+  the last 24 h in `sweep-state.json`. `state/sweep-try.json` holds the titles named, when it began and ended, and why it ended early.
+- **Undo:** Undo this search run… takes its downloads out of the queue while they are on their way. A file already replaced stays replaced.
+  **Stop the try** ends it after the search it is on.
 
 ### Report only (Settings → General)
 
@@ -1357,6 +1385,24 @@ These may act on any library in the config, protect mode included, unless noted.
   box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
   would import or replace changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
+- <a id="import-this-edition"></a>**Import this edition…** (1.3.0, `act --do=lidarr-edition`), on the Queue page and To fix: the one
+  write to an album in Lidarr. For a finished download Lidarr didn't import because its tracks aren't those of the edition it
+  expects, and only when exactly one other edition of the album has exactly these tracks (each file's disc, number, name and
+  length, from its tags; two editions that fit: none is suggested). A press by hand only, one album a press; never a job. The
+  confirm page is `--preview` (only reads): both editions, and each file with its track. The writes, in this order:
+  - `PUT /album/<id>` with the album as Lidarr has it, read again right before the send, where only two editions' `monitored`
+    differ: the old one off, the new one on (`lidarr_edition_only`).
+  - `POST /command` `{"name": "ManualImport", "importMode": "copy", "files": [...]}`: each entry exactly `LIDARR_IMPORT_KEYS`, one
+    download id, one track a file, that album and that edition, at most `LIDARR_EDITION_FILES_MAX` (100) files
+    (`lidarr_import_body_ok`). Not sent when Lidarr, asked again after the first write, refuses a file or matches it otherwise.
+
+  Both are bound in `Client.lidarr_edition` by `act_lidarr_edition` alone, each once, in that order; every other write to a
+  Lidarr but the queue removal stays refused. Refused: an album Lidarr has files for (they would no longer count), a file with any
+  other rejection, a download that isn't waiting for its import, and a Usenet download unless its download client in Lidarr is
+  known to have Remove Completed off. A danger confirm with a tick box (`understood`) and the preview's fingerprint (`--key`).
+  Journaled first, with the old edition's id and name. Lidarr calls the import successful also when it brought nothing in, so its
+  count of the album's files is read afterward and said. Undo: none here. The old edition can be picked again in Lidarr, but it
+  then no longer counts the imported files as this album's (tried on Lidarr 3.1.6).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
   Unblock or Unblock and search).
 - **Rename one title** or one season: the arr's `GET /rename` preview shown old → new, then `RenameFiles` with
@@ -1437,6 +1483,13 @@ above, and nothing else:
 | **Stop skipping the ticked…** (1.3.0, the owner's approval of 2026-12-29) | Stop skipping (`unsnooze`, `unsnooze-series`) | 40 | Skip the ticked for 30 days… |
 | **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
+- **Wanted** (1.3.0, the owner's yes of 2026-12-29): Missing and Below cutoff have the same tick boxes and **Search the ticked…**, the
+  first row of the table above: 10 a press, the confirm that lists each one, a journal line for each, no Undo. The ids (`wanted:…`)
+  are looked up in the Wanted lists this service read itself; one that isn't on them, or isn't out yet, is left out. An episode whose
+  whole season is ticked too is searched once, with its season. A press fits in what is left of **Searches a day**
+  (`sweep.max_searches_per_day`): the upgrade search's own searches and the page's search commands of the last 24 hours are counted,
+  one for each command, on the confirm and again before each one. At the limit, or when they can't be counted, nothing is sent. With no
+  limit set, only the 10 a press holds. `kind` can only be `search`.
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
   (`fix_row_bulk_fs`), never from the request; a group row stands for its titles; a hidden row and a Broken now row
@@ -1897,6 +1950,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 
 ## Leaving Soon
 
+- **Preview now** and **Preview again** (`POST /leaving-soon/preview`, 1.3.0) write to no app. While Leaving Soon is off, the button runs
+  exactly `leaving-soon`, never with `--apply`, and shows who would enter and why. It takes no field, needs the login, comes from the
+  page itself only, isn't in `JS_POSTS` or `RUN_NOW`, runs one at a time, and is refused once Leaving Soon is on.
 - **Collection** (`leaving-soon --apply`): adds titles to, and takes titles it added out of, one regular collection
   (`leaving_soon.collection`, default "Leaving Soon"), and nothing else. Plex: `PlexClient.write` and
   `ls_plex_write` both allow only `_LS_WRITES` (create, add, take out), and `ls_plex_write_refusal` checks the
@@ -2839,7 +2895,8 @@ it wrongly.
   the owner has turned it on. Only `zero_duration` and `decode_errors` show in To fix ("Files that
   won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
   button, not cached, tried again. After two nights of "not a video" for a file that can be read, the row says to look at
-  it yourself, still with no delete button.
+  it yourself, still with no delete button. 1.3.0: with `integrity_scan.recheck_per_run` (0, off) it reads old files again and
+  lists one that "changed on the disk" the same way: no delete button.
 - **Replace file…** as one confirmed action (off until
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`

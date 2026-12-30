@@ -99,7 +99,7 @@ POST_ONLY_HOME = {"/changes/apply": "/changes#apply", "/backups/restore": "/back
                   "/relabel/run": "/fix", "/leaving-soon/delete": "/leaving-soon", "/naming/act": "/naming",
                   "/mismatches/rename-bulk": "/mismatches", "/apps/apply-all": "/apps", "/apps/undo-all": "/apps",
                   "/apps/recommendation": "/apps", "/problem/check-again": "/", "/status/hide-setup": "/",
-                  "/search/first": "/search", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
+                  "/search/first": "/search", SWEEP_TRY_POST: "/search", LS_PREVIEW_POST: "/leaving-soon", "/jobs/run": "/system/tasks", "/ui/width": "/", "/ui/theme": "/"}
 
 
 def post_only_home(path):

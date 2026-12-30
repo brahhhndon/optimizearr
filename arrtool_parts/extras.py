@@ -28,6 +28,15 @@ def sweep_extras_check(c):
     v = sw.get("max_searches_per_hour")
     if v is not None and not (_plain_int(v) and v <= SWEEP_HOURLY_MAX):
         die(f"config: sweep.max_searches_per_hour is a whole number from 0 (no cap) to {SWEEP_HOURLY_MAX}")
+    v = sw.get("extra_searches_per_day")
+    if v is not None and not (_plain_int(v) and v <= EXTRA_SEARCHES):
+        die(f"config: sweep.extra_searches_per_day is a whole number from 0 (none) to {EXTRA_SEARCHES}")
+    v = sw.get("max_gb_per_week")
+    if v is not None and not (_plain_int(v) and v <= WEEK_GB_MAX):
+        die(f"config: sweep.max_gb_per_week is a whole number of GB from 0 (no limit) to {WEEK_GB_MAX}")
+    if sw.get("wait_while_watching") not in (None, True, False) or isinstance(sw.get("wait_while_watching"), (int, float)) and \
+            not isinstance(sw.get("wait_while_watching"), bool):
+        die("config: sweep.wait_while_watching is true or false (off by default)")
     lp = sw.get("library_priority")
     if lp is not None and not (isinstance(lp, dict) and all(
             k.startswith("_") or (INSTANCE_NAME_RX.match(k) and _plain_int(v) and v <= SWEEP_PRIORITY_MAX)
@@ -169,6 +178,7 @@ def sweep_caps(model, state=None, meta=None, now_ts=None):
     rc = recent_retry_conf(sw)
     return {"per_hour": sw.get("max_searches_per_hour") or 0, "last_hour": searches_last_hour(state, now_ts),
             "per_day": sw.get("max_searches_per_day") or 0, "last_24h": searches_today(state, now_ts),
+            "extra": {"used": extra_used(state, now_ts)[0], "per_day": extra_per_day(sw), "kinds": extra_lanes(sw)},
             "cutoff_season_search": sw.get("cutoff_season_search") is True,
             "recent_release_retry": ({k: rc[k] for k in RECENT_RETRY_DEFAULTS} if rc.get("hours") else None),
             "retries_today": hot_retries_today(meta, now_ts),

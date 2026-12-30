@@ -360,8 +360,8 @@ These are design choices, not missing features:
   staged for you to read and apply.
 - **No Usenet deletes or blocklisting.** `usenet/complete` and `incomplete` are never touched, and a Usenet download is
   never blocklisted, because the arr's Remove Failed would then delete it.
-- **Lidarr, Readarr and Whisparr are only read.** Lidarr's queue can be cleaned only if you list it in
-  `queue_clean.protected_libraries`. The torrent buttons work in qBittorrent, Transmission, Deluge and rTorrent, as far
+- **Lidarr, Readarr and Whisparr are only read.** Two exceptions in Lidarr: its queue can be cleaned if you list it in
+  `queue_clean.protected_libraries`, and **Import this edition…** on Queue, which you press yourself for one album. The torrent buttons work in qBittorrent, Transmission, Deluge and rTorrent, as far
   as each client's API allows ([each client](download-clients.md#the-torrent-buttons-in-each-client)); other torrent
   clients aren't read.
 - **No poster overlays or countdown badges.** Kometa can draw them on the Leaving Soon collection.

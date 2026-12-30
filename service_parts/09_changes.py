@@ -5316,6 +5316,8 @@ def queue_noimport_note(r, libs):
     """a Needs you row with no Import… button: why, in one line for the Why cell (not squeezed into the buttons'
     column), and where to import it instead. "" when the row has Import…"""
     lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
+    if "edition" in r:
+        return arrtool.LIDARR_EDITION_STEPS                  # shown with Import this edition… too: the same by hand
     app = queue_app(r, libs)
     if r.get("protocol") == "usenet" and app != "Lidarr":
         if str(lib_.get("ui") or "").startswith(("http://", "https://")):
@@ -5374,8 +5376,8 @@ def queue_act_cell(r, libs, marks, rid, q=None):
     main, extra = acts, []
     if r.get("category") == "needs_you" and (acts or queue_untitled(r, marks)):
         # a download waiting for a person: Import… is the one button; removing it is under More. Without Import…, why
-        imp = [a for a in acts if a.get("do") == "import"]
-        main, extra = imp, [a for a in acts if a.get("do") != "import"]
+        imp = [a for a in acts if a.get("do") in ("import", "lidarr-edition")]
+        main, extra = imp, [a for a in acts if a not in imp]
         out = "".join(act_form(a, back, "pri") for a in main)
         if not imp:
             lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
@@ -6064,7 +6066,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             ia_html = (f"<details><summary>Command line</summary><p class=mut>Imports it as the title Radarr/Sonarr "
                        f"matched, only when the match is the only problem. It shows the plan first, then add --apply.</p>"
                        f"<pre>{_e(ia)}</pre></details>") if ia else ""
-            nimp = queue_noimport_note(r, libs) if no_imp else ""
+            nimp = queue_noimport_note(r, libs) if no_imp or "edition" in r else ""
             if nimp:
                 ia_html = f"<p class='mut qnoimp'>{nimp}</p>" + ia_html
             # a Needs you row: the plain why first (as To fix says it), the arr's own words kept under it

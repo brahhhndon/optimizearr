@@ -1443,7 +1443,7 @@ class Service(PushRetry):
         enabled = derived["sweep_enabled"]
         if self.sweep["enabled"] and not enabled and self.sweep_alive():
             self.request_stop()
-        elif enabled and self.sweep_alive() and (cfg.get("sweep") or {}) != (old_sweep or {}):
+        elif (enabled or self.sweep.get("trial")) and self.sweep_alive() and (cfg.get("sweep") or {}) != (old_sweep or {}):
             # a running sweep read its settings once, at its start: tighter quiet hours or caps would not reach it.
             # It ends after its current search and starts again on the new ones after its pause.
             self.request_stop()
@@ -2525,7 +2525,7 @@ class Service(PushRetry):
         taking over. A search ends it, a round with nothing left, a limit of its own, and the owner: off, a Stop, Report only"""
         sw = self.sweep
         word = sweep_reason_words(sw["state"], sw["reason"])[0] if sw["state"] == "waiting" else ""
-        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "making room"):
+        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "weekly limit", "making room", "people watching"):
             sw["held_since"] = None
         elif not sw["held_since"] and (sw["blocked"] or word and word not in SWEEP_NORMAL_WAITS):
             sw["held_since"] = now
@@ -2548,6 +2548,9 @@ class Service(PushRetry):
                     p.p.terminate()
                 except OSError:
                     pass
+        if by_user and self.sweep.get("trial") and not self.sweep["enabled"]:
+            by_user = False                    # 1.3.0 (M6-2): it ends the try; the upgrade search is off, so nothing is kept stopped
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} the try of the upgrade search is asked to stop\n")
         if by_user:
             with self.lock:
                 self.sweep["user_stopped"], self.sweep["state_lost"] = True, False
@@ -2564,7 +2567,9 @@ class Service(PushRetry):
                 # not while Report only is on: the search is being stopped for that, not held by the check
                 if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on():
                     secs, word = (now - sw["wait_since"]).total_seconds(), sweep_reason_words("waiting", sw["reason"])[0]
-                    if word in SWEEP_NORMAL_WAITS and secs > ROOM_WAIT_ALERT:
+                    if word == "weekly limit" and secs <= 8 * 86400:
+                        pass                            # 1.3.0 (M6-5): the owner's own limit, and days are normal for it
+                    elif word in SWEEP_NORMAL_WAITS and secs > ROOM_WAIT_ALERT:
                         self.alert(f"sweep waiting: {word}",
                                    f"The upgrade search has sent nothing since {sw['wait_since']:%m-%d %H:%M}: "
                                    f"{str(sw['reason']).rstrip('.')}. That wait ends within a day or so, so it may hang: "
@@ -2579,6 +2584,15 @@ class Service(PushRetry):
             lines = p.snapshot() if hasattr(p, "snapshot") else list(getattr(p, "lines", []))
             sw["proc"] = None
             ours = sw.pop("ended_by_us", None) is p and rc in STOPPED_RCS
+            if sw.pop("trial", False):          # 1.3.0 (M6-2): the page says how a try ended; it blocks nothing and pushes nothing
+                sweep_try_end(self.state_dir, now, rc, lines)
+                sw["state"], sw["reason"] = "stopped", "ended cleanly"
+                sw["restart_at"] = now + datetime.timedelta(seconds=self.sweep_pause)
+                sw["wait_guard"] = sw["wait_since"] = None
+                if os.path.exists(self.stop_file):
+                    os.remove(self.stop_file)
+                self.save()
+                return
             if rc == 0 or ours:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
                 idle = not ours and any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
@@ -2603,6 +2617,10 @@ class Service(PushRetry):
 
     def _sweep_maybe_start(self, now):
         sw = self.sweep
+        if not sw["enabled"] and sw.get("trial") and sw["proc"] is not None:      # a try runs (M6-2)
+            if self.report_only_on() and not os.path.exists(self.stop_file):
+                self.request_stop()
+            return
         if not sw["enabled"]:
             sw["state"], sw["reason"] = "off", "turn it on under Settings → Schedule (it is off in the config)"
             return
@@ -9916,6 +9934,7 @@ class Service(PushRetry):
         self.find_cache = (None, None)        # (snapshot mtime, index)
         self.find_lock = threading.Lock()
         self.extras_lock = threading.Lock()   # one Wanted read at a time
+        self.ls_preview_lock = threading.Lock()      # Leaving Soon's Preview now: one at a time
         self.wanted_cache = {}                # (lib, page, sort) -> (monotonic time, result)
         self.discover_cache = None            # (monotonic time, `arrtool.py discover` result)
         self.detect_cache = None              # (monotonic time, `arrtool.py detect-apps` result)
@@ -13161,6 +13180,7 @@ class Service(PushRetry):
             out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
+            out["recheck_on"] = bool(_int(((self.cfg or {}).get("integrity_scan") or {}).get("recheck_per_run")))
             sf = self.storage_files()
             out["lib_files"] = dict(collections.Counter(str(r.get("lib")) for r in sf["files"])) if sf else {}
             # Folders (storage.path_map) filled in now: a run skipped for want of it checks next time
@@ -14785,6 +14805,16 @@ class Service(PushRetry):
             return self._client_act_args(f, do)
         inst = f.get("instance", "")
         icfg = ((self.cfg or {}).get("instances") or {}).get(inst)
+        if do in arrtool.LIDARR_EDITION_ACTIONS:          # Lidarr is never in the config: only one the queue report names
+            if icfg or not any(isinstance(r, dict) and r.get("app") == "lidarr" and r.get("instance") == inst
+                               for r in (self.report("queue") or {}).get("rows") or []):
+                raise ValueError("library: not a Lidarr in the last queue check")
+            if not num("item") or not text("title", 200):
+                raise ValueError("item: Lidarr's id for the album, and its name")
+            if f.get("key") and not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                raise ValueError("key: the confirm page's fingerprint of the files")
+            return (["act", f"--do={do}", f"--instance={inst}", f"--item={f['item']}", queue_arg(), f"--title={f['title']}"]
+                    + ([f"--key={f['key']}"] if f.get("key") else []), (do, inst, f["item"]))
         if not icfg:
             raise ValueError("library: not one in the config")
         if do == "import":
@@ -15325,7 +15355,7 @@ class Service(PushRetry):
             if f.get("understood") != "1":
                 raise ValueError(f"tick \"{RENAME_CHECK}\" first: nothing was renamed")
             args = args + ["--understood"]
-        if do in ("force-import", "import") and not f.get("key"):
+        if do in ("force-import", "import") + arrtool.LIDARR_EDITION_ACTIONS and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
             if not f.get("key"):
@@ -15417,6 +15447,8 @@ class Service(PushRetry):
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
             raise RuntimeError(tool_garbled_words(do, wrote=True))
+        if do in arrtool.LIDARR_EDITION_ACTIONS:
+            self.mark_queue_acted(f, "import sent")
         if do in ("queue-remove", "queue-grab", "queue-keep"):
             self.mark_queue_acted(f, {"queue-remove": "removed just now", "queue-grab": "grabbed just now"}.get(
                 do if f.get("keep") != "1" else "", "taken off the queue just now (the torrent stays)"))
@@ -16404,6 +16436,7 @@ class Service(PushRetry):
             st = st if isinstance(st, dict) else {}
         except (OSError, ValueError):
             st = {}
+        out["extra"] = sweep_extra_now(self.cfg.get("sweep"), st)
         days = (self.cfg.get("sweep") or {}).get("recheck_days", 30)
         cutoff = time.time() - days * 86400
         n = collections.Counter()
@@ -17212,8 +17245,11 @@ class Service(PushRetry):
                 acts_ = queue_acts(r, self.libs(), qmarks)
                 can_, app_ = any(a.get("do") == "import" for a in acts_), queue_app(r, self.libs())
                 plain_ = queue_reason_words(raw, r.get("instance"), can_import=can_, app=app_)
+                fix_ = queue_fix_words(app_, can_) if "edition" not in r else \
+                    ("Press Import this edition…: it shows the tracks and asks first. " if r.get("edition") else
+                     "Look at it in Lidarr. ") + arrtool.LIDARR_EDITION_STEPS
                 it_ = add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
-                          qname(r), plain_ or raw, queue_fix_words(app_, can_), link=f"/queue#{queue_row_id(r)}", acts=acts_,
+                          qname(r), plain_ or raw, fix_, link=f"/queue#{queue_row_id(r)}", acts=acts_,
                           arr_says=raw if plain_ else None)
                 it_["qcat"], it_["arr_app"] = "needs_you", app_
         done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
@@ -19829,16 +19865,21 @@ class Service(PushRetry):
             if isinstance(ig.get("failures"), list) else []
         fails += [r for r in ig.get("unchecked") or [] if isinstance(r, dict)] \
             if isinstance(ig.get("unchecked"), list) else []
+        fails += [r for r in ig.get("changed") or [] if isinstance(r, dict)] if isinstance(ig.get("changed"), list) else []
         for r in fails:
             n = str(r.get("instance") or "")
             acts = []
             if r.get("kind") not in arrtool.INTEGRITY_FAIL_KINDS:
                 # a timeout or an ffprobe that couldn't open it: nothing certain about the file, so no Delete button
+                moved = r.get("kind") == "changed"     # 1.3.0 (M2-3): read again, with other bytes and the same size and date
                 shut = _int(r.get("nights")) >= 2      # 1.3.0: ffprobe called it no video twice, and the app could read it
-                add("decode", n or None, f"chk:{_int(r.get('file'))}:"
+                add("decode", n or None, f"{'moved' if moved else 'chk'}:{_int(r.get('file'))}:"
                     f"{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}", _title(r),
+                    "changed on the disk, though its size and date are the same" if moved else
                     f"won't open, two nights in a row: {r.get('error') or ''}" if shut else
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
+                    "Play it to check. It reads differently than the first time: a damaged spot on the disk, or a program that "
+                    "rewrote its tags. Look at the disk's health too. Hide this row when the file is fine." if moved else
                     "Look at it yourself: play it. ffprobe can't read it as a video, though the file itself can be read. That is no "
                     "proof that it is broken, so there is no Replace button here." if shut else
                     "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "
@@ -20187,12 +20228,20 @@ class Service(PushRetry):
             raise ValueError(FIX_BULK_NONE)
         if len(ids) > BULK_HIDE_MAX or any(len(i) > 400 for i in ids):
             raise ValueError(f"at most {BULK_HIDE_MAX} rows at once: untick some")
-        by = {i.get("id"): i for i in self.fix_items() if isinstance(i, dict)}
+        wanted, most, room = [i.startswith("wanted:") for i in ids], spec["max"], None
+        if any(wanted):
+            # 1.3.0 (M7-6): Wanted's Search the ticked…: this service's own last Wanted reads, and the searches a day that are left
+            if kind != "search" or not all(wanted):
+                raise ValueError(STALE_FORM)
+            by, room = self.wanted_bulk_rows(ids), self.wanted_room()
+            most = spec["max"] if room is None else min(spec["max"], room)
+        else:
+            by = {i.get("id"): i for i in self.fix_items() if isinstance(i, dict)}
         cmds, left, seen, over = [], [], set(), 0
-        for rid in self.fix_group_members(ids):
+        for rid in ids if any(wanted) else self.fix_group_members(ids):
             row = by.get(rid)
             if row is None:
-                left.append(("", ROW_GONE_WORDS))
+                left.append(("", WANTED_GONE_WORDS if any(wanted) else ROW_GONE_WORDS))
                 continue
             title = str(row.get("what") or "")[:200]
             fs = fix_row_bulk_fs(row, kind)
@@ -20204,11 +20253,44 @@ class Service(PushRetry):
                 if k in seen:
                     continue                       # the same command under two rows (a group and its title): once
                 seen.add(k)
-                if (only is not None and k not in only) or len(cmds) >= spec["max"]:
+                if (only is not None and k not in only) or len(cmds) >= most:
                     over += 1
                     continue
                 cmds.append((rid, title, str(row.get("library") or "")[:100], f))
-        return {"kind": kind, "ids": ids, "cmds": cmds, "left": left[:50], "over": over}
+        return {"kind": kind, "ids": ids, "cmds": cmds, "left": left[:50], "over": over, "wanted": any(wanted), "room": room}
+
+    def wanted_bulk_rows(self, ids):
+        """1.3.0 (M7-6): the ticked Wanted rows ({id: a row with its search command}) from the lists this service read itself (the
+        pages and finds it still holds); a row that isn't out yet, or isn't on them, is left out"""
+        want, libs, out = set(ids), set(self.wanted_libs()), {}
+        with self.lock:
+            reads = [v[1] for d in (self.wanted_cache, getattr(self, "_wanted_whole_cache", None) or {}) for v in d.values()
+                     if isinstance(v[1], dict)]
+        for x in reads:
+            lib, app = x.get("instance"), x.get("app")
+            for rows in [x.get("rows")] + [(x.get(k) or {}).get("rows") for k in ("missing", "cutoff") if isinstance(x.get(k), dict)]:
+                for r in rows if isinstance(rows, list) and lib in libs else ():
+                    for rid, act in wanted_ticks(app, lib, r) if isinstance(r, dict) else ():
+                        if rid in want:
+                            out[rid] = {"id": rid, "what": wanted_tick_name(app, r, act), "library": lib, "acts": [act]}
+        for rid in [i for i in out if i.rsplit(":", 1)[1].isdigit() and out[i]["acts"][0].get("in_season") in out]:
+            del out[rid]                        # its whole season is ticked too: searched once
+        return out
+
+    def wanted_room(self):
+        """the searches a day that are left for Search the ticked… on Wanted (None: no limit is set). ValueError when none is, or when
+        the last day's searches can't be counted"""
+        cap = _int((self.cfg.get("sweep") or {}).get("max_searches_per_day"))
+        if cap <= 0:
+            return None
+        used = searches_last_day(self.state_dir, self.clock().timestamp())
+        if used is None:
+            raise ValueError("The searches of the last 24 hours can't be counted (a file in the state folder can't be read), so your "
+                             "daily limit can't be kept. Nothing was sent.")
+        if used >= cap:
+            raise ValueError(f"Your limit of {cap} {'search' if cap == 1 else 'searches'} a day is used up. Nothing was sent. Try again later, or raise "
+                             "Searches a day on Settings → Schedule.")
+        return cap - used
 
     def fix_bulk_send(self, kind, ids, only, back, understood=False):
         """the confirmed bulk press: plans again from this service's own To fix list (each row re-checked now), keeps
@@ -20225,13 +20307,16 @@ class Service(PushRetry):
                                          "Press the button again for a fresh list.")
         p = self.fix_bulk_plan(kind, ids, only=only)
         if not p["cmds"]:
-            raise ValueError("none of the commands the confirm page listed is on To fix now (fixed, hidden or gone "
+            raise ValueError(WANTED_GONE_WORDS + ". Nothing was sent." if p["wanted"] else
+                             "none of the commands the confirm page listed is on To fix now (fixed, hidden or gone "
                              "since): nothing was sent")
         spec, n = FIX_BULK_ACTS[kind], len(p["cmds"])
         self.log("service").write(f"{self.clock():%m-%d %H:%M} page bulk {kind}: {n} command(s) to send\n")
         ok, bad = [], []
         for _rid, title, _lib, f in p["cmds"]:
             try:
+                if p["wanted"]:
+                    self.wanted_room()                          # counted again before each one: the upgrade search may run too
                 res = self.act(dict(f, bulk=str(n), back=back, **({"understood": "1"} if understood else {})))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
                 bad.append(f"{title}: {split_said(arrtool.redact(e))[0]}"[:200])
@@ -21592,6 +21677,10 @@ def guard_of(reason):
         return m.group(1)
     if _PARITY_READING_RX.match(r):
         return "parity"
+    if "gb grabbed by searches in the last 7 days" in r:
+        return "weekly limit"
+    if "(sweep.wait_while_watching)" in r:
+        return "people watching"
     if r.startswith("room for "):              # room kept for one costly title: named in it, so no word of it counts
         return arrtool.SWEEP_HOLD_GUARD
     if r.startswith(("disk ", "cannot read disk ")):

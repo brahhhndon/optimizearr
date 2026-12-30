@@ -153,7 +153,7 @@ nothing is left to search, the next run starts after an hour.
 Right before each search the title's files are read again. When they changed since the run's list was made (you picked
 a release meanwhile, say), it isn't searched until the next list.
 
-With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
+With [Tautulli](integrations.md#tautulli), or without it Plex (1.3.0), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
 last, among titles searched equally long ago. A title grabbed or searched recently waits. After 3 empty searches
 (nothing was grabbed, or the download failed or never came) with no better copy in between, a title rests for a while and shows as
 skipped. A better copy that comes in ends the rest. A search whose result isn't known, or that brought a copy that is no
@@ -314,6 +314,10 @@ Nothing it already grabbed is undone.
 You don't need to stop it to apply a plan: **Apply…** asks it to pause, waits up to 5 minutes for it, and it starts again
 by itself once the config check passes. **Restore…** and the Naming fix still need it stopped.
 
+**Not sure yet?** While it is off, **Upgrade search → Try 10 titles…** (1.3.0) names the ten titles that are first in line and, after you
+confirm, searches each of them once, with every check and limit above. It stays off. The page then shows what each search brought, with
+the sizes, and offers to turn it on or to try 10 more.
+
 ## The settings most people change
 
 On the page, **Settings → Schedule → Upgrade search** has quiet hours, titles per batch, minutes between batches,
@@ -344,7 +348,22 @@ the page picks up an edit within a minute, with no restart):
 - `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers. A new
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
+- `extra_searches_per_day` (1.3.0; 0 to 20, not set = 20, 0 = none): searches a day on top of the daily numbers of `cutoff`
+  and `missing`, for both together. They go out only when no other lane has a title that may be searched now and the two
+  lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
+  limit, and 0 stays off. `max_searches_per_day`, `max_searches_per_hour`, quiet hours, the indexers' limits, every pause and
+  hold, Skip and Read only count for them as for any search. **Extra searches a day** on Settings → Schedule sets it and
+  says how many were used; so does Upgrade search. They never use up the next day's own numbers.
+- `max_gb_per_week` (1.3.0; off unless you set it): the search waits while searches grabbed this many GB or more in the last 7
+  days. For a private tracker's ratio, or a line with a data cap. It counts by Radarr's and Sonarr's own histories, a season
+  pack once: every grab of a search, also one you started there yourself, not what RSS grabs. A grab with no size counts as 10 GB, and a
+  history that can't be read holds the search. One batch can go over the limit, since a size is known only after the grab.
+  **GB a week** on Settings → Schedule sets it (0 to 100,000; blank or 0: no limit).
 - `quiet_hours`: no searches inside this window.
+- `wait_while_watching` (1.3.0; off unless you tick it): the search waits while Plex, Jellyfin or Emby plays a movie or an
+  episode, and goes on when nothing plays, or after 4 hours. Paused and music don't count, and a media server that doesn't
+  answer holds nothing. The integrity scan waits too, for at most half of its time. It reads how many streams play, never who
+  watches. **wait while people are watching** on Settings → Schedule, the upgrade search's row.
 - `root_free_margin_gb`: the search waits while a library's root folder has less than this many GB free, on top of Radarr's
   or Sonarr's own minimum. A new install starts with 50 (from the example config, 1.2.9); a config without the key uses 10,
   as before. **GB to keep free** on Settings → Schedule sets it.

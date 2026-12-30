@@ -765,7 +765,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   as a sample or as matched by id (the confirm lists each file and the title it matched, then the arr imports it in
   copy mode, so the download stays; a file it replaces is named first, and a "sample" never replaces one;
   refused on Read only libraries, and for a Usenet download unless its download
-  client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Remove…**, and for a
+  client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Import this edition…** for an
+  album whose tracks are those of one other edition than Lidarr expects (1.3.0; the confirm lists each track, no undo
+  here); **Remove…**, and for a
   torrent **Remove and blocklist…** (a red confirm with a tick box: the torrent's files are deleted from the client)
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
   torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
@@ -2145,6 +2147,7 @@ With a confirm page that says what will happen:
 | **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again (a series: exactly the episodes that file held, monitored or not). When it can't be sure each one is searched for, it deletes nothing. The confirm page names what is searched, and says when the title isn't monitored, so nothing looks for it after that one search | The arr's Recycle Bin |
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there. The other libraries are read right before it: nothing is deleted when none has a copy now, one lists the same file, or one can't be read | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
+| **Import this edition…** (1.3.0) | Queue, To fix (Lidarr) | One album: the edition Lidarr expects, then the import of its download in copy mode | None: in Lidarr, the old edition no longer counts the files |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
 | **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Files far smaller than usual (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
