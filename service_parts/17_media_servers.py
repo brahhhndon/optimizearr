@@ -3882,7 +3882,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=(), going=None
             "title to search now, they share up to this many searches more. 0: none. A daily number of your own (the config file) stays "
             "their limit, and quiet hours, the limits above and every pause hold for these searches too."
             + (f"<br>{sweep_extra_words(going['extra'])}" if going.get("extra") else "")
-            + (f"<br>Without extra searches: {'; '.join(sweep_finish_words(going))}." if going.get("kinds") else "") + "</div>"
+            + (f"<br>Without extra searches: {'.<br>'.join(sweep_finish_words(going))}." if going.get("kinds") else "") + "</div>"
             f"<label><input type=number name=sw_max_gb_per_week{number_limits(0, arrtool.WEEK_GB_MAX, sw.get('max_gb_per_week'))} "
             f"class=pace value='{_e(tv('sw_max_gb_per_week', sw.get('max_gb_per_week') or ''))}'{default_placeholder('no limit')} "
             "aria-label='GB a week'> GB a week</label>"

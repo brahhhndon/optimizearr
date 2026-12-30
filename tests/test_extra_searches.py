@@ -131,7 +131,7 @@ class Run(SB._Sweep):
         self.assertEqual(sum(self.kinds(sent).values()), 64)
 
     def test_the_searches_a_day_and_an_hour_hold(self):
-        self.assertEqual(len(self.go(20, self.BOTH, max_searches_per_day=9)), 9)
+        self.assertEqual(len(self.go(20, self.BOTH, max_searches_per_day=7)), 7)
         os.remove(self.st_path)
         os.remove(os.path.join(self.model.state_dir, "sweep-meta.json"))
         sent = self.go(20, self.BOTH, max_searches_per_hour=3)
@@ -208,7 +208,7 @@ class Page(unittest.TestCase):
         self.assertIn(">6 <span class=mut>(4 extra)</span><", h)
         self.assertIn(">2 <span class=mut>and extra searches</span><", h)
         self.assertIn("6 extra searches were used", h)
-        self.assertRegex(h, r"Extra searches in the last 24 h</span></td><td class=num>6</td><td>20</td>")
+        self.assertRegex(h, r"Extra searches in the last 24 h</span></div></td><td[^>]*><div class=v>6</div></td><td[^>]*><div class=v>20</div>")
 
 
 if __name__ == "__main__":
