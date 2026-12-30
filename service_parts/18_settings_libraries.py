@@ -3607,7 +3607,7 @@ def render_find(q, fix_items, counts, libs=None, titles=None, others=None, audit
                             "setting, a movie or a series'> <button class=pri>Find</button></form>"
                             "<p>Type a page, a setting, a movie or a series. "
                             "It looks through every library (the last audit's file list), To fix, the queue, "
-                            "upgrades, Wanted and mismatches, and offers Why not. Paste a release name to have it "
+                            "upgrades, Wanted and mismatches, and offers Why not.</p><p>Paste a release name to have it "
                             "explained, or a title's address from Radarr or Sonarr.</p></section>")
     if titles is not None:
         out.append(render_find_titles(q, *titles, audit_at=audit_at, others=bool(others), unread=unread))
@@ -6105,7 +6105,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                + "Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
                + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit: a priority makes no search faster, "
                   "only turning it off does), <b>nothing grabbed</b> "
-                  "(queried, but no grabs), <b>failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
+                  "(queried, but no grabs).</p><p class=mut><b>Failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
                   "(Prowlarr has switched it off for a while).</p>" if "flags" in keys else ""))
     return "".join(out)
 

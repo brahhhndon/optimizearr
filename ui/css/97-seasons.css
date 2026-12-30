@@ -5,7 +5,7 @@ table.uneeds ul.wgt>li.urow{grid-template-columns:minmax(0,2fr) minmax(0,1.6fr) 
 table.uneeds ul.wgt>li.urow.f-bad{border-left-color:var(--bad)}
 table.uneeds ul.wgt>li.urow.f-warn{border-left-color:var(--warn)}
 table.uneeds li.urow div.uacts{flex-direction:row;flex-wrap:wrap}table.uneeds li.urow div.uacts>*{align-self:center}
-ul.wgt>li.qsub{grid-template-columns:minmax(0,2fr) minmax(0,2fr) minmax(0,1.4fr) auto;align-items:start;padding-left:12px}
+ul.wgt>li.qsub{grid-template-columns:minmax(0,2fr) minmax(0,1.7fr) minmax(0,2fr) auto;align-items:start;padding-left:12px}
 table:has(>colgroup.qcols) tr.wgx>td{grid-column:1/-1}
 @media (max-width:79.9375em){ul.wgt>li.qsub{grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) minmax(0,1.2fr)}
 ul.wgt>li.qsub>.wgc.act{grid-column:1/-1}ul.wgt>li.qsub .wgc.act .acts{justify-content:flex-start}}

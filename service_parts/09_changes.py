@@ -1932,7 +1932,7 @@ def render_simulate(sim, first=False, nothing=False, beside=None, conf=None, pla
         lead = isinstance(sw, dict) and _int(sw.get("files")) >= arrtool.SWAP_PAIRS_MIN and _num(sw.get("old_bytes")) > 0
         if lead:
             out.append(really)
-        out += [f"<p>{_e(' '.join(w))}</p>" for w in [price_words(dict(lanes), got, conf)] if w]
+        out += [f"<p>{_e(w)}</p>" for w in price_words(dict(lanes), got, conf)]
         rows = sim_mix_rows(res.get("mix"))
         # 1.1.3 (CHG-2): points this estimate couldn't count (an estimate from before 1.1.3 counted none of them)
         if res.get("own_missing") or "own_missing" not in res and _int((dict(lanes).get("cf_score") or {}).get("files")):
@@ -2060,6 +2060,11 @@ def apply_lib_cells(lib, est):
     up = ", ".join([f"{_int(x.get('files')):,} x264 files → x265"] * bool(_int(x.get("files")))
                    + [f"{_int(c.get('files')):,} files below their profile's upgrade until score"] * bool(_int(c.get("files"))))
     return ", ".join(fm), pr, ", ".join(ot), up, search_space_words([est])
+
+
+def upgrade_cell_html(words):
+    """what the search may upgrade, each kind on a line of its own (1.3.0: one line of both ran to four in its column)"""
+    return "".join(f"<div>{_e(w)}</div>" for w in words.split(", "))
 
 
 def space_cell_html(words):
@@ -3047,7 +3052,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             continue
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
-            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{space_cell_html(c) if i == 4 else _e(c)}</td>" if c else
+            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{space_cell_html(c) if i == 4 else upgrade_cell_html(c) if i == 3 else _e(c)}</td>" if c else
             "<td class='mut nil'>–</td>" for i, c in enumerate(cells[:3] if part1 else cells)) + "</tr>")
         note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
@@ -4245,7 +4250,7 @@ EXPLAIN_UNSCORED = ("A name gets a score in {app} only for a title that is in th
 
 
 EXPLAIN_FILE_ONLY = ("By quality, score, propers, whether the title is monitored, what a pack holds and the language of a Radarr "
-                     "profile. Size can add or take points, so it "
+                     "profile.</p><p class=mut>Size can add or take points, so it "
                      "can make an upgrade or stop one: the answer says when it could. Size limits, delays, release profiles, the "
                      "queue and the blocklist aren't checked and can still stop it.")
 
@@ -4753,7 +4758,7 @@ def bulk_rename_confirm_text(done, refused, naming_todo=(), unchecked=()):
         what = _e(title) + (f" season {_e(season)}" if season not in (None, "") else "")
         out.append(f"<details class=rnfold{' open' if i == 0 else ''}><summary><b>{what}</b> <span class=mut>{_e(n)} · "
                    f"{plural(len(fs), 'file')}</span></summary><table><tr><th>now</th><th>after</th></tr>" +
-                   "".join(f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>"
+                   "".join(f"<tr><td class='mut rnow'>{wrap_name(x.get('old'))}</td><td>{wrap_name(x.get('new'))}</td></tr>"
                            for x in fs)
                    + "</table></details>")
     if refused:
@@ -5173,7 +5178,7 @@ def render_queue_normal(rows, libs, q=None, open_=False, marks=None, flash="", s
         now = queue_now_words(dict(r, qb=dict(r["qb"] if isinstance(r.get("qb"), dict) else {}, progress=None)))
         how = " · ".join(x for x in (pct, size, f"about {eta} left" if eta else "") if x)
         trs.append(f"<tr id='{rid}'><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
-                   f"<div class=mut>{_e(shown_release(r.get('release')))}</div></td><td class=qlib>{_e(r.get('instance') or '')}"
+                   f"<div class=mut>{rel_wbr(shown_release(r.get('release')))}</div></td><td class=qlib>{_e(r.get('instance') or '')}"
                    f"<div>{proto_pill(r.get('protocol'))}</div></td><td data-stk>{_e(now)}{f'<div class=mut>{_e(how)}</div>' if how else ''}{bar}</td>"
                    f"<td>" + (f"<span class='pill p-run'>{_e(mark)}</span>" if mark else f"<span class=mut>{_e(queue_next_words(r, ctx))}.</span>")
                    + "</td><td class='act fx'><div class=acts>" + queue_act_cell(r, libs, marks, rid, q, sid[2:]) + "</div></td></tr>")
@@ -5237,6 +5242,11 @@ def qb_left_words(x):
     return (head + f" and left it in {where}"
             + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say") + left_after_words(t)
             + (f". {arr_word(t.get('instance'))} won't import it by itself" if bad else ""))
+
+
+def sentence_lines(words, cls):
+    """1.3.0: each sentence of a table cell's words as a line of its own, so none is a wall of text in a narrow column"""
+    return "".join(f"<div class='{cls}'>{_e(s)}</div>" for s in re.split(r"(?<=[a-z0-9)%]\.) (?=[A-Z])", str(words)) if s)
 
 
 def left_after_words(t):
@@ -5506,7 +5516,7 @@ def queue_row_html(x, sub=False):
     if strike:                              # counting strikes is a warning: its pill is amber, and not said twice
         kept = kept.replace(strike.group(0), "", 1)
         state = f"<span class='pill p-find'>{_e(strike.group(0)[2:].lower())}</span>" + (f"<div>{state}</div>" if state else "")
-    state += f"<div class=qnext>{_e(kept)}</div>" if kept else ""
+    state += sentence_lines(kept, "qnext") if kept else ""
     if sub:
         return (f"<li id='{x['rid']}' class='wsub qsub'><div>{x['title']}</div><div>{x['why']}</div>"
                 f"<div{' class=bad' if r.get('error') else ''}>{state}</div>"
@@ -5606,7 +5616,7 @@ def queue_left_html(rows, hold=None):
             trs.append(f"<tr><td>{rel_wbr(shown_release(x.get('name') or x.get('title')))}<div class='mut qwhere'>"
                        f"{_e(queue_where_words('qb_only', x))}</div></td>"
                        f"<td data-stk>{_e(queue_now_words({'qb': x}) or qb_state_words(x.get('state')))}"
-                       + (f"<div class='mut qwhere'>{_e(how)}.</div>" if how else "") + "</td>"
+                       + (sentence_lines(how + ".", "mut qwhere") if how else "") + "</td>"
                        f"<td data-stk>{_e(queue_left_next(x, hold)) if g != '' else 'Remove it in the download client if you do not want it'}.</td></tr>")
         if trs:
             out.append(f"<p class=mut>{_e(what)}.</p>" + fold_rows(

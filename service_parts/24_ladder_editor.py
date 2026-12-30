@@ -2992,7 +2992,7 @@ def _ladder_move(v, flash=""):
     out = [f"<section id={LADDER_MOVE_ID} class=lmove data-oa=whatif aria-label='Move a release group'><h2>Move a release group</h2>",
            flash,
            f"<p class=mut>Gives one release group a new rank: in {_e(lib)} only, or in every library (one "
-           "library's own move wins there). <b>What would change</b> only reads: it scores your files and recent grabs "
+           "library's own move wins there).</p><p class=mut><b>What would change</b> only reads: it scores your files and recent grabs "
            "with the group moved. <b>Stage move</b> adds it to the Staged list. Nothing reaches the apps until you plan "
            "and Apply.</p>", form, "<div class=wipo aria-live=polite></div>"]
     out.append("</section>")

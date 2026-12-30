@@ -2344,6 +2344,23 @@ def act_deletes_files(f, preview):
     return do == "force-import" and any(r.get("replaces") for r in p.get("files") or [] if isinstance(r, dict))
 
 
+def slot_html(kind, head, words, most=200):
+    """one of a confirm's fixed lines. Words (HTML) longer than most go on in further paragraphs, split between two sentences
+    and never inside a tag, so that no line of the card is a wall of text"""
+    parts, part = [], ""
+    for s in re.split(r"(?<=[a-z0-9)]\.) (?=[A-Z])", str(words)):
+        if part and len(_html_words(f"{part} {s}")) > most and not _open_tag(part):
+            parts.append(part)
+            part = s
+        else:
+            part = f"{part} {s}" if part else s
+    return "".join(f"<p class=dlg-{kind}>{'' if i else f'<b>{head}</b> '}{x}</p>" for i, x in enumerate(parts + [part]))
+
+
+def _open_tag(html_):
+    return len(re.findall(r"<[a-z]", html_)) != html_.count("</")
+
+
 def render_confirm(title, body, action, fields, label, back, danger=False, tone=None, alt=None, check=None, inputs="",
                    current=None, does=None, keeps=None, undo=None, detail=None, risk=None, aside=None, form_id=None,
                    deletes=None):
@@ -2373,7 +2390,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     lead = _DLG_LEAD_RX.match(rest)
     lead, rest = (lead.group(0), rest[lead.end():]) if lead else ("", rest)
     vals = {"does": does, "keeps": keeps, "risk": risk, "undo": undo}
-    lines = "".join(f"<p class=dlg-{k}><b>{w}</b> {vals[k]}</p>" for k, w in CONFIRM_SLOTS if vals[k])
+    lines = "".join(slot_html(k, w, vals[k]) for k, w in CONFIRM_SLOTS if vals[k])
     fold = f"<details class=fold><summary>Details</summary>{detail}</details>" if detail else ""
     second = ""
     if alt and label:          # (label, fields to change): a second way to confirm, e.g. Unblock and search
@@ -2410,7 +2427,7 @@ def confirm_lines(does=None, keeps=None, undo=None, detail=None, risk=None):
     escaped): "What happens:", "What stays as it is:", "What can't be undone:" (risk, only where there is one),
     "Undo:" in that order, then the fold"""
     vals = {"does": does, "keeps": keeps, "risk": risk, "undo": undo}
-    return ("".join(f"<p class=dlg-{k}><b>{w}</b> {vals[k]}</p>" for k, w in CONFIRM_SLOTS if vals[k])
+    return ("".join(slot_html(k, w, vals[k]) for k, w in CONFIRM_SLOTS if vals[k])
             + (f"<details class=fold><summary>Details</summary>{detail}</details>" if detail else ""))
 
 
@@ -3720,8 +3737,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         else:
             gone = (f"<div class='banner bad' role=alert><b>Couldn't read {lib}'s Recycle Bin setting just now.</b> "
                     "If it has one, the file goes there and you can restore it; if it has none, the file is gone for "
-                    "good. Tick the box below only if that's OK (Settings → Media Management in Radarr/Sonarr shows "
-                    "it).</div>")
+                    "good.<div>Tick the box below only if that's OK (Settings → Media Management in Radarr/Sonarr shows "
+                    "it).</div></div>")
             undo = ("if Radarr/Sonarr has a Recycle Bin, move the file back from it and Refresh the title. If it has none, "
                     "there is no undo.")
         ep = episode_of(f.get("path")) if search else None
@@ -3738,7 +3755,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                        "If nothing is found, it stays missing (it shows on Wanted) until a copy turns up.") +
                    (f" This file scores {_e(signed(sc) if sc < 0 else f'{sc:,}')} now." if isinstance(sc, int) and not isinstance(sc, bool)
                     else "") +
-                   " To see what is out there first, use <b>Interactive Search instead</b>: it lists "
+                   "</p><p>To see what is out there first, use <b>Interactive Search instead</b>: it lists "
                    "releases and grabs only the one you pick, and this file stays until that one imports.</p>")
         return confirm_text(
             # the file first, before What happens and Undo (round 26, R12: the B6 lead, as Unmonitor and Remove)
@@ -3770,7 +3787,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
     if do == "unblock":
         return confirm_text(
             f"<h2>Unblock this release for {what}?</h2><p>In <b>{lib}</b>, from Radarr/Sonarr's blocklist:</p>"
-            f"<table><tr><th>release</th><td>{_e(p.get('release'))}</td></tr><tr><th>blocklisted</th><td>"
+            f"<table><tr><th>release</th><td>{wrap_name(p.get('release'))}</td></tr><tr><th>blocklisted</th><td>"
             f"{_when(p.get('date'))}</td></tr><tr><th>reason</th><td>"
             f"{_e(p.get('message') or '?')}</td></tr><tr><th>indexer</th><td>{_e(p.get('indexer'))} "
             f"{proto_pill(p.get('protocol'))}</td></tr></table>",
@@ -3798,7 +3815,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             "Radarr/Sonarr's own rename preview (its naming format). Only these files change.</p>"
             + rename_warn_html(files, naming_todo) + rename_risk_html([f.get("instance")] if p.get("unchecked") else ()) +
             "<table><tr><th>now</th><th>after</th></tr>" + "".join(
-                f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
+                f"<tr><td class='mut rnow'>{wrap_name(x.get('old'))}</td><td>{wrap_name(x.get('new'))}</td></tr>" for x in files)
             + "</table>" + kept, does=f"<b>{lib or 'Radarr/Sonarr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,
             undo=RENAME_UNDO)
     if do in ("plex-fix-date", "ms-fix-date"):

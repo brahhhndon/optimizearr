@@ -40,7 +40,9 @@ height:32px;padding:0 14px;font-size:13px}}
     the right, as on Queue and To fix */
 tr.grp:has(+tr.wgx)>td{background:none}
 @media (min-width:80em){table.uneeds th.act{text-align:right}table.uneeds tr.urow>td.act{white-space:nowrap}
-table.uneeds tr.urow div.uacts{flex-flow:row nowrap;justify-content:flex-end;align-items:center}table.uneeds tr.urow div.uacts>*{align-self:center}}
+table.uneeds tr.urow div.uacts{flex-flow:row nowrap;justify-content:flex-end;align-items:center}table.uneeds tr.urow div.uacts>*{align-self:center}
+/** a season's row says under its button what one press grabs: on a line of its own, not a 44 px column */
+table.uneeds tr.ugrp div.uacts{flex-wrap:wrap}table.uneeds tr.ugrp div.usea{white-space:normal;text-align:right}}
 /** a tile's name fits on one line on a phone at 12 px (X6-1) */
 a.tile>span:first-child{letter-spacing:.02em}
 /** large browser text (X12-2): a field and a button are at least as high as their words. At the normal size every one of them

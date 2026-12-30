@@ -1655,11 +1655,11 @@ def job_write_state(n, cfg):
             return False, "not set up yet"
         return True, ""
     if n == "keep-fixed":
-        return (True, "") if keep_fixed_any_on(cfg) else (False, "its switches for changes are off")
+        return (True, "") if keep_fixed_any_on(cfg) else (False, "its switches are off")
     if n == "early-fakes":
         on = queue_removals_on(cfg) or (cfg.get("queue_clean") or {}).get("remove_imported_fakes") is True \
             if isinstance(cfg.get("queue_clean") or {}, dict) else False
-        return (True, "") if on else (False, "its switches for changes are off")
+        return (True, "") if on else (False, "its switches are off")
     if n in ("mover-pause", "space-pause") and not writer_setup_state(cfg).get(n):
         return False, "not set up yet"
     return True, ""

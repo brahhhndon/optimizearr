@@ -418,7 +418,7 @@ def _space_uhd_list(s, d, q, need, unit):
                   f"<td>{_space_uhd_acts(t, d.get('uhd_files') or (), libs)}</td></tr>"
                   for t in ts[(p - 1) * SPACE_UHD_PAGE:p * SPACE_UHD_PAGE])
     pg = pager(lambda n: page_url("/storage", view="space", need=need, unit=unit if need else None, page=n) + "#uhd", p, pages)
-    return (f"<section id=uhd><h2>4K copies nobody played</h2><p>{plural(len(ts), 'title')}, {_e(size_text(s['bytes']))}. "
+    return (f"<section id=uhd><h2>4K copies nobody played</h2><p>{plural(len(ts), 'title')}, {_e(size_text(s['bytes']))}.</p><p>"
             "<b>Delete this copy…</b> asks first: Radarr deletes that one 4K file (into its Recycle Bin if it has one) and "
             "unmonitors the movie there, so it isn't downloaded again. The HD copy stays. A series is deleted in Sonarr.</p>"
             f"{pg}<table><tr><th>Title</th><th>4K copy in</th><th class=num>Size</th><th>HD copy in</th>"

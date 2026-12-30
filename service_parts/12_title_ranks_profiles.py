@@ -3268,7 +3268,7 @@ def render_profiles(d, note="", err=""):
                     w = qp_want_text(want, p.get("name") or "")
                     # review 6 (F1-1): a threshold the next Apply changes says its new value under the old one, as
                     # the language does ("→ Any on Apply")
-                    th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply (not read again yet)</div>"
+                    th_after = {k: (f"<div class=mut>{_e(fmt_n(v))} set by the last Apply</div><div class=mut>(not read again yet)</div>"
                                     if lb.get("before_apply") else f"<div class=mut>→ {_e(fmt_n(v))} on Apply</div>")
                                 for v, k, _w in profile_threshold_changes(lb, p)}
                     cf_ = (lb.get("cutoffs") or {}).get(p.get("id")) if p.get("id") is not None else None

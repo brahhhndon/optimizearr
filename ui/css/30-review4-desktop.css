@@ -51,7 +51,7 @@ table.pft:has(th.pfa) tr:first-child>th:nth-child(2){width:6.5rem}
 table.pft:has(th.pfa) tr:first-child>th:nth-child(3){width:4.8rem}
 table.pft:has(th.pfa) tr:first-child>th.pfa,table.pft:has(th.pfa) tr:first-child>th:last-child{width:auto}
 table.pft:has(th.pfa) tr:first-child>th:nth-child(5){width:4.9rem}
-table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:8.75rem;white-space:nowrap}
+table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:8rem;white-space:normal}
 table.pft:has(th.pfa) tr:first-child>th:nth-child(7){width:7.9rem}}
 @media (min-width:87.5em){table.pft:has(th.pfa) tr:first-child>th.pfa{width:auto}
 table.pft:has(th.pfa) tr:first-child>th:nth-child(6){width:8.75rem;white-space:nowrap}
