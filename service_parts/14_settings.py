@@ -288,7 +288,7 @@ RULE_SWITCH_WORDS = {
         "on: a stalled torrent that queue cleaning took off a queue but had to leave in qBittorrent is checked again at every run. "
         "Once nothing keeps it there and it has all its strikes and hours again, it is deleted with its data. Then its release is "
         "blocklisted and searched again. It works only while queue cleaning's removals and Removing torrents from the client are "
-        "on and Leave alone past is over 0.",
+        "on and Leave alone past is over 0. What a version before 1.3.0 left there stays: remove that in qBittorrent.",
         "off: such a torrent stays in qBittorrent until you remove it. The Queue page lists it."),
     "leaving_soon.enabled": (
         "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
@@ -1249,7 +1249,8 @@ def rule_switch_confirm_text(sw, want, cfg):
                          "stalled below your Leave alone past limit, and that got all its strikes and hours again since. After the "
                          "delete, its release is blocklisted in Radarr or Sonarr and searched again.",
                     keeps="Private torrents, torrents that share files with another one, Usenet downloads, finished torrents, and "
-                          "anything you removed from a queue yourself. Nothing goes while anything can't be read. Its removals "
+                          "anything you removed from a queue yourself. What a version before 1.3.0 left there stays too: remove "
+                          "that in qBittorrent. Nothing goes while anything can't be read. Its removals "
                           "count toward Safety stop, as the others do.",
                     risk="the part it already downloaded is lost, and it can't be brought back.",
                     undo="turn this off here at any time. A blocklisted release can be taken off in Radarr or Sonarr "

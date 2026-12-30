@@ -463,6 +463,11 @@ class Left(SR.WholeRuns):
         self.assertIn("before version 1.3.0", x["held"])
         self.assertEqual((x["act"], self.sent), (False, []))
 
+    def test_the_switch_says_that_older_ones_stay(self):
+        k = "queue_clean.remove_left_behind"
+        for t in (S.RULE_SWITCH_WORDS[k][0], str(S.rule_switch_confirm_text(k, "on", {}))):
+            self.assertRegex(t, r"What a version before 1\.3\.0 left there stays")
+
     def test_a_journal_of_the_page_that_cannot_be_opened(self):
         """what somebody took off by hand is in there: nothing goes until it can be read"""
         os.makedirs(T.state_path(self.model, "journals", "actions-20251217.jsonl"))
