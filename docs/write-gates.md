@@ -84,6 +84,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - [Media servers](#media-servers): Plex, Jellyfin, Emby;
   [Undo this run…](#undo-a-media-server-run-the-pages-undo-this-run) ·
   [Relabel…](#relabel-files-from-to-fix-the-pages-relabel) ·
+  [the real group of legacy files](#give-legacy-files-their-real-release-group-legacy-groups-130) ·
   [Fix the label…](#fix-a-remux-label-from-to-fix-the-pages-fix-the-label) ·
   [Set to 1080p…](#set-the-quality-label-from-to-fix-the-pages-set-to-1080p)
 - [Download clients](#download-clients): torrents and Usenet;
@@ -2087,6 +2088,36 @@ stored group, so these score as the wrong group.
   one group write those take).
 - Undo: no button. The result names the journal; `undo-labels JOURNAL --apply` puts back each group still as this
   left it.
+
+### Give legacy files their real release group (`legacy-groups`, 1.3.0)
+
+`legacy-groups` only reads: it finds the group of files with a legacy label (`LEGACY264`, `LEGACY264HQ`, `LEGACY264LO`,
+`LEGACY265`) or no group stored, from Radarr and Sonarr's own records (docs/commands.md has the rule). `legacy-relabel` is the
+write. The owner approved it on 2026-12-29, for exactly this:
+
+- **What it sends**, per title, and nothing else: (1) `PUT /moviefile/<id>` or `/episodefile/<id>` for each file, the app's own
+  record read right before with only `releaseGroup` changed, then (2) one `POST /command` `RenameFiles` with exactly those file
+  ids. No search, no monitoring, no delete. A gate of its own in the client (`legacy_group`) refuses anything else while it is bound.
+- **Who starts it:** the owner's press on To fix, or `legacy-relabel --apply --understood`. Never a schedule, Run now, a webhook
+  or page script (`JS_POSTS`). Without `--apply` it is a dry run.
+- **Which files:** only a sure group that a rank or list in the tier data knows. Never `LEGACYREPLACE`, never a Read only library.
+- **Two lists.** Files that stay as safe as now, and files that can be replaced afterwards: their new score is lower than now and
+  under the profile's until score. The second list has its own press, a red confirm with the total size, and nothing ticked.
+  The new score is the app's own answer (`GET /parse` with the new name). No answer means unknown, and that file can't be ticked.
+- **Caps:** at most 200 files and one library a press (`LEGACY_RELABEL_MAX`, in the service and in arrtool). The first press in a
+  library takes one title. The next confirm asks the owner to have checked that title in the media server.
+- **Checked before each title:** each file is read again (same id, size, name and label), nothing of the title is in the
+  queue, the app runs no search and no rename, the upgrade search doesn't hold its lock, and no other rename waits for these files.
+  The library must rename files, with a naming format that ends in the release group. If not, the title is skipped, with the reason.
+- **Label and rename are one step.** Between the two, a file scores next to nothing. After the label, the app's own rename preview
+  must show the old name with only the group changed. After the rename, the name, the label and the score are read again. If
+  anything is off, that title gets its old label back (and its old name, when it was renamed), and the run stops. It says
+  what it couldn't put back.
+- **A run that was cut off** between the two is found in the journal by the next one, and finished or put back before anything
+  new. The page shows it until then.
+- **Subtitles:** the app renames the ones it knows. This tool can't see the others, and the confirm says so.
+- **Journal:** `journals/legacy-group-….jsonl`, `kind: legacy-group`: the library, the file ids, the title, and the label and
+  the name before and after. Never a record, never a history row (a grab's holds download links with keys).
 
 ### Fix a Remux label from To fix (the page's "Fix the label…")
 
