@@ -3362,7 +3362,81 @@ def cmd_label_fragments(model, args):
     return 0
 
 
+LABELS_UNDO_KEYS = {"releaseGroup"}        # the one field the page's undo of a labels journal puts back
+
+
+def labels_page_undo(model, args):
+    """1.3.0 (M7-2): undo-labels --page, the page's Undo this run… for a labels-… or sweep-repairs-… journal: the release group
+    each file had, exactly, for each file still as that run left it (write_label's shape, journaled first in
+    labels-undo-….jsonl). No other field of any journal, no rename. At most RELABEL_MAX files a run; the rest are counted"""
+    group = lambda v: str(v.get("releaseGroup") or "")  # noqa: E731
+    rows = [r for r in before_rebuild(model, undo_journal(args.journal))
+            if r.get("method") == "PUT" and r.get("phase") in ("ok", "unknown")
+            and isinstance(r.get("old"), dict) and set(r["old"]) == LABELS_UNDO_KEYS
+            and isinstance(r.get("body"), dict) and set(r["body"]) == LABELS_UNDO_KEYS
+            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
+            and (not args.only or r.get("instance") in args.only)]
+    if not rows:
+        print("this journal holds no release group that was set")
+        return 0
+    clients = connect(model, sorted({r["instance"] for r in rows}), undo=True)
+    journal = Journal(state_path(model, "journals", f"labels-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
+    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
+    stopped = None
+    for r in reversed(rows):                 # a file the journal holds twice (a day's journal) is looked at once: its last row
+        n, path = r["instance"], r["path"]
+        if n not in clients or (n, path) in seen:
+            continue
+        seen.add((n, path))
+        cli, app, ver = clients[n]
+        if path.startswith("/episodefile/") != (app == "sonarr"):
+            continue
+        if k >= RELABEL_MAX:
+            over += 1
+            continue
+        old, new = group(r["old"]), group(r["body"])
+        try:
+            f = cli.get(path) or {}
+            if group(f) != new:
+                changed += 1                 # an upgrade, a later run or a change by hand: it stays
+                continue
+            why = undo_other_title(cli, app, r, f, its[n])
+            if why:
+                other += 1
+                print(f"  {n}: {r.get('title') or path}: left alone: {why}")
+                continue
+            if model.protected(n) and not (model.rename_ok(n) and old in relabel_names(model, n, undo=True)):
+                ronly += 1
+                continue
+            name = os.path.basename(str(f.get("relativePath") or f.get("path") or ""))
+            if args.apply:
+                f["releaseGroup"] = r["old"]["releaseGroup"]
+                journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": new},
+                                file_name=name[:200], title=str(r.get("title") or name)[:200],
+                                undo_of=os.path.basename(args.journal))
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+            if "HTTP 404" in str(e):         # replaced (an upgrade gives a new id) or deleted: nothing to put back
+                gone += 1
+                continue
+            stopped = change_stopped(e)
+            break
+        k += 1
+        undo_row(r.get("title") or name, f"release group ({n})", new or "(none)", old or "(none)")
+    if stopped:
+        print(f"stopped: {stopped}; the rest are as they were")
+    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
+          + (f"; {over} more past this run's cap of {RELABEL_MAX}: undo again for them" if over else "")
+          + (f"; {changed} left alone (their group changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
+          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
+          + (f"; journal: {journal.path}" if journal else ""))
+    return 1 if stopped else 0
+
+
 def cmd_undo_labels(model, args):
+    if getattr(args, "page", False):
+        return undo_page(args, lambda: labels_page_undo(model, args))
     banner(model, "undo-labels")
     rows = before_rebuild(model, undo_journal(args.journal))
     unknown = [r for r in rows if r.get("phase") == "unknown" and (not args.only or r.get("instance") in args.only)]

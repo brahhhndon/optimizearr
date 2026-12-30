@@ -13302,7 +13302,7 @@ class Service(PushRetry):
                              "Radarr/Sonarr")
         spec = undo_spec(name)
         if not spec:
-            raise ValueError("journal: the name of a Plex, Jellyfin/Emby, Leaving Soon or Set to 1080p… run's journal")
+            raise ValueError("journal: the name of a run's journal that has an Undo on the page")
         d = os.path.join(self.state_dir, "journals")
         try:
             listed = set(os.listdir(d))
@@ -13354,7 +13354,7 @@ class Service(PushRetry):
                 raise BlockingIOError(too_soon_words("Undo this run", last))
             self.act_at[("undo", name)] = now
         args = spec["argv"] + [path, "--page", "--apply", "--understood"]
-        what = " ".join(spec["argv"][:-1] + ["--undo", name, "--apply"])
+        what = " ".join(spec["argv"] + [name, "--apply"])
         try:
             res = self._undo_exec(args, UNDO_TIMEOUT)
         except (ValueError, RuntimeError, BlockingIOError) as e:
@@ -13530,7 +13530,7 @@ class Service(PushRetry):
         j = str(res.get("journal") or "")
         msg = "; ".join(map(str, res.get("summary") or [])) or "done"
         if re.match(r"^labels-\d{8}-\d{6}\.jsonl\Z", j):
-            msg += f". Undo: undo-labels journals/{j} --apply (the command line; Activity log lists the journal)"
+            msg += ". Undo: Undo this run… on Activity log → Undo"
         return {"ok": bool(res.get("ok")), "message": f"Relabel in {t[0]}: {msg}"[:600]}
 
     def remuxlabel_rows(self):
