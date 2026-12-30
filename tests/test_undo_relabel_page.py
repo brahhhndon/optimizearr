@@ -197,6 +197,7 @@ class Specs(unittest.TestCase):
 class Service(UG.UndoService):
     def test_dry_run_tick_and_fixed_arguments(self):
         self.start()
+        self.svc.sweep_alive = lambda: False                            # start() has the upgrade search running
         ck = self.login()
         for name, argv in ((LAB, ["undo-labels"]), (REP, ["undo-labels"]), (QUA, ["repair-quality", "--undo"])):
             self.ran.clear()
@@ -220,10 +221,13 @@ class Service(UG.UndoService):
         for name in (REP, QUA):
             with open(os.path.join(self.jd, name), "w") as fh:
                 fh.write("{}\n")
-            self.svc.running = "sweep"
-            _, _, h = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": name})
-            self.assertIn("error=", h["Location"])
-            self.svc.running = None
+            # the page's own search, and one started on the command line (it holds arrtool's lock)
+            for how in ({"sweep_alive": lambda: True}, {"sweep_lock_held": lambda: 4242}):
+                for more in ({}, {"confirmed": "1", "understood": "1"}):
+                    with mock.patch.multiple(self.svc, **how):
+                        _, _, h = self.req("POST", S.UNDO_POST, self.html(ck), dict({"journal": name}, **more))
+                    self.assertIn("error=", h["Location"])
+                    self.assertIn("stop it on Upgrade search first", list(self.svc.flash.values())[-1])
         self.assertEqual(self.ran, [])
 
     def test_the_list_of_undos_has_the_button(self):
