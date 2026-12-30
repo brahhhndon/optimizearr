@@ -272,6 +272,16 @@ class _ReadOnce:
             self._got[path] = got
         return self._got[path]
 
+    def get_slim(self, path, drop):
+        """Client.get_slim, sent once too. The whole answer, when it was read already, serves as well"""
+        if path in self._got or path in self._early:
+            return self.get(path)
+        key = (path, frozenset(drop))
+        if key not in self._got:
+            slim = getattr(self._cli, "get_slim", None)
+            self._got[key] = slim(path, drop) if slim else self._cli.get(path)
+        return self._got[key]
+
 
 def probe_libraries(model, only, disc, retry_waits):
     """{name: a call that gives its /system/status, or raises}: connect()'s first question to each library. For a page

@@ -1024,6 +1024,31 @@ def managed_write_ok(app, method, path, body):
     return not (m and isinstance(body, dict) and "id" in body) or body["id"] == int(m.group(1))
 
 
+# Client.get_slim leaves this key in every record it took fields out of, with their names. A copy of the record has it too
+SLIM_MARK = "_optimizearr_left_out"
+
+
+def slim_loads(raw, drop):
+    """json.loads(raw) without the fields drop names, at any depth. A record that lost one says which under SLIM_MARK"""
+    names = {}
+
+    def record(pairs):
+        kept = {k: v for k, v in pairs if k not in drop}
+        if len(kept) < len(pairs):
+            gone = ", ".join(sorted({k for k, _v in pairs if k in drop}))
+            if gone:
+                kept[SLIM_MARK] = names.setdefault(gone, gone)          # one text for all the records alike
+        return kept
+    return json.loads(raw, object_pairs_hook=record)
+
+
+def left_out(body):
+    """the fields missing from a trimmed record anywhere in what a write would send, "" when there is none"""
+    if isinstance(body, dict):
+        return body.get(SLIM_MARK) or next((w for w in map(left_out, body.values()) if w), "")
+    return next((w for w in map(left_out, body) if w), "") if isinstance(body, (list, tuple)) else ""
+
+
 class Client:
     RETRY_WAITS = [15, 30, 60, 120, 300] + [600] * 16
     _sleep = staticmethod(time.sleep)
@@ -1504,9 +1529,12 @@ class Client:
             all(json.dumps(cur.get(k), sort_keys=True) == json.dumps(body.get(k), sort_keys=True)
                 for k in (set(cur) | set(body)) - {"releaseGroup"})
 
-    def _req(self, method, path, body=None):
+    def _req(self, method, path, body=None, drop=()):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
+            if left_out(body):
+                die(f"BLOCKED: {method} {path} on {self.name}: the record was read without {left_out(body)}, and sending it back "
+                    "would wipe that in the app. Nothing was sent")
         if method != "GET" and self.legacy_group is not None and not self._legacy_group_write(method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: while legacy files get their real group, only the group and the "
                 "name of the files in its list may change")
@@ -1554,7 +1582,7 @@ class Client:
             die(f"BLOCKED: {method} {path} on {self.name}: {self.blocked_paths[urllib.parse.urlparse(path).path]}")
         data = json.dumps(body).encode() if body is not None else None
         if method == "GET":
-            return self._send(method, path, data)
+            return self._send(method, path, data, drop) if drop else self._send(method, path, data)
         if not self.journal:
             out = self._send(method, path, data)
             self._note_deleted(method, path)
@@ -1580,7 +1608,7 @@ class Client:
         if method == "DELETE" and re.match(r"^/episodefile/\d+\Z", path):
             self.file_deleted = path
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         for attempt, wait in enumerate(self.retry_waits + [None]):
             req = urllib.request.Request(self.base + path, data=data, method=method,
                                          headers={"X-Api-Key": self.key, "Content-Type": "application/json"})
@@ -1591,7 +1619,7 @@ class Client:
                         return write_answer(method, path, raw, answer_type(r), json_only=True,
                                             final_url=r.geturl() if hasattr(r, "geturl") else "")
                     try:
-                        return json.loads(raw) if raw else None
+                        return (slim_loads(raw, drop) if drop else json.loads(raw)) if raw else None
                     except ValueError:
                         raise BadAnswer(not_json_hint(method, path, raw, r.geturl())) from None
             except urllib.error.HTTPError as e:
@@ -1639,6 +1667,12 @@ class Client:
             left -= step
 
     def get(self, p): return self._req("GET", p)
+
+    def get_slim(self, p, drop):
+        """get, without the fields drop names (at any depth), taken out while the answer is read: a whole library's list never
+        stands in memory in full. Only to look at: no write takes such a record (left_out)"""
+        return self._req("GET", p, drop=drop)
+
     def post(self, p, b): return self._req("POST", p, b)
     def put(self, p, b): return self._req("PUT", p, b)
     def delete(self, p): return self._req("DELETE", p)

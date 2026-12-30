@@ -43,6 +43,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   apply, restore, the file fixes, queue cleaning and the upgrade search, by app, method, path and the body's shape.
   `Client._req` refuses anything else (a file or title delete, `/system/...`, the app's own login settings). A new
   write needs its own row (or, as Restore's monitoring, a gate of its own that is bound for that one send).
+- **A record that was read without all its fields is never sent back (1.3.0).** Long lists that a job only looks at are read
+  without pictures, plots and the like (`Client.get_slim`), and each such record says so (`SLIM_MARK`, also in a copy). `Client._req`
+  refuses any write that holds one, before every other gate, and names the missing fields. A write that needs the whole record reads
+  it again first.
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
   the file first, as before, then the database, both before the write is sent. The files are the record: every Undo
   (torrents and the quarantine too), Empty expired…'s look for the kept copy, Activity and Trends read the file itself
