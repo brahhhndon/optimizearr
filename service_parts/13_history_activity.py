@@ -977,7 +977,13 @@ def queue_removal_row(name, r):
     """1.1.3 (OPS-5): a queue cleaning journal row's {title, item, change, alarm} from the names and reason it keeps
     ("Quiet Pines S04E06", "Queue cleaning's removal: malware, …"): never only an entry number. {} for any other row,
     or one that names no title"""
-    o = r.get("old") if isinstance(r.get("old"), dict) else {}
+    o, left = (r.get(k) if isinstance(r.get(k), dict) else {} for k in ("old", "qbit"))
+    if str(name).startswith("queue-clean-") and left.get("do") == "left-behind" and isinstance(left.get("title"), str):
+        # 1.3.0: a torrent it had to leave in qBittorrent, removed there by a later run
+        return {"title": arrtool.redact(left["title"])[:200], "instance": str(left.get("instance") or ""),
+                "change": arrtool.app_words(f"Queue cleaning's removal: {left.get('why') or 'left behind'}; deleted with its data")[:400]}
+    if str(name).startswith("queue-clean-") and str(r.get("path") or "").startswith("/history/failed/"):
+        return {"change": "Queue cleaning's failed mark for the torrent it just deleted: blocklisted and searched again"}
     if not str(name).startswith("queue-clean-") or r.get("method") != "DELETE" or not isinstance(o.get("title"), str):
         return {}
     ep = QC_EP_RX.search(str(o.get("release") or "")) if o.get("seriesId") else None

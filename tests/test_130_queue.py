@@ -1,7 +1,7 @@
 """1.3.0, lane queue: true reasons for a torrent that stays, clean names, no false regrets, torrents given up on after
 give_up_days, and the ones queue cleaning left behind. Offline, on the adversarial
 tests' fake Radarr and Sonarr. Run: python3 -m unittest tests.test_130_queue"""
-import io, json, os, sys, types, unittest
+import datetime, io, json, os, re, sys, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -656,11 +656,156 @@ class LeftGates(unittest.TestCase):
         self.assertEqual(sent, [("POST", "/history/failed/9")])
 
 
+class OneList(unittest.TestCase):
+    """Q4: the Queue page is one list: every download once, what it does now, and what comes next with a time"""
+    AT = datetime.datetime(2026, 12, 29, 17, 0)
+
+    def row(self, i, cat="stalled", **kw):
+        return dict({"instance": "radarr", "category": cat, "title": f"Film {i}", "release": f"Film.{i}.2020-GRP", "detail": "why it is here",
+                     "protocol": "torrent", "queue_id": i, "movieId": i, "downloadId": f"D{i}", "client": "qBittorrent", "act": False,
+                     "waiting": "", "strikes": 0, "strikes_need": 3, "hours_need": 0, "first_seen": "2026-12-29T16:30:00",
+                     "qb": {"state": "stalledDL", "progress": 0, "num_seeds": 0}}, **kw)
+
+    def ctx(self, hold=None, **kw):
+        return dict({"hold": hold, "nxt": self.AT + datetime.timedelta(minutes=14), "every": 0.5, "at": self.AT.isoformat(), "now": self.AT,
+                     "sets": {"never_above_percent": 90}}, **kw)
+
+    def next(self, r, hold=None, **kw):
+        return S.queue_next_words(r, self.ctx(hold, **kw))
+
+    def test_next_says_when(self):
+        go = {"client": True, "block": True, "search": True}
+        two = self.row(1, waiting="strike 2/3, 0/0 h", strikes=2, ends=go)
+        self.assertEqual(self.next(two), "Removed about 17:14 if nothing comes in. Blocklisted and searched again. Strike 2 of 3")
+        self.assertEqual(self.next(dict(two, strikes=1)),
+                         "Removed about 17:44 if nothing comes in. Blocklisted and searched again. Strike 1 of 3")
+        # its strikes are there and its hours are not: the first run after them
+        self.assertEqual(self.next(dict(two, strikes=7, hours_need=6)), "Removed about 22:44 if nothing comes in. Blocklisted and searched again")
+        self.assertEqual(self.next(dict(two, strikes=7, hours_need=48)), "Removed about Dec 31 if nothing comes in. Blocklisted and searched again")
+        act = self.row(1, act=True, strikes=3, ends=go)
+        self.assertEqual(self.next(act), "Removed about 17:14. Blocklisted and searched again")
+        self.assertEqual(self.next(dict(act, no_research="3 grabs without an import in 7 d", ends=dict(go, search=False))),
+                         "Removed about 17:14. Blocklisted, not searched again (3 grabs without an import in 7 d)")
+        # a schedule without a fixed gap: no time is made up
+        self.assertIn("2 more strikes", self.next(dict(two, strikes=1), every=None))
+
+    def test_next_with_removals_off_or_paused(self):
+        act = self.row(1, act=True, ends={"client": True, "block": True, "search": True})
+        self.assertEqual(self.next(act, "report only"), "Would be removed at the next check. Blocklisted and searched again. Removals are off")
+        self.assertEqual(self.next(act, "removals paused: the last config check failed")[-21:], ". Removals are paused")
+        self.assertEqual(self.next(dict(act, act=False, held="quiet hours (23:00-07:00)")), "Stays for now: quiet hours (23:00-07:00)")
+
+    def test_next_of_one_that_stays_in_its_client(self):
+        r = self.row(1, act=True, keep_in_client="Prowlarr not readable", ends={"client": False, "block": False, "search": False})
+        self.assertEqual(self.next(r), "Leaves Radarr's queue about 17:14 but stays in qBittorrent: Prowlarr not readable. "
+                                       "Not blocklisted, not searched again")
+        self.assertIn("Stays in the queue until it finishes", self.next(dict(r, stays=True)))
+        u = self.row(1, "failed_import", act=True, protocol="usenet", client="SABnzbd", qb=None, ends={"client": False, "block": False, "search": False})
+        self.assertEqual(self.next(u), "Leaves Radarr's queue about 17:14. Its files stay in SABnzbd. Not blocklisted, not searched again")
+
+    def test_next_over_the_limit(self):
+        r = self.row(1, held="96% done, at or over your 90% limit", give_up_at="2027-01-01T17:00:00")
+        self.assertEqual(self.next(r), "Removed about Jan 1 if nothing comes in: 96% done, over your 90% limit")
+        self.assertEqual(self.next(dict(r, give_up_at=None)), "Stays for now: 96% done, at or over your 90% limit")
+
+    def test_the_rest(self):
+        for cat, kw, want in (("needs_you", {}, "Waits for you"), ("unpacking", {}, "Stays while it unpacks"), ("slow", {}, "Stays: removing this kind is off"),
+                              ("will_resolve", {}, "Radarr imports it once the title is known"), (None, {}, "Nothing to do"),
+                              ("stalled", {"report_only": True}, "Stays: queue cleaning only reports in a Read only library")):
+            self.assertEqual(self.next(self.row(1, cat, **kw)), want)
+        self.assertEqual(self.next(self.row(1, None), new=True), "Looked at in the next check, about 17:14")
+        left = {"client": "qBittorrent", "took_off": {"instance": "radarr"}}
+        self.assertEqual(S.queue_left_next(left), "Radarr no longer waits for it. Remove it in qBittorrent if you don't want it")
+        self.assertIn("strike 1 of 3", S.queue_left_next(dict(left, left={"waiting": "strike 1/3, 0/6 h", "strikes": 1, "strikes_need": 3})))
+        self.assertEqual(S.queue_left_next(dict(left, left={"removed": True, "blocked": True})), "Removed with its data. Blocklisted and searched again")
+
+    def test_now(self):
+        self.assertEqual(S.queue_now_words(self.row(1)), "Stalled: nothing is coming in, 0%, no seeders")
+        self.assertEqual(S.queue_now_words(self.row(1, qb={"state": "downloading", "progress": 0.999, "num_seeds": 3, "client": "Deluge"})),
+                         "Downloading, 99%, 3 seeds (Deluge)")
+        self.assertEqual(S.queue_now_words({"status": "queued", "qb": {"private": None}}), "Queued")
+
+    def report(self):
+        fine = lambda i, **kw: dict(self.row(i, None), status="downloading", size=9e9, left=3e9, timeleft="01:00:00", **kw)  # noqa: E731
+        return {"at": self.AT.isoformat(), "rows": [self.row(1, "needs_you"), self.row(2, act=True), self.row(3, "slow"), self.row(4, "unpacking")],
+                "normal": [fine(5, added="2026-12-20T00:00:00"), fine(6, added=(self.AT - datetime.timedelta(minutes=5)).isoformat())],
+                "idle": [dict(fine(7), status="queued")], "delayed": [dict(self.row(8, None), status="delay")], "grab_loops": [],
+                "qb_only": [{"name": "Film.9.2020-GRP", "hash": "h9", "category": "movies", "state": "stalledDL", "progress": 0.3, "client": "qBittorrent",
+                             "took_off": {"at": "2026-12-28T10:00:00", "by": "queue-clean", "left": True, "category": "stalled", "instance": "radarr"}}]}
+
+    def test_every_download_stands_there_once_and_the_sums_match(self):
+        page = lambda q=None: S.render_queue(S.clean_report("queue", self.report()), None, "cmd", libs={}, q=q, sched=(None, 0.5))  # noqa: E731
+        h = page()
+        for i in range(1, 10):
+            self.assertEqual(len(re.findall(rf"<tr id='[^']*'[^>]*><td>(?:(?!</tr>).)*?Film[ .](?:<wbr>)?{i}\b|<tr><td>Film\.<wbr>{i}\.", h, re.S)), 1, i)
+        chips = dict(re.findall(r">([A-Z][a-z ]+) <b>(\d+)</b></a>", h.split("aria-label='Show'")[1].split("</div>")[0]))
+        self.assertEqual(chips, {"All": "9", "Needs you": "1", "Stuck": "2", "Left behind": "1", "Downloading": "3", "Just added": "2"})
+        order = [h.index(f"id='{x}'") for x in ("q-needs_you", "q-stalled", "q-slow", "q-qb_only", "q-unpacking", "q-normal", "q-idle", "q-new", "q-delayed")]
+        self.assertEqual(order, sorted(order))
+        seen = 0
+        for g, n in (("needs", 1), ("stuck", 2), ("left", 1), ("downloading", 3), ("new", 2)):
+            one = page({"show": g})
+            got = {int(x) for x in re.findall(r"Film[ .](?:<wbr>)?(\d)", one)}
+            self.assertEqual(len(got), n, g)
+            seen += len(got)
+        self.assertEqual(seen, 9)
+        self.assertIn("Show all", S.render_queue(dict(self.report(), qb_only=[]), None, "cmd", q={"show": "left"}))
+        self.assertEqual(S.render_queue(self.report(), None, "cmd", q={"show": "<b>"}).count("id='q-stalled'"), 1)
+
+    def test_the_headline_counts_what_the_buttons_count(self):
+        h = S.render_queue(self.report(), None, "cmd")
+        self.assertIn("8 downloads: ", h)
+        self.assertIn("1 not downloading now", h)
+        self.assertIn("1 more is left behind in the download client.", h)
+
+    def test_a_slow_one_says_what_saves_it(self):
+        r = self.row(1, "slow", waiting="measuring speed again", strikes=4, ends={"client": True, "block": True, "search": True})
+        self.assertEqual(self.next(r), "Removed about 17:14 if it is still slow. Blocklisted and searched again")
+
+    def test_the_confirm_knows_a_queued_download(self):
+        svc = types.SimpleNamespace(report=lambda k: {"idle": [self.row(7, None, qb={"private": True})]}, libs=lambda: {})
+        self.assertEqual(S.Service.queue_protocol(svc, "radarr", 7), "torrent")
+        self.assertTrue(S.Service.queue_row_context(svc, "radarr", 7)["private"])
+
+    def test_a_calm_row_has_a_calm_button_and_its_result_lands_in_its_group(self):
+        libs = {"radarr": {"app": "radarr", "mode": "score"}}
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
+            for sid in ("normal", "idle", "new"):
+                h = S.render_queue(self.report(), None, "cmd", libs=libs, note="It is done.", q={"open": sid}, sched=(None, 0.5))
+                part = h.split(f"id='q-{sid}'", 1)[1].split("</section>", 1)[0]
+                self.assertIn("It is done.", part, sid)
+                self.assertEqual(h.count("It is done."), 1, sid)
+                self.assertIn(f"open={sid}", part)
+                self.assertNotRegex(next(b for b in re.findall(r"<button[^>]*>[^<]*", part) if b.endswith(">Remove…")), r"class='[^']*\bdel\b")
+
+    def test_an_older_report_still_opens(self):
+        rep = self.report()
+        for k in ("idle",):
+            del rep[k]
+        for r in rep["rows"] + rep["normal"]:
+            for k in ("qb", "added", "ends"):
+                r.pop(k, None)
+        self.assertIn("Film 5", S.render_queue(rep, "report only", "cmd"))
+
+
+class IdleList(F.QueueClean):
+    """a queued or paused download is in the report too; one that finished isn't"""
+
+    def test_lists(self):
+        self.radarr.queue = [F.qrec(i, "Film", status=st, trackedDownloadState=tr, downloadId=f"D{i}", protocol="torrent", added="2026-12-29T00:00:00Z")
+                             for i, (st, tr) in enumerate((("downloading", "downloading"), ("queued", "downloading"), ("paused", "downloading"),
+                                                           ("completed", "importPending")), 1)]
+        self.run_cmd(T.cmd_queue_clean, apply=False)
+        rep = T.read_json_quiet(T.state_path(self.model, "queue-clean.json"))
+        self.assertEqual([[x["status"] for x in rep[k]] for k in ("normal", "idle")], [["downloading"], ["queued", "paused"]])
+        self.assertEqual(rep["normal"][0]["added"], "2026-12-29T00:00:00Z")
+
+
 # SR.WholeRuns brings its own tests along: they are run where they live
 for _k in [k for k in dir(SR.WholeRuns) if k.startswith("test_")]:
     setattr(GiveUp, _k, None)
     setattr(Left, _k, None)
-for _c in (Ends, Regrets):
+for _c in (Ends, Regrets, IdleList):
     for _k in [k for k in dir(F.QueueClean) if k.startswith("test_")]:
         setattr(_c, _k, None)
 

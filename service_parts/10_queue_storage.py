@@ -101,6 +101,143 @@ def strike_when(r, hold, at=None):
     return "after " + " and ".join(parts) if parts else "on the next run that counts it"
 
 
+# ---- 1.3.0: the Queue page is one list. Each download says what it does now, and what comes next with a time
+QUEUE_GROUPS = (("needs", "Needs you"), ("stuck", "Stuck"), ("left", "Left behind"), ("downloading", "Downloading"),
+                ("new", "Just added"))
+QUEUE_GOING_ON = ("will_resolve", "unpacking", "early")      # nothing is stuck there: they stand under Downloading
+
+
+def queue_group(cat):
+    """the group of the Queue page's list that a category of the report stands in"""
+    return "needs" if cat == "needs_you" else "downloading" if cat in QUEUE_GOING_ON else "stuck"
+
+
+def queue_just_added(r, at, every=None):
+    """a download that came in after the queue check before the report's own (at): nothing is known of it yet"""
+    a, d = local_dt(r.get("added")), local_dt(at)
+    return bool(a and d and (d - a).total_seconds() < 3600 * (every or 0.5))
+
+
+def queue_due(r, nxt, every=None, at=None):
+    """when queue cleaning takes this download off, by its job's own schedule: the first run with all its strikes and its
+    hours. None: it can't be told. nxt: the job's next run. every: the hours between two"""
+    if not nxt:
+        return None
+    more = 0 if r.get("act") else max(0, _int(r.get("strikes_need")) - _int(r.get("strikes")) - 1)
+    first = local_dt(r.get("first_seen"))
+    left = 0.0 if r.get("act") or not first or not isinstance(r.get("hours_need"), (int, float)) else \
+        (first - nxt).total_seconds() / 3600 + r["hours_need"]
+    if not every:
+        return nxt if not more and left <= 0 else None
+    return nxt + datetime.timedelta(hours=every * max(more, int(-(-left // every)) if left > 0 else 0))
+
+
+def queue_about(d, now):
+    """"about 17:44" today, else "about Jan 1" ("" when it isn't known)"""
+    return "" if not d else f"about {d:%H:%M}" if d.date() == now.date() else f"about {d:%b} {d.day}"
+
+
+def queue_now_words(r):
+    """what the download does now, in its client's own words: "Stalled: nothing is coming in, 35%, no seeders" """
+    qb = r.get("qb") if isinstance(r.get("qb"), dict) else {}
+    if not qb.get("state"):
+        return sentence({"downloading": "downloading", "queued": "queued", "paused": "paused", "warning": "the client reports a warning",
+                         "failed": "failed"}.get(str(r.get("status") or ""), ""))
+    p = qb.get("progress")
+    pct = f"{int(p * 100)}%" if isinstance(p, (int, float)) and not isinstance(p, bool) and 0 <= p <= 1 else ""
+    seeds = qb_seeds_words(qb.get("num_seeds")) if qb.get("num_seeds") is not None else ""
+    return sentence(", ".join(x for x in (qb_state_words(qb["state"]), pct, seeds) if x)) + (
+        f" ({qb['client'][:60]})" if isinstance(qb.get("client"), str) else "")
+
+
+# what saves a download that still waits, after its time
+QUEUE_IF = {"stalled": " if nothing comes in", "metadata_stuck": " if nothing comes in", "slow": " if it is still slow"}
+
+
+def queue_next_words(r, ctx):
+    """what comes next for one download of the report, in one sentence with its time. ctx: {"hold": why queue cleaning removes
+    nothing (None: it does), "nxt", "every", "at", "now", "sets", "app"}"""
+    cat, sets, arr = str(r.get("category") or ""), ctx.get("sets") or {}, arr_word(r.get("instance"))
+    ends = r["ends"] if isinstance(r.get("ends"), dict) else None
+    qb = r.get("qb") if isinstance(r.get("qb"), dict) else {}
+    client = str(qb.get("client") or r.get("client") or "the download client")[:60]
+    if not cat:
+        nxt = queue_about(ctx.get("nxt"), ctx["now"])
+        return f"Looked at in the next check{f', {nxt}' if nxt else ''}" if ctx.get("new") else "Nothing to do"
+    if r.get("removed") is True:
+        return f"Removed{queue_at_words(ctx.get('at'))}" + _queue_after(ends, r, client)
+    if cat == "needs_you":
+        return "Waits for you"
+    if cat == "client_error":
+        return f"Stays until you fix it in {client}"
+    if r.get("report_only") or cat == "will_resolve" or cat == "early":
+        return "Stays: queue cleaning only reports in a Read only library" if r.get("report_only") else \
+            f"{arr} imports it once the title is known" if cat == "will_resolve" else "Stays: check the release yourself"
+    if cat == "unpacking":
+        return "Stays while it unpacks"
+    hold = ctx.get("hold")
+    paused = str(hold or "").startswith("removals paused")
+    off = "" if hold is None else ". Removals are paused" if paused else ". Removals are off"
+    give = local_dt(r.get("give_up_at"))
+    if r.get("stays") and (r.get("act") or r.get("waiting") or r.get("held")):
+        return f"Stays in the queue until it finishes: its torrent has to stay in {client} ({queue_stays_words(r, sets)})"
+    if give and r.get("held"):
+        pct = str(r["held"]).split(",")[0]
+        lim = f"{sets['never_above_percent']:g}%" if isinstance(sets.get("never_above_percent"), (int, float)) else "own"
+        return (f"{'Removed' if hold is None else 'Would be removed'} {queue_about(give, ctx['now'])} if nothing comes in: "
+                f"{pct}, over your {lim} limit{off}")
+    if r.get("held"):
+        return f"Stays for now: {str(r['held'])[:300]}"
+    if not r.get("act") and not r.get("waiting"):
+        return "Stays: removing this kind is off"
+    if r.get("idle_need"):
+        when = f"after {plural(_int(r['idle_need']), 'day')} without activity"
+    else:
+        when = queue_about(queue_due(r, ctx.get("nxt"), ctx.get("every"), ctx.get("at")), ctx["now"]) if hold is None else ""
+        when = when or ("at the next check" if r.get("act") else strike_when(r, None, ctx.get("at")))
+    gone = ends["client"] if ends else not (r.get("keep_in_client") or r.get("protocol") == "usenet" or queue_stays_words(r, sets))
+    lead = ("Removed" if hold is None else "Would be removed") if gone else \
+        ("Leaves" if hold is None else "Would leave") + f" {arr}'s queue"
+    n, need = _int(r.get("strikes")), _int(r.get("strikes_need"))
+    count = f". Strike {n} of {need}" if need and n < need else ""
+    return (f"{lead} {when}" + (QUEUE_IF.get(cat, " if nothing changes") if r.get("waiting") else "")
+            + _queue_after(ends, r, client, gone, sets) + count + off)
+
+
+def _queue_after(ends, r, client, gone=None, sets=None):
+    """what a removal does besides, as the end of its sentence"""
+    if gone is None:
+        gone = ends["client"] if ends else True
+    usenet = r.get("protocol") == "usenet"
+    stay = "" if gone else f". Its files stay in {client}" if usenet else f" but stays in {client}" + (
+        f": {queue_stays_words(r, sets)}" if queue_stays_words(r, sets) else "")
+    if not ends:
+        return stay
+    after = "Blocklisted and searched again" if ends.get("search") else \
+        "Blocklisted, not searched again" if ends.get("block") else "Not blocklisted, not searched again"
+    return f"{stay}. {after}" + (f" ({r['no_research']})" if r.get("no_research") else "")
+
+
+def queue_left_next(x, hold=None):
+    """what comes next for a torrent only the client has: x["left"] is there while queue cleaning cleans those up itself"""
+    where, left = str(x.get("client") or "the download client")[:60], x.get("left") if isinstance(x.get("left"), dict) else None
+    arr = arr_word((x.get("took_off") or {}).get("instance")) if isinstance(x.get("took_off"), dict) else "Radarr/Sonarr"
+    if left and left.get("removed"):
+        return "Removed with its data. " + ("Blocklisted and searched again" if left.get("blocked") else
+                                            f"Not blocklisted: {left.get('not_blocked') or 'not known why'}")
+    if left and left.get("error"):
+        return f"Could not be removed: {left['error']}"
+    if left and left.get("act"):
+        return "Removed at the next check, with its data" if hold is None else "Would be removed, with its data. Removals are off"
+    if left and left.get("waiting"):
+        n, need = _int(left.get("strikes")), _int(left.get("strikes_need"))
+        return f"Queue cleaning removes it if it stays stalled ({queue_wait_words(left['waiting']) if n >= need else f'strike {n} of {need}'})"
+    held = f". Queue cleaning leaves it there: {left['held']}" if left and left.get("held") else ""
+    if x.get("left_kind") == "finished":
+        return f"{arr} won't import it by itself: import it there, or remove it in {where}"
+    return f"{arr} no longer waits for it. Remove it in {where} if you don't want it{held}"
+
+
 def strikes_left_words(rows, on, at=None, leaves="", most=0):
     """1.1.5: when queue cleaning takes a season's waiting downloads off, one line for them all ("Removed in about 2 to
     5 h"), counted as strike_when counts each. on: removals are on. leaves: whose queue they leave while the download itself

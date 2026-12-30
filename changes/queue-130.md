@@ -7,6 +7,7 @@
 
 **Queue page**
 
+- **Queue is one list.** Each download stands there once: Needs you, Stuck, Left behind, Downloading, Just added, each with its count. Now is what the client says. Next says what happens and about when: "Removed about 17:44 if nothing comes in. Strike 2 of 3".
 - **It says why a torrent stays.** "Nothing is downloaded yet" instead of "its files aren't readable here", and for one left in the client what took it off, and whether it was blocklisted and searched again.
 - **The same release again is no regret.** A removal is not listed as a mistake when the same release came in later, or one that only scored lower for sound or a season pack.
 - **Names with an apostrophe read right**, without `&#039;`.

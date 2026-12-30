@@ -1857,7 +1857,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         bl_, self.service.job_brief("blocklist-report"))
                                        + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
                                                                removing=hold_ is None))),
-                                    recheck=self.service.recheck_clients())
+                                    recheck=self.service.recheck_clients(), sched=self.service.queue_check_times())
             elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
                 body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
             else:

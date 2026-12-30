@@ -1220,6 +1220,8 @@ def strike_log_add(slog, key, at, cat, count):
     e["log"] = (e["log"] + [[round(float(at), 1), str(cat), int(count)]])[-STRIKE_LOG_MAX:]
 
 
+QUEUE_LISTS = ("idle", "normal")      # downloads with nothing wrong: not downloading now (queued, paused), downloading
+QUEUE_NORMAL_FACTS = ("state", "num_seeds", "progress", "client")
 QUEUED_KEPT = 2000          # queue-clean.json's "queued" list: at most this many downloads, every library together
 
 
@@ -1555,17 +1557,22 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             row = read_only_torrent_row(model, n, app, dl, rs, cfg, told)
             if row:
                 rows.append(dict(row, qb=torrent_facts(snap, told)) if told is not None else row)
-            elif str(r.get("status") or "").lower() == "downloading" and len(ctx.setdefault("normal", [])) < 300:
+            elif str(r.get("status") or "").lower() != "completed" and str(r.get("trackedDownloadState") or "").lower() in (
+                    "", "downloading") and len(ctx.setdefault(QUEUE_LISTS[str(r.get("status") or "").lower() == "downloading"], [])) < 300:
                 # the page's folded "Downloading normally": what the queue read already says. queue-clean never acts on
                 # it; its queue id is for the page's own Remove… (1.2.8), and not there where this tool removes nothing
                 qid = r.get("id") if isinstance(r.get("id"), int) and not any(queue_grouped(x) for x in rs) else None
                 item = r.get("series") or r.get("movie") or {}
                 size, left = _qnum(r.get("size")), _qnum(r.get("sizeleft"))
-                ctx["normal"].append({"instance": n, "title": item.get("title") or "?", "release": r.get("title") or "",
+                # 1.3.0: one that is queued or paused has its own list ("idle"), so the page shows every download
+                st = str(r.get("status") or "").lower()[:40]
+                ctx[QUEUE_LISTS[st == "downloading"]].append({
+                                      "instance": n, "title": item.get("title") or "?", "release": r.get("title") or "",
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
                                       "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20],
-                                      "status": "downloading", "queue_id": qid, "downloadId": dl,
-                                      "qb": {"private": (t or {}).get("private")}})
+                                      "status": st, "queue_id": qid, "downloadId": dl, "added": str(r.get("added") or "")[:40],
+                                      "qb": dict({k: v for k, v in torrent_facts(snap, told).items() if k in QUEUE_NORMAL_FACTS}
+                                                 if told is not None else {}, private=(t or {}).get("private"))})
             continue
         detail = app_words(detail)          # the client's words can name the tracker's address
         item = r.get("series") or r.get("movie") or {}
@@ -2796,7 +2803,7 @@ def queue_look_keep(prev, rep, missed, failed):
     lists = lambda d, k: [x for x in d.get(k) or [] if isinstance(x, dict)] if isinstance(d.get(k), list) else []  # noqa: E731
     was = prev.get("kept") if isinstance(prev.get("kept"), dict) else {}
     kept = {}
-    for k in ("rows", "delayed", "normal", "queued", "grab_loops", "early_imports"):
+    for k in ("rows", "delayed", "normal", "idle", "queued", "grab_loops", "early_imports"):
         old = [x for x in lists(prev, k) if x.get("instance") in missed]
         rep[k] = [x for x in lists(rep, k) if x.get("instance") not in missed] + old
         kept.update({x["instance"]: str(was.get(x["instance"]) or prev.get("at") or "") for x in old})
@@ -3292,7 +3299,7 @@ def queue_clean_extras(model, ctx, args):
         write_json_atomic(ctx["block_path"], queue_messages_prune(ctx.get("block_msgs") or {},
                                                                   ctx.get("block_days", 7)))
     out = {"qbit": {k: snap.get(k) for k in ("configured", "ok", "why", "version", "connection_status")},
-           "delayed": ctx.get("delayed") or [], "normal": ctx.get("normal") or [],
+           "delayed": ctx.get("delayed") or [], "normal": ctx.get("normal") or [], "idle": ctx.get("idle") or [],
            "queued": ctx.get("queued") or [], "queued_libs": sorted(set(ctx.get("queued_libs") or []))}
     seen = ctx.get("seen") or {}
     if snap.get("ok"):

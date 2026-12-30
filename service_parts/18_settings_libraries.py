@@ -6328,7 +6328,7 @@ def clean_report(kind, rep):
     if kind in ("queue", "trash"):
         rep["rows"] = [r for r in rep.get("rows") or [] if isinstance(r, dict)] \
             if isinstance(rep.get("rows"), list) else []
-        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "early_imports"):
+        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "idle", "early_imports"):
             rep[k] = [r for r in rep.get(k) or [] if isinstance(r, dict)] if isinstance(rep.get(k), list) else []
         for x in rep["grab_loops"]:
             # why each grab left the queue ([text, count] pairs), the arr's own messages, one hint
@@ -6340,7 +6340,7 @@ def clean_report(kind, rep):
             x["hint"] = str(x.get("hint") or "")[:400]
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
-        for k in ("rows", "delayed", "normal"):
+        for k in ("rows", "delayed", "normal", "idle"):
             # the rows are grouped by library and reason: a damaged one of these is none, and the page still opens
             rep[k] = [plain_protocol(dict(r, **{x: _key(r[x]) for x in ("instance", "category") if x in r})) for r in rep[k]]
     else:
