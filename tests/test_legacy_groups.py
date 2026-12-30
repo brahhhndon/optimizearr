@@ -693,6 +693,65 @@ class Relabel(Live):
             self.assertIn("1 left alone: " + NOW_NAME, " ".join(u["summary"]), k)
         self.assertEqual(self.sent, [])
 
+    def test_undo_sends_nothing_while_the_app_renames_no_files(self):
+        d = self.go()[1]
+        self.sent.clear()
+        self.radarr.naming["renameMovies"] = False
+        rc, u, out = self.undo(d)
+        self.assertEqual((rc, u["ok"]), (1, False), out)
+        self.assertIn("Set Rename files and the naming format", " ".join(u["summary"]))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+        with self.assertRaises(T.Abort) as e:
+            self.go(files="72", list="lower", checked=True)
+        self.assertNotIn("an earlier run", str(e.exception))                       # its own refusal, not this title's
+        self.radarr.naming["renameMovies"] = True
+        self.assertTrue(self.undo(d)[1]["ok"])
+        self.as_it_was()
+
+    def test_undo_with_another_naming_format_leaves_nothing_half_done(self):
+        """only the app's own preview shows it, once the old label is there: the new label goes back beside the new name"""
+        d, real = self.go()[1], self.new_name
+        self.new_name = lambda f: ("Other " if f["releaseGroup"] == "LEGACY265" else "") + real(f)
+        rc, u, out = self.undo(d)
+        self.assertEqual((rc, u["ok"]), (1, False), out)
+        self.assertIn("it keeps its new label and name", " ".join(u["summary"]))
+        self.assertIn("Set Rename files and the naming format", " ".join(u["summary"]))
+        self.assertEqual(u["rows"], [])                                           # none is shown as put back
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", SAFE_NAME))
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+        self.new_name = real
+        self.assertTrue(self.go(files="72", list="lower", checked=True)[1]["ok"])               # no other run is held up
+        self.assertTrue(self.undo(d)[1]["ok"])
+        self.as_it_was()
+
+    def test_an_undo_that_was_cut_off_holds_up_nothing_after_the_naming_changed(self):
+        d = self.go()[1]
+        self.dead_rename = True
+        with self.assertRaises(KeyboardInterrupt):
+            self.undo(d)
+        self.dead_rename = False
+        self.assertEqual(len(T.legacy_open_titles(self.model.state_dir)), 1)
+        self.radarr.naming["renameMovies"], real = False, self.new_name
+        self.new_name = lambda f: f["relativePath"]
+        self.assertEqual(self.relabel(library=None, finish=True, apply=True, understood=True)[0], 0)
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", SAFE_NAME))
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+        self.radarr.naming["renameMovies"], self.new_name = True, real
+        self.assertTrue(self.undo(d)[1]["ok"])
+        self.as_it_was()
+
+    def test_an_undo_without_an_answer_says_so(self):
+        d = self.go()[1]
+        self.sent.clear()
+        with mock.patch.object(T, "_legacy_busy", side_effect=RuntimeError("GET /command: no answer")):
+            rc, u, out = self.undo(d)
+        self.assertEqual((rc, u["ok"], self.sent), (1, False, []), out)
+        self.assertIn("stopped: Paper Lantern", " ".join(u["summary"]))
+        with mock.patch.object(self.radarr, "put", side_effect=RuntimeError("PUT: HTTP 500 no")):
+            rc, u, out = self.undo(d)
+        self.assertEqual((rc, u["ok"], u["rows"]), (1, False, []), out)
+
     def test_undo_labels_refuses_this_journal(self):
         d = self.go()[1]
         for page in (False, True):

@@ -519,12 +519,15 @@ def _legacy_lock(model, cli):
         time.sleep(5)
 
 
+LEGACY_OTHER_NAME = "the app would give it another name than the old one with only the group changed"
+
+
 def _legacy_rename(cli, app, journal, n, item, want):
     """the rename of files that carry their new label already. want: {file id: (name now, new name)}. First the app's own
     preview must show exactly that; else nothing is sent. -> "" or why it isn't done"""
     shown = _legacy_waiting(cli, app, item)
     if any(shown.get(i) != w for i, w in want.items()):
-        return "the app would give it another name than the old one with only the group changed"
+        return LEGACY_OTHER_NAME
     body = {"name": "RenameFiles", "movieId" if app == "radarr" else "seriesId": item, "files": sorted(want)}
     try:
         wait_command(cli, journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body)))
@@ -561,6 +564,28 @@ def _legacy_put_back(cli, app, journal, n, it, rows):
     return bad
 
 
+def _legacy_keep_new(cli, app, journal, n, it, rows, bad):
+    """files whose old name the app doesn't give any more (its naming settings changed): their new label goes back beside
+    their new name, so that none is left half undone and holds up later runs. Nothing was sent for their names.
+    -> bad, with those said for good and the setting named"""
+    ids = {b[0] for b in bad if not b[3] and b[2].endswith(LEGACY_OTHER_NAME)}
+    mine = [r for r in rows if r["file"] in ids]
+    if not mine:
+        return bad
+    now_is, kept = _legacy_files(cli, app, sorted(ids)), set()
+    cli.legacy_group = {"item": it["id"], "files": {r["file"]: (r["from_raw"], r["to"]) for r in mine}}
+    for r in mine:
+        f = now_is.get(r["file"]) or {}
+        if f.get("relativePath") == r["new_rel"] and write_label(cli, app, journal, n, f, r["to"], r["from_raw"], it):
+            kept.add(r["file"])
+    why = legacy_naming_refusal(cli, app) or "its naming format gives another name than the old one"
+    return [(b[0], b[1], f"it keeps its new label and name: {n}: {why}. Set {LEGACY_NAMING_SETTING} back as it was, then undo this "
+             "run again", True) if b[0] in kept else b for b in bad]
+
+
+LEGACY_NAMING_SETTING = "Rename files and the naming format (Settings → Media Management)"
+
+
 def _legacy_close(journal, n, rows, result):
     """the last row of each file of a title: what became of it. A file of a plan without one is open (legacy_open_titles)"""
     for r in rows:
@@ -588,18 +613,25 @@ def _legacy_finish(cli, app, journal, n, it, rows, renamed=False):
 
 
 def _legacy_undo_step(cli, app, journal, n, it, rows, off):
-    """put a title back and say how it went. A file another try may still put back stays open in the journal"""
+    """put a title back and say how it went: ("stuck" | "back", off, [(name, why)])"""
+    bad = _legacy_put_back_said(cli, app, journal, n, it, rows)
+    return ("stuck" if bad else "back"), off, [(b[1], b[2]) for b in bad]
+
+
+def _legacy_put_back_said(cli, app, journal, n, it, rows):
+    """put a title back, its journal rows closed -> [(file id, name, why, for good)] not put back. A file another try may still put
+    back stays open in the journal"""
     try:
         busy = _legacy_busy(cli)
         if busy.startswith("Rename"):          # its answer was late: a file it renames after the put-back would keep the wrong name
             raise RuntimeError("the app is still renaming files. Finish it… on To fix does the rest once it is done")
-        bad = _legacy_put_back(cli, app, journal, n, it, rows)
+        bad = _legacy_keep_new(cli, app, journal, n, it, rows, _legacy_put_back(cli, app, journal, n, it, rows))
     except (RuntimeError, Abort, *NO_ANSWER_ERRORS) as e:
-        return "stuck", off, [(r["name"], change_stopped(e)) for r in rows]
+        return [(r["file"], r["name"], change_stopped(e), False) for r in rows]
     left, tries = {b[0] for b in bad}, {b[0] for b in bad if not b[3]}
     _legacy_close(journal, n, [r for r in rows if r["file"] not in left], "back")
     _legacy_close(journal, n, [r for r in rows if r["file"] in left - tries], "left")
-    return ("stuck" if bad else "back"), off, [(b[1], b[2]) for b in bad]
+    return bad
 
 
 def legacy_relabel_title(model, n, cli, app, it, rows, journal):
@@ -921,11 +953,16 @@ def legacy_undo_titles(model, clients, rows):
         elif r.get("method") == "PUT":
             sent[(k[0], str(r.get("path") or "").rsplit("/", 1)[-1])] = r
     out, left, its = [], [], collections.defaultdict(dict)
+    naming = {}                                          # {library: why no old name can come back there now}
     for (n, item), files in plans.items():
         files = [x for i, x in files.items() if (n, i) in done]
         if not files:
             continue
         why = legacy_library_refusal(model, n) or ("" if n in clients else f"{n} doesn't answer now")
+        if not why:
+            if n not in naming:
+                naming[n] = legacy_naming_refusal(*clients[n][:2])
+            why = naming[n] and f"{n}: {naming[n]}. Set {LEGACY_NAMING_SETTING} back as it was, then undo this run again"
         if why:
             left += [(x["name"], why) for x in files]
             continue
@@ -967,6 +1004,7 @@ def legacy_relabel_undo(model, args):
         titles, left = legacy_undo_titles(model, clients, rows)
     journal = LegacyJournal(state_path(model, "journals", f"{LEGACY_RELABEL_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     k, done, more, stopped, out = 0, 0, 0, "", []
+    failed = bool(args.apply) and any(LEGACY_NAMING_SETTING in w for _name, w in left)
     end = time.monotonic() + 60 * LEGACY_UNDO_MINUTES
     for n, it, files in titles:
         if k and k + len(files) > LEGACY_RELABEL_MAX or stopped or args.apply and time.monotonic() >= end:
@@ -979,8 +1017,13 @@ def legacy_relabel_undo(model, args):
                 stopped = f"{it.get('title')}: {why}"
                 more += len(files)
                 continue
-            left += why
+            left += [b[1:3] for b in why]
             done += len(files) - len(why)
+            failed = failed or bool(why)
+            if any(not b[3] for b in why):               # a write without an answer: nothing more is sent, as in a press
+                stopped = f"{it.get('title')}: {next(b[2] for b in why if not b[3])}"
+            gone = {b[0] for b in why}
+            files = [x for x in files if x["file"] not in gone]
         out += [{"title": str(it.get("title") or "?")[:200], "change": f"{n}: {x['name']}", "from": x["to"], "to": x["from_raw"] or "(none)"}
                 for x in files]
     summary = said + ([f"{done} file(s) have their old group and name again"] if args.apply else
@@ -989,19 +1032,24 @@ def legacy_relabel_undo(model, args):
     summary += [f"{more} more: undo this run again for them"] if more else []
     summary += [f"stopped: {stopped}"] if stopped else []
     if page:
-        print(json.dumps({"ok": not stopped, "rows": out, "more": 0, "summary": summary}))      # what waits is said in the summary
+        print(json.dumps({"ok": not (stopped or failed), "rows": out, "more": 0, "summary": summary}))      # what waits is said in the summary
     else:
         for x in out:
             print(f"  {x['title'][:40]:40} {x['from']} -> {x['to']}")
         for x in summary:
             print("  " + x)
         print("" if args.apply else "nothing was sent (a dry run: add --apply --understood)")
-    return 1 if stopped else 0
+    return 1 if stopped or failed else 0
 
 
 def _legacy_undo_title(model, n, cli, app, it, files, journal):
-    """one title of an undo -> [(name, why)] not put back, or a str: why nothing of it was sent or the undo stops"""
-    lock, item = _legacy_lock(model, cli), it["id"]
+    """one title of an undo -> [(file id, name, why, for good)] not put back, or a str: why nothing of it was sent or the undo
+    stops"""
+    item = it["id"]
+    try:
+        lock = _legacy_lock(model, cli)
+    except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+        return read_stopped(e)
     if isinstance(lock, str):
         return lock
     try:
@@ -1011,8 +1059,7 @@ def _legacy_undo_title(model, n, cli, app, it, files, journal):
             return "another rename waits for its files"
         journal.about = {"kind": LEGACY_RELABEL_KIND, "item": item}
         journal.write(n, "PLAN", f"title/{item}", {"files": files, "undo": True}, title=str(it.get("title") or "?")[:200])
-        _res, _off, bad = _legacy_undo_step(cli, app, journal, n, it, files, "")
-        return bad
+        return _legacy_put_back_said(cli, app, journal, n, it, files)
     except (RuntimeError, *NO_ANSWER_ERRORS) as e:
         return read_stopped(e)
     finally:
