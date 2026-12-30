@@ -2531,8 +2531,9 @@ class Service(PushRetry):
                     self.sweep["wait_guard"], self.sweep["wait_since"] = g, now
                 self.sweep["state"], self.sweep["reason"] = "waiting", m.group(1).strip()
                 return
-            # the sweep's own line: "searched [x264]: radarr Title". No [kind], or "tier": older logs
-            if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)|pack-first: .+)(?: \[\w+\])?: ", line):
+            # the sweep's own line: "searched [x264]: radarr Title", "… [missing, extra]: …". No [kind], or "tier": older logs
+            if re.search(r"\b(searched|grabbed .+|nothing grabbed: .+|nothing at the minimum (?:tier|rank)|pack-first: .+)"
+                         r"(?: \[\w+(?:, extra)?\])?: ", line):
                 self.sweep["searches"].append(line.strip())
                 self.sweep["wait_guard"] = self.sweep["wait_since"] = self.sweep["held_since"] = None
                 self.sweep["state"], self.sweep["reason"] = "running", ""

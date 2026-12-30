@@ -81,6 +81,8 @@ class ReadOnly(SB._Sweep):
 
 
 class Run(SB._Sweep):
+    note = "searched"
+
     def go(self, hours, rows, cost=lambda i: 1, **sw):
         """rows: {kind: [ids]} -> [(seconds in, id, kind)] sent in so many hours"""
         start = time.time()
@@ -92,7 +94,7 @@ class Run(SB._Sweep):
         def search(model, cli, app, r, near, recheck=None):
             clock[0] += 1
             sent.append((clock[0] - start, r["id"], r["lane"]))
-            return "searched", False, True
+            return Run.note, False, True
         real = T.sweep_plan
 
         def plan(*a, **kw):
@@ -196,6 +198,25 @@ class Run(SB._Sweep):
         self.assertEqual(len([1 for t, _i, _l in sent if t < DAY]), 22)
         for t, _i, _l in sent:
             self.assertLessEqual(sum(t - DAY < x <= t for x, _j, _k in sent), 22)
+
+
+class Lines(SB._Sweep):
+    def test_the_page_knows_every_line_of_a_search_by_the_search_itself(self):
+        """the lines come from the real run: after a wait, each one ends it on the page"""
+        import test_week_limit as W
+        for note in ("searched", "grabbed Made.Up.Release-GRP", f"nothing grabbed: {T.SAME_RELEASE_WORDS}", "nothing at the minimum rank"):
+            with self.subTest(note):
+                for f in (self.st_path, os.path.join(self.model.state_dir, "sweep-meta.json")):
+                    if os.path.exists(f):
+                        os.remove(f)
+                with mock.patch.object(Run, "note", note):
+                    Run.go(self, 2, {"missing": range(200, 206)})
+                lines = [x for x in self.out.splitlines() if f" {note} [missing" in x]
+                self.assertEqual({", extra]" in x for x in lines}, {True, False}, self.out[-1500:])
+                for line in lines:
+                    me = mock.MagicMock(sweep={"state": "waiting", "reason": W.WAIT, "wait_guard": "weekly limit", "wait_since": 1, "searches": []})
+                    S.Service.on_sweep_line(me, line)
+                    self.assertEqual((me.sweep["state"], me.sweep["wait_guard"], len(me.sweep["searches"])), ("running", None, 1), line)
 
 
 class Page(unittest.TestCase):
