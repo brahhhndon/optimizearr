@@ -4,6 +4,7 @@ upgrade search held, not error; the phone's To fix count; every Broken now row o
 counts; and the rest of F1. Checked on the demo (docs/screenshots/make.py, served in this process: tests/_bigdemo.py)
 and on the functions behind it."""
 import os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -134,9 +135,10 @@ class JobCounts(unittest.TestCase):
 
     def test_tasks(self):
         t = text(page("/system/tasks?show=all"))          # 1.1.2 (F1-08): every job (no show= is Needs a look)
-        self.assertIn("Writers: they change things 10 Off", t)
-        self.assertIn("Writers: they change things · 4 jobs on · 6 more off below · the upgrade search has its own card above", t)
-        self.assertIn("Writers: they change things · 6 jobs", t)
+        # 1.3.0 (U2-6): without Unraid the mover's job isn't listed until it is on, has run or is set up
+        self.assertIn("Writers: they change things 9 Off", t)
+        self.assertIn("Writers: they change things · 4 jobs on · 5 more off below · the upgrade search has its own card above", t)
+        self.assertIn("Writers: they change things · 5 jobs", t)
         self.assertIn("The upgrade search isn't counted in these: it has its own card. Settings → Schedule lists it "
                       "with the writers.", t)
 
@@ -150,7 +152,21 @@ class JobCounts(unittest.TestCase):
         self.assertEqual(on.group(1), on.group(2))
         self.assertIn(f"data-count-on='{on.group(1)}'><span>Tasks</span>", page("/"))
         sched = page("/settings?tab=schedule")
-        self.assertIn("<span class='mut scnt' data-count-on='5' data-count-jobs='12'>5 of 12 on", sched)     # 1.3.0: early-fakes too
+        self.assertIn("<span class='mut scnt' data-count-on='5' data-count-jobs='11'>5 of 11 on", sched)     # early-fakes in, the mover's job out
+
+    def test_the_movers_job_is_counted_once_it_is_on(self):
+        # never fewer writers on the page than are on: turned on, the hidden job is back in the lists and the counts
+        svc = DEMO.svc
+        self.assertNotIn("job-mover-pause", page("/system/tasks?show=all"))
+        # both copies of the setting a save writes: the running jobs' (Tasks) and the config's (Schedule)
+        saved = svc.cfg.setdefault("service", {}).setdefault("jobs", {})
+        with mock.patch.dict(svc.svc["jobs"]["mover-pause"], enabled=True), \
+                mock.patch.dict(saved, {"mover-pause": {"enabled": True}}):
+            tasks, sched = (get(DEMO.port, p)[1] for p in ("/system/tasks?show=all", "/settings?tab=schedule"))
+        self.assertIn("id='job-mover-pause'", tasks)
+        self.assertIn("Writers: they change things 10 ", text(tasks))
+        self.assertNotIn("id='job-mover-pause' hidden", sched)
+        self.assertRegex(sched, r"data-count-on='\d+' data-count-jobs='12'>")
 
 
 class QueueCounts(unittest.TestCase):

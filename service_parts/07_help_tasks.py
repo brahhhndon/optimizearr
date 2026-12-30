@@ -2008,7 +2008,8 @@ def broken_rows_html(red):
         return "".join(red)
     names = []
     for r in rest:
-        m = re.search(r"<b>(.*?)</b>", r, re.S)
+        # the apps' one row by its apps too, never only how many
+        m = re.search(r"<b>(\d+ apps can't be read</b>: [^<]*|.*?</b>)", r, re.S)
         names.append(re.sub(r"<[^>]*>", "", m.group(1)).strip().rstrip(":") if m else "one more")
     return "".join(red[:BROKEN_WHOLE]) + (f"<li class='bad brest'><details id=broken-rest><summary><b>{len(rest)} more broken now</b>: "
                                           f"{' · '.join(names)}</summary><ol class=todo>{''.join(rest)}</ol></details></li>")

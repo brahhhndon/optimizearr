@@ -196,6 +196,10 @@ class BrokenDay(unittest.TestCase):
             self.assertIn(r, rows)
             self.assertIn(re.sub("<[^>]*>", "", re.search("<b>(.*?)</b>", r).group(1)), names)
         self.assertNotIn("broken-rest", S.broken_rows_html(red[:3]))
+        # the apps' one row in the fold: every app by name, not only how many
+        apps = S.apps_down_row([(n, "<b>x</b>", []) for n in ("one", "two")], {})
+        h = S.broken_rows_html(red[:3] + [f"<li class='bad'>{apps}</li>"])
+        self.assertIn("2 apps can't be read: one, two</summary>", h)
 
     def test_every_app_that_cant_be_read_is_one_row(self):
         fl = SP.fleet(unreachable=["one", "two"], connect_errors={"one": "HTTP Error 401: Unauthorized", "two": SP.DOWN},
