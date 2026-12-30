@@ -913,7 +913,7 @@ def ladders_for(app, ladders):
 
 
 FOUND_OTHER = {"lidarr": "found and read on its own (queue checks, integrity scan, Lidarr report, Apps). It is never "
-                         "a library here and is only read",
+                         "a library here and is only read, except Import this edition… on Queue",
                "readarr": "only read, for the cross-seed and Remove Completed checks. Never changed",
                "whisparr": "shown on Apps, only read",
                "prowlarr": "never a library here. Its indexers show on Indexers, and its own card is on Settings → "

@@ -14,6 +14,9 @@
 
 - **Tick titles on Wanted and search them together**, at most 10 a press and inside your searches a day.
 - **Undo this run… for Relabel… and the upgrade search's two repair jobs.** It needed the command line before.
+- **Lidarr: the Queue page says which edition of an album a download is** when Lidarr expects another one, and **Import this
+  edition…** picks it in Lidarr and imports it. It asks first, takes one album a press, and has no Undo here. When two editions
+  fit, it suggests none.
 - **An undo goes on without a library that can't be reached or is no longer in the config**, and names it with its number of
   skipped files. The whole undo was refused before.
 - **Leaving Soon has Preview now while it is off.** It shows who would enter, and changes nothing.

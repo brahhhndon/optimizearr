@@ -113,8 +113,7 @@ JOB_BLURB = {
     "integrity-scan": ("File integrity scan", "Runs ffprobe on library files once each and lists the ones that "
                                               "fail to decode (only reads)."),
     "lidarr-report": ("Lidarr profiles", "Reads each Lidarr's quality profiles, size limits, Wanted totals and "
-                                         "artists per profile, for Profiles → Lidarr. Only reads: Lidarr is never "
-                                         "changed."),
+                                         "artists per profile, for Profiles → Lidarr. Only reads."),
     "load-report": ("RSS load report", "Shows how often each library checks its indexers for new releases and which "
                                        "ones grabbed nothing in 30 days."),
     "blocklist-report": ("Blocklist report", "Counts each library's blocklist by reason and finds good releases "
@@ -319,7 +318,7 @@ JOB_WORDS = {
                     "folders and host settings (never a password or key) and lists what changed since the last run, "
                     "under [[fix:settings|To fix → Settings changed in Radarr/Sonarr]].",
     "lidarr-report": "Only reads. Reads each Lidarr's quality profiles, size limits, Wanted totals and artists per "
-                     "profile, for [[lidarr|Profiles → Lidarr]]. Lidarr is never changed.",
+                     "profile, for [[lidarr|Profiles → Lidarr]]. It changes nothing in Lidarr.",
     "load-report": "Only reads. Counts how often each library checks its indexers for new releases (RSS) and what it "
                    "grabbed in 30 days, and names the idle ones, where you can turn RSS off in Radarr/Sonarr. Shown on "
                    "[[rssload|Indexers → RSS load per library]].",
@@ -1298,7 +1297,7 @@ def render_lidarr_page(rep, job=None, static=False):
     body = render_lidarr_report(rep, job)
     if not body:
         body = ("<section class=empty><h2>No Lidarr</h2><p>Lidarr is read when the config lists one: its quality "
-                "profiles, size limits and Wanted totals show here. This tool never changes Lidarr.</p></section>")
+                "profiles, size limits and Wanted totals show here. This page only reads.</p></section>")
     return page("Lidarr", body, current="/profiles/lidarr")
 
 
@@ -1315,7 +1314,7 @@ def render_lidarr_report(rep, job=None):
                    "Settings → Schedule</a>.") + "</p>" +
                 (run_now_cell("lidarr-report", job, "/profiles/lidarr") if job.get("enabled") else
                  turn_on_form("lidarr-report", "/profiles/lidarr")) + "</section>")
-    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. It only reads: this tool never changes Lidarr.</p>"]
+    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. This page only reads.</p>"]
     nr = _strs(rep.get("not_read"))
     if nr:
         out.append(f"<p class=warn>Not reachable: {_e(', '.join(nr)[:300])}</p>")
@@ -1911,33 +1910,7 @@ def wanted_acts(app, lib, r, back, libs, future=False):
 
 # 1.3.0 (M7-6, the owner's yes of 2026-12-29): tick boxes on Missing and Below cutoff, and Search the ticked…: To fix's own bulk
 # search (FIX_BULK_ACT_POST, kind search): its cap of 10, its confirm that lists each one, its journal lines
-WANTED_GONE_WORDS = "it isn't on the Wanted lists read last, or isn't out yet"
 WANTED_TICK_FORM = "wsearch"
-
-
-def wanted_ticks(app, lib, r):
-    """a Wanted row's tick box ids, each with the one search command it stands for: a movie, or an episode and its season"""
-    item = _int(r.get("item"))
-    if item <= 0 or app not in ("radarr", "sonarr") or wanted_future(r):
-        return []
-    base = {"instance": lib, "item": str(item), "title": str(r.get("title") or "")[:200]}
-    if app == "radarr":
-        return [(f"wanted:{lib}:{item}:0", dict(base, do="search"))]
-    sid = f"wanted:{lib}:{item}:s{_int(r['season'])}" if isinstance(r.get("season"), int) else ""
-    out = [(sid, dict(base, do="search", season=str(_int(r["season"]))))] if sid else []
-    if _int(r.get("ep_id")) > 0:
-        out.append((f"wanted:{lib}:{item}:{_int(r['ep_id'])}", dict(base, do="episode-search", episode=str(_int(r["ep_id"])), in_season=sid)))
-    return out
-
-
-def wanted_tick_name(app, r, act):
-    """a ticked row by name, on the confirm page"""
-    name = str(r.get("title") or "?") + (f" ({_int(r['year'])})" if r.get("year") else "")
-    if app != "sonarr":
-        return name
-    if act["do"] == "search":
-        return f"{name} · season {act['season']}"
-    return name + (f" · S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}" if r.get("episode") is not None else "")
 
 
 def wanted_tick(app, lib, r, libs, season=False):
@@ -1982,13 +1955,6 @@ def wanted_date(x, year=False):
     if year and not re.search(r" \d{4}\Z", lbl):
         lbl += f" {raw[:4]}"            # library-9: a range that crosses a year says the year on both ends
     return f"<time title='{_e(tip)}'>{_e(lbl)}</time>"
-
-
-def _utc_time(r):
-    """a Wanted row's date is a moment (an episode's air time, with a Z or an offset), not a plain day: a Radarr
-    row's dates (it carries "kind") are days, written at midnight UTC, and stay the day they name"""
-    d = str(r.get("date") or "")
-    return "kind" not in r and bool(re.search(r"T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\Z", d))
 
 
 def _cal_release(app, r):
@@ -2050,17 +2016,6 @@ def _wanted_ep_li(lib, r, back, libs, future=False):
     rid, ep, date, acts = _wanted_ep_parts(lib, r, back, libs, future)
     return (f"<li id='{rid}' class=wsub><div class=wgc>{ep}</div><div class=wgc>{date}</div>"
             f"<div class='wgc act'><div class=acts>{acts}</div></div></li>")
-
-
-def wanted_future(r, today=None):
-    """a Wanted row that hasn't come out: Radarr says it isn't available yet, or its date (as the row shows it, in
-    this machine's time) is after today"""
-    if r.get("available") is False:
-        return True
-    if r.get("available") is True:
-        return False
-    day = _cal_day(r)
-    return bool(day) and day > (today or datetime.date.today().isoformat())
 
 
 def wanted_split(items, today=None):
@@ -2262,14 +2217,6 @@ def _wanted_merge(items, sort):
     dated.sort(key=lambda x: (str(x[2]["date"]), x[1], str(x[2].get("title") or "").lower(),
                               _int(x[2].get("season")), _int(x[2].get("episode"))), reverse=sort != "oldest")
     return dated + rest
-
-
-def _cal_day(r):
-    """a calendar or Wanted row's local day (YYYY-MM-DD): an episode's air time in UTC is moved to this machine's
-    time first; a Radarr release date is a day already (moving its midnight UTC would put it a day early west of
-    UTC)"""
-    d = local_dt(r.get("date")) if _utc_time(r) else None
-    return f"{d:%Y-%m-%d}" if d else str(r.get("date") or "")[:10]
 
 
 def _cal_group_key(app, r):
@@ -3937,7 +3884,7 @@ RECHECK_ACTS = {
     "replace-corrupt": ((), "the replacement is searched for. The integrity scan reads every file (slow) and checks "
                             "the new one at its next run"),
     "remove-fake": ((), "it takes its row out of the fake episode check's report itself"),
-    "force-import": (("import-check",), ""), "import": (("import-check",), ""),
+    "lidarr-edition": ((), _QUEUE_MARKS), "force-import": (("import-check",), ""), "import": (("import-check",), ""),
     # the slow buttons act_start runs: the dry runs change nothing
     "undo-preview": ((), "a dry run"), "relabel-preview": ((), "a dry run"), "reslabel-preview": ((), "a dry run"),
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),

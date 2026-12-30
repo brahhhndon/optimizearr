@@ -138,7 +138,7 @@ CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm p
 # the buttons that can take a while (an Interactive Search asks every indexer; an import or a delete waits on the
 # arr): the press answers within ACT_WAIT_FIRST seconds, and a "Working…" page reloads itself until the result is in
 SLOW_ACTS = ("releases", "episode-releases", "import", "search", "episode-search", "delete-file", "replace-corrupt",
-             "remove-fake", "force-import", "grab", "queue-grab",
+             "remove-fake", "force-import", "lidarr-edition", "grab", "queue-grab",
              # 1.2.9 (X8-2): those that may take minutes too had no Working page, and their button looked unpressed
              "plex-fix-date", "ms-fix-date", "prowlarr-retest", "arr-retest", "indexer-reject-blocklisted",
              "indexer-suggested", "queue-remove") + arrtool.CLIENT_ACTIONS
@@ -155,6 +155,8 @@ ACT_WAIT_WORDS = {"ls-preview": ("Reading your libraries and what was watched, t
                   "releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
                   "episode-releases": ("Asking every indexer for this episode's releases", "1–2 min"),
                   "import": ("Radarr/Sonarr is importing the download", "up to a minute"),
+                  "lidarr-edition": ("Lidarr is changing the album's edition, then importing the download (copy: the download stays)",
+                                     "up to a minute or two"),
                   "force-import": ("Radarr/Sonarr is importing the download (copy: the download stays)", "up to a minute"),
                   "search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
                   "episode-search": ("Sending the search to Radarr/Sonarr", "a few seconds"),
@@ -277,6 +279,60 @@ def short_key_words(slot):
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
 SEARCH_COMMANDS = ("MoviesSearch", "SeriesSearch", "SeasonSearch", "EpisodeSearch")
+
+
+WANTED_GONE_WORDS = "it isn't on the Wanted lists read last, or isn't out yet"
+
+
+def _utc_time(r):
+    """a Wanted row's date is a moment (an episode's air time, with a Z or an offset), not a plain day: a Radarr
+    row's dates (it carries "kind") are days, written at midnight UTC, and stay the day they name"""
+    d = str(r.get("date") or "")
+    return "kind" not in r and bool(re.search(r"T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\Z", d))
+
+
+def _cal_day(r):
+    """a calendar or Wanted row's local day (YYYY-MM-DD): an episode's air time in UTC is moved to this machine's
+    time first; a Radarr release date is a day already (moving its midnight UTC would put it a day early west of
+    UTC)"""
+    d = local_dt(r.get("date")) if _utc_time(r) else None
+    return f"{d:%Y-%m-%d}" if d else str(r.get("date") or "")[:10]
+
+
+def wanted_future(r, today=None):
+    """a Wanted row that hasn't come out: Radarr says it isn't available yet, or its date (as the row shows it, in
+    this machine's time) is after today"""
+    if r.get("available") is False:
+        return True
+    if r.get("available") is True:
+        return False
+    day = _cal_day(r)
+    return bool(day) and day > (today or datetime.date.today().isoformat())
+
+
+def wanted_ticks(app, lib, r):
+    """a Wanted row's tick box ids, each with the one search command it stands for: a movie, or an episode and its season"""
+    item = _int(r.get("item"))
+    if item <= 0 or app not in ("radarr", "sonarr") or wanted_future(r):
+        return []
+    base = {"instance": lib, "item": str(item), "title": str(r.get("title") or "")[:200]}
+    if app == "radarr":
+        return [(f"wanted:{lib}:{item}:0", dict(base, do="search"))]
+    sid = f"wanted:{lib}:{item}:s{_int(r['season'])}" if isinstance(r.get("season"), int) else ""
+    out = [(sid, dict(base, do="search", season=str(_int(r["season"]))))] if sid else []
+    if _int(r.get("ep_id")) > 0:
+        out.append((f"wanted:{lib}:{item}:{_int(r['ep_id'])}", dict(base, do="episode-search", episode=str(_int(r["ep_id"])), in_season=sid)))
+    return out
+
+
+def wanted_tick_name(app, r, act):
+    """a ticked row by name, on the confirm page"""
+    name = str(r.get("title") or "?") + (f" ({_int(r['year'])})" if r.get("year") else "")
+    if app != "sonarr":
+        return name
+    if act["do"] == "search":
+        return f"{name} · season {act['season']}"
+    return name + (f" · S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}" if r.get("episode") is not None else "")
 
 
 def searches_last_day(state_dir, now_ts):
@@ -600,6 +656,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
                   "prowlarr-retest": "Test the indexers", "arr-retest": "Test the indexers",
                   "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file", "remove-fake": "Remove this fake",
+                  "lidarr-edition": "Import this edition",
                   "quarantine": "Move to the quarantine", "quarantine-undo": "Move the files back",
                   "quarantine-expire": "Delete the files for good"}
 

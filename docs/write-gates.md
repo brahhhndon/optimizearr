@@ -1370,6 +1370,24 @@ These may act on any library in the config, protect mode included, unless noted.
   box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
   would import or replace changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
+- <a id="import-this-edition"></a>**Import this edition…** (1.3.0, `act --do=lidarr-edition`), on the Queue page and To fix: the one
+  write to an album in Lidarr. For a finished download Lidarr didn't import because its tracks aren't those of the edition it
+  expects, and only when exactly one other edition of the album has exactly these tracks (each file's disc, number, name and
+  length, from its tags; two editions that fit: none is suggested). A press by hand only, one album a press; never a job. The
+  confirm page is `--preview` (only reads): both editions, and each file with its track. The writes, in this order:
+  - `PUT /album/<id>` with the album as Lidarr has it, read again right before the send, where only two editions' `monitored`
+    differ: the old one off, the new one on (`lidarr_edition_only`).
+  - `POST /command` `{"name": "ManualImport", "importMode": "copy", "files": [...]}`: each entry exactly `LIDARR_IMPORT_KEYS`, one
+    download id, one track a file, that album and that edition, at most `LIDARR_EDITION_FILES_MAX` (100) files
+    (`lidarr_import_body_ok`). Not sent when Lidarr, asked again after the first write, refuses a file or matches it otherwise.
+
+  Both are bound in `Client.lidarr_edition` by `act_lidarr_edition` alone, each once, in that order; every other write to a
+  Lidarr but the queue removal stays refused. Refused: an album Lidarr has files for (they would no longer count), a file with any
+  other rejection, a download that isn't waiting for its import, and a Usenet download unless its download client in Lidarr is
+  known to have Remove Completed off. A danger confirm with a tick box (`understood`) and the preview's fingerprint (`--key`).
+  Journaled first, with the old edition's id and name. Lidarr calls the import successful also when it brought nothing in, so its
+  count of the album's files is read afterward and said. Undo: none here. The old edition can be picked again in Lidarr, but it
+  then no longer counts the imported files as this album's (tried on Lidarr 3.1.6).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
   Unblock or Unblock and search).
 - **Rename one title** or one season: the arr's `GET /rename` preview shown old → new, then `RenameFiles` with

@@ -22,7 +22,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
 | worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
-| needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…** or **Force import…** on the Queue page |
+| needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…**, **Force import…** or, for an album in Lidarr, **Import this edition…** (1.3.0) on the Queue page |
 | early | an episode grabbed over two days before it airs, with no second sign of a fake; or a movie that claims a WEB or Blu-ray source more than a week before it has one | always listed | never |
 | torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that, then press **Recheck…** (1.3.0, where that client's buttons are on) or start it again there | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |

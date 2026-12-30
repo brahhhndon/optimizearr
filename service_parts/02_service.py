@@ -14492,6 +14492,16 @@ class Service(PushRetry):
             return self._client_act_args(f, do)
         inst = f.get("instance", "")
         icfg = ((self.cfg or {}).get("instances") or {}).get(inst)
+        if do in arrtool.LIDARR_EDITION_ACTIONS:          # Lidarr is never in the config: only one the queue report names
+            if icfg or not any(isinstance(r, dict) and r.get("app") == "lidarr" and r.get("instance") == inst
+                               for r in (self.report("queue") or {}).get("rows") or []):
+                raise ValueError("library: not a Lidarr in the last queue check")
+            if not num("item") or not text("title", 200):
+                raise ValueError("item: Lidarr's id for the album, and its name")
+            if f.get("key") and not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                raise ValueError("key: the confirm page's fingerprint of the files")
+            return (["act", f"--do={do}", f"--instance={inst}", f"--item={f['item']}", queue_arg(), f"--title={f['title']}"]
+                    + ([f"--key={f['key']}"] if f.get("key") else []), (do, inst, f["item"]))
         if not icfg:
             raise ValueError("library: not one in the config")
         if do == "import":
@@ -15023,7 +15033,7 @@ class Service(PushRetry):
             raise ValueError("files: confirm the rename on its preview page first")
         if do == "rename" and not f.get("key"):
             raise ValueError("look at the new names on the confirm page first: nothing was renamed")
-        if do in ("force-import", "import") and not f.get("key"):
+        if do in ("force-import", "import") + arrtool.LIDARR_EDITION_ACTIONS and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
             if not f.get("key"):
@@ -15115,6 +15125,8 @@ class Service(PushRetry):
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
             raise RuntimeError(tool_garbled_words(do, wrote=True))
+        if do in arrtool.LIDARR_EDITION_ACTIONS:
+            self.mark_queue_acted(f, "import sent")
         if do in ("queue-remove", "queue-grab", "queue-keep"):
             self.mark_queue_acted(f, {"queue-remove": "removed just now", "queue-grab": "grabbed just now"}.get(
                 do if f.get("keep") != "1" else "", "taken off the queue just now (the torrent stays)"))
@@ -16908,6 +16920,8 @@ class Service(PushRetry):
                 plain_ = queue_reason_words(raw, r.get("instance"))
                 add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
                     qname(r), plain_ or raw,
+                    "Press Import this edition…: it shows the tracks and asks first. " + arrtool.LIDARR_EDITION_STEPS if r.get("edition") else
+                    "Look at it in Lidarr. " + arrtool.LIDARR_EDITION_STEPS if r.get("app") == "lidarr" and "edition" in r else
                     "Press Import…: it shows what it would import and asks first. These finished downloading, but "
                     "Radarr/Sonarr didn't import them. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
                     "Queue → Manual Import).",

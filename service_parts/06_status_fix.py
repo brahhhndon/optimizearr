@@ -2167,6 +2167,39 @@ CLIENT_UNDERSTOOD["force-import"] = ("I understand Radarr/Sonarr imports these f
                                      "undoes it")
 
 
+CLIENT_UNDERSTOOD["lidarr-edition"] = arrtool.LIDARR_EDITION_UNDERSTOOD
+
+
+def lidarr_edition_confirm_text(f, p):
+    """Import this edition…'s danger confirm: both editions, each file with the track it is, and that there is no undo"""
+    files = [x for x in p.get("files") or [] if isinstance(x, dict)]
+    rows = "".join(f"<tr><td><code>{_e(str(x.get('file') or ''))}</code></td><td>{_e(str(x.get('track') or ''))}</td>"
+                   f"<td>{_e(size_text(x.get('size')))}</td></tr>" for x in files)
+    title, lib = _e(f.get("title") or "this album"), _e(f.get("instance") or "Lidarr")
+    return confirm_text(
+        f"<h2>Import {title} as another edition?</h2><p>The download has exactly the tracks of <b>{_e(p.get('new'))}</b>. Lidarr "
+        f"expects <b>{_e(p.get('old'))}</b>, so it didn't import it.</p>"
+        f"<table><tr><th>File</th><th>Track</th><th>Size</th></tr>{rows}</table>",
+        does=f"<b>{lib}</b> is told that you have {_e(p.get('new'))} of this album. Then it imports these "
+             f"{plural(len(files), 'file')}. From then on it looks for that edition.",
+        keeps="The download itself, in the download client. A torrent keeps seeding. No other album is changed.",
+        undo="none from this page. You can pick the old edition again in Lidarr (the album → Edit → Release), but then Lidarr no longer "
+             "counts these files as this album's. History keeps the name of the old edition.",
+        detail="Copy mode: the download is never moved or deleted. Refused when Lidarr has files for this album already, and for a Usenet "
+               "download unless its download client has Remove Completed off in Lidarr.")
+
+
+def lidarr_edition_acts(r, marks=None):
+    """Import this edition… for a Lidarr download whose tracks are those of one other edition, or []"""
+    ids = (r.get("albumId"), r.get("queue_id"))
+    if r.get("app") != "lidarr" or r.get("edition") is not True or r.get("removed") or queue_mark(r, marks) or \
+            not all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in ids) or \
+            not (arrtool.plain_protocol_word(r.get("protocol")) == "torrent" or r.get("remove_completed_off") is True):
+        return []
+    return [{"do": "lidarr-edition", "instance": str(r.get("instance") or ""), "title": queue_name(r), "item": str(ids[0]),
+             "queue": str(ids[1]), "label": "Import this edition…", "pri": True, "aria": f"Import this edition of {queue_name(r)}…"}]
+
+
 def danger_check(do, quarantine=None):
     """the words of a danger confirm's required tick box. quarantine: for Remove with files, whether the quarantine is
     on (the files move) or off (they are deleted); None keeps the one sentence the server's refusal quotes"""
@@ -2202,6 +2235,7 @@ ACT_HINT = {"releases": "Asks every indexer, as Radarr/Sonarr's own Interactive 
             "replace-corrupt": "Shows what is deleted and searched for, then asks (a red confirm)",
             "remove-fake": "Shows the file and why it is a fake, then asks (a red confirm)",
             "force-import": "Shows each file and its title, then asks",
+            "lidarr-edition": "Shows the edition and each track, then asks",
             "add-title": "Shows Radarr/Sonarr's matches for the folder's name, then asks (nothing is searched)",
             "episode-search": "Radarr/Sonarr searches for this one episode now",
             "episode-releases": "Asks every indexer for this one episode: can take a minute or two",
@@ -3119,7 +3153,7 @@ def act_button_label(f, preview):
     if do in arrtool.FIX_ACTIONS:
         return fix_parts(f, p)[1] if do in arrtool.FIX_FIELD_ACTIONS or do in arrtool.FIX_COMPUTED_ACTIONS else \
             FIX_CONFIRM_LABEL.get(do, "Confirm")
-    if do == "force-import":
+    if do in ("force-import", "lidarr-edition"):
         return f"Import {plural(len([x for x in p.get('files') or [] if isinstance(x, dict)]), 'file')}"
     if do == "import":
         n = len([ln for ln in str(preview or "").splitlines() if IMPORT_LINE_RX.match(ln)])
@@ -3591,6 +3625,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                                 preview.get("unchecked_words") if isinstance(preview, dict) else "")
                if f.get("after") == "unmonitor" else ""),
             does=does, keeps=keeps, undo=undo)
+    if do == "lidarr-edition":
+        return lidarr_edition_confirm_text(f, preview if isinstance(preview, dict) else {})
     if do == "force-import":
         return force_import_confirm_text(f, preview if isinstance(preview, dict) else {})
     if do == "import":
@@ -4003,7 +4039,7 @@ def queue_acts(r, libs, marks=None):
     acted on it (marks)."""
     n = str(r.get("instance") or "")
     if r.get("removed") or n not in (libs or {}) or queue_mark(r, marks):
-        return []
+        return lidarr_edition_acts(r, marks) if n not in (libs or {}) else []
     item = r.get("movieId") if isinstance(r.get("movieId"), int) else r.get("seriesId")
     base = {"instance": n, "title": queue_name(r), "release": str(r.get("release") or "")[:300]}
     said = queue_said_name(r)
