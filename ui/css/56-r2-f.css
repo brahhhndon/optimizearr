@@ -15,7 +15,8 @@ section#matrix{container:mx/inline-size}
 @container ixh (max-width:900px){
   section#health table.cards:has(td.ixact) tr:first-child:has(th){position:absolute;left:0;width:1px;height:1px;
     overflow:hidden;clip:rect(0 0 0 0)}
-  section#health table.cards:has(td.ixact),section#health table.cards:has(td.ixact) tbody{display:block;width:auto}
+  section#health table.cards:has(td.ixact),section#health table.cards:has(td.ixact) tbody:not(.more){display:block;width:auto}
+  div.foldt:is(:has(>input.moret:checked),:has(tr:target)) table.cards:has(td.ixact) tbody.more{display:block;width:auto}
   section#health table.cards:has(td.ixact) tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;
     border-top:1px solid var(--line);padding:6px 0}
   section#health table.cards:has(td.ixact) td{display:block;flex:0 1 auto;width:auto;min-width:0;border:0;padding:0;
@@ -54,7 +55,7 @@ section#matrix{container:mx/inline-size}
     words under 1,180 px of card, which fits it down to about 990 px; narrower than that, a phone's per-library
     cards of the settings that stand out (the full grid stays one click away in its fold, scrolling inside it) */
 @container mx (max-width:1180px){
-  section#matrix table.matrix{font-size:12.5px}
+  section#matrix table.matrix{font-size:13px}
   section#matrix table.matrix :is(th,td){white-space:normal;min-width:0;padding:5px 6px}
 }
 @container mx (max-width:990px){

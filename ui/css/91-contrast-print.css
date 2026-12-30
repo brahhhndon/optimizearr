@@ -1,0 +1,34 @@
+/** 1.3.0, the look: what doesn't rest on color alone, high contrast (Windows' forced colors) and paper. */
+/** U5-4: a run's dot says how it went by its shape too: worked is a filled dot, "look at this" (it found something, or
+    a setting is missing) a ring, failed a square */
+a.rdot:is(.rd-findings,.rd-setup),span.rdot.gone:is(.rd-findings,.rd-setup){background:transparent;box-shadow:inset 0 0 0 2.5px var(--warn)}
+a.rdot.rd-failed,span.rdot.gone.rd-failed{border-radius:1px}
+/** forced colors: the browser paints every background in one color, so an icon (a background under a mask), a dot, a
+    bar and the mark of the current page were gone. Icons take the text's color, marks and bars keep their own */
+@media (forced-colors:active){
+header.top form.find::before,header.top .hl a::before,header.top .hl form.thm>button.thm::before,.toolbar .tb a::before,
+.toolbar .tb form.tba>button::before,nav .links a::before,nav summary.gp::before,nav .pbar .pb::before,button.ib::before,
+a.ib::before,i.mon,i.mon.off,.pst.ph:empty::before,section.empty .eic::after,.dlg>h2.dlg-h::before{
+forced-color-adjust:none;background:CanvasText!important}
+.ring,.rdot,.adot,i.cdot,nav .nfoot i.dot,.lbars i.sq,.bar,.dbar,.sbar,.vbar,.lbar,span.pbar,header.top .runbar{forced-color-adjust:none}
+nav .links a,nav .grp,div.tabs a,div.hub a{border-color:Canvas}
+nav .links a[aria-current=page],div.tabs a[aria-current=page],div.hub a[aria-current=page]{border-color:Highlight}
+:is(div.qf a[aria-current=page],div.qf>span.sdef,a.chip.on,nav .pbar .pb[aria-current=page],nav .pbar label.pmore.here,
+.tchart button[aria-pressed=true]):not(:focus-visible){outline:2px solid Highlight;outline-offset:-2px}
+}
+/** X12-3: paper. The light theme's colors with black text, whichever theme is on, so a tick box prints white and not as a
+    solid black square. No menu, header, tools or bars for ticked rows; a table is not cut to a scrolling card. A fold
+    that is shut stays shut */
+@media print{
+html[data-theme][data-theme]{color-scheme:light;--bg:#fff;--tool:#fff;--surf:#fff;--surf2:#fff;--btn:#fff;--input:#fff;--code:#fff;
+--text:#000;--hi:#000;--mut:#3a3a3a;--line:#bbb;--line2:#999;--btnb:#777;--inb:#777;--glow:transparent;--wash:transparent;
+--link:#2456c8;--accent:#0c7446;--sky:#0572a8;--amber:#a15c00;--x264:#566377;--violet:#6d4fc4;--ok:#0f7f4b;--warn:#a15c00;
+--bad:#c2312f;--other:#64748b;--onfill:#fff;--sh1:transparent;--sh2:transparent;--sh3:transparent}
+nav,header.top,.toolbar,.toasts,form.bulk,form.filters,form.findbig,body>footer{display:none!important}
+html body{padding:0;background:#fff}
+main,.content{margin:0;padding:0;max-width:none}
+section,.dlg,section:has(table){overflow:visible!important;box-shadow:none}
+main table>tbody>tr>th{position:static!important}
+tr,li{break-inside:avoid}h2,h3{break-after:avoid}
+.bar,.dbar,.sbar,.vbar,.lbar,.rdot,.adot,i.cdot,.lbars i.sq,.ring{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}

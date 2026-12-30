@@ -1245,8 +1245,8 @@ def stick_scrollers(body):
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
 # (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
-# (1.1.1) Styles' lists (prefc); (1.3.0) Config backups (cfgbk: its Roll back… was cut off on a phone)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl|cfgbk))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Styles' lists (prefc); (1.3.0) Config backups (cfgbk: its Roll back… was cut off on a phone) and Setup's format map (wmap)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl|cfgbk|wmap))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):

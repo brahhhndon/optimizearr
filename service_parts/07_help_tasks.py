@@ -1773,7 +1773,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
     tally_ul = "".join(f"<li>{x}</li>" for x in tally_lines)
     out = [f"<section id=jobs><h2>Tasks</h2><div class='sc jtally'><p class=mut{data_counts(on=len(on))}>"
            f"{tally}</p>"
-           # 1.3.0 (F16-7): on a phone the lines fold, so the rows that need a look come sooner (99b-tasks-phone.css)
+           # 1.3.0 (F16-7): on a phone the lines fold, so the rows that need a look come sooner (92-tasks-phone.css)
            + (f"<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'>{tally_ul}</ul>{ood_line}"
               "</details>" if tally_ul else ood_line) + "</div>"
            "<details class=hmore><summary>What the numbers, pills and dots mean</summary><ul class=mut>"
