@@ -515,6 +515,7 @@ def page_flash_html(body):
 # existing ones (Stage: Efficient, Delete this copy…) and Empty expired… (a danger confirm, can't be undone).
 STORAGE_VIEWS = collections.OrderedDict([("hogs", "Space hogs"), ("space", "Free up space"),
                                          ("copies", "Copies side by side"),
+                                         ("backup", "Hard to get again"),
                                          ("quarantine", "Quarantine"), ("integrity", "Integrity scan")])
 STORAGE_SHOWS = collections.OrderedDict([("largest", "Largest files"), ("gbh", "Most GB per hour"),
                                          ("holdouts", "Not x265 yet"), ("x265", "x265 only"), ("x264", "x264 only"),
@@ -1797,7 +1798,7 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
         f"<a href='/storage?view={v}'{' aria-current=page' if v == view else ''}>{_e(lbl)}</a>"
         for v, lbl in STORAGE_VIEWS.items()) + "</div>"
     body = {"hogs": _storage_hogs, "space": _storage_space, "copies": _storage_copies, "quarantine": _storage_quarantine,
-            "integrity": _storage_integrity}[view](d, q)
+            "integrity": _storage_integrity, "backup": _storage_backup}[view](d, q)
     # the page starts with its tabs like every other hub, Disk space sits in Space hogs (the view
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar

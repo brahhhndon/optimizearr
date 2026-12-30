@@ -990,6 +990,24 @@ class Service(PushRetry):
         """Settings → General → Report only: no writer sends anything while it is on"""
         return arrtool.report_only_conf_on(self.cfg or {})
 
+    def report_only_day(self):
+        """1.3.0 (I5-6): the day to be reminded that Report only is on, "" without one or while it is off"""
+        return arrtool.report_only_until(self.cfg or {}) if self.report_only_on() else ""
+
+    def _report_only_tick(self, now):
+        """(under self.lock, from tick) one notice when that day has come, with the way to the red confirm. It turns nothing
+        on. Which day it said is kept in a file, so a restart doesn't say it again"""
+        day = self.report_only_day()
+        if not day or f"{now:%Y-%m-%d}" < day or day == getattr(self, "report_only_said", None):
+            return
+        p = os.path.join(self.state_dir, "report-only-notice.json")
+        self.report_only_said = day
+        if (arrtool.read_json_quiet(p) or {}).get("until") == day:
+            return
+        arrtool.write_json_atomic(p, {"until": day})
+        self.alert(REPORT_ONLY_ALERT, f"Report only is still on, and you asked to be reminded on {day_label(day)}. No writer sends "
+                   "anything until you turn it off. Nothing was turned on.", level="low")
+
     def not_upgrade_hold(self):
         """why queue cleaning keeps its "not an upgrade" removals this run, or None: the general reason, for every
         library not_upgrade_libs doesn't name. That verdict is Radarr's and Sonarr's own scoring from their live
@@ -3220,6 +3238,7 @@ class Service(PushRetry):
             self._side("digest", self._maybe_digest, now)
             self._side("weekly report", self._maybe_weekly, now)
             self._side("update check", self._maybe_update_check, now)
+            self._side("report only", self._report_only_tick, now)
             if self.shutdown_at is not None:
                 return
             self._webhook_tick(now)
@@ -3595,7 +3614,8 @@ class Service(PushRetry):
                         x.get(idk) == e["id"] or (str(x.get("title") or "").lower() == e["title"].lower() and
                                                   x.get("year") == e["year"])))]
             block.setdefault(e["variant"], []).append(
-                collections.OrderedDict([("title", e["title"]), ("year", e["year"]), (idk, e["id"])]))
+                collections.OrderedDict([("title", e["title"]), ("year", e["year"]), (idk, e["id"])]
+                                        + [(k, str(e[k])) for k in ("since", "note") if e.get(k)]))
         return ov
 
     def overlay_gone(self, instance, ops):
@@ -4325,8 +4345,13 @@ class Service(PushRetry):
         off = {x.get("id") for e in self.pending_edits() if e["kind"] == "unlist" and e.get("instance") == n for x in e["entries"]}
         if ent[idk] not in off and any(isinstance(x, dict) and x.get(idk) == ent[idk] for x in live):
             raise ValueError(f"{ent['title']} is already in {n}'s {v} list")
+        # 1.3.0 (M2-6): the day it was chosen, and the owner's reason when they typed one
+        why = " ".join(str(edit.get("note") or "").split())
+        if len(why) > OVERLAY_NOTE_MAX:
+            raise ValueError(f"reason: up to {OVERLAY_NOTE_MAX} characters")
         return {"kind": "overlay", "instance": n, "variant": v, "title": str(ent["title"]), "year": ent["year"],
-                "id_key": idk, "id": ent[idk], "key": f"{idk}:{ent[idk]}"}
+                "id_key": idk, "id": ent[idk], "key": f"{idk}:{ent[idk]}", "since": f"{self.clock():%Y-%m-%d}",
+                **({"note": why} if why else {})}
 
     def _profile_edit(self, edit):
         """a quality_profiles / delay_profiles / release_profiles override for one library (docs/profiles.md), checked
@@ -4469,10 +4494,11 @@ class Service(PushRetry):
                     continue                     # an odd hand-made edit: the model check names it
         return profile_entry(ic, sec, match)
 
-    def stage_bulk(self, variant, picks, keep_guard=False):
+    def stage_bulk(self, variant, picks, keep_guard=False, note=""):
         """Stage selected as Keep / Efficient: several (library, arr id) at once into the pending overlay.json, each
         resolved and checked as one /changes/overlay is, then one model check. -> (staged, [why each was skipped]).
-        keep_guard (a variant rule's Stage these…): a title in Keep, live or staged, is never staged as Efficient"""
+        keep_guard (a variant rule's Stage these…): a title in Keep, live or staged, is never staged as Efficient.
+        note: the reason typed beside the button, kept with each"""
         picks = list(dict.fromkeys(picks))
         if not picks:
             raise ValueError("tick at least one title first")
@@ -4498,7 +4524,7 @@ class Service(PushRetry):
                     raise ValueError("a ticked row is not one title")
                 try:
                     e = self._overlay_edit({"kind": "overlay", "instance": m.group(1), "variant": variant,
-                                            "item": m.group(2)}, ov, model, snap)
+                                            "item": m.group(2), "note": note}, ov, model, snap)
                 except ValueError as ex:
                     skipped.append(str(ex)[:200])
                     continue
@@ -9339,6 +9365,7 @@ class Service(PushRetry):
                 # beside the estimate: what the searches and the swaps really brought (estimate_beside_html)
                 "estimate_beside": self.estimate_beside() if pr else None,
                 "sweep_conf": (self.cfg or {}).get("sweep"),
+                "players": (self.report("watch") or {}).get("players") if pr else None,
                 "first_apply": not os.path.exists(os.path.join(self.state_dir, "verified.json")),
                 # nothing left to apply yet no config check passed (an Apply whose check after it tripped): step 3
                 # offers the check's Run now
@@ -12289,13 +12316,14 @@ class Service(PushRetry):
 
     # -- 1.1.2 (backlog 45): Titles by style, GET /styles. Read only: its one button is the existing bulk staging
     # (BULK_POST, the pending overlay.json), so Changes → plan → Apply makes a move real
-    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1, hide_staged=False):
+    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1, hide_staged=False, look=False):
         """the Titles by style page's data, offline (no arr call): every Managed library, and for one its titles by
         list (Standard, Keep, Efficient, Lossless, its styles) from the last audit's profiles, each with its files,
         size, x264/x265 counts, main groups and where the choice comes from (picked in the arr, overlay.json, a
         staged change). q, src, mostly, sort and pg filter, order and page the list (each checked against a fixed
         set; anything else is the default). hide_staged: titles staged already are left out before the pages are cut
-        (1.2.10: cut first, a page of staged ones was empty while more titles waited)"""
+        (1.2.10: cut first, a page of staged ones was empty while more titles waited). look (1.3.0, M2-6): only the
+        choices worth a second look (style_looks)"""
         model = self.load_model()
         insts = model.c["instances"]
         managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
@@ -12306,7 +12334,8 @@ class Service(PushRetry):
             return out
         snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
         stamp = tuple(os.path.getmtime(x) if os.path.exists(x) else 0 for x in
-                      (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json")))
+                      (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json"),
+                       os.path.join(self.state_dir, REPORTS["watch"])))
         got = self._view_cached("styles", lib, stamp, lambda: self._styles_compute(model, lib))
         counts = collections.Counter(r["style"] for r in got["rows"])
         ov = self.safe_overlay_choices()
@@ -12324,7 +12353,7 @@ class Service(PushRetry):
         for r in got["rows"]:
             if r["style"] != style:
                 continue
-            if src and r["src"] != src:
+            if src and r["src"] != src or look and not r["looks"]:
                 continue
             if mostly == "x264" and not r["x264"] > r["x265"]:
                 continue
@@ -12346,7 +12375,7 @@ class Service(PushRetry):
         pages = max(1, -(-len(rows) // STYLES_PAGE))
         pg = min(max(1, _int(pg) or 1), pages)
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
-                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
+                    src=src, mostly=mostly, sort=sort, look=bool(look), page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
                     if lib in ov else [], stageable=lib in ov,
@@ -12371,6 +12400,7 @@ class Service(PushRetry):
                               "groups": collections.Counter()}
             t["files"] += 1
             t["size"] += max(0, _int(f.get("size")))
+            t["came"] = max(t.get("came") or "", str(f.get("added") or "")[:10])
             cd = f.get("codec")
             if cd in ("x264", "x265"):
                 t[cd] += 1
@@ -12383,11 +12413,13 @@ class Service(PushRetry):
             lists = ((self.live_overlay()["instances"].get(lib) or {}).get("variants") or {})
         except (OSError, ValueError):
             lists = {}
-        listed = {}
+        listed, said = {}, {}
         for v, lst in (lists.items() if isinstance(lists, dict) else ()):
             for e in lst if isinstance(lst, list) else ():
-                if isinstance(e, dict) and e.get(idk) is not None:
-                    listed.setdefault(e[idk], str(v))
+                if isinstance(e, dict) and e.get(idk) is not None and e[idk] not in listed:
+                    listed[e[idk]], said[e[idk]] = str(v), e
+        quiet = (self.report("watch") or {}).get("quiet")
+        plays = (quiet.get("looks") if isinstance(quiet, dict) and isinstance(quiet.get("looks"), dict) else {}).get(lib)
         staged = {}
         try:
             for e in self.pending_edits():
@@ -12406,7 +12438,9 @@ class Service(PushRetry):
             lst = listed.get(t["id"]) if t["id"] is not None else None
             src = ("overlay" if lst else "file" if style == "Lossless" and app == "radarr" else
                    "arr" if style != "Standard" else "ladder")
-            rows.append(dict(t, style=style, src=src, listed=lst,
+            e = said.get(t["id"]) if lst else None
+            rows.append(dict(t, style=style, src=src, listed=lst, since=_date_or_none((e or {}).get("since")), note=str((e or {}).get("note") or "")[:OVERLAY_NOTE_MAX],
+                             looks=style_looks(app, style, t.get("came"), e, plays.get(str(t["item"])) if isinstance(plays, dict) else None),
                              staged=staged.get(t["id"]) if t["id"] is not None else None,
                              groups=[g for g, _ in t["groups"].most_common(3)]))
         return {"rows": rows, "styles": names, "app": app, "audited": bool(by), "files_at": snapf.get("at")}
@@ -13146,6 +13180,7 @@ class Service(PushRetry):
                                if at and t > at and apps.get(lib) == "radarr"}
         if view == "space":
             out["space"] = self.space_steps()
+            out["quiet"] = (self.report("watch") or {}).get("quiet")         # 1.3.0 (I5-5): requested and never played
             # 1.3.0: the file rows of the 4K copies on the list, for their Delete this copy…; one deleted here since is off
             sf = self.storage_files() or {}
             gone = self.deleted_since(sf.get("at"))
@@ -13315,6 +13350,12 @@ class Service(PushRetry):
         rep = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
         # a preview (made while it was off) is no run: shown on its own, and not at all once Leaving Soon is on
         prev = arrtool.ls_report_is_preview(rep)
+        # 1.3.0 (I4-5): the titles it deleted that are in the library again
+        try:
+            out["came_back"] = arrtool.ls_came_back(
+                read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_STATE)), self._files_snapshot())
+        except (TypeError, ValueError, AttributeError, OverflowError):
+            out["came_back"] = None                  # a state file damaged by hand: nothing is said
         out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) and not prev else None
         out["preview"] = clean_ls_preview(rep) if prev and not out["enabled"] else None
         # titles staged as Keep this copy and not applied yet: their rows say so instead of offering Keep again
@@ -17543,6 +17584,13 @@ class Service(PushRetry):
                                               "title": title_words(re.sub(r"\s*S\d{1,4}E\d{1,4}\Z", "",
                                                                          str(r.get("title") or "")), None, sn_)}
         up = self.report("upgrades") or {}
+        # 1.3.0 (M2-5): titles whose file scores lower than one they had before (arrtool best_copies)
+        for n, r in ((n, r) for n, v in sorted((up.get("instances") or {}).items()) if isinstance(v, dict)
+                     for r in (v.get("worse") if isinstance(v.get("worse"), list) else []) if isinstance(r, dict)):
+            add("worse", n, str(r.get("key")), _title(r), f"had {r.get('best')} (scores {_int(r.get('best_score')):,} today) until "
+                f"{day_label(r.get('until'))}; now {r.get('now')} (scores {_int(r.get('now_score')):,})",
+                "Nothing is broken. A search on its title page may find the better copy again. Hide the row if you want this one.",
+                link=title_href(n, r.get("item")) if _int(r.get("item")) > 0 else None)
         ovc = self.safe_overlay_choices()
         skipped = self.sweep_skipped_keys()   # the sweep's skip state, so one title shows one state
         loop_rest = self.loop_rested()
@@ -19410,6 +19458,16 @@ class Service(PushRetry):
                     if own_:
                         it_["ref"] = own_
         wa = self.report("watch") or {}
+        quiet = wa.get("quiet") if isinstance(wa.get("quiet"), dict) else {}
+        for r in quiet.get("idle") if isinstance(quiet.get("idle"), list) else []:       # 1.3.0 (I5-3)
+            if isinstance(r, dict) and _int(r.get("id")) > 0:
+                add("idle", r.get("instance"), str(r["id"]), _title(r), f"{size_text(_int(r.get('bytes')))} in the last "
+                    f"{arrtool.IDLE_DAYS} days ({plural(_int(r.get('files')), 'file')}); "
+                    + (f"last played {day_label(iso(local_dt(r['last'])))}" if r.get("last") else "never played" if r.get("never") else
+                       f"no play known since {day_label(quiet.get('since'))}, where the watch history starts")
+                    + (f"; next episode {day_label(r['next'])}" if r.get("next") else ""),
+                    "If nobody watches it any more, stop monitoring it in Sonarr. Its files stay.",
+                    link=title_href(r.get("instance"), r["id"]))
         choices = self.safe_overlay_choices()
         # 1.1.3: a watch report from before 1.1.3 lists titles the audit found at their target, whole
         mrv = read_json_or_none(os.path.join(self.state_dir, arrtool.MONITOR_REVIEW_FILE))

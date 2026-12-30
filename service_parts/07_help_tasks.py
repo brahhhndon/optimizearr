@@ -261,6 +261,29 @@ def search_days_words(by_lane, sw):
     return " ".join(out)
 
 
+def players_html(p, short=False):
+    """1.3.0 (I5-2): how often each player had the picture converted, x265 beside x264 on the same player (arrtool
+    player_codecs). "" with no player that played enough of both. short: the Estimate's one line"""
+    p = p if isinstance(p, dict) else {}
+    two = lambda r, c: isinstance(r.get(c), list) and len(r[c]) == 2 and _int(r[c][0]) > 0             # noqa: E731
+    rows = [r for r in (p.get("players") if isinstance(p.get("players"), list) else []) if isinstance(r, dict) and two(r, "x265") and two(r, "x264")]
+    if not rows:
+        return ""
+    if short:
+        said = "; ".join(f"{_e(r.get('player'))}: {_int(r['x265'][1]):,} of {_int(r['x265'][0]):,} x265 plays, "
+                         f"{_int(r['x264'][1]):,} of {_int(r['x264'][0]):,} x264 plays" for r in rows[:5])
+        return f"<p class=mut>Plays here whose picture was converted: {said}. <a href='/trends#players'>All players →</a></p>"
+    cell = lambda r, c: f"<td class=num>{_int(r[c][1]):,} of {_int(r[c][0]):,}</td>"                      # noqa: E731
+    wait = _int(p.get("waiting"))
+    return ("<section id=players><h2>x265 and x264 on your players</h2><table><tr><th>player</th><th class=num>x265 plays converted</th>"
+            "<th class=num>x264 plays converted</th></tr>"
+            + "".join(f"<tr><td>{_e(r.get('player'))}</td>{cell(r, 'x265')}{cell(r, 'x264')}</tr>" for r in rows[:50]) + "</table>"
+            f"<p class=mut>From your own plays of the last {_int(p.get('days'))} days in Tautulli. Only a converted picture counts, not converted sound. "
+            f"A player shows here from {arrtool.PLAYER_LEAST} plays of each. A play counts only when the file it played is still there."
+            + (f" {plural(wait, 'player')} not shown yet: some of the plays are still to be looked up at the next watch history check." if wait else "")
+            + "</p></section>")
+
+
 def price_words(lanes, got=None, sw=None):
     """1.3.0 (S14-4, M5-5): what a library's upgrades would cost, as sentences, for the Estimate and for the confirm that makes
     a library Managed: its files that can be replaced, what that downloads and frees when every one finds a copy, the same by

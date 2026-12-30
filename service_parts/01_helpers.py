@@ -1776,6 +1776,8 @@ ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
 # 1.2.7 (M5-1): the low notice in its place while regular clean-ups keep a disk steady (disk_steady). The same rule for ":"
 DISK_STEADY_ALERT = "disk running out: steady"
+REPORT_ONLY_ALERT = "report only until"          # 1.3.0 (I5-6): the day the owner asked to be reminded on
+OVERLAY_NOTE_MAX = 100                            # 1.3.0 (M2-6): the reason kept with a Keep, Efficient or style choice
 DISK_STEADY_DAYS = 30               # said again for a library after this long
 DISK_CLEAR = 1.25                   # an open forecast alert ends at this many times notify.disk_days, not at the limit itself
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
@@ -2886,7 +2888,7 @@ FIX_AREAS = collections.OrderedDict([
     ("legacy-risk", "Legacy files that can be replaced after a fix"), ("size", "Files far smaller than usual"),
     ("fileonly", arrtool.FILE_ONLY_SECTION),
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
-    ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
+    ("loops", LOOPS_NAME), ("worse", "Had a better copy before"), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
     ("search", "Searched again and again, nothing better came in"),
     ("held", "Held by the upgrade search's guards"),
@@ -2897,7 +2899,7 @@ FIX_AREAS = collections.OrderedDict([
     ("subscore", "Subtitle scores and Bazarr language profiles"),
     ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
     ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
-    ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
+    ("watch", "Storage ideas from watch history"), ("idle", "Shows still downloading that nobody watches"), ("keep", "Often-watched titles to protect"),
     ("decode", "Files that won't play · integrity scan"),
     ("notify", "Notifications that don't arrive"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
@@ -2914,10 +2916,10 @@ FIX_TABS = collections.OrderedDict([
                                "import",
                                "language", "loops",
                                "usenet", "decode", "safety", "notify"))),
-    ("suggestions", ("Suggestions", ("hdr", "group", "legacy-group", "legacy-risk", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
+    ("suggestions", ("Suggestions", ("hdr", "group", "legacy-group", "legacy-risk", "size", "fileonly", "unmonitored", "at-quality", "worse", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
-                                     "keep", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
+                                     "keep", "idle", "requests", "dubbed", "subs", "subscore", "tags", "seasons", "settings", "setup",
                                      "config"))),
     ("storage", ("Storage ideas", ("storage", "unmanaged", "watch", "torrents", "lists"))),
 ])
@@ -2976,6 +2978,29 @@ def bazarr_idle_words(cfg):
 FIX_FACT_LABEL = "Good to know, not counted"
 
 
+def _date_or_none(day):
+    """"2027-01-31" as it is, None for anything else (an entry from before 1.3.0 has no day: never a guess)"""
+    try:
+        return day if isinstance(day, str) and datetime.date.fromisoformat(day).isoformat() == day else None
+    except ValueError:
+        return None
+
+
+def style_looks(app, style, came, entry, plays):
+    """1.3.0 (M2-6): why a title's Keep or Efficient choice is worth a second look, in words, [] when it isn't. came: the day
+    its newest file came in; entry: its overlay.json entry (its day since 1.3.0); plays: watch-audit's word on it
+    (quiet_titles' looks: only titles whose plays are known). A show's new episodes replace nothing, so only a movie's
+    newer file says that the kept one is gone"""
+    out, day, p = [], _date_or_none((entry or {}).get("since")), plays if isinstance(plays, dict) else {}
+    if style == "Keep" and app == "radarr" and day and came and came > day:
+        out.append(f"another file came in after you chose this ({came})")
+    if style == "Keep" and p.get("quiet"):
+        out.append("never played" if p["quiet"] == "never" else "no play in the known watch history")
+    if style == "Efficient" and "quiet" not in p and _int(p.get("plays")) > 0:
+        out.append(f"played {_int(p['plays'])} times, and small on purpose")
+    return out
+
+
 def tab_counts(counts):
     """{area: n} -> {tab: n}, every tab present"""
     out = {t: 0 for t in FIX_TABS}
@@ -2988,7 +3013,8 @@ def tab_counts(counts):
 # (held: the upgrade search's own preview, read-only; the owner looks when it suits, so the hub never alerts for it)
 # (config: the config review only says what the owner's own config could change; never an alert)
 # (notify, 1.2.7: a target that takes no message; another alert is no way to say it)
-FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config", "notify"}
+# (worse, idle, 1.3.0: ideas to look at when it suits; never an alert)
+FIX_ALERTED = {"problem", "drift", "health", "loops", "worse", "idle", "newgroups", "trash", "dict", "held", "config", "notify"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "legacy-groups": ("legacy-group", "legacy-risk"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
@@ -2996,7 +3022,7 @@ FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "g
                "scorecard": ("lqcand",), "plex-check": ("plex", "unmanaged"), "sub-audit": ("subs", "dubbed", "subscore"),
                "hygiene-audit": ("tags", "lists", "seasons", "setup"), "arr-settings": ("settings", "safety"),
                "requests-audit": ("requests",), "usenet-audit": ("usenet",),
-               "storage-audit": ("storage",), "watch-audit": ("watch", "keep"), "media-check": ("plex", "unmanaged"),
+               "storage-audit": ("storage",), "watch-audit": ("watch", "keep", "idle"), "upgrade-report": ("worse",), "media-check": ("plex", "unmanaged"),
                "torrent-audit": ("torrents",), "integrity-scan": ("decode",)}
 LANG_RX = re.compile(r"^(audio is |first audio track is |default audio track is )")   # language_problem() wording
 FIX_SETTINGS_PATH = {"Download client": "/settings/downloadclients", "Indexer": "/settings/indexers",

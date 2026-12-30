@@ -353,7 +353,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 back = theme_back(pu.path, "", code == 200)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
-                                   bool(getattr(self.service, "report_only_on", lambda: False)()), back)
+                                   bool(getattr(self.service, "report_only_on", lambda: False)()), back,
+                                   getattr(self.service, "report_only_day", str)())
             if getattr(self, "_viewer", False):
                 # a read-only viewer gets no form that writes; a home reader's note offers the login
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
@@ -1247,7 +1248,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._remember_lib(path, q)
         if path == "/storage":
             view = q.get("view") if q.get("view") in STORAGE_VIEWS else "hogs"
-            return self._send(200, render_storage(self.service.storage_page(view), q,
+            sp = self.service.storage_page(view)
+            if view == "backup":
+                sp["backup"] = hard_to_get_view(self.service)        # service_parts/09_space.py
+            return self._send(200, render_storage(sp, q,
                                                   self.service.flash.get(q.get("msg", ""), ""),
                                                   self.service.flash.get(q.get("error", ""), ""),
                                                   disk=self.service.disk_space(),
@@ -1302,7 +1306,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
                                                  not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
-                                                 estimate=self.service.simulate()),
+                                                 estimate=self.service.simulate(),
+                                                 players=(self.service.report("watch") or {}).get("players")),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
@@ -2005,7 +2010,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
                                     q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
-                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide")
+                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide", look=q.get("look") == "1")
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
@@ -4915,7 +4920,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if f.get("section") == "report_only":
                         off = f.get("enabled") == "off"
                         return self._send(200, render_confirm(
-                            "Confirm", report_only_confirm_text(f.get("enabled")), CONFIG_POST,
+                            "Confirm", report_only_confirm_text(f.get("enabled"), f.get("until") or ""), CONFIG_POST,
                             self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             "Turn writers back on" if off else "Turn report only on", back, danger=off,
                             check=REPORT_ONLY_UNDERSTOOD if off else None), "text/html; charset=utf-8")
@@ -5783,7 +5788,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if left and not picks:
                     # 1.1.3 (G-02): rows were ticked, none can be staged like this: which, and why
                     raise ValueError(f"nothing staged: {left_out_words(left)}.")
-                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1")
+                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1", note=f.get("note", ""))
                 lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
                 if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
                     # 1.1.2 (R08-7): Titles by style says the move and the library

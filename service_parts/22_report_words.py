@@ -179,7 +179,7 @@ FIX_AREA_SHORT = {"import": "broken files", "language": "audio language", "missc
                   "fileonly": "only the file can fix", "unmonitored": "unmonitored", "at-quality": "at your quality",
                   "plex": "out of step", "unmanaged": "in no app", "lists": "import lists", "seasons": "new seasons",
                   "setup": "app setup", "settings": "app settings", "safety": "safety", "watch": "for Efficient",
-                  "keep": "for Keep", "notify": "notifications"}
+                  "keep": "for Keep", "worse": "better before", "idle": "not watched", "notify": "notifications"}
 
 
 FIX_LEFT_OUT = (("notes", "note", "notes"), ("filed", "filed as fine", "filed as fine"), ("staged", "staged", "staged"),

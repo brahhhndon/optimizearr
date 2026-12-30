@@ -1344,7 +1344,7 @@ STALE_WHEN_UNMONITORED = ("at-quality", "search")
 
 
 # the areas whose rows are about the file itself: a copy imported after their check puts them out of date
-FILE_ROW_AREAS = ("loops", "search", "misscored", "import", "language", "hdr", "decode", "dubbed", "subscore", "subs",
+FILE_ROW_AREAS = ("loops", "worse", "search", "misscored", "import", "language", "hdr", "decode", "dubbed", "subscore", "subs",
                   "size", "group", "legacy-group", "legacy-risk", "mislabeled-remux", "effrefuse", "fileonly", "at-quality")
 
 

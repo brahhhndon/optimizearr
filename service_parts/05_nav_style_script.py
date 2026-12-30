@@ -2984,10 +2984,10 @@ def theme_cookie_note(choice):
             "header.<br>To use the theme set here, press that switch until it shows (Settings).</span>")
 
 
-def page_prefs_html(body, cookie, report_only=False, back="/"):
+def page_prefs_html(body, cookie, report_only=False, back="/", until=""):
     """an HTML page's last touches from the request: Full width (the cookie), the theme this browser chose (its
     cookie over the config's), the header's theme switch (coming back to back), and Report only's banner at the top
-    of the content while it is on (every page, a confirm too)"""
+    of the content while it is on (every page, a confirm too). until: the day its reminder is due (1.3.0)"""
     if cookie_wide(cookie):
         body = body.replace("<body>", "<body class=wide>", 1)
     m = _HTML_THEME_RX.search(body, 0, 200)
@@ -3001,7 +3001,7 @@ def page_prefs_html(body, cookie, report_only=False, back="/"):
         body = body.replace(THEME_SLOT, width_switch_html(cookie_wide(cookie), back)
                             + theme_switch_html(want or THEME_SETTINGS, back, theme if m else None), 1)
     if report_only and "id=report-only-on" not in body:
-        body = body.replace("<div class=content>", "<div class=content>" + REPORT_ONLY_BANNER, 1)
+        body = body.replace("<div class=content>", "<div class=content>" + report_only_banner(until), 1)
     return body
 
 

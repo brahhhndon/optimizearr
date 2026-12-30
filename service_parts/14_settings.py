@@ -93,29 +93,44 @@ REPORT_ONLY_BANNER = ("<section class='warn robanner' id=report-only-on role=sta
                       "</p></section>")
 
 
+def report_only_banner(until=""):
+    """every page's banner while Report only is on, with the day its reminder is due (1.3.0, I5-6)"""
+    return REPORT_ONLY_BANNER if not until else REPORT_ONLY_BANNER.replace(
+        " Each job keeps", f" You asked to be reminded on {_e(day_label(until))}. Each job keeps", 1)
+
+
 def report_only_mutation(f, cfg):
     """Settings → General → Report only: sets only report_only.enabled (the confirm, backup and model check are the
     usual config save's)"""
     want = f.get("enabled")
     if want not in ("on", "off"):
         raise ValueError("enabled: on or off")
+    day = str(f.get("until") or "").strip() if want == "on" else ""
+    if day and not arrtool.report_only_until({"report_only": {"until": day}}):
+        raise ValueError("Remind me on: a day like 2027-01-31, or empty for no reminder")
 
     def mutate(c):
         ro = c.get("report_only") if isinstance(c.get("report_only"), dict) else {}
         ro["enabled"] = want == "on"
+        ro.pop("until", None)                 # off, or saved without a day: no reminder
+        if day:
+            ro["until"] = day
         c["report_only"] = ro
+    if day:
+        return mutate, f"Report only: ON (no writer sends anything), a reminder on {day}"
     return mutate, ("Report only: ON (no writer sends anything)" if want == "on" else
                     "Report only: OFF (every writer that is on sends again)")
 
 
-def report_only_confirm_text(want):
+def report_only_confirm_text(want, until=""):
     """Turn report only on's plain confirm, and Turn writers back on's danger one"""
     if want == "on":
         return ("<h2>Turn report only on?</h2>" + confirm_lines(
             does="No writer sends anything: scheduled jobs that change things run as reports, the upgrade search "
                  "waits, and every button that would change an app, a torrent or a file is refused. A banner says "
                  "so on every page.",
-            keeps="Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
+            keeps=(f"The reminder on {_e(day_label(until))} is one notice: it never turns a writer back on. " if until else "")
+                  + "Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
                   "stay stopped until report only is off again.",
             undo="Turn writers back on here (a red confirm).",
             detail="Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
@@ -140,6 +155,15 @@ def render_report_only_switch(v, auth):
     # pill (never color alone), the button full size
     state = ("<span class='pill p-warn'>on: nothing is sent</span>" if on else
              "<span class='pill p-ok'>off: writers send as usual</span>")
+    # 1.3.0 (I5-6): an optional day to be reminded on; while it is on, a small form of its own changes that day
+    until = v.get("report_only_until") or ""
+    ask = ("<label>Remind me on <span class=mut>(optional)</span> <input type=date name=until"
+           + (f" value='{_e(until)}'" if until else "") + "></label> ")
+    if auth:
+        form = (f"<form class=inline method=post action='{_e(CONFIG_POST)}'><input type=hidden name=section value=report_only>"
+                f"<input type=hidden name=enabled value=on>{ask}<button class=small>"
+                f"{'Save the reminder…' if on else 'Turn report only on…'}</button></form>")
+        btn = f"{btn} {form}" if on else form
     return (f"<section id=report-only class='rocard{' roon' if on else ''}'><h2>Report only {state}</h2>"
             "<div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
             + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
@@ -150,6 +174,7 @@ def render_report_only_switch(v, auth):
             + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>"
             + "<p class='mut ronote'>Each job keeps its own setting, so turning report only off brings back exactly "
               "what was on.</p>"
+            + "<p class='mut ronote'>A reminder is one notice on the day you pick. It never turns a writer back on.</p>"
             + writer_jobs_line(v.get("writer_jobs"), on)
             + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
 
@@ -3451,7 +3476,7 @@ def settings_view(svc):
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
             "storage": cfg.get("storage"),
             "quarantine": arrtool.quarantine_conf(cfg),
-            "report_only": arrtool.report_only_conf_on(cfg), "writer_jobs": svc.writer_jobs_on(),
+            "report_only": arrtool.report_only_conf_on(cfg), "report_only_until": arrtool.report_only_until(cfg), "writer_jobs": svc.writer_jobs_on(),
             "ignored": arrtool.ignored_conf(cfg) if not arrtool.ignored_downloads_errors(cfg) else {},
             "staged_paths": svc.staged_paths() if hasattr(svc, "staged_paths") else ["*"],
             "cfg_stamp": svc.drawn_stamp() if hasattr(svc, "drawn_stamp") else None,

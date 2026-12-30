@@ -377,10 +377,23 @@ def report_only_conf_errors(c):
     ro = c.get("report_only") if isinstance(c, dict) else None
     if ro is None:
         return []
-    if not isinstance(ro, dict) or any(k != "enabled" for k in ro if not str(k).startswith("_")) or \
+    if not isinstance(ro, dict) or any(k not in ("enabled", "until") for k in ro if not str(k).startswith("_")) or \
             not isinstance(ro.get("enabled", False), bool):
         return ['report_only must be {"enabled": true} or {"enabled": false}']
+    if ro.get("until") is not None and not report_only_until(c):
+        return ['report_only.until must be a day like "2027-01-31"']
     return []
+
+
+def report_only_until(c):
+    """1.3.0 (I5-6): the day the owner wants to be reminded that Report only is still on ("2027-01-31"), "" without one. Only
+    a reminder: nothing turns a writer on by it"""
+    ro = c.get("report_only") if isinstance(c, dict) else None
+    day = ro.get("until") if isinstance(ro, dict) else None
+    try:
+        return day if isinstance(day, str) and datetime.date.fromisoformat(day).isoformat() == day else ""
+    except ValueError:
+        return ""
 
 
 def report_only_gate(what):
