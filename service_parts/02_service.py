@@ -13851,7 +13851,7 @@ class Service(PushRetry):
             c = arrtool.legacy_groups_counts(rep[n])
             total = sum(_int(r["row"].get("size")) for r in rs)
             open_n = c["none"] + c["misfit"] + c["differ"]
-            note = [f"{n}: {plural(len(rs), 'file')}, {saved_words(total / 1e9)} in all" +
+            note = [f"{n}: {plural(len(rs), 'file')}, {arrtool.fmt_bytes_signed(total)} in all" +
                     (f", showing the first {LEGACY_FIX_MAX}" if len(rs) > LEGACY_FIX_MAX else "") + "."]
             if area == "legacy-group":
                 note.append(f"{plural(open_n, 'more file')} with a legacy label or no group {'has' if open_n == 1 else 'have'} no "
@@ -13867,7 +13867,7 @@ class Service(PushRetry):
                 it_ = add(area, n, str(r["files"][0]), f"{str(x.get('title') or '?')[:200]}{yr}{sn}",
                           f"{x.get('from') or 'no group'} → {x.get('to')} · " +
                           (f"score {_int(x.get('score')):,} → {_int(x.get('after')):,}" if r["ok"] else "new score unknown") +
-                          f" · {saved_words(_int(x.get('size')) / 1e9)}",
+                          f" · {arrtool.fmt_bytes_signed(_int(x.get('size')))}",
                           LEGACY_RISK_FIX if area == "legacy-risk" else LEGACY_GROUP_FIX if r["ok"] else LEGACY_UNKNOWN_FIX,
                           link=title_href(n, x["item"]) if _int(x.get("item")) > 0 else None,
                           why=[f"File: {str(x.get('name') or '')[:300]}", LEGACY_CLUE_WORDS.get(x.get("clue"), "")] +

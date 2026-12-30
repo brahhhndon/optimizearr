@@ -350,6 +350,10 @@ class Live(RV.Base):
             self.addCleanup(p.stop)
         self.assertEqual(self.run_cmd(T.cmd_legacy_groups, minutes=5, again=False, only=["radarr"])[0], 0)
 
+    def run_cmd(self, fn, **kw):
+        self.radarr.write_block = None             # a run makes clients of its own: a look's block ends with the look
+        return super().run_cmd(fn, **kw)
+
     def new_name(self, f):
         stem = f["relativePath"].rsplit("-", 1)[0]
         g = f.get("releaseGroup") or ""
@@ -548,6 +552,35 @@ class Relabel(Live):
         self.rename_fails = True
         self.back("doesn't have its new name")
 
+    def test_a_rename_still_at_work_is_never_crossed_by_a_put_back(self):
+        """the app took too long to answer, and renames on: the title stays open, and Finish it does the rest"""
+        def late(*_a):
+            self.radarr.command_list = [{"name": "RenameFiles", "status": "started"}]
+            T.die("command RenameFiles did not finish in 900s")
+        with mock.patch.object(T, "wait_command", late):
+            rc, d, out = self.go()
+        self.assertEqual((rc, d["ok"]), (1, False), out)
+        self.assertIn("still renaming", d["summary"][-1])
+        self.assertEqual([m for m, _p, _b in self.sent], ["PUT", "POST"])
+        self.assertEqual(len(T.legacy_open_titles(self.model.state_dir)), 1)
+        self.radarr.command_list = []
+        self.assertEqual(self.relabel(finish=True, library=None, apply=True, understood=True)[0], 0)
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", SAFE_NAME))
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+
+    def test_report_only_stops_it_before_a_word_is_written(self):
+        was = self.report()
+        with mock.patch.dict(T.REPORT_ONLY, {"on": True}):
+            for kw in ({}, {"finish": True}, {"undo": "legacy-group-20260101-000000.jsonl"}):
+                self.stop("Report only is on", apply=True, understood=True, files="71", **kw)
+        self.assertEqual(self.report(), was)
+        self.assertFalse([f for _d, _s, fs in os.walk(self.model.state_dir) for f in fs if f.startswith("legacy-group-")])
+
+    def test_the_look_cannot_write(self):
+        """every client of a look refuses a write, whatever would ask for one"""
+        self.run_cmd(T.cmd_legacy_groups, minutes=5, again=True, only=["radarr"])
+        self.assertEqual(self.radarr.write_block, "legacy-groups only reads")
+
     def test_a_lower_score_than_said_is_put_back_with_its_name(self):
         self.scores["Vialle"] = 1400
         self.back("its score is 1400 now")
@@ -684,6 +717,12 @@ class Gate(unittest.TestCase):
             with self.assertRaises(T.Abort, msg=(m, p, b)):
                 cli._req(m, p, b)
         self.assertEqual(len(self.sent), 2)
+
+    def test_report_only_takes_none_of_it(self):
+        cli, rec = self.client()
+        with mock.patch.dict(T.REPORT_ONLY, {"on": True}), self.assertRaises(T.Abort):
+            cli.put("/moviefile/71", dict(rec, releaseGroup="Vialle"))
+        self.assertEqual(self.sent, [])
 
     def test_a_read_only_library_takes_none_of_it(self):
         cli, rec = self.client(protect=True)

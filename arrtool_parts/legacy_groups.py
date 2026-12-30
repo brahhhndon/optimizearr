@@ -309,6 +309,8 @@ def cmd_legacy_groups(model, args):
     banner(model, "legacy-groups")
     clients = connect(model, args.only)
     need_an_answer(model, clients)
+    for cli, *_ in clients.values():
+        cli.write_block = "legacy-groups only reads"
     path = state_path(model, LEGACY_GROUPS_REPORT)
     old = last_report(model, LEGACY_GROUPS_REPORT)
     was = old.get("instances") if isinstance(old.get("instances"), dict) else {}
@@ -581,6 +583,9 @@ def _legacy_finish(cli, app, journal, n, it, rows, renamed=False):
 def _legacy_undo_step(cli, app, journal, n, it, rows, off):
     """put a title back and say how it went. A file another try may still put back stays open in the journal"""
     try:
+        busy = _legacy_busy(cli)
+        if busy.startswith("Rename"):          # its answer was late: a file it renames after the put-back would keep the wrong name
+            raise RuntimeError("the app is still renaming files. Finish it… on To fix does the rest once it is done")
         bad = _legacy_put_back(cli, app, journal, n, it, rows)
     except (RuntimeError, Abort, *NO_ANSWER_ERRORS) as e:
         return "stuck", off, [(r["name"], change_stopped(e)) for r in rows]
@@ -759,6 +764,8 @@ def cmd_legacy_relabel(model, args):
     """give files the group legacy-groups found sure, and the name that goes with it: one library a run, title by title, the
     label and the name as one step. A dry run without --apply. --apply needs --understood, and --checked once the library's
     first title is done. The first run in a library does one title. With --page the last line is JSON"""
+    if args.apply:
+        report_only_gate("legacy-relabel --apply")          # before a journal or a list says anything of a run that can't write
     if getattr(args, "undo", None):
         return legacy_relabel_undo(model, args)
     n, kind, page = args.library, args.list, bool(getattr(args, "page", False))
