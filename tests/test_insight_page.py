@@ -3,6 +3,7 @@ watches (M2-5, I5-3), the day, the reason and the second look of a Keep or Effic
 Free up space (I5-5), and Report only's reminder (I5-6), which never turns a writer on. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -164,6 +165,17 @@ class Reminder(P7.ReportOnlyPages):
         self.assertIn("Nothing was turned on", got[0][1])
         self.assertTrue(self.svc.report_only_on())
         self.assertEqual(S.ALERT_FIX[S.REPORT_ONLY_ALERT][1], "/settings?tab=general#report-only")
+        # quiet hours, then a disk that is full for a moment: it waits, and is said once
+        self.svc.cfg["report_only"]["until"], self.svc.cfg["notify"] = "2027-02-01", {"quiet_hours": "22:00-07:00"}
+        for h in (0, 6):
+            self.svc._report_only_tick(datetime.datetime(2027, 2, 1, h))
+        self.assertEqual(len(got), 1)
+        with mock.patch.object(S.arrtool, "write_json_atomic", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.svc._report_only_tick(datetime.datetime(2027, 2, 1, 7))
+        for h in (7, 8):
+            self.svc._report_only_tick(datetime.datetime(2027, 2, 1, h))
+        self.assertEqual(len(got), 2)
+        got.pop()
         self.svc.cfg["report_only"] = {"enabled": False, "until": "2027-02-01"}
         self.svc._report_only_tick(datetime.datetime(2027, 2, 2))
         self.assertEqual(len(got), 1)

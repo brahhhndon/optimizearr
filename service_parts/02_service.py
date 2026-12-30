@@ -996,15 +996,17 @@ class Service(PushRetry):
 
     def _report_only_tick(self, now):
         """(under self.lock, from tick) one notice when that day has come, with the way to the red confirm. It turns nothing
-        on. Which day it said is kept in a file, so a restart doesn't say it again"""
+        on. Not in quiet hours, where a low alert only reaches the digest, if at all. Which day it said is kept in a file, so a
+        restart doesn't say it again"""
         day = self.report_only_day()
-        if not day or f"{now:%Y-%m-%d}" < day or day == getattr(self, "report_only_said", None):
+        if not day or f"{now:%Y-%m-%d}" < day or day == getattr(self, "report_only_said", None) or self.quiet(now):
             return
         p = os.path.join(self.state_dir, "report-only-notice.json")
-        self.report_only_said = day
         if (arrtool.read_json_quiet(p) or {}).get("until") == day:
+            self.report_only_said = day
             return
         arrtool.write_json_atomic(p, {"until": day})
+        self.report_only_said = day
         self.alert(REPORT_ONLY_ALERT, f"All changes are still paused, and you asked to be reminded on {day_label(day)}. No writer sends "
                    "anything until you turn writers back on. Nothing was turned on.", level="low")
 
