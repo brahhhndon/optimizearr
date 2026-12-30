@@ -71,7 +71,7 @@ class WhatToDoFold(unittest.TestCase):
         self.assertIn("input.wtdt,label.wtdl{display:none}", part)
         self.assertIn("input.wtdt:not(:checked)~div.stepsall,input.wtdt:not(:checked)~div.howto:not(:has(div.hold)),"
                       "\ninput.wtdt:not(:checked)~div.howto>div>:not(div.hold){display:none}", part)
-        self.assertIn("min-height:2.75em", part)
+        self.assertIn("min-height:44px", part)
 
 
 class TabletLadder(unittest.TestCase):

@@ -81,7 +81,7 @@ class TitleToolbar(unittest.TestCase):
     def test_narrow_phone_keeps_the_toolbar_words(self):
         narrow = media(CSS, "max-width:25em")
         self.assertNotIn("font-size:0", narrow)
-        self.assertIn(".toolbar .tb a,.toolbar .tb form.tba>button{font-size:11px", narrow)
+        self.assertIn(".toolbar .tb a,.toolbar .tb form.tba>button{font-size:12px", narrow)
 
     def test_phone_forms_stack_label_over_field(self):
         phone = media(CSS, "max-width:47.5em")

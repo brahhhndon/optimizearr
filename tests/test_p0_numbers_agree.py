@@ -198,7 +198,7 @@ class SetupFollowsTheSearch(unittest.TestCase):
         self.assertIn("<section class=fold><details><summary><h2>Done (11)", h)
         self.assertIn("<span class=stn aria-hidden=true>11</span>", h)
         rule = re.search(r"td \.stn\{[^}]*\}", S.CSS).group(0)
-        self.assertIn("min-width:1.5em", rule)
+        self.assertIn("min-width:24px", rule)
         self.assertIn("width:auto", rule)
         self.assertNotIn("border-radius:50%", rule)
 

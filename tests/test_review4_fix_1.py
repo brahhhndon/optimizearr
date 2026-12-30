@@ -116,7 +116,7 @@ class TrendsPicker(unittest.TestCase):
         track = CSS.split("html.js .tchart .tcbar:not(.tclegs){display:inline-flex;", 1)[1].split("}", 1)[0]
         self.assertIn("background:var(--surf2);border:1px solid var(--line);border-radius:12px", track)
         on = CSS.split("html.js .tchart .tcbar:not(.tclegs)>button[aria-pressed=true]{", 1)[1].split("}", 1)[0]
-        self.assertIn("inset 0 -3px 0 var(--accent)", on)
+        self.assertIn("box-shadow:0 0 0 1px var(--accent)", on)
         opt = CSS.split("html.js .tchart .tcbar:not(.tclegs)>button:is([aria-pressed]){", 1)[1].split("}", 1)[0]
         self.assertIn("border:0;", opt)              # never the dashed off look
         self.assertNotIn("dashed", CSS.split("/** B3", 1)[1].split("/** B4", 1)[0].split("*/", 1)[1])

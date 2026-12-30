@@ -142,7 +142,7 @@ class Wanted(unittest.TestCase):
 
 class PhoneRows(unittest.TestCase):
     def test_sort_rows_and_short_rows(self):
-        self.assertIn("div.qf>span.sdef{font-size:12.5px;font-weight:600;", CSS)
+        self.assertIn("div.qf>span.sdef{font-size:13px;font-weight:600;", CSS)
         self.assertIn("@media (max-width:47.5em){div.qf.sortp{flex-wrap:nowrap;overflow-x:auto;", CSS)
         self.assertIn(".toolbar .tb:not(:has(>:nth-child(5))){flex-wrap:wrap;", CSS)
         self.assertIn("html.js .tchart .tcbar{flex-wrap:wrap;", CSS)

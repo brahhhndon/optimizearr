@@ -294,7 +294,7 @@ class DarkBand(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_the_fixed_rules(self):
-        self.assertIn("nav .links a .offw{font-size:11.5px;color:var(--sidemut)", S.CSS)
+        self.assertIn("nav .links a .offw{font-size:12px;color:var(--sidemut)", S.CSS)
         self.assertIn("nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--sidefocus)", S.CSS)
         self.assertIn("header.top form.find input:focus-visible{outline:2px solid var(--sidefocus)", S.CSS)
         self.assertIn("border-top:1px solid var(--sideline);max-height:70vh", S.CSS)

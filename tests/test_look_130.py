@@ -147,14 +147,14 @@ class Contrast(unittest.TestCase):
 
 
 class Paper(unittest.TestCase):
-    def test_paper_is_white_with_the_light_themes_marks(self):
+    def test_paper_is_white_with_dark_words_and_marks(self):
         p = media_block("print")
         self.assertIn("nav,header.top,.toolbar>:not(h1),.toasts,form.bulk,form.filters,form.findbig,label.fxttl,body>footer{display:none!important}", p)
         own = dict(re.findall(r"(--[a-z0-9]+):([^;}]+)", p))
-        light = dict(re.findall(r"(--[a-z0-9]+):([^;}]+)", S._css_file("light/base.css")))
-        for k in ("--accent", "--sky", "--amber", "--x264", "--ok", "--warn", "--bad", "--link", "--other"):
-            self.assertEqual(own[k], light[k], k)
-        self.assertEqual((own["--bg"], own["--surf"], own["--text"]), ("#fff", "#fff", "#000"))
+        pale = {"white", "silver", "darkgray", "transparent", "gray"}
+        for k in ("--accent", "--sky", "--amber", "--x264", "--ok", "--warn", "--bad", "--link", "--other", "--mut", "--violet"):
+            self.assertNotIn(own[k], pale, k)                       # words and marks that read on white
+        self.assertEqual((own["--bg"], own["--surf"], own["--text"]), ("white", "white", "black"))
         self.assertRegex(p, r"html\[data-theme\]\[data-theme\]\{color-scheme:light;")       # a tick box prints white
 
 
@@ -202,7 +202,7 @@ class Sizes(unittest.TestCase):
         self.assertGreater(specificity(sel), max(specificity(s) for s in small))
 
     def test_above_the_first_card(self):
-        self.assertEqual(value(".content p.pans:not(.zz):not(.zz)", "max-width"), "75ch")
+        self.assertEqual(value(".content p.pans:not(.zz):not(.zz)", "max-width"), "46em")
         self.assertEqual(value("table.usum", "background", "(min-width:47.5625em)"), "var(--surf)")
 
 
@@ -246,7 +246,7 @@ class Charts(unittest.TestCase):
         pairs = [(win({"tcl", f"c{i % 6}"} | ({"d1"} if i > 5 else set()), "stroke"),
                   win({"tcl", f"c{i % 6}"} | ({"d1"} if i > 5 else set()), "stroke-dasharray")) for i in range(12)]
         self.assertEqual(len(set(pairs)), 12, pairs)
-        self.assertEqual(pairs[6][0], "var(--violet)")             # its own color, not the first library's again
+        self.assertEqual(pairs[6][0], "var(--x3)")             # its own color, not the first library's again
 
 
 if __name__ == "__main__":

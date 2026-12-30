@@ -19,7 +19,7 @@ background:var(--surf);box-shadow:0 1px 0 var(--line2)}
 }
 /** Trends (X7-3): twelve libraries, twelve pairs of color and dash. These colors never showed: the first six's rules
     (19-js-power.css) weigh more. The dashes are 46-r112-d.css's */
-html.js .tchart .tcl.d1.c0{stroke:var(--violet)}html.js .tchart .tcl.d1.c1{stroke:var(--tlq)}html.js .tchart .tcl.d1.c2{stroke:var(--link)}
+html.js .tchart .tcl.d1.c0{stroke:var(--x3)}html.js .tchart .tcl.d1.c1{stroke:var(--tlq)}html.js .tchart .tcl.d1.c2{stroke:var(--link)}
 html.js .tchart .tcl.d1.c3{stroke:var(--x1)}html.js .tchart .tcl.d1.c4{stroke:var(--t3)}html.js .tchart .tcl.d1.c5{stroke:var(--t6)}
 /** Compare (U5-5): "read only" on a changed cell's amber: the text's color, as the gray fell under 4.5 to 1 */
 table.cmp td.chg .pill.p-mut{--c:var(--text)}
@@ -29,7 +29,7 @@ header.top form.find input{border-color:var(--btnb)}
 @media (max-width:63.9375em){nav .pbar label.pmore>.n{background:var(--c)}}
 /** Above the first card (X6-4): 16 px after the lead, the filters, chips and section links, a lead no wider than reading
     asks, and Upgrades' library table on a card like every other table */
-.content p.pans:not(.zz):not(.zz){max-width:75ch;margin-bottom:16px}
+.content p.pans:not(.zz):not(.zz){max-width:46em;margin-bottom:16px}
 .content>form.filters{margin:0 0 16px}.content>:is(div.qf,div.sidx,ul.arealinks,div.chips){margin-bottom:16px}
 @media (min-width:47.5625em){table.usum{border:1px solid var(--edge,var(--line));border-radius:var(--r);border-collapse:separate;border-spacing:0;
 background:var(--surf);margin:0 0 16px}

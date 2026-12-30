@@ -16,17 +16,17 @@ nav .links a[aria-current=page],div.tabs a[aria-current=page],div.hub a[aria-cur
 :is(div.qf a[aria-current=page],div.qf>span.sdef,a.chip.on,nav .pbar .pb[aria-current=page],nav .pbar label.pmore.here,
 .tchart button[aria-pressed=true]):not(:focus-visible){outline:2px solid Highlight;outline-offset:-2px}
 }
-/** X12-3: paper. The light theme's colors with black text, whichever theme is on, so a tick box prints white and not as a
+/** X12-3: paper. Light colors with black text, whichever theme is on, so a tick box prints white and not as a
     solid black square. No menu, header, tools or bars for ticked rows; a table is not cut to a scrolling card. A fold
     that is shut stays shut */
 @media print{
-html[data-theme][data-theme]{color-scheme:light;--bg:#fff;--tool:#fff;--surf:#fff;--surf2:#fff;--btn:#fff;--input:#fff;--code:#fff;
---text:#000;--hi:#000;--mut:#3a3a3a;--line:#bbb;--line2:#999;--btnb:#777;--inb:#777;--glow:transparent;--wash:transparent;
---link:#2456c8;--accent:#0c7446;--sky:#0572a8;--amber:#a15c00;--x264:#566377;--violet:#6d4fc4;--ok:#0f7f4b;--warn:#a15c00;
---bad:#c2312f;--other:#64748b;--onfill:#fff;--sh1:transparent;--sh2:transparent;--sh3:transparent}
+html[data-theme][data-theme]{color-scheme:light;--bg:white;--tool:white;--surf:white;--surf2:white;--btn:white;--input:white;--code:white;
+--text:black;--hi:black;--mut:dimgray;--line:silver;--line2:darkgray;--btnb:gray;--inb:gray;--glow:transparent;--wash:transparent;
+--link:mediumblue;--accent:darkgreen;--sky:steelblue;--amber:saddlebrown;--x264:slategray;--violet:rebeccapurple;--ok:darkgreen;
+--warn:saddlebrown;--bad:firebrick;--other:slategray;--onfill:white;--sh1:transparent;--sh2:transparent;--sh3:transparent}
 nav,header.top,.toolbar>:not(h1),.toasts,form.bulk,form.filters,form.findbig,label.fxttl,body>footer{display:none!important}
-.toolbar{position:static;padding:0 0 8px;border:0;background:none}div.sidx,ul.arealinks{flex-wrap:wrap;overflow:visible}
-html body{padding:0;background:#fff}
+.toolbar{position:relative;top:0;padding:0 0 8px;border:0;background:none}div.sidx,ul.arealinks{flex-wrap:wrap;overflow:visible}
+html body{padding:0;background:white}
 main,.content{margin:0;padding:0;max-width:none}
 section,.dlg,section:has(table){overflow:visible!important;box-shadow:none}
 main table>tbody>tr>th{position:static!important}

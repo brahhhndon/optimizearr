@@ -524,7 +524,7 @@ class Labels(unittest.TestCase):
         self.assertIn("href='/activity?kind=overnight'", p)
         self.assertNotIn("Settings", S.PAGE_TOOLS)
         self.assertIn(".toolbar .tb form.tba>button{color:var(--link)}", S.CSS)
-        self.assertIn("min-width:4.5em", S.CSS)
+        self.assertIn("min-width:72px", S.CSS)
         self.assertIn("clock", S.UI_ICONS)
 
     def test_sweep_pill_is_still_and_opens_its_section(self):

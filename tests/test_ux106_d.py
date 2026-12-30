@@ -188,7 +188,7 @@ class L7Links(unittest.TestCase):
         self.assertEqual(S.diag_link("held (see Diagnostics)."), "held (see <a href='#diag'>Diagnostics</a>).")
 
     def test_css(self):
-        self.assertIn("section.seasons .fp .pill{padding-inline:4px;font-size:11px}", S.CSS)
+        self.assertIn("section.seasons .fp .pill{padding-inline:4px;font-size:12px}", S.CSS)
         self.assertIn("p.swprog>.dbar{display:block;width:100%", S.CSS)
 
 

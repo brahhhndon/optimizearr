@@ -177,7 +177,7 @@ class LightTheme(unittest.TestCase):
                       ":where(html[data-theme=light]) .wtiles>div{border-color:var(--edge)}", S.CSS)
         c = css("22-review-features.css")
         self.assertIn("form.bulk.stick button:not(.whole):not(.zz)", c)
-        self.assertIn("div.qf>a[aria-current=page]{box-shadow:0 0 0 1px var(--btnb),inset 0 -3px 0 var(--accent)", c)
+        self.assertIn("div.qf>a[aria-current=page]{box-shadow:0 0 0 1px var(--accent)}", c)
 
     def test_edge_contrast(self):
         def lum(h):

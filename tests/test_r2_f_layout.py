@@ -49,7 +49,7 @@ class StaleRows(unittest.TestCase):
             self.assertNotIn("opacity", rule)
         self.assertIn("tr.stale>td{color:var(--mut)}", c)
         self.assertIn("tr.stale>td:first-child{box-shadow:inset 3px 0 0 var(--line2)}", c)
-        self.assertIn("tr.stale .stnote{display:block;color:var(--warn);font-size:12.5px}", c)
+        self.assertIn("tr.stale .stnote{display:block;color:var(--warn);font-size:13px}", c)
 
 
 class SectionChips(unittest.TestCase):
@@ -113,7 +113,7 @@ class WideTables(unittest.TestCase):
                                  ("rss", "section#rss-load", 820), ("qrg", "section#q-regret", 820),
                                  ("mx", "section#matrix", 990)):
             self.assertIn(f"{sel}{{container:{name}/inline-size}}", self.c)
-            self.assertIn(f"@container {name} (max-width:{width}px){{", self.c)
+            self.assertIn(f"@container {name} (max-width:{width / 16:g}rem){{", self.c)
 
     def test_profile_names_never_break_mid_word_in_the_cards(self):
         block = self.c.split("@container pfq (max-width:56.25rem){", 1)[1].split("\n}\n", 1)[0]
