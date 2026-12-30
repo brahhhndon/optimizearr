@@ -357,7 +357,7 @@ the page picks up an edit within a minute, with no restart):
 - `max_gb_per_week` (1.3.0; off unless you set it): the search waits while searches grabbed this many GB or more in the last 7
   days. For a private tracker's ratio, or a line with a data cap. It counts by Radarr's and Sonarr's own histories, a season
   pack once: every grab of a search, also one you started there yourself, not what RSS grabs. A grab with no size counts as 10 GB, and a
-  history that can't be read holds the search. One batch can go over the limit, since a size is known only after the grab.
+  history that can't be read holds the search, also that of a library that was down when the run began. One batch can go over the limit, since a size is known only after the grab.
   **GB a week** on Settings → Schedule sets it (0 to 100,000; blank or 0: no limit).
 - `quiet_hours`: no searches inside this window.
 - `wait_while_watching` (1.3.0; off unless you tick it): the search waits while Plex, Jellyfin or Emby plays a movie or an

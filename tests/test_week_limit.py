@@ -62,6 +62,27 @@ class Guard(unittest.TestCase):
                 self.assertEqual(T.week_gb_guard(libs(radarr=[], sonarr=bad), {"max_gb_per_week": 300}),
                                  "cannot read sonarr history for the weekly limit (sweep.max_gb_per_week)")
 
+    def test_a_library_that_was_down_at_the_start_counts_or_holds(self):
+        """connect() leaves it out of the clients: the limit asks it itself, again before each batch"""
+        insts = {n: {"app": a, "mode": "manage"} for n, a in (("radarr", "radarr"), ("sonarr", "sonarr"), ("_old-radarr", "radarr"))}
+        model = types.SimpleNamespace(c={"instances": insts}, unreachable=["radarr", "_old-radarr"], unreachable_ro=[], connect_errors={},
+                                      inst=insts.get)
+        sw, up = {"max_gb_per_week": 500, "max_queue": 25}, libs(sonarr=[grab(1, 60)])
+        down = Cli(RuntimeError("no route"))
+        look = T.sweep_guards
+        with mock.patch.object(T, "discover", lambda m: {"radarr": ("http://radarr.test/api/v3", "k")}), \
+                mock.patch.object(T, "Client", lambda *a, **kw: down), mock.patch.object(T, "watching_guard", lambda *a: None), \
+                mock.patch.object(T, "indexer_guard", lambda *a: "next check"):
+            self.assertEqual(look(model, up, sw), "cannot read radarr history for the weekly limit (sweep.max_gb_per_week)")
+            down.answer = [grab(9, 480)]                                          # it is back: its GB count
+            self.assertIn("540 GB grabbed", look(model, up, sw))
+            down.answer = [grab(9, 100)]
+            self.assertEqual(look(model, up, sw), "next check")
+        model.week_clients = None
+        with mock.patch.object(T, "discover", side_effect=T.Abort("no key")):
+            self.assertIn("cannot read radarr", T.week_gb_guard({**T.week_readers(model, sw), **up}, sw))
+            self.assertEqual(T.week_readers(model, {}), {})                       # no limit: nothing is asked
+
     def test_the_search_asks_it(self):
         with mock.patch.object(T, "week_gb_guard", lambda c, sw: "over"), mock.patch.object(T, "indexer_guard", lambda *a: None):
             self.assertEqual(T.sweep_guards(None, {}, {"max_queue": 25}, {}), "over")

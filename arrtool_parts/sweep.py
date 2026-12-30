@@ -283,6 +283,29 @@ def searched_gb(clients, days=7, now_ts=None):
     return total / 1e9, ""
 
 
+class _NoAnswer:
+    """a library no address or key was found for: what it grabbed isn't known"""
+    @staticmethod
+    def get(path):
+        raise RuntimeError("not reachable")
+
+
+def week_readers(model, sw):
+    """1.3.0: {name: (client, app, None)} of the libraries this run's connect() got no answer from, so that the weekly limit counts
+    them, or holds and names the one it can't read. Asked again before every batch, so the hold ends with the outage. These
+    clients only read"""
+    down = [n for n in unread_libraries(model) if not _archived_folder(n)] if sw.get("max_gb_per_week") else []
+    kept = getattr(model, "week_clients", None) or {}
+    if any(n not in kept for n in down):
+        try:
+            disc = discover(model)
+        except (Abort, Exception):                       # noqa: BLE001  no address now: they stay unread
+            disc = {}
+        kept = {**kept, **{n: Client(*disc[n], model.inst(n)["app"], n, True, retry_waits=[], timeout=30) for n in down if n in disc}}
+        model.week_clients = kept
+    return {n: (kept.get(n) or _NoAnswer, model.inst(n)["app"], None) for n in down}
+
+
 def week_gb_guard(clients, sw):
     """None, or why the batch waits for sweep.max_gb_per_week (not set or 0: no such limit, and nothing is read)"""
     cap = sw.get("max_gb_per_week") or 0
@@ -352,7 +375,7 @@ def sweep_guards(model, clients, sw, state=None):
     hcap = sw.get("max_searches_per_hour") or 0
     if hcap and state is not None and searches_last_hour(state) >= hcap:
         return f"{searches_last_hour(state)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour)"
-    why = watching_guard(model, sw) or week_gb_guard(clients, sw)
+    why = watching_guard(model, sw) or week_gb_guard({**week_readers(model, sw), **clients}, sw)
     if why:
         return why
     why = indexer_guard(clients, sw.get("indexer_backoff_share", 0.5)) if sw.get("indexer_guard", True) else None
