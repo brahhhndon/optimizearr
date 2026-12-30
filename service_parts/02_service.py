@@ -9338,6 +9338,7 @@ class Service(PushRetry):
                 "simulate": self.simulate() if pr else None,
                 # beside the estimate: what the searches and the swaps really brought (estimate_beside_html)
                 "estimate_beside": self.estimate_beside() if pr else None,
+                "sweep_conf": (self.cfg or {}).get("sweep"),
                 "first_apply": not os.path.exists(os.path.join(self.state_dir, "verified.json")),
                 # nothing left to apply yet no config check passed (an Apply whose check after it tripped): step 3
                 # offers the check's Run now

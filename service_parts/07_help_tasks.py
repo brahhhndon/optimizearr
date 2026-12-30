@@ -242,17 +242,78 @@ LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b
                     "groups, best first. Each rank is a custom format worth more points the better the group.</p>")
 
 
-def whatif_line_html(res):
+def search_days_words(by_lane, sw):
+    """1.3.0 (M5-5): how long the upgrade search takes to ask once for so many titles and seasons: by_lane {its kind: how
+    many}, by the limits in sw (the sweep config). "At least", since everything else on its list shares those limits; it says
+    how long searching takes, never when something is done. "" with nothing to search for or no config"""
+    if not isinstance(sw, dict):
+        return ""
+    p, by = sweep_pace(sw), {k: n for k, n in (by_lane or {}).items() if _int(n) > 0}
+    off, on = ({k: n for k, n in by.items() if (p["caps"].get(k) == 0) is x} for x in (True, False))
+    out, most = [], min([p["turns"], *([p["searches"]] if p["searches"] is not None else [])])
+    n = sum(on.values())
+    if n and most > 0:
+        days = max([-(-n // most), *(-(-k // p["caps"][x]) for x, k in on.items() if p["caps"].get(x))])
+        out.append(f"Asking for {'it' if n == 1 else 'each'} once is {plural(n, 'search', 'searches')} (one a movie or a season): by "
+                   f"searching, at least {plural(days, 'day')} at the limits you set.")
+    out += [f"The search for {sweep_lane_words(k)} is off, so {plural(m, 'title or season', 'titles and seasons')} of these "
+            f"{'waits' if m == 1 else 'wait'} for Radarr's or Sonarr's own feed." for k, m in off.items()]
+    return " ".join(out)
+
+
+def price_words(lanes, got=None, sw=None):
+    """1.3.0 (S14-4, M5-5): what a library's upgrades would cost, as sentences, for the Estimate and for the confirm that makes
+    a library Managed: its files that can be replaced, what that downloads and frees when every one finds a copy, the same by
+    how often a search here found one so far, and the days of searching. A number that isn't known says so, with the counts.
+    lanes: {kind of search: arrtool.lane_price}. got: the library's part of estimate_beside. sw: the sweep config"""
+    ls = {k: v for k, v in (lanes or {}).items() if isinstance(v, dict) and _int(v.get("files")) > 0}
+    n, gb = sum(_int(v["files"]) for v in ls.values()), sum(_num(v.get("size_gb")) for v in ls.values())
+    if not n:
+        return []
+    good = [v for v in ls.values() if isinstance(v.get("est_saved_gb"), (int, float)) and not isinstance(v["est_saved_gb"], bool)]
+    size = lambda v: size_text(abs(v) * 1e9)                      # noqa: E731
+    files = f"{plural(n, 'file')} ({size(gb)} now) can be replaced."
+    if not good:
+        have = max((_int(v.get("target_files")) for v in ls.values()), default=0)
+        out = [files + f" How much that downloads and frees isn't known: {plural(have, 'file')} to measure by, and it takes "
+               f"{arrtool.SIMULATE_MIN_SAMPLE} with a known running time on each side."]
+    else:
+        had = sum(_num(v.get("est_size_gb") if "est_size_gb" in v else v.get("size_gb")) for v in good)
+        k = sum(_int(v.get("est_files") if "est_files" in v else v.get("files")) for v in good)
+        saved = sum(v["est_saved_gb"] for v in good)
+        down, near = max(0.0, had - saved), abs(saved) < max(1.0, 0.02 * had)
+        out = [files + f" If {'it finds' if n == 1 else 'every one finds'} a copy, that is about {size(down)} to download"
+               + (", for files of about the same size." if near else f", to free about {size(saved)}." if saved > 0 else
+                  f", and the files are about {size(saved)} larger in all.")
+               + (f" That counts {k:,} of the {n:,}: the others can't be measured." if k < n else "")]
+        c = arrtool.found_counts(got.get("results"), tuple(ls)) if isinstance(got, dict) else None
+        if c and c["judged"] >= arrtool.FIND_RATE_MIN:
+            part = c["better"] / c["judged"]
+            out.append(f"So far {c['better']:,} of {c['judged']:,} searches here found one. At that rate, asking once downloads "
+                       + (f"about {size(down * part)}." if c["better"] else "nothing.")
+                       + (" The two are far apart, so go by neither." if part < 0.25 else ""))
+        elif c:
+            out.append(f"How many would find one can't be said yet: {c['judged']:,} of {arrtool.FIND_RATE_MIN} searches here have a "
+                       "known result.")
+    days = search_days_words({k: v.get("searches") for k, v in ls.items()}, sw)
+    return out + [days] * bool(days)
+
+
+def whatif_line_html(res, sw=None):
     """1.1.9: how many of a library's files cross the line where their own profile's upgrades stop with the move ("" when
-    none does), and the formats of the owner's the scores leave out"""
+    none does), and the formats of the owner's the scores leave out. 1.3.0 (M5-5): what they weigh now, and the searches and
+    days those that can be replaced take (sw: the sweep config)"""
     c, out = res.get("counts") or {}, []
     a, b = _int(c.get("files_start")), _int(c.get("files_stop"))
+    gb = lambda k: f" ({size_text(c['bytes_' + k])} now)" if _int(c.get("bytes_" + k)) > 0 else ""      # noqa: E731
     if a:
-        out.append(f"better releases can replace {plural(a, 'more file')}")
+        out.append(f"better releases can replace {plural(a, 'more file')}" + gb("start"))
     if b:
-        out.append(f"{plural(b, 'file')} can no longer be replaced by a better score")
+        out.append(f"{plural(b, 'file')}{gb('stop')} can no longer be replaced by a better score")
     left = [str(x[0]) for x in res.get("own_missing") or () if isinstance(x, (list, tuple)) and x]
+    days = search_days_words(res.get("searches"), sw) if a else ""
     return (f"<p{data_counts(start=a, stop=b)}>With the move, {_e(' and '.join(out))}.</p>" if out else "") + (
+        f"<p class=mut>{_e(days)}</p>" if days else "") + (
         f"<p class=mut>Scored without {_e(own_missing_words(left))}.</p>" if left else "")
 
 
@@ -316,7 +377,7 @@ def whatif_stacked(r):
                if isinstance(res, dict) for k in ("files_stacked", "grabs_stacked"))
 
 
-def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None):
+def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None, sw=None):
     data = bool(r.get("files_at") or r.get("grabs_at"))
     same = bool(now) and now == tier
     where_ = f" in {lib}" if lib else ""
@@ -376,7 +437,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    f"{tone_n(c['files_up'], 'up', 'ok')}, "
                    f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group"
                    f"<span class=fixline>Grabs: {tone_n(c['grabs_up'], 'up', 'ok')}, "
-                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res))
+                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res, sw))
         for kind, rows, key in (("Files on disk", res["files"], "files"), ("Recent grabs", res["grabs"], "grabs")):
             if not rows:
                 continue

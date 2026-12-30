@@ -1872,12 +1872,12 @@ def estimate_beside_html(got, lanes):
             + "".join(f"<li>{x}</li>" for x in out) + "</ul>") if out else ""
 
 
-def render_simulate(sim, first=False, nothing=False, beside=None):
+def render_simulate(sim, first=False, nothing=False, beside=None, conf=None):
     """the plan's day-one estimate (arrtool.day_one_estimate), folded: one fold per library with its ranks in ladder
     order (SIM_MIX_SHOWN, the rest under "N more") and what would upgrade. Every number is labeled an estimate; a lane
     the snapshot can't judge says unknown. first: kept for callers; the fold stays closed (the summary at the top
     says what matters). nothing: the plan changes nothing, so the numbers are what today's live scores do, not
-    something this plan adds. beside: {library: what its searches and swaps really brought} (estimate_beside_html)"""
+    something this plan adds. beside: {library: what its searches and swaps really brought} (estimate_beside_html). conf: the sweep config, for the days (price_words)"""
     if not sim:
         return ""
     out = ["<details class=estimate id=estimate><summary><b>Estimate</b>: " +
@@ -1931,6 +1931,7 @@ def render_simulate(sim, first=False, nothing=False, beside=None):
         lead = isinstance(sw, dict) and _int(sw.get("files")) >= arrtool.SWAP_PAIRS_MIN and _num(sw.get("old_bytes")) > 0
         if lead:
             out.append(really)
+        out += [f"<p>{_e(' '.join(w))}</p>" for w in [price_words(dict(lanes), got, conf)] if w]
         rows = sim_mix_rows(res.get("mix"))
         # 1.1.3 (CHG-2): points this estimate couldn't count (an estimate from before 1.1.3 counted none of them)
         if res.get("own_missing") or "own_missing" not in res and _int((dict(lanes).get("cf_score") or {}).get("files")):
@@ -4083,7 +4084,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        f"{plural(len(quiet), 'library', 'libraries')}:</p>"
                        + sc_chips([str(x.get("instance")) for x in quiet]) + "</div></div>")
         out.append(render_simulate(cs.get("simulate"), cs.get("first_apply"),
-                                   plan_has_nothing(cs.get("plan_details"), pl), cs.get("estimate_beside")))
+                                   plan_has_nothing(cs.get("plan_details"), pl), cs.get("estimate_beside"),
+                                   cs.get("sweep_conf")))
         out.append(f"<details class=planlib{' open' if pl.get('rc') != 0 else ''}><summary>What the plan printed, line by line (last 60)</summary>"
                    f"<p class=mut>Lines that say 'apply with: python3 …' are for the command line. Here the Apply… button does that.</p><pre class=plantext>{_e(chr(10).join(pl.get('log') or []))}</pre></details>")
         out.append("</details>" if busy or ref_fold else "")

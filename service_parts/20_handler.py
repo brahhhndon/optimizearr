@@ -2155,7 +2155,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, rank_order(self.service.whatif_tiers()), group, tier,
                                                  now=self.service.whatif_now(group, lib_ or None, staged=True),
-                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
+                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_,
+                                                 sw=(self.service.cfg or {}).get("sweep")),
                               "text/html; charset=utf-8")
         if path == "/api/stop-sweep":
             return self._send(405, "use POST", extra={"Allow": "POST"})
@@ -4990,6 +4991,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                  "taken out." if svc.mode_staged(n) else "")
                             for n in ro_now]
                     lead += [x for e in mode_edits for x in [svc.mode_edit_words(e)] if x]
+                    lead += switch_price_words(mode_edits, svc)
                     lead += [x for e in file_edits for x in [svc.files_edit_words(e)] if x]
                     if f.get("section") == "general" and any(k.startswith(("spshown~", "sp_")) for k in f):
                         # 1.1.3 (F-01): "profiles to score: none" alone isn't true while one already carries scores

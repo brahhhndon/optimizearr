@@ -1723,7 +1723,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out, state_d
         rows = _what_if_foreign(state_dir or model.state_dir, n, snap)
         (Ro, _), (Rn, left) = own_scored(model, n, Ro, rows), own_scored(new, n, Rn, rows)
         noup = {str(x) for x in snap.get("noup_profiles") or ()} if isinstance(snap.get("noup_profiles"), list) else set()
-        lines = {}                       # {profile: its line before, after}
+        lines, best, asks = {}, {}, collections.defaultdict(set)         # {profile: its line before, after}; its best rank's score
         own = set(Rn.get("own_scores") or ()) | set(Ro.get("own_scores") or ())
         match = _what_if_matcher(Ro, Rn)
         app = cfg["app"]
@@ -1754,6 +1754,14 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out, state_d
             row = change_row((up0, so, stop0), (up1, sn, stop1))
             if row in ("start", "stop"):
                 res["counts"]["files_" + row] += 1
+                size = f.get("size")
+                res["counts"]["bytes_" + row] = res["counts"].get("bytes_" + row, 0) + (size if _cf_int(size) else 0)
+            if row == "start" and f.get("monitored") is not False:      # 1.3.0 (M5-5): the searches those files take
+                if prof not in best:
+                    best[prof] = best_rank_score(bn, Rn, prof)
+                lane = search_lane(f, sn, stop1, best[prof], (model.c.get("sweep") or {}).get("cf_score_min_gain", 500))
+                if lane:
+                    asks[lane].add((f.get("item"), f.get("season")))
             kept = sn < so and not file_open(up1, sn, stop1)
             res["counts"]["files_down_kept"] += int(kept)
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
@@ -1791,6 +1799,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out, state_d
             res["grabs"].append({"title": r["title"], "group": r["group"], "date": r.get("date"),
                                  "from": _label(mo, Ro), "to": _label(mn, Rn), "score_from": so, "score_to": sn,
                                  "stacked": stack})
+        res["searches"] = {lane: len(x) for lane, x in asks.items()}
         for k in ("files", "grabs"):
             res[k].sort(key=lambda x: -abs(x["score_to"] - x["score_from"]))
             res[k] = res[k][:limit]
@@ -2006,6 +2015,29 @@ def estimate_change(cands, target):
     return round(saved / 1e9, 1) if files else None, files, round(size / 1e9, 1), most
 
 
+def lane_price(cands, target):
+    """one kind of search's part of a price (S14-4, M5-5): its files and the searches they take (one a movie, one a season),
+    what they weigh now, and what replacing them by files like target would save (estimate_change). rows: the audit's files
+    with "size", "hours", "res" and "of" (their title and season)"""
+    gb, covers, covers_gb, measured = estimate_change(cands, target)
+    return {"files": len(cands), "searches": len({r["of"] for r in cands}), "size_gb": round(sum(r["size"] for r in cands) / 1e9, 1),
+            "est_saved_gb": gb, "target_files": measured,
+            # the files the change is worked out for, and what they weigh now
+            "est_files": covers, "est_size_gb": covers_gb}
+
+
+def switch_price(snap, lib):
+    """lane_price of a library that isn't Managed yet, for the confirm that makes it one: its monitored x264 files, measured by
+    its own x265 files. By their codecs only: the ranks aren't worked out before a plan. None when the last audit didn't
+    list its files (a Read only library's are never listed)"""
+    got = (snap.get("instances") or {}).get(lib) if isinstance(snap, dict) else None
+    if not isinstance(got, dict) or not isinstance(got.get("files"), list):
+        return None
+    rows = [dict(f, of=(f.get("item"), f.get("season"))) for f in got["files"] if isinstance(f, dict) and _plain_int(f.get("size"))]
+    return {"x264": lane_price([f for f in rows if f.get("monitored") is not False and re.search("264|avc", str(f.get("codec") or ""), re.I)],
+                               [f for f in rows if re.search("265|hevc", str(f.get("codec") or ""), re.I)])}
+
+
 def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
@@ -2141,7 +2173,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             if lane and left:
                 unmon_files += 1
                 lane = None
-            rows.append({"label": label, "size": f["size"], "hours": f.get("hours"), "res": f.get("res"), "lane": lane,
+            rows.append({"label": label, "of": (f.get("item"), f.get("season")), "size": f["size"], "hours": f.get("hours"), "res": f.get("res"), "lane": lane,
                          "x265": label in R["tier_cf"].values(),
                          "done": score >= (stop if stop is not None else cutoff) if isinstance(cutoff, int) else False})
         by_tier = collections.defaultdict(list)
@@ -2152,11 +2184,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         x264, low = ([r for r in rows if r["lane"] == ln] for ln in ("x264", "cf_score"))
         good = [r for r in x265 if r["done"]]
         for lane, cands, target in (("x264", x264, x265), ("cf_score", low, good)):
-            gb, covers, covers_gb, measured = estimate_change(cands, target)
-            lanes[lane] = {"files": len(cands), "size_gb": round(sum(r["size"] for r in cands) / 1e9, 1),
-                           "est_saved_gb": gb, "target_files": measured,
-                           # the files the change is worked out for, and what they weigh now
-                           "est_files": covers, "est_size_gb": covers_gb}
+            lanes[lane] = lane_price(cands, target)
         lanes["cutoff"] = lanes["missing"] = {"files": None, "size_gb": None, "est_saved_gb": None}
         out["instances"][n] = {
             "files": len(rows), "cutoff": cutoff, "moves": len(moves),
