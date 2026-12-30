@@ -296,7 +296,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.12`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.3.0`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 **Memory.** It grows with the number of files. With 44,500 made-up files the largest job, a first upgrade search, took 470 MB at its
 peak, a plan about 300 MB and the audit about 360 MB, on top of the page itself. A server with 2 GB can run it, but not beside much else.

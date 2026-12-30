@@ -1,3 +1,6 @@
 # What came out of the checks of a release that nobody runs by itself, one line for each: tools/release.py --checked writes
 # it, and --check asks for all three before a new version can go out (CONTRIBUTING.md, Versions).
 # VERSION | layout, template or clients | date | what came out
+1.3.0 | layout | 2026-12-30 | 813 pages, 0 findings
+1.3.0 | template | 2026-12-30 | differs; the copy in unraid-templates is replaced after the release
+1.3.0 | clients | 2026-12-30 | 38 tests against real Transmission, Deluge, rTorrent and qBittorrent: all passed, one after its call was brought up to date
