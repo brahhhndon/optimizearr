@@ -2718,6 +2718,7 @@ def old_sd_looks(model):
     def look(n, app, item, f):
         if not got:
             got["searches"], got["plan"] = title_searches(model), collections.defaultdict(list)
+            got["unread"] = {"unread": True} if results_unread(model.state_dir) else {}
             for r in _last_plan(model)[0]:
                 if r.get("lane") != "missing":
                     got["plan"][r.get("instance"), str(r.get("id")), str(r.get("season") or "")].append(r)
@@ -2728,7 +2729,7 @@ def old_sd_looks(model):
             (str(r["skip"])[:300] for r in rows if r.get("skip")), "")
         if model.protected(n) and n not in let:
             held = "its library is Read only"
-        return dict(out, held=held)
+        return dict(out, held=held, **got["unread"])
     return look
 
 

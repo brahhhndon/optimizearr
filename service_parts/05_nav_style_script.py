@@ -5132,6 +5132,8 @@ def looked_words(x, app, season=False, held=""):
     there is. season: its searches are for the whole season. held: why the search leaves the file alone, in plain words"""
     if not isinstance(x, dict) or not isinstance(x.get("n"), int):
         return ""
+    if x.get("unread"):
+        return "What the searches for a better copy found can't be read: the file with their results doesn't open."
     who, of = APP_NAMES.get(app, "Radarr/Sonarr"), " for this season" if season else ""
 
     def day(at):

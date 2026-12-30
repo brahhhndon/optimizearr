@@ -566,6 +566,8 @@ def title_looked_html(res):
     said = [(sn, looked_words(v, app, app == "sonarr")) for sn, v in x.items() if isinstance(v, dict) and (
         searched and sn != "0" or v.get("n") or v.get("lost") or v.get("open"))]
     said = sorted(((_int(sn) if str(sn).isdecimal() else -1, w) for sn, w in said if w), key=lambda y: y[0])
+    if said and len({w for _sn, w in said}) == 1 and any(isinstance(v, dict) and v.get("unread") for v in x.values()):
+        return f"<p>{_e(said[0][1])}</p>"                 # the same for every season: said once
     if len(said) == 1:
         sn, w = said[0]
         return f"<p>{f'Season {sn}: ' if sn >= 0 else ''}{_e(w)}</p>"

@@ -4945,9 +4945,22 @@ def title_searches(model, at=None):
     return dict(out)
 
 
+def results_unread(state_dir):
+    """True when the file of the searches' results is there and can't be opened: then nothing is known of the searches. False
+    without one: no search has ended yet"""
+    try:
+        with open(os.path.join(state_dir, RESULTS_FILE), "rb") as fh:
+            fh.read(1)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def title_looked(state_dir, inst, item, app, files, at=None):
-    """searches_since_better for one title's page: {season as text ("" for a movie): the answer} for each season with a file.
-    files: the arr's own records"""
+    """searches_since_better for one title's page: {season as text ("" for a movie): the answer} for each season with a file,
+    each with "unread" when the results can't be read. files: the arr's own records"""
     cut = ((at or utcnow()) - datetime.timedelta(days=RESULTS_KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     rows, came = {}, collections.defaultdict(list)
     for r in _end_rows(os.path.join(state_dir, RESULTS_FILE), lambda t: t[:19] >= cut,
@@ -4959,8 +4972,9 @@ def title_looked(state_dir, inst, item, app, files, at=None):
         if sn is not None:
             came[sn].append(f.get("dateAdded"))
     # a season's oldest file: a new episode of it is no better copy of the others
-    return {str(sn): searches_since_better(sorted((r for k, r in rows.items() if k[2] == sn), key=lambda r: r["at"]),
-                                           min(ds) if all(_iso_ts(d) for d in ds) else None) for sn, ds in came.items()}
+    unread = {"unread": True} if results_unread(state_dir) else {}
+    return {str(sn): dict(searches_since_better(sorted((r for k, r in rows.items() if k[2] == sn), key=lambda r: r["at"]),
+                                                min(ds) if all(_iso_ts(d) for d in ds) else None), **unread) for sn, ds in came.items()}
 
 
 def found_counts(results, lanes=None):

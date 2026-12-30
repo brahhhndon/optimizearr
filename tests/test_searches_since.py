@@ -135,6 +135,19 @@ class Job(RV.Base):
                                                      "skip": "held: made up", "guard": "handpicked"}]})
         self.assertEqual([(x["n"], x["held"]) for x in self.looked()], [(0, "held: made up")])
 
+    def test_results_that_cannot_be_opened_are_no_missing_searches(self):
+        it, said = self.old_sd(), "What the searches for a better copy found can't be read: the file with their results doesn't open."
+        files = [{"seasonNumber": sn, "dateAdded": None} for sn in (1, 2)]
+        looks = lambda: T.title_looked(self.model.state_dir, "sonarr", 20, "sonarr", files)               # noqa: E731
+        self.assertEqual({S.looked_words(v, "sonarr") for v in looks().values()}, {"No search for a better copy is noted."})    # no file yet
+        os.mkdir(T.state_path(self.model, T.RESULTS_FILE))
+        self.assertEqual({S.looked_words(v, "sonarr", True) for v in looks().values()}, {said})
+        h = S.title_looked_html({"app": "sonarr", "mode": "tiered", "looked": looks()})
+        self.assertEqual((h.count("be read:"), "Season" in h), (1, False))
+        x = self.looked()
+        self.assertEqual([S.looked_words(v, "radarr", held=v["held"]) for v in x], [said])
+        self.assertIn(said, S.old_sd_filed("radarr", {"year": it["year"], "looked": x[0]}, FEW))
+
     def test_one_titles_rows_by_season(self):
         at = lambda d: (T.utcnow() - T.datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")          # noqa: E731
         rows = [dict(row("10-12", id=20, season=sn), instance="sonarr", at=at(d)) for sn, d in ((1, 30), (1, 20), (2, 10))]
