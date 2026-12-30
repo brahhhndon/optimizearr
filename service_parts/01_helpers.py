@@ -2950,12 +2950,13 @@ def retention_plan(state_dir, ret, now):
     keep = set(taken[:n] + first[:n]) | {p for d in (newest_of, newest_pre, oldest_of) for p in d.values()}
     out += [p for _, p in backups if p not in keep]
     jd = os.path.join(state_dir, "journals")
+    halfway = {o["journal"] for o in arrtool.legacy_open_titles(state_dir)}      # the only record of a title left between label and name
     try:
         for f in os.listdir(jd):
             ts = _journal_time(f[:-6]) if f.endswith(".jsonl") else None
             # never under 30 days, whatever the setting: an Undo reads its journal that long
             if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]) and \
-                    not journal_still_needed(os.path.join(jd, f)):
+                    f not in halfway and not journal_still_needed(os.path.join(jd, f)):
                 out.append(os.path.join(jd, f))
     except OSError:
         pass

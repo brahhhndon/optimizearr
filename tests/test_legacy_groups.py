@@ -669,6 +669,34 @@ class Relabel(Live):
         self.radarr.command_list = [{"name": "MoviesSearch", "status": "started"}]
         self.stop("nothing new was started", apply=True, understood=True, files="72", list="lower")
 
+    def test_a_damaged_line_is_never_taken_for_nothing_left_open(self):
+        self.cut()
+        p = self.journal()
+        with open(p) as fh:
+            text = fh.read()
+        for bad, unread in ((text.replace('"method": "PLAN"', '"method" "PLAN"', 1), True), (text + '{"at": "2026-12-01T00:00:00", "inst', False)):
+            with open(p, "w") as fh:
+                fh.write(bad)
+            self.assertEqual([bool(o.get("unread")) for o in T.legacy_open_titles(self.model.state_dir)], [unread])
+
+    def test_a_title_left_open_elsewhere_holds_up_only_its_own_library(self):
+        self.cut()
+        said = []
+        self.assertEqual(len(T.legacy_finish_open(self.model, {}, said.append, needs={"radarr"})), 1)
+        self.assertEqual(T.legacy_finish_open(self.model, {}, said.append, needs={"radarr-4k"}), [])
+        self.assertIn("doesn't answer now. It is finished later", said[-1])
+
+    def test_the_clean_up_keeps_the_journal_of_an_open_title(self):
+        import datetime
+        import service as S
+        self.cut()
+        p = os.path.join(self.model.state_dir, "journals", "legacy-group-20200101-000000.jsonl")
+        os.rename(self.journal(), p)
+        now, ret = datetime.datetime(2026, 12, 30), {"backups_keep": 5, "journals_days": 30, "audits_days": 30, "plans_days": 30}
+        self.assertNotIn(p, S.retention_plan(self.model.state_dir, ret, now))
+        os.rename(p, p.replace("legacy-group", "labels"))
+        self.assertIn(p.replace("legacy-group", "labels"), S.retention_plan(self.model.state_dir, ret, now))
+
     # ---- undo
     def undo(self, d, **kw):
         return self.relabel(**dict({"library": None, "undo": self.journal(d), "apply": True, "understood": True}, **kw))

@@ -687,6 +687,8 @@ def legacy_open_titles(state_dir):
                     try:
                         r = json.loads(x)
                     except ValueError:
+                        if x.endswith("\n") and x.strip() and not cut_row(x):
+                            raise                    # damaged any other way: it may have been a plan
                         continue                     # a line a stop cut short: a plan is whole before its first write
                     if not isinstance(r, dict) or r.get("kind") != LEGACY_RELABEL_KIND:
                         continue
@@ -695,7 +697,7 @@ def legacy_open_titles(state_dir):
                         ends -= {(r.get("instance"), x["file"]) for x in r["body"]["files"]}
                     elif r.get("method") == "RENAME" and r.get("result"):
                         ends.add((r.get("instance"), r.get("file")))
-        except OSError:
+        except (OSError, ValueError):
             out.append({"library": "", "item": 0, "title": "", "files": [], "journal": f, "unread": True})
             continue
         for (n, item), r in plans.items():
@@ -706,8 +708,9 @@ def legacy_open_titles(state_dir):
     return out
 
 
-def legacy_finish_open(model, clients, log=print):
-    """finish, or put back, each title an earlier run left between its label and its name. -> [why one is still open]"""
+def legacy_finish_open(model, clients, log=print, needs=None):
+    """finish, or put back, each title an earlier run left between its label and its name. -> [why one is still open]. needs: the
+    libraries the run writes to; a title left open in another one whose app doesn't answer is said, and holds up nothing"""
     bad = []
     for o in legacy_open_titles(state_path(model)):
         n = o["library"]
@@ -719,7 +722,10 @@ def legacy_finish_open(model, clients, log=print):
             log(f"  {words}: an earlier run was cut off here, and its library can't be changed from here now. Look at it in the app")
             continue
         if n not in clients:
-            bad.append(f"{words}: its library doesn't answer now")
+            if needs is None or n in needs:
+                bad.append(f"{words}: its library doesn't answer now")
+            else:
+                log(f"  {words}: an earlier run was cut off here, and its library doesn't answer now. It is finished later")
             continue
         cli, app, _ver = clients[n]
         journal = LegacyJournal(state_path(model, "journals", o["journal"]))
@@ -838,7 +844,7 @@ def cmd_legacy_relabel(model, args):
         die(f"legacy-relabel: {n} doesn't answer now; nothing was changed")
     cli, app, _ver = clients[n]
     if args.apply and opens:
-        bad = legacy_finish_open(model, clients, said.append)
+        bad = legacy_finish_open(model, clients, said.append, needs={n})
         if bad:
             die("an earlier run was cut off and isn't finished yet, so nothing new was started: " + "; ".join(bad))
     why = legacy_naming_refusal(cli, app)
@@ -1010,7 +1016,7 @@ def legacy_relabel_undo(model, args):
         clients = connect(model, sorted({r["instance"] for r in rows if model.inst(r.get("instance"))} |
                                         {o["library"] for o in opens if model.inst(o["library"])}))
         if opens:
-            bad = legacy_finish_open(model, clients, said.append)
+            bad = legacy_finish_open(model, clients, said.append, needs={r.get("instance") for r in rows})
             if bad:
                 die("an earlier run was cut off and isn't finished yet, so nothing was undone: " + "; ".join(bad))
         titles, left = legacy_undo_titles(model, clients, rows)
