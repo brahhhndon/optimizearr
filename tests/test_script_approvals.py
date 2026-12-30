@@ -32,7 +32,7 @@ class WhatScriptMaySend(unittest.TestCase):
         for path, what, reaches, approved in rows:
             self.assertTrue(what.strip(), path)
             self.assertRegex(approved, r"\A20\d\d-\d\d-\d\d(, 20\d\d-\d\d-\d\d)*"
-                             r"(; [A-Z][^|;]*: (20\d\d-\d\d-\d\d|date not recorded))?\Z", path)
+                             r"(; [A-Z][^|;]*: 20\d\d-\d\d-\d\d)?\Z", path)
             self.assertEqual(reaches == "**Radarr or Sonarr**", path in S.JS_APP_WRITES, path)
             self.assertEqual(reaches == "Staged", path.startswith("/changes/"), path)
 
