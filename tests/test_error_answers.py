@@ -114,6 +114,20 @@ class NoLogin(Base):
             self.ask(method, path, STRANGERS["a wrong token"], form)
             self.assertEqual(len(self.slow), 1, path)
 
+    def test_a_kept_open_connection_asks_each_time(self):
+        """two requests on one connection: the second has no login, whatever the first one had"""
+        self.start(LC.TOKEN)
+        host = f"Host: 127.0.0.1:{self.port}"
+        with mock.patch.object(self.handler(), "protocol_version", "HTTP/1.1"):
+            for first in ("GET /no-such-page", "PUT /"):
+                code, rest = self.raw([first + " HTTP/1.1", host, "Accept: text/html", f"Authorization: Bearer {LC.TOKEN}", "",
+                                       "GET /api/status HTTP/1.1", host, "",
+                                       "PUT / HTTP/1.1", host, "Accept: text/html", "Connection: close"])
+                self.assertEqual(code, 404 if first.startswith("GET") else 405)
+                got = [x.partition(b"\r\n\r\n") for x in rest.split(b"HTTP/1.1 ")[1:]]
+                self.assertEqual([h[:3] for h, _, _ in got], [b"401", b"405"], first)
+                self.assertNotIn(b"<", got[1][2])
+
     def test_the_login_page_says_nothing_of_the_settings(self):
         self.start(LC.TOKEN)
         info = {"why": "instances.json: radarr-secret-name", "path": "/config/secret-path.json"}

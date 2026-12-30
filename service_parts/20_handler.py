@@ -221,6 +221,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def handle_one_request(self):
         self._t0 = self._app_reads = self._act_words = None
+        # a connection that is kept open serves several requests, behind a proxy from several people: none has the last one's login
+        self._login_was, self._readable, self._admin_ok = None, False, False
         try:
             super().handle_one_request()
         finally:
