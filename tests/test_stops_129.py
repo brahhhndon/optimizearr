@@ -117,6 +117,24 @@ class AStopWaitsForAPress(C.ServiceBase):
         svc.act(dict(SEARCH))
         self.assertEqual([e["item"] for e in svc.press_cut()], ["8"])
 
+    def test_the_line_has_a_hide(self):
+        """1.3.0: the owner looked and found it done: Status then says so no longer, after a restart too"""
+        svc = self.service(jobs={})
+        svc.press_cuts = [{"do": "search", "instance": "radarr", "item": i, "at": S.iso(self.clock())} for i in ("7", "8")]
+        rows = svc.press_cut()
+        h = S.press_cut_html(rows)
+        ids = [S.press_cut_id(e) for e in rows]
+        self.assertEqual(len(set(ids)), 2)
+        for i in ids:
+            self.assertIn(f"value='{i}'", h)
+        self.assertEqual(h.count(">Hide</button>"), 2)
+        svc.hide_press_cut(ids[0])
+        self.assertEqual([e["item"] for e in svc.press_cut()], ["8"])
+        self.assertEqual([e["item"] for e in self.service(jobs={}).press_cut()], ["8"])
+        with self.assertRaises(ValueError):
+            svc.hide_press_cut(ids[0])
+        self.assertTrue(S.script_form_refusal("/fix/ignore", {"id": ids[1], "days": "forever"}))      # a page load: the line goes
+
     def test_only_the_same_button_clears_its_line(self):
         """the torrent and quarantine buttons name a target, a season its number: another one's press clears nothing"""
         svc = self.service(jobs={})

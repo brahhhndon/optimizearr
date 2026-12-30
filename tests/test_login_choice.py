@@ -686,11 +686,11 @@ CONFIG_SAVERS = {
     "_settings_post": ("a Settings card",), "stop_checking": ("Stop checking",),
     "stop_checking_undo": ("Stop checking's undo",), "config_rollback": ("Roll back",),
     "wizard_save": ("the setup wizard",), "recommend_apply": ("Recommended setup",),
-    "search_first_save": ("Searched first",),
+    "search_first_save": ("Searched first",), "naming_join_save": ("the Naming fix's libraries",),
     "keep_fixed_date_fix": None}                       # the Keep it fixed job: only after its own switch is on
 # the Handler methods that call one of them
 CONFIG_SAVE_HANDLERS = {"_settings_post", "_stop_checking_post", "_ops_post", "_wizard_post", "_bulk_setup_post",
-                        "_search_first_post"}
+                        "_search_first_post", "_naming_post"}
 
 
 class ConfigSaves(ST.D.HttpBase):
@@ -736,7 +736,7 @@ class ConfigSaves(ST.D.HttpBase):
         sv, no_check = S.Service, mock.Mock(return_value=None)
         return {
             "a Settings card": (S.CONFIG_POST, notify, ()),
-            "Stop checking": (S.CONFIG_POST, {"section": "stop_checking", "instance": lib, "understood": "1"},
+            "Stop checking": (S.CONFIG_POST, {"section": "stop_checking", "instance": lib},
                               ((sv, "stop_checking_check", no_check),)),
             "Stop checking's undo": (S.CONFIG_POST, {"section": "stop_checking_undo", "instance": lib, "backup": backup},
                                      ((sv, "_stop_backup", mock.Mock(return_value=old)),)),
@@ -746,6 +746,7 @@ class ConfigSaves(ST.D.HttpBase):
                                   (S, "wizard_forms", lambda *a: [notify]))),
             "Recommended setup": (S.RECOMMEND_POST, {"op": "apply", "picks": rec["id"], "understood": "1"},
                                   ((S, "recommend_pick", lambda *a: ([rec], [], [])),)),
+            "the Naming fix's libraries": (S.NAMING_POST, {"do": "join", f"lib_{lib}": "1"}, ()),
             "Searched first": (S.SEARCH_FIRST_POST, {"lib": lib, "do": "first", "seen": S.search_first_seen(svc.cfg)}, ()),
         }
 

@@ -1,12 +1,15 @@
 """tools/test_shards.py (1.1.3, CI only): the test suite split into shards. Every module discover runs is in exactly
 one shard, a new module (not in the timing file) still runs, and the workflow's shard count, shard jobs and final
 check agree."""
+import contextlib
+import io
 import json
 import os
 import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -14,6 +17,7 @@ import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import run_tests as RT  # noqa: E402
 import test_shards as TS  # noqa: E402
 
 
@@ -53,7 +57,7 @@ class TestAssign(unittest.TestCase):
     def test_every_real_module_is_in_exactly_one_shard(self):
         names = TS.modules()
         times = TS.load_times()
-        for count in range(1, 9):
+        for count in (*range(1, 9), 12):
             shards, totals = TS.assign(names, times, count)
             self.assertEqual(TS.check(names, shards), [], count)
             self.assertEqual(sorted(n for s in shards for n in s), sorted(names))
@@ -100,8 +104,6 @@ class TestAssign(unittest.TestCase):
             self.assertEqual(TS.load_times(os.path.join(d, "none.json")), {})
 
     def test_command_line(self):
-        import contextlib
-        import io
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(TS.main(["--of", "4", "--check"]), 0)
@@ -118,6 +120,52 @@ class TestAssign(unittest.TestCase):
             self.assertEqual(TS.main(["--of", "4", "--shard", "0"]), 2)
 
 
+class TestRunTests(unittest.TestCase):
+    """tools/run_tests.py (1.3.0, P8-1): lanes side by side, and one that failed or ran nothing never passes"""
+
+    def test_side_by_side_only_when_asked(self):
+        # a shared machine counts the whole command as one test run
+        with mock.patch.object(RT, "run", return_value=True) as run, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual([RT.main([]), RT.main(["--jobs", "3"])], [0, 0])
+        self.assertEqual([len(c.args[0]) for c in run.call_args_list], [1, 3])
+
+    def test_the_jobs_together_run_every_module_once(self):
+        for jobs, of in ((3, 4), (3, 1), (1, 4), (2, 3)):
+            got = [RT.lanes(jobs, job, of) for job in range(1, of + 1)]
+            self.assertEqual([len(x) for x in got], [jobs] * of)
+            self.assertEqual(sorted(n for x in got for n, _ in x), list(range(1, jobs * of + 1)))
+            self.assertEqual(sorted(m for x in got for _, mods in x for m in mods), TS.modules())
+        for bad in ((0, 1, 1), (3, 0, 4), (3, 5, 4), (10 ** 4, 1, 1)):       # the last: more lanes than modules, so empty ones
+            with self.assertRaises(TS.ShardError):
+                RT.lanes(*bad)
+
+    def go(self, files, todo, show_all=False):
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "tests"))
+            for name, text in files.items():
+                with open(os.path.join(d, "tests", name + ".py"), "w") as fh:
+                    fh.write(text)
+            out = io.StringIO()
+            with mock.patch.object(RT, "ROOT", d), contextlib.redirect_stdout(out):
+                return RT.run(todo, d, show_all), out.getvalue()
+
+    def test_one_bad_lane_fails_the_run_and_its_log_is_shown(self):
+        good = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_a(self):\n        pass\n"
+        files = {"test_good": good, "test_bad": good.replace("pass", "self.fail('made up')"), "test_none": "",
+                 "test_exit": good + "\n\nimport os\nos._exit(0)\n"}
+        ok, said = self.go(files, [(1, ["test_good"]), (2, ["test_good"])])
+        self.assertTrue(ok, said)
+        self.assertNotIn("----", said)
+        self.assertIn("---- lane 1, passed", self.go(files, [(1, ["test_good"])], True)[1])
+        ok, said = self.go(files, [(1, ["test_good"]), (2, ["test_bad"])])
+        self.assertFalse(ok)
+        self.assertIn("made up", said)
+        self.assertIn("lane 2 failed: test_a", said)
+        self.assertNotIn("---- lane 1", said)
+        for name in ("test_none", "test_exit", "test_gone"):          # no test ran, it left without a word, no such module
+            self.assertFalse(self.go(files, [(1, ["test_good"]), (2, [name])])[0], name)
+
+
 class TestWorkflow(unittest.TestCase):
     def setUp(self):
         self.wf = _testenv.read(os.path.join(ROOT, ".github", "workflows", "image.yml"))
@@ -129,19 +177,20 @@ class TestWorkflow(unittest.TestCase):
         nums = [int(x) for x in shards.split(",")]
         counts = set(re.findall(r"test_shards\.py --of (\d+)", self.wf))
         self.assertEqual(len(counts), 1, counts)
-        n = int(counts.pop())
-        self.assertEqual(nums, list(range(1, n + 1)))
+        lanes = int(counts.pop())
+        # 1.3.0 (P8-1): each job runs 3 of the 12 lanes side by side
+        jobs, n = map(int, re.search(r'exec python3 tools/run_tests\.py --jobs (\d+) --job "\$\{SHARD\}" --of (\d+)\n',
+                                     self.test_job).groups())
+        self.assertEqual((nums, jobs * n), (list(range(1, n + 1)), lanes))
         self.assertIn("shard ${SHARD} of %d" % n, self.test_job)
         self.assertIn("SHARD: ${{ matrix.shard }}", self.test_job)
-        self.assertIn('--shard "${SHARD}"', self.test_job)
-        self.assertIn('test -n "${mods}"', self.test_job)           # an empty shard never passes by running nothing
         self.assertIn("set -eu", self.test_job)
         self.assertIn("fail-fast: false", self.test_job)
 
     def test_the_final_check_needs_every_shard_and_runs_even_when_one_fails(self):
         self.assertIn("    needs: [plan, test]\n", self.all_job)
         self.assertIn("    if: always()\n", self.all_job)
-        self.assertIn("python3 tools/test_shards.py --of 4 --check", self.all_job)
+        self.assertIn("python3 tools/test_shards.py --of 12 --check", self.all_job)
         self.assertIn("RESULT: ${{ needs.test.result }}", self.all_job)
         self.assertIn('test "${RESULT}" = "success" || ', self.all_job)    # or the proof: tests/test_ci_tree_proof.py
         self.assertIn("timeout-minutes:", self.all_job)

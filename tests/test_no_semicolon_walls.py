@@ -57,6 +57,7 @@ ALLOWED = {
     "Service.reslabel_apply": (1, FLASH),
     "Service.stage_bulk": (1, REFUSAL),
     "Service.stage_import": (1, REFUSAL),
+    "Service.stage_lists_rollback": (2, REFUSAL),     # the titles left out: three at most, as stage_bulk
     # 1.1.3: the one refusal of every bulk button (it took replabel_argv's and _fix_bulk_act_post's)
     # 1.1.3: a guide row's facts, shown one a line by semi_lines
     "guide_mark": (1, FIX_DETAIL),

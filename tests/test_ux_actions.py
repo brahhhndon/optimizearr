@@ -490,5 +490,16 @@ class Working(C.ServiceBase):
             self.assertIn(k, S.ACT_WAIT_WORDS)
 
 
+class NoRecycleBinIsSaidPlainly(unittest.TestCase):
+    """1.3.0 (U6-3): "The file is gone for good. this app has no Recycle Bin" """
+
+    def test_the_library_is_named(self):
+        f = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite"}
+        for h in (S.act_confirm_text(f, {"recycle": ""}), S.replace_corrupt_confirm_text(f, {"recycle": ""})):
+            h = S.confirm_flat(h)
+            self.assertIn("The file will be gone for good:</b> kr has no Recycle Bin set", h)
+            self.assertNotIn("this app has no", h)
+
+
 if __name__ == "__main__":
     unittest.main()

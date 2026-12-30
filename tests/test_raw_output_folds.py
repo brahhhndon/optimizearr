@@ -27,7 +27,7 @@ class RestoreWords(unittest.TestCase):
         self.assertLess(h.index("14 custom formats"), h.index("<pre>"))
         self.assertNotIn("<pre>", outside_details(h))
         self.assertIn("sizes are not restored on Sonarr 4", outside_details(h))
-        self.assertIn("what you are ticking that you read", h)
+        self.assertIn("the box below says you read this", h)
         self.assertIn("=====", h)                                   # the raw text is kept
 
     def test_refused_dry_run_starts_plain(self):

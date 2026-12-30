@@ -340,7 +340,7 @@ class Queue(Auth):
         h = S.render_queue(rep, "report only", "cmd", libs=libs,
                            import_cmd=lambda n, d: f"python3 arrtool.py import-as --download {d}")
         self.assertIn("import-as --download D2", h)
-        self.assertIn("Import it in Radarr → Activity → Queue → Manual Import.", h)
+        self.assertIn("Import it in Radarr: Activity → Queue → Manual Import.", h)
 
     def test_unpacking_gets_a_plain_remove_and_honest_words(self):
         acts = S.queue_acts(qrow(3, "unpacking", protocol="usenet"), LIBS)

@@ -254,8 +254,9 @@ class Review(unittest.TestCase):
         items = [row("loops", "Later"), row("import", "First"), row("hdr", "Not a problem")]
         html = S.render_fix_review(items, "all")
         self.assertIn("1 of 2", html)
-        self.assertIn("First", html)
-        self.assertIn("Files that look broken", html)
+        first = min(("loops", "import"), key=S.problem_rank)      # 1.3.0 (F2-7): the page's order, not the order of FIX_TABS
+        self.assertIn({"loops": "Later", "import": "First"}[first], html)
+        self.assertIn(S._e(S.FIX_AREAS[first]), html)
         page = S.render_fix([row("import", "A"), row("import", "B"), row("loops", "C")])
         self.assertIn("href='/fix/review?area=all'>Review all 3 one by one", page)
 

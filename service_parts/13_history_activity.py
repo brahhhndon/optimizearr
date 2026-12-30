@@ -1468,7 +1468,7 @@ def journal_undo(name, path):
         return None
     if name.startswith("cross-seed-"):          # only webhook calls asking cross-seed to look: nothing to undo
         return None
-    if name.startswith("quality-undo-") or name.startswith("res-label-undo-"):
+    if name.startswith(("quality-undo-", "res-label-undo-", "labels-undo-")):
         return None
     if name.startswith("res-label-"):                            # Set to 1080p…: its own undo
         return ["fix-resolution-label", "--undo", path]
@@ -1520,6 +1520,16 @@ def undo_spec(name):
         # quality back and is renamed; at most REMUX_LABEL_MAX a press
         return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"],
                 "job": "repair-quality", "back": "/activity?kind=undo"}
+    if LABELS_JOURNAL_RX.match(name):
+        # 1.3.0 (M7-2): Relabel… and the label commands; the upgrade search's import repairs. The old release group of each
+        # file still as the run left it, at most RELABEL_MAX a press. job: a day's journal is still written while the search runs
+        sw = name.startswith("sweep-")
+        return {"label": "the release groups", "argv": ["undo-labels"], "job": "sweep" if sw else "relabel-files",
+                "back": "/activity?kind=undo"}
+    if SWEEP_QUALITY_JOURNAL_RX.match(name):
+        # 1.3.0 (M7-2): the upgrade search's quality repairs, undone as a repair-quality run is
+        return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"], "job": "sweep",
+                "back": "/activity?kind=undo"}
     if REPLABEL_JOURNAL_RX.match(name):
         # Let the upgrade search replace… (1.0.6): each file still at LEGACYREPLACE gets its old label back
         return {"label": "the release group labels", "argv": ["relabel-replace", "--undo"],
@@ -2620,7 +2630,7 @@ def restore_dry_run_html(text, inst):
              f"<p>{said} Nothing has been restored yet.</p>") + titles + restore_again_html(text)
             + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
-            + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
+            + "<details open><summary>What the restore would change (the box below says you read this)</summary>"
             + f"<pre>{_e(text)}</pre></details>")
 
 
@@ -2903,7 +2913,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                       "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
                       + "</label> ")
         label = f"Delete {what}"
-    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
+    return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True, deletes=op != "seerr",
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 
 

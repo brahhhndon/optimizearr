@@ -365,7 +365,8 @@ class TasksAndLogs(unittest.TestCase):
         jobs = {"a": {"enabled": True, "rc": 0}, "b": {"enabled": True}, "c": {"enabled": True, "rc": 0,
                                                                               "summary": "HELD: x"}}
         h = S.render_jobs(jobs, None)
-        self.assertIn("<p class=mut data-count-on='3'>3 jobs on</p><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
+        self.assertIn("<p class=mut data-count-on='3'>3 jobs on</p>"
+                      "<details class=tcounts><summary>How they went</summary><ul class='sc-facts mut'><li>1 OK</li><li>1 held: c</li>"
                       "<li>1 not run yet</li></ul>", sentence(h))
 
     def test_sweep_top_row(self):

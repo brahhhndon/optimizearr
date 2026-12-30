@@ -68,7 +68,7 @@ Plex). Set that variable on the container, or save the key on Settings → Keys:
 | **Tautulli** | Watch history for every Plex user: the upgrade search searches recently watched titles first, `watch-audit` storage ideas, Leaving Soon's play rules | None |
 | **Seerr** (Overseerr, Jellyseerr) | `requests-audit` (why each open request isn't there yet), `sweep.seerr_first`, Leaving Soon's request rules | Only Leaving Soon's **Clear in Seerr…** (a confirm page) |
 | **Bazarr** | `sub-audit` (titles with no subtitle in your language, Bazarr's health), **Search subtitles** | Only Search subtitles (one title) |
-| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest…**, **Sync now…**, **Disable…**, **Set priority to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), each behind a confirm page |
+| **Prowlarr** | Indexer health on **Apps** and **Indexers**, each arr's sync against Prowlarr, grabs followed to import per indexer, Prowlarr's query limit as an upgrade-search safety check, private indexers kept seeding | Only the Apps and Indexers fix buttons (**Retest** (one press), **Sync now…**, **Disable…**, **Set priority to 50 (lowest)…**, **Delete…** for an indexer whose definition is gone), all but Retest behind a confirm page |
 
 ### Plex
 
@@ -440,7 +440,8 @@ It is shown once, when it is made; `secrets.json` keeps only its hash. Send it t
 <viewer token>`, or `X-Optimizearr-Token`) from Homepage, Uptime Kuma or Prometheus. It reads every page except Settings, and it reads `/api/*`
 and `/metrics`; every POST it sends gets 403, except `/ui/width` and `/ui/theme`, which change only that browser's own cookie. **Rotate…** makes a new one and the old one
 stops at once (an amber confirm: the new one is there at once); **Remove…** ends it (the red confirm). Both stop
-every dashboard using the old token.
+every dashboard using the old token. Beside the token, Settings shows the day it was made and the day it was last
+used (noted from 1.3.0 on, the day only), so you can see whether anything still reads with it before you remove it.
 
 For people, **Set a password…** there adds a viewer password: logging in with it at `/login` shows every page except
 Settings with the buttons hidden, and the page refuses any write from that login. A viewer's **Log out** clears only

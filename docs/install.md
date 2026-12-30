@@ -29,16 +29,17 @@ The [README](../README.md#install) has the short version. This page has the deta
 6. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps; [below](#the-naming-fix-in-a-container)
    for the terminal), then turn on **Require x264 in the name** (the **Setup** page's x264 step opens Changes to apply
    with it picked) and apply again.
-7. Check that **Safety checks working** on **Setup** is done (the same checks are on **Upgrade search**; or run
-   `doctor`). They show cache and parity working. For the mover, open **Settings → General → Safety
-   checks** and either pick **This server has none** on the mover row, or fill in the template's empty **Host
-   /var/run** path and pick **Check it, reading:** `/host/run/mover.pid`
-   ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
-   Then answer Setup's **Private trackers?** step.
-8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)), once the naming
-   and x264 steps are done (Setup shows its **Turn on…** button only then; Schedule warns but lets you). From then on, check
-   **Status** and **To fix** once a day. Next: [connect Plex or Jellyfin](integrations.md#media-servers-and-request-apps)
-   and [turn on queue cleaning](queue-cleaning.md).
+7. Answer Setup's **Private trackers?** step.
+8. Turn on the upgrade search, once the naming and x264 steps are done.
+   - First check that **Safety checks working** on **Setup** is done (the same checks are on **Upgrade search**; or run
+     `doctor`). They show cache and parity working.
+   - For the mover, open **Settings → General → Safety checks** and either pick **This server has none** on the mover row, or
+     fill in the template's empty **Host /var/run** path and pick **Check it, reading:** `/host/run/mover.pid`
+     ([below](#the-varrun-mount-mover-check)): without one of them the upgrade search waits on the mover check.
+   - Then turn it on on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)). Setup shows its **Turn on…** button
+     only once the steps before it are done; Schedule warns but lets you.
+9. From then on, check **Status** and **To fix** once a day. Next: [connect Plex or
+   Jellyfin](integrations.md#media-servers-and-request-apps) and [turn on queue cleaning](queue-cleaning.md).
 
 ### What the Unraid template mounts
 
@@ -134,8 +135,17 @@ libraries start Read only. Then:
    or Sonarr has no profile with format scores yet, and `doctor` lists its profiles when this is missing.
 4. The jobs run quietly (no notifications) until the wizard's **Save**. If you skipped the wizard, press **Start the
    jobs** (the banner on **Settings → Libraries**) when you're done.
-5. Then follow the [Unraid steps](#unraid) from step 5: plan and Apply on **Changes to apply**, the naming fix,
-   **Require x264 in the name**, and only then the upgrade search.
+5. On **Changes to apply**, press **Run plan**, read it, and press **Apply…**. The first Apply has two parts: when the page
+   says "Part 1 of 2 done", plan and press **Apply…** once more. Wait for **Applied and checked**. Apply deletes, moves and
+   downloads no media file, but from then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades
+   Allowed** is on for the profiles you picked), so do the next step soon.
+6. Do the naming fix (**Mis-scored files → Naming fix**, four confirmed steps), then turn on **Require x264 in the name**
+   (the **Setup** page's x264 step) and apply again.
+7. Answer Setup's **Private trackers?** step.
+8. Turn on the upgrade search on **Settings → Schedule** ([upgrade-search.md](upgrade-search.md)). There is no mover, parity
+   or cache check here, so set a free-space floor first (`sweep.disk_guards`, below).
+9. From then on, check **Status** and **To fix** once a day. Next: [connect Plex or
+   Jellyfin](integrations.md#media-servers-and-request-apps) and [turn on queue cleaning](queue-cleaning.md).
 
 The page picks up a hand edit of `instances.json` within a minute, with no restart (a change to `.env` needs
 `docker compose up -d`, which recreates the container). With `"connection": {"method": "static"}` the cache, mover and
@@ -169,7 +179,9 @@ A Helm chart (`deploy/helm/optimizearr`) and plain manifests (`deploy/kubernetes
 
 ## Command line only
 
-No container: run `arrtool.py` on any machine with Python 3.14 or newer that can reach Radarr and Sonarr (v4+).
+No container: run `arrtool.py` on any Linux machine or Mac with Python 3.14 or newer that can reach Radarr and Sonarr (v4+).
+**On Windows, use Docker Desktop** and the [Docker steps](#one-radarr--one-sonarr-any-docker-host): without it, `audit` and the
+upgrade search don't run there.
 
 ```bash
 git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
@@ -340,7 +352,12 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.
 
-## Moving to another server
+## Moving, or starting again
+
+Everything Optimizearr knows is in its `/config` folder, its own backups too: lose the folder and they are gone with it. So back
+the folder up somewhere else, and keep the copy private, because it holds your saved keys.
+
+### To another server
 
 Never run two containers with a copy of the same `/config`, also not to try the new one: both would search, remove and
 pause, and neither knows of the other.
@@ -349,7 +366,29 @@ pause, and neither knows of the other.
    only their jobs on Schedule. Wait until **To fix** lists no torrent they hold (mover pause: after the mover is done).
 2. Stop the old container, and leave it stopped.
 3. Copy the whole `/config` folder now, not before.
-4. Start the new container with that copy.
+4. Start the new container with that copy. If the addresses or folder paths differ there, change them on **Settings**, then run
+   a plan and read it.
+
+### Back from last week's folder
+
+1. Stop the container, put the whole old `/config` folder back, and start it. Don't mix files of two copies.
+2. Turn on **Report only** (**Settings → General**) while you look around, so no job writes.
+3. What you chose since that copy is gone: titles marked Keep, skips, hidden rows, settings, and the Undo of anything done
+   since. Mark those titles again.
+4. Look at the **Leaving Soon** list before you press Delete: a title you kept since that copy may be on it.
+5. Look in your torrent client for torrents that are stopped: if a mover or space pause stopped them after that copy was made,
+   Optimizearr doesn't know of it. Start those yourself.
+6. Run a plan and read it. It shows where Radarr and Sonarr differ from the old settings: change the settings that are no longer
+   right and plan again. Then turn **Report only** off and press **Apply…**.
+
+### A rebuilt Radarr or Sonarr
+
+A new, empty app numbers its titles, profiles and formats anew, so what was saved from the old one doesn't fit.
+
+1. **Don't use Restore… or an Undo from before the rebuild.**
+2. Wait until all titles are back in the app, with their files.
+3. Save the app's new key on **Settings → Keys** if it changed, and pick its quality profiles again on **Settings → Libraries**.
+4. Run the plan, read it and press **Apply…**: it writes the formats and scores again.
 
 ## Undoing and uninstalling
 

@@ -1,0 +1,40 @@
+# Once a week: does the published image hold Alpine packages (ffmpeg, busybox, ...) that have a newer version by now? The image
+# is built only when main changes, so a fix in one of them waits for the next build. This only reports: it builds nothing,
+# publishes nothing and holds no permission. Packages to update, or an answer it couldn't get, make the run red, which is what
+# GitHub mails the owner about; no other job looks at it
+name: packages
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  published-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: newer versions of the published image's packages
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -eu
+          img="ghcr.io/${OWNER,,}/optimizearr:latest"
+          docker pull -q "${img}"
+          # apk exits with an error when it can't read Alpine's list, and the run stops here: not read is never "up to date"
+          out=$(docker run --rm --entrypoint sh "${img}" -c "apk update -q && apk version -l '<'")
+          new=$(printf '%s\n' "${out}" | grep ' < ' || true)
+          if [ -z "${new}" ]; then
+            echo "Every package in ${img} is Alpine's current one." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          {
+            echo "Packages in ${img} with a newer version. The next build of main takes them in (Actions, image, Run workflow)."
+            echo '```'
+            printf '%s\n' "${new}"
+            echo '```'
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+          echo "::error::$(printf '%s\n' "${new}" | wc -l) package(s) in the published image have a newer version"
+          exit 1

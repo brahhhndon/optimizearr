@@ -1245,8 +1245,8 @@ def stick_scrollers(body):
 # and source cells no longer push a phone sideways) (their own class kept)
 # (1.1.0) a data-oa mark the page script reads (data-oa=virt, trends, organize) rides along and is kept
 # (1.1.3) Torrent jobs' switches (swlist), a media server's Snapshot (snapt) and Titles by style (styl)
-# (1.1.1) Styles' lists (prefc)
-_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
+# (1.1.1) Styles' lists (prefc); (1.3.0) Config backups (cfgbk: its Roll back… was cut off on a phone)
+_CARD_TABLE_RX = re.compile(r"<table(?: class=(hogs|fixt|libs|keyst|eps|chg|tfiles|pft|lsin|tfmt|lslibs|simtab|usum|applytab|fmttab|setupt|tasks|jtab|strikes|rq|prefc|swlist|snapt|styl|cfgbk))?((?: data-oa=[a-z]+)?)>(.*?)</table>", re.S)
 
 
 def clear_url(path, keep=None):
@@ -2070,7 +2070,8 @@ PAGE_INTRO = {
                "Skip the ticked for 30 days… and others.\0Each lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",
               "Only rows marked 'Needs you' need a hand: press Import… (it shows what it would import and asks "
-              "first), or import them in Radarr/Sonarr. Remove… takes a stuck download out, after a confirm page."),
+              "first). A row without that button is imported by hand in its own app, Lidarr's too: Activity → Queue → "
+              "Manual Import. Remove… takes a stuck download out, after a confirm page."),
     "Upgrades": ("Every file Radarr/Sonarr replaced or added in the last 30 days, how much better it scored, and "
                  "titles that were replaced with worse or went back and forth. Use it to check last night's "
                  "upgrades. It only reads, apart from the buttons. Scores are the ones Radarr/Sonarr recorded when each "
@@ -2093,7 +2094,7 @@ PAGE_INTRO = {
     "Indexers": ("How each indexer and release group has done: grabs, fakes, failures. Use it when the same group "
                  "keeps sending bad releases.",
                  "When the Apps check flags an indexer (failing, slow, nothing grabbed or backed off), its health "
-                 "row gets Retest…, Set priority to 50 (lowest)… (Prowlarr then uses it after the others) or Disable…, whichever fit (each asks first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
+                 "row gets Retest, Set priority to 50 (lowest)… (it is still searched, and only loses a tie) or Disable…, whichever fit (the last two ask first). A group that keeps sending fakes can be blocked on To fix (Stage: block this group)."),
     "Changes": ("The one place changes to Radarr/Sonarr's formats, scores and profiles are made, in three steps: "
                 "stage, plan, apply.",
                 "Stage a change below (or from What if, the Ladder, Other guides or To fix), run the plan, read it, then "
@@ -2114,7 +2115,7 @@ PAGE_INTRO = {
                      "Open What if to see what a move does to your files, then stage the ones you agree with. Acknowledge "
                      "the TRaSH ones you disagree with on purpose."),
     "Plex": ("Where Plex, Radarr and Sonarr disagree: missing items, old paths, lost watch state.",
-             "Most clear with a library scan in Plex. Each row says which. Buttons that change Plex ask first."),
+             "A library scan in Plex clears most rows. Each row says which. Buttons that change Plex ask first."),
     "Leaving Soon": ("Titles your Leaving Soon rules put in the media server's Leaving Soon collection, which "
                      "everyone on that server can see. After the grace period, plan offers to unmonitor them. "
                      "Nothing is deleted unless you turn Delete on and then delete each title yourself, behind a "
@@ -3986,8 +3987,8 @@ SUMMARY_PREFIXES = (
      _queue_clean_page_words),
     (re.compile(r"APPLY OK \(part 1 of 2\b.*", re.S), f"{PART1_DONE}. {PART1_NEXT}"),
     (re.compile(r"APPLY OK: invariants hold, and a re-plan only deletes (.+), which the app kept\..*", re.S),
-     lambda m: f"Applied, but the app didn't delete {m.group(1)}. Until you take it off the library's delete_profiles, or "
-               "change what uses it, the config check fails."),
+     lambda m: f"Applied, but the app didn't delete {m.group(1)}. Until you take it off the library's delete_profiles in the "
+               "config file, or change what uses it, the config check fails."),
     (re.compile(r"APPLY OK: invariants hold and a re-plan is empty\. Left out: (.+)\. Next: .*", re.S),
      lambda m: f"Applied: every change of the plan is in place. Left out: {m.group(1)}."),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
@@ -4401,6 +4402,12 @@ _ERR_DOWN_ONLY_RX = re.compile(r"connection refused|refused to connect|errno 111
                                r"not reachable at|^\S{1,60}: not reachable\b|not answering|no answer|"
                                r"didn't answer", re.I | re.M)
 _ERR_HTTP_RX = re.compile(r"\bHTTP (?:Error )?([1-5]\d\d)\b")
+# words before an answer's code that are the tool's own about the connection, never the app's
+_ERR_BEFORE_CODE = (_ERR_LOGIN_RX, _ERR_TIMEOUT_RX, _ERR_TLS_RX, _ERR_DOWN_ONLY_RX)
+# 1.3.0 (U8-7): what an app's own 5xx says about its side: a damaged or locked database, a full disk
+_ERR_APP_SIDE = (("appdb", re.compile(r"\bmalformed\b|not a database|database corruption|database is corrupt", re.I)),
+                 ("appdisk", re.compile(r"no space left|disk is full|not enough (?:disk )?space", re.I)),
+                 ("applocked", re.compile(r"database (?:table )?is locked", re.I)))
 _ERR_NOTJSON_RX = re.compile(r"expecting value|not (?:a )?json|isn't json|jsondecodeerror|incompleteread|"
                              r"not an xml-rpc answer|"
                              r"unterminated string|extra data: line|badstatusline|cut short", re.I)
@@ -4452,6 +4459,13 @@ ERROR_WORDS = {
     "apperror": ("answered with an error of its own",
                  ". It is running, so the address and key are right: look at its own log (System → Logs in the "
                  "app), then check again."),
+    "appdb": ("says its own database is damaged",
+              ". Restore its newest backup in the app (System → Backup), then check again. If its page doesn't open, its "
+              "backups are in its appdata folder (Backups)."),
+    "applocked": ("says its own database is locked",
+                  ". It is usually busy: wait a minute and check again. If it goes on, restart the app. Its appdata "
+                  "belongs on a disk in the server, not on a network share."),
+    "appdisk": ("says its own disk is full", ". Free space on the disk that holds its appdata, then check again."),
     "refusedreq": ("refused the request", ". Its own words are in the exact error."),
     "notjson": ("sent an answer that isn't what it normally sends",
                 ": a login page or a proxy answered, or the answer was cut short. Check again. If it repeats, point "
@@ -4468,7 +4482,7 @@ ERROR_APP_KINDS = frozenset(ERROR_WORDS)
 
 class ErrorWords(collections.namedtuple("ErrorWords", "kind head tail fix detail")):
     """an error in words (error_words): kind (key, login, unset, down, timeout, dns, tls, webpage, redirect, notfound,
-    starting, apperror, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
+    starting, apperror, appdb, applocked, appdisk, refusedreq, notjson, host, disk, permission, missing, setup, gone, bug, unknown, said, exit);
     head + tail, the plain sentence (text, not escaped; head is what happened, said in bold where a row leads with
     it); fix, html: what to do, with links built from checked names only; detail, the exact error (text), "" when the
     plain sentence is the error itself"""
@@ -4540,6 +4554,20 @@ def _error_kind(text, app=None, clean=None):
         return "proxy"
     if "allowed host" in t.lower():
         return "host"
+    # 1.3.0 (U8-6): the app answered with an HTTP error: its code is the class. What it says after the code is about
+    # something else it talked to (its download client, an indexer), so no word there makes the app itself "down"
+    code = _ERR_HTTP_RX.search(t)
+    c = int(code.group(1)) if code else 0
+    if c >= 400 and not any(rx.search(t[:code.start()]) for rx in _ERR_BEFORE_CODE) and not _ERR_JOB_LIMIT_RX.search(t):
+        if c in (401, 403):
+            return "login" if app in ERROR_LOGIN_APPS or _ERR_LOGIN_RX.search(t) else "key"
+        if c == 400 and app and app != "prowlarr" and _ERR_KEY_RX.search(t):
+            return "login" if app in ERROR_LOGIN_APPS else "key"      # Tautulli and SABnzbd say a wrong key like this
+        if c in (502, 503, 504):
+            return "starting"
+        if c >= 500:
+            return next((k for k, rx in _ERR_APP_SIDE if rx.search(t)), "apperror")
+        return "notfound" if c == 404 else "timeout" if c == 408 else "refusedreq"
     if _ERR_LOGIN_RX.search(t) or (app in ERROR_LOGIN_APPS and _ERR_KEY_RX.search(t)):
         return "login"
     if _ERR_KEY_RX.search(t):
@@ -4674,7 +4702,8 @@ def error_words(text, app=None, lib=None):
                         "<a href='/settings?tab=keys'>save both on Settings → Keys</a>.",
                "down": f"{addr}.",                    # nothing answered: a key can't be the cause
                "timeout": f"{addr} · <a href='{_e(keys)}'>its key</a>.",
-               "starting": "", "apperror": "", "refusedreq": "", "host": "", "proxy": ""}.get(kind, f"{addr}.")
+               "starting": "", "apperror": "", "appdb": "", "applocked": "", "appdisk": "",
+               "refusedreq": "", "host": "", "proxy": ""}.get(kind, f"{addr}.")
         if kind == "notjson" and not (lib_ or app_):
             fix = ""
     elif kind == "gone":
@@ -4993,15 +5022,17 @@ IMPORT_PROBLEM_FIX = (
                                      "file… deletes it and searches for a new copy (asks first)."),
     (re.compile(r"^runs \d+ min, expected"), "Play it to the end: it is shorter than its series and its season. If it "
                                             "stops early, Replace file… deletes it and searches for a new copy (asks "
-                                            "first). If it really is that short, Hide for good."),
+                                            "first). If it really is that short, press Looks fine."),
     (re.compile(r"Mbit/s overall"), "Play a minute of it: it is small for its resolution, which may be fine (a "
                                     "compact x265 encode is). If it is blocky or blurry, Replace file… deletes it and searches "
-                                    "for a new copy (asks first). If it looks fine, Hide it."),
-    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Hide it if it's fine to "
-                                        "keep. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
+                                    "for a new copy (asks first). If it is good, press Looks fine."),
+    (re.compile(r"^label(?:l)?ed \d+p but"), "Press Replace file… for a real copy (asks first), or Looks fine to keep "
+                                        "it. The video is smaller than its label: Radarr/Sonarr counts it as a higher "
                                         "resolution than it is."),
 )
 IMPORT_FIX_DEFAULT = "Play it. If it is broken, Replace file… deletes it and searches for a new copy (asks first)."
+IMPORT_NOT_JUDGED = ("Empty or far too small",)     # nothing to judge there: it can't be played
+IMPORT_MAY_BE_FINE = ("Low bitrate", "Shorter than expected")        # the measure alone, never "it is broken"
 
 
 # each IMPORT_PROBLEM_FIX entry's short name and how bad it is (0 worst): the import check's groups, worst first
