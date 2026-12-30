@@ -2718,13 +2718,6 @@ def old_lists_html(rows, soon=None):
             f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
-PRESS_CUT_ID = "press-cut:"      # 1.3.0: + the line's own hash: Hide on a cut-off press's line (Service.hide_press_cut)
-
-
-def press_cut_id(e):
-    return PRESS_CUT_ID + hashlib.sha256(json.dumps([e.get(k) for k in ("do", "at") + PRESS_SAME]).encode()).hexdigest()[:16]
-
-
 def press_cut_html(rows):
     """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off when Optimizearr stopped (pressed
     14:02)."""

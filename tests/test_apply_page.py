@@ -1102,6 +1102,23 @@ class ApplyPage(D.HttpBase):
         bad = sorted(f for f in os.listdir(at) if f.startswith("pending.bad-"))
         self.assertEqual((len(bad), bad[0], bad[-1]), (S.UNLISTED_KEEP + 1, "pending.bad-20260103-000000", "pending.bad-mine"))
 
+    def test_a_change_being_staged_right_now_is_not_set_aside(self):
+        """its files are written before its list: a plan that starts in between waits for the list"""
+        self.start()
+        real, plan = self.svc._write_json, []
+
+        def slow(path, doc, *a, **k):
+            if path.endswith("pending.json"):
+                plan.append(threading.Thread(target=self.svc._refresh_pending, args=([],)))
+                plan[0].start()
+                plan[0].join(0.5)                       # it must still wait here
+            return real(path, doc, *a, **k)
+        with mock.patch.object(self.svc, "_write_json", slow):
+            self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
+        plan[0].join(10)
+        self.assertEqual([e["group"] for e in self.svc.pending_edits()], ["ZZNEW"])
+        self.assertIn("rank-moves.json", self.svc.pending_files())
+
     def test_a_list_that_cant_be_read_now_drops_nothing(self):
         self.start()
         self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})

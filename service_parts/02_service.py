@@ -8418,12 +8418,20 @@ class Service(PushRetry):
         """1.3.0 (S9-1): staged files with nothing listed: a save cut off (a full disk, a kill) between them and the list.
         Changes shows and discards nothing then, while every plan carried them and Apply was refused. The whole folder
         goes aside into the state folder, a damaged list with it: it may hold what the owner staged. The newest
-        UNLISTED_KEEP are kept. A list that can't be read just now, or a folder that can't be moved, changes nothing"""
+        UNLISTED_KEEP are kept. A list that can't be read just now, or a folder that can't be moved, changes nothing.
+        Looked at and moved under one lock: a change being staged right now has its files before its list"""
+        with self.pending_lock:
+            self._set_unlisted_aside()
+
+    def _set_unlisted_aside(self):
+        """_drop_unlisted's work; call with pending_lock held"""
         files, lst = sorted(self.pending_files()), os.path.join(self.pending_dir, "pending.json")
         if not files:
             return
         try:
             d = self._read_json(lst)
+            if self.pending_edits():
+                return                      # listed since the plan looked
             if not isinstance(d, dict) or d.get("edits") != []:
                 raise ValueError
         except (FileNotFoundError, ValueError):
@@ -8435,8 +8443,7 @@ class Service(PushRetry):
             name += "-2"
         log = self.log("service")
         try:
-            with self.pending_lock:
-                shutil.move(self.pending_dir, os.path.join(self.state_dir, name))
+            shutil.move(self.pending_dir, os.path.join(self.state_dir, name))
         except OSError as e:
             log.write(f"{self.clock():%m-%d %H:%M} staged files that were never listed ({', '.join(files)}) couldn't be "
                       f"set aside: {arrtool.redact(str(e))[:200]}\n")

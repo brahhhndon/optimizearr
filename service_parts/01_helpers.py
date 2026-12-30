@@ -132,6 +132,13 @@ PRESS_FILE = "press-running.json"      # 1.2.9 (C10-1): the presses that send so
 PRESS_CUT_DAYS = 3           # days Status names a press that a stop cut off
 PRESS_SAME = ("instance", "item", "season", "target", "file", "queue", "client")     # what tells one press from another of its kind
 PRESS_STOPPING = "Optimizearr is stopping (a restart or an update). Nothing was sent: press it again once it is back."
+PRESS_CUT_ID = "press-cut:"      # 1.3.0: + the line's own hash: Hide on a cut-off press's line (Service.hide_press_cut)
+
+
+def press_cut_id(e):
+    return PRESS_CUT_ID + hashlib.sha256(json.dumps([e.get(k) for k in ("do", "at") + PRESS_SAME]).encode()).hexdigest()[:16]
+
+
 ACT_AT_ONCE = 3              # Interactive Searches take a minute or two: at most three commands run at the same time
 PAGE_ACTS = arrtool.SAFE_ACTIONS + ("import",)          # import: import-as --apply for one needs-you download
 CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm page first
