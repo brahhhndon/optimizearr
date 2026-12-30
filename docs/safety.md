@@ -229,12 +229,14 @@ that is quicker to search, and nothing else.
   full disk), the app starts all the same and tries again at the next start.
 - **Old nightly copies.** Those versions also copied the database into `state/db-backups/` each night and kept the newest 3. No
   copy is made any more. The nightly cleanup removes each old one 30 days after the date in its name, whatever your retention
-  setting is, and then the empty folder. You never need one.
+  setting is, and then the empty folder. The days are counted by your audits: a gap of more than 8 days between two of them counts for
+  nothing, so a clock that jumps ahead removes none early. Any other file there stays. You never need a copy.
 - **Going back.** An earlier version copies the files in again by itself, so nothing is lost and there is nothing to do.
   (Settings are another matter: [Going back a version](install.md#going-back-a-version).)
 - **Backups.** Back up `/config` as you do now: the files are all in it. The database itself needs no backup.
 - **A damaged database (1.3.0).** Each start checks the file. A damaged one is kept beside the new one as
-  `optimizearr.db.damaged` (at most three are kept, and you can delete them), and Find builds its index again from the last
+  `optimizearr.db.damaged` (then `-2` and `-3`). The app never deletes one; you can. With three there, one more damaged file
+  stays where it is and isn't used: Find then reads the last audit's list until you delete the kept ones. Otherwise Find builds its index again from the last
   audit. The service log says so. One that is only locked, or was made by a newer version, is left as it is.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says

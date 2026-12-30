@@ -511,12 +511,15 @@ class Damaged(Base):
         self.assertIn("newer version", D.status(self.sd)["why"])
 
     def test_no_more_than_three_are_kept(self):
-        for name in ("optimizearr.db.damaged", "optimizearr.db.damaged-2", "optimizearr.db.damaged-3", None):
+        for name in ("optimizearr.db.damaged", "optimizearr.db.damaged-2", "optimizearr.db.damaged-3", ""):
             D.reset()
             self.harm(0, b"not a database")
             self.assertEqual(D.at_start(self.sd), name)
         self.assertFalse(D.status(self.sd)["ok"])                    # the fourth stays where it is; the files are read
-        self.assertEqual(len(self.names()), 3)
+        self.assertEqual(self.names(), ["optimizearr.db.damaged", "optimizearr.db.damaged-2", "optimizearr.db.damaged-3"])
+        self.assertTrue(os.path.exists(self.db))
+        self.assertIn("delete the optimizearr.db.damaged files", D.status(self.sd)["why"])
+        self.assertIsNone(D.get(self.sd))                            # and isn't opened again until the next start
         self.assertEqual(len(S.journal_rows(self.sd)[0]), 1)
 
     def test_cut_off_between_two_renames(self):
@@ -573,34 +576,55 @@ class OldCopies(Base):
             with open(os.path.join(self.d, n), "w") as fh:
                 fh.write("x")
 
+    @staticmethod
+    def nights(last, n=400, step=1):
+        return [last - datetime.timedelta(days=step * i) for i in range(n)]
+
+    def test_a_clock_far_ahead_that_stays_there(self):
+        """29 good nights, then the clock is years ahead for good: only the days that passed count"""
+        self.put("optimizearr-20261201.db")
+        ran = self.nights(datetime.datetime(2026, 12, 30, 4), 40)
+        ahead = datetime.datetime(2031, 6, 1, 4)
+        self.assertEqual(D.drop_old_copies(self.sd, ahead, ran), [])
+        self.assertEqual(D.drop_old_copies(self.sd, ahead + datetime.timedelta(days=1), [*ran, ahead]), [])
+        later = ahead + datetime.timedelta(days=3)
+        self.assertEqual(D.drop_old_copies(self.sd, later, ran + self.nights(later, 4)), ["optimizearr-20261201.db"])
+
+    def test_weekly_audits_count_and_no_record_removes_nothing(self):
+        now = datetime.datetime(2027, 1, 6, 4)
+        self.put("optimizearr-20261201.db")
+        self.assertEqual(D.drop_old_copies(self.sd, now, []), [])
+        self.assertEqual(D.drop_old_copies(self.sd, now, self.nights(now, 9, 7)), ["optimizearr-20261201.db"])
+
     def test_by_the_date_in_the_name(self):
         now = datetime.datetime(2027, 1, 31, 4)
         old, young = ["optimizearr-20261229.db", "optimizearr-20261231.db"], ["optimizearr-20270101.db", "optimizearr-20281201.db"]
         other = ["optimizearr-20201399.db", "optimizearr-20201201.db.bak", "my-optimizearr-20201201.db", "optimizearr-2020120.db",
-                 "notes.txt"]
+                 "Optimizearr-20201201.db", "optimizearr-20201201.db\n", "optimizearr-\u0662\u0660201201.db", "optimizearr-202012011.db",
+                 "optimizearr-20201201-1.db", "optimizearr-20201201.db-wal", "notes.txt"]
         self.put(*old, *young, *other)
         os.makedirs(os.path.join(self.d, "optimizearr-20200101.db"))                          # a folder, not a copy
         outside = os.path.join(self.sd, "outside.db")
         with open(outside, "w") as fh:
             fh.write("x")
         os.symlink(outside, os.path.join(self.d, "optimizearr-20200102.db"))
-        self.assertEqual(D.drop_old_copies(self.sd, now), old)
+        self.assertEqual(D.drop_old_copies(self.sd, now, self.nights(now)), old)
         self.assertEqual(sorted(os.listdir(self.d)), sorted(young + other + ["optimizearr-20200101.db", "optimizearr-20200102.db"]))
         self.assertTrue(os.path.exists(outside))
 
     def test_the_empty_folder_goes_with_the_last_one(self):
         self.put("optimizearr-20261201.db")
-        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2026, 12, 31)), [])     # 30 days: not yet over
-        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 1)), ["optimizearr-20261201.db"])
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2026, 12, 31), self.nights(datetime.datetime(2027, 1, 1))), [])     # 30 days: not yet over
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 1), self.nights(datetime.datetime(2027, 1, 1))), ["optimizearr-20261201.db"])
         self.assertFalse(os.path.exists(self.d))
-        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 2)), [])
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 2), []), [])
 
     def test_a_folder_that_is_a_link_is_left_alone(self):
         away = os.path.join(self.sd, "away")
         os.rename(self.d, away)
         os.symlink(away, self.d)
         self.put("optimizearr-20200101.db")
-        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 1)), [])
+        self.assertEqual(D.drop_old_copies(self.sd, datetime.datetime(2027, 1, 1), self.nights(datetime.datetime(2027, 1, 1), 2600)), [])
         self.assertEqual(os.listdir(away), ["optimizearr-20200101.db"])
 
     def housekeep(self, last, now):
@@ -612,8 +636,13 @@ class OldCopies(Base):
 
     def test_the_nightly_cleanup_waits_out_a_jump_of_the_clock(self):
         self.put("optimizearr-20261201.db")
+        self.write_file("history/2026-12.jsonl", [{"at": f"2026-12-{d:02d}T04:00:00", "instance": "radarr"} for d in range(1, 6)])
         self.housekeep("2026-12-05T04:00:00", datetime.datetime(2027, 6, 1, 4))
         self.assertEqual(os.listdir(self.d), ["optimizearr-20261201.db"])                     # the clock may be wrong tonight
+        self.write_file("history/2027-06.jsonl", [{"at": "2027-06-01T04:00:00", "instance": "radarr"}])
+        self.housekeep("2027-06-01T04:00:00", datetime.datetime(2027, 6, 2, 4))                   # the second night: still wrong
+        self.assertEqual(os.listdir(self.d), ["optimizearr-20261201.db"])
+        self.write_file("history/2027-05.jsonl", [{"at": f"2027-05-{d:02d}T04:00:00", "instance": "radarr"} for d in range(1, 32)])
         logged = self.housekeep("2027-05-31T04:00:00", datetime.datetime(2027, 6, 1, 4))
         self.assertFalse(os.path.exists(self.d))
         self.assertEqual(logged, ["06-01 04:00 removed 1 old nightly database copy: optimizearr-20261201.db\n"])

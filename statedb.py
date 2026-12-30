@@ -18,6 +18,7 @@ network share: that connect fails, and the caller reads the files this time (get
 RETRY_SECS)."""
 import datetime
 import hashlib
+import math
 import os
 import re
 import sqlite3
@@ -31,7 +32,8 @@ SCHEMA_VERSION = 1
 RETRY_SECS = 300                       # a store that failed to open is tried again after this long
 OLD_COPIES_DIR = "db-backups"           # the nightly copies 1.1.0 to 1.2.12 made of this file (the newest 3, and any dated ahead)
 OLD_COPIES_DAYS = 30                   # the owner's yes, 2026-12-30: each goes this many days after the date in its name
-_OLD_COPY_RX = re.compile(r"optimizearr-(\d{8})\.db\Z")
+OLD_COPIES_GAP = 8                     # days between two audits that count; a longer gap may be a jump of the clock
+_OLD_COPY_RX = re.compile(r"optimizearr-([0-9]{8})\.db\Z")
 DAMAGED_KEEP = 3                       # damaged files set aside and kept; with that many there, one more stays where it is
 SHRINK_FROM = 1 << 20                  # bytes free inside the file from which drop_copies makes it smaller
 LOCAL_STORAGE_WORDS = "Local storage is recommended for /config/state: WAL could not be set there"
@@ -440,7 +442,8 @@ def at_start(state_dir):
     copy (drop_copies), then look whether the file is damaged. A damaged one is set aside, whole, and a new one begun:
     Find builds its title index again from the last audit's list, and nothing else was in it that a page reads. Only at
     a start: SQLite may drop the new file's -wal when a connection to a file moved away closes
-    -> the name it was set aside under, or None"""
+    -> the name it was set aside under; "" when DAMAGED_KEEP are kept already: nothing is deleted or written over, the
+    file stays where it is and isn't used, and status() says so; None when nothing is wrong with it"""
     drop_copies(state_dir)
     s = get(state_dir)
     k = os.path.realpath(state_dir) if state_dir else ""
@@ -455,16 +458,20 @@ def at_start(state_dir):
     with _lock:
         _stores.pop(k, None)
     aside = _quiet(lambda: _set_aside(state_dir))
-    if aside:
-        with _lock:
-            _failed.pop(k, None)
-        get(state_dir)
+    with _lock:
+        if not aside:
+            why = (f"{DB_NAME} is damaged, and {DAMAGED_KEEP} damaged ones are kept already: delete the {DB_NAME}.damaged files and "
+                   "start again") if aside == "" else f"{DB_NAME} is damaged and couldn't be set aside: the next start tries again"
+            _failed[k] = (math.inf, why, True)
+            return aside
+        _failed.pop(k, None)
+    get(state_dir)
     return aside
 
 
 def _set_aside(state_dir):
     """rename the database and its two side files to the first free name of DAMAGED_KEEP. The database last: cut off in
-    between, the next start finds it damaged again, never a new one beside an old -wal -> the name, None when none is free"""
+    between, the next start finds it damaged again, never a new one beside an old -wal -> the name, "" when none is free"""
     path = os.path.join(state_dir, DB_NAME)
     for i in range(1, DAMAGED_KEEP + 1):
         name = f"{DB_NAME}.damaged" + (f"-{i}" if i > 1 else "")
@@ -475,7 +482,7 @@ def _set_aside(state_dir):
             if os.path.lexists(path + x):
                 os.rename(path + x, to + x)
         return name
-    return None
+    return ""
 
 
 def drop_copies(state_dir):
@@ -486,10 +493,18 @@ def drop_copies(state_dir):
     return _quiet(s.drop_copies) if s else None
 
 
-def drop_old_copies(state_dir, now, days=OLD_COPIES_DAYS):
+def _days_lived(since, now, ran):
+    """the days from since to now that the audits (ran: their times) went by in: a gap of more than OLD_COPIES_GAP days
+    counts for nothing, so a clock that jumps ahead and stays there makes no copy old"""
+    at = [since, *sorted(t for t in ran if since <= t <= now), now]
+    return sum((b - a).total_seconds() for a, b in zip(at, at[1:]) if b - a <= datetime.timedelta(days=OLD_COPIES_GAP)) // 86400
+
+
+def drop_old_copies(state_dir, now, ran, days=OLD_COPIES_DAYS):
     """the nightly cleanup: remove the copies earlier versions made of the database each night, once they are more than
     `days` days past the date in their name; then their folder, when nothing else is in it. A plain file of exactly that
-    name only: nothing else there is touched, and none is made any more. The clock is the caller's to check
+    name only: nothing else there is touched, and none is made any more. ran: the times of the audits on record, which
+    the days are counted by (_days_lived)
     -> [the names removed]"""
     d, out = os.path.join(state_dir, OLD_COPIES_DIR), []
     if os.path.islink(d):
@@ -501,7 +516,7 @@ def drop_old_copies(state_dir, now, days=OLD_COPIES_DAYS):
     for f in names:
         m, p = _OLD_COPY_RX.match(f), os.path.join(d, f)
         try:
-            if m and (now - datetime.datetime.strptime(m.group(1), "%Y%m%d")).days > days and os.path.isfile(p) \
+            if m and _days_lived(datetime.datetime.strptime(m.group(1), "%Y%m%d"), now, ran) > days and os.path.isfile(p) \
                     and not os.path.islink(p):
                 os.remove(p)
                 out.append(f)

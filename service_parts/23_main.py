@@ -110,6 +110,8 @@ def main(argv=None):
     if aside:
         svc.log("service").write(f"{svc.clock():%m-%d %H:%M} the state database was damaged: kept as {aside}, and Find builds its "
                                  "title index again. No log, setting or Undo was in it\n")
+    elif aside == "":
+        svc.log("service").write(f"{svc.clock():%m-%d %H:%M} {(statedb.status(svc.state_dir) or {}).get('why')}\n")
     port = a.port or svc.svc["port"]
     try:
         srv = make_server(svc, port, svc.svc.get("bind") or "0.0.0.0")
