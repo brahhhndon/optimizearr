@@ -605,8 +605,8 @@ Dictionarry differences, and titles that never find anything.
 - **Had a better copy before** and **Shows still downloading that nobody watches** (Suggestions, 1.3.0) only show; neither sends
   an alert or has a button that changes something. The first lists titles whose file scores lower than one they had since the upgrade
   report began to note it, both scored by today's ladder. Titles you put on Efficient or picked by hand stay out. The second lists
-  monitored shows with new files in the last 90 days and no play for 90 days or more, with their GB, the last play and the next
-  episode. It says *never played* only when the watch history covers the show's whole time in the library.
+  monitored shows with new files in the last 90 days that nobody has played since the first of them came in, 30 days ago or more,
+  with their GB, the last play and the next episode. It says *never played* only when the watch history covers the show's whole time in the library.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why
@@ -1356,7 +1356,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   - Since 1.3.0 a style you choose keeps its day and, if you type one beside the button, your reason. Both show under where the
     choice comes from. A choice from before has no day.
   - **Old choices → worth a second look** lists the choices that may be out of date: a kept movie whose file was replaced after
-    you chose, a kept title nobody plays, and an Efficient title that is played. Plays come from the watch history check
+    you chose, a kept title nobody plays, and an Efficient title that is played often. Plays come from the watch history check
     (`watch-audit`); a title whose plays aren't known is never listed for that.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
   this move on the Ladder →** to fill the move in (What if itself stages nothing). It also says what the move costs (1.3.0): how

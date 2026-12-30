@@ -1,7 +1,7 @@
 **To fix**
 
 - **Had a better copy before.** A new suggestion lists titles whose file scores lower than one they had before, with both files and both scores.
-- **Shows still downloading that nobody watches.** Another lists monitored shows that took new files in the last 90 days and that nobody has played for 90 days or more, with their GB. It says "never" only when your watch history covers the show's whole time in the library.
+- **Shows still downloading that nobody watches.** Another lists monitored shows with new files from the last 90 days that nobody has played since the first came in, a month ago or more, with their GB. It says "never" only when your watch history covers the show's whole time in the library.
 - **Both only show.** Neither sends an alert or changes anything.
 
 **Upgrade search**
