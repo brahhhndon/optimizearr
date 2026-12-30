@@ -1942,7 +1942,7 @@ def _write_estimate_cache(state_dir, libs):
 
 # 1.2.11 (M2-2): what each file of the Estimate is to the upgrade search, for Trends' "What is left": the first that fits
 FINISH_GROUPS = ("done", "profile", "close", "you", "waits", "asked", "can")
-FINISH_ASKED = 3                 # searches in a row that brought nothing better ("asked")
+FINISH_ASKED = 3                 # searches since the last better copy that brought none ("asked")
 FINISH_OPEN = ("", "resting", "searched recently", "retries spent", "grabbed recently", "looped")      # skip_class: asked, or soon again
 
 
@@ -1963,23 +1963,10 @@ def finish_targets(state_dir):
     return dict(out)
 
 
-def finish_streaks(model, state_dir):
-    """{"library:title id:season": its empty searches in a row}, from sweep-meta.json. {} when it can't be read, and when it is
-    from other rank data: the search then starts counting again (load_meta)"""
-    try:
-        with open(os.path.join(state_dir, "sweep-meta.json"), encoding="utf-8") as fh:
-            meta = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(meta, dict) or meta.get("_data_sha") != model.tool_info().get("data_sha"):
-        return {}
-    return {k: v["streak"] for k, v in meta.items() if isinstance(v, dict) and _cf_int(v.get("streak"))}
-
-
 def finish_group(line, score, lane, low_q, left, classes, streak):
     """one file's group of FINISH_GROUPS. line: profile_line's answer. lane: search_lane's, None when the search has no use
     for it. low_q: the arr wants a better quality. left: not monitored, or a special the search skips. classes: its title's
-    or season's in finish_targets ([]: not in the list). streak: its empty searches in a row"""
+    or season's in finish_targets ([]: not in the list). streak: its searches that brought no better copy (searches_since_better)"""
     up, stop = line
     if stop is not None and score >= stop and not (low_q and up):
         return "done"
@@ -2055,7 +2042,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     sw = model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {}
     min_gain, skip_sp = sw.get("cf_score_min_gain", 500), sw.get("skip_specials")
     listed = finish_targets(state_dir) if files else None
-    asked = finish_streaks(model, state_dir) if listed is not None else {}
+    asked = title_searches(model) if listed is not None else {}
     new_cache = {}
     for n in sorted(((files or {}).get("instances") or {})):
         cfg = model.inst(n)
@@ -2147,9 +2134,10 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             lane = search_lane(f, score, stop, best, min_gain) if file_open(up, score, stop) else None
             left = f.get("monitored") is False or bool(skip_sp) and f.get("season") == 0
             if listed is not None:
-                key = f"{n}:{f.get('item')}:{'' if f.get('season') is None else f['season']}"
-                finish[finish_group((up, stop), score, lane, f.get("low_q") is True, left, listed.get(key) or [],
-                                    asked.get(key) or 0)] += 1
+                sn = "" if f.get("season") is None else f["season"]
+                finish[finish_group((up, stop), score, lane, f.get("low_q") is True, left,
+                                    listed.get(f"{n}:{f.get('item')}:{sn}") or [],
+                                    searches_since_better(asked.get((n, f.get("item"), sn)) or [], f.get("added"))["n"])] += 1
             if lane and left:
                 unmon_files += 1
                 lane = None
@@ -2313,10 +2301,6 @@ FILE_ONLY_MODES = ("tiered", "protect")
 FILE_ONLY_SECTION = "Scored down by a file-only format"
 _FILE_ONLY_EXT_RX = re.compile(r"\.(?:mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|mpe?g|divx|xvid|ogm|ogv|flv|vob|iso|img|"
                                r"wtv|mk3d|3gp|rmvb|rm|asf|m2v|strm|nuv|qt)\Z", re.I)
-
-
-def _cf_int(v):
-    return isinstance(v, int) and not isinstance(v, bool)
 
 
 def file_release_name(f):

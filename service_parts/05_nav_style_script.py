@@ -5054,9 +5054,7 @@ FILED_SHORT_SEASON = ("All {n} episodes of this season run {run}: Sonarr's runti
 FILED_SHORT_SERIES = ("All {n} episodes of these {s} seasons run {run}: Sonarr's runtime for this series is probably "
                       "wrong, not the files.")
 _FILED_SHORT_RX = re.compile(r"^All (\d+) episodes of this season run (?:about (\d+) min|(\d+) to (\d+) min):")
-FILED_OLD_SD = ("An SD file from before {year}, and the upgrade search has noted no better release so far. SD is common "
-                "for a title that old.")
-FILED_OLD_SD_YEAR = 2008
+FILED_OLD_SD = "An SD file from before {year}. SD is common for a title that old."
 FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as Radarr/Sonarr says it should be."
 FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
                    "the file, just not first\" in this section says which).")
@@ -5083,7 +5081,6 @@ def health_message(msg):
 # 1.1.1: Replaced with worse's row for a file that only lost to a legacy import label (loop_kind "legacy")
 FILED_LOOP_LEGACY = ("Probably fine: the file it replaced had no release group, so its score came only from the label "
                      "Optimizearr gave it. No real downgrade.")
-_LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
 
 
 def orig_audio_fine(grp):
@@ -5127,18 +5124,42 @@ def import_filed_rows(ic):
     return out
 
 
-def old_sd_best(n, r, problems, near=()):
-    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), from a title released
-    before FILED_OLD_SD_YEAR, that the upgrade search has seen no better release for (no near miss): common for its age"""
-    if len(problems) != 1:
-        return False
-    m = _LOW_SD_RX.search(str(problems[0]))
-    yr = r.get("year")
-    if not m or int(m.group(1)) > 576 or not isinstance(yr, int) or isinstance(yr, bool) or not 1900 < yr < \
-            FILED_OLD_SD_YEAR:
-        return False
-    sn = r.get("season")
-    return f"{n}:{r.get('item_id')}:{'' if sn is None else sn}" not in near
+def looked_words(x, app, season=False, held=""):
+    """1.3.0 (opt-BEST): what the upgrade search found since the last better copy, in one or two sentences (x:
+    arrtool.searches_since_better), "" when that isn't known. It says what Radarr or Sonarr took: a search never tells what
+    there is. season: its searches are for the whole season. held: why the search leaves the file alone, in plain words"""
+    if not isinstance(x, dict) or not isinstance(x.get("n"), int):
+        return ""
+    who, of = APP_NAMES.get(app, "Radarr/Sonarr"), " for this season" if season else ""
+
+    def day(at):
+        d = local_dt(at)
+        return f"{d:%B} {d.day}, {d.year}" if d else "a day that isn't known"
+    n, out = x["n"], []
+    if x.get("lost"):
+        out.append(f"A search on {day(x['lost'])} grabbed a copy, but the download never came in.")
+    if n:
+        out.append(f"{who} took no better copy in " + (f"{n:,} searches{of} since {day(x.get('since'))}." if n > 1 else
+                                                       f"the one search{of} on {day(x.get('since'))}."))
+    if not out and held:
+        out.append(f"The upgrade search leaves this file alone: {held.rstrip('.')}.")
+    if not out and x.get("open"):
+        out.append(f"The upgrade search looked for a better copy on {day(x['open'])}. How that ended isn't known.")
+    return " ".join(out) or ("The upgrade search hasn't looked for a better copy" + (
+        " since this one came in." if x.get("new") else " yet."))
+
+
+def old_sd_filed(app, r, problems):
+    """why a row of the import check is filed as fine for its age (arrtool.old_sd_file), with what the upgrade search found;
+    None for a row that isn't. A copy that was grabbed and never came in is no reason to file it: there was one the app
+    wanted. A report from before 1.3.0 says nothing of the searches"""
+    x = r.get("looked") if isinstance(r.get("looked"), dict) else {}
+    if not arrtool.old_sd_file(problems, r.get("year")) or x.get("lost"):
+        return None
+    said = looked_words(x, app, app == "sonarr", why_words(x["held"])[0] if x.get("held") else "")
+    return FILED_OLD_SD.format(year=arrtool.OLD_SD_YEAR) + (" " + said if said else "")
+
+
 IMPORT_FOLD_MIN = 3          # a season with this many "shorter than expected" episodes is one row
 
 

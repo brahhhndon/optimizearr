@@ -4362,9 +4362,10 @@ COMING_DAYS = 2 * RESULT_LOST_DAYS + 1      # "coming" is no news after this: a 
 RESULTS_TAIL = 262_144           # a page that shows the newest searches reads this much of the file's end (about 700 rows)
 
 
-def _end_rows(path, keep, tail=None):
+def _end_rows(path, keep, tail=None, has=None):
     """the file's rows whose time keep(at) wants, in its order (a search's newest row comes last); a line that is cut short or
-    not one of ours is left out. tail: only the file's last bytes. A line's time is found before the line is read"""
+    not one of ours is left out. tail: only the file's last bytes. has: only the lines this pattern is in. A line's time is
+    found before the line is read"""
     try:
         with open(path, "rb") as fh:
             size = fh.seek(0, os.SEEK_END)
@@ -4374,7 +4375,7 @@ def _end_rows(path, keep, tail=None):
             for raw in fh:
                 line = raw.decode("utf-8", "replace")
                 m = RESULT_AT_RX.search(line)
-                if not m or not keep(m.group(1)):
+                if not m or has and not has.search(line) or not keep(m.group(1)):
                     continue
                 try:
                     r = json.loads(line)
@@ -4728,6 +4729,59 @@ def search_results_by_library(model, at=None):
         k[r["result"]] += 1
         k["x265"] += r["result"] == "better" and bool(_cf_int(r.get("x265")) and r["x265"] > 0)
     return out
+
+
+def searches_since_better(rows, after=None):
+    """1.3.0 (opt-BEST): how often the upgrade search looked for a better copy since the last one came in -> {"n": searches
+    with a known result that brought none, "since": the first of them, "last": the newest, "lost": the newest that grabbed a
+    copy which never came in, "open": the newest with no known result (yet), "new": the file is newer than every search
+    before}, None for a time there is none of. rows: the result rows of one title and season, oldest first. after: when its
+    file came in; one from elsewhere (by hand, the app's own feed) starts the count again. It says what Radarr and Sonarr
+    took, never what exists"""
+    came, new = _iso_ts(after), False
+    before = [r for r in rows if came and _iso_ts(r["at"]) < came]
+    # a file right after a search that ended "other" is that search's own, and no better one: the count goes on
+    if before and not (before[-1]["result"] == "other" and came - _iso_ts(before[-1]["at"]) <= RESULT_LATE_DAYS * 86400):
+        rows, new = rows[len(before):], True
+    zero = {"n": 0, "since": None, "last": None, "lost": None, "open": None, "new": new}
+    out = dict(zero)
+    for r in rows:
+        if r["result"] == "better":
+            out = dict(zero, new=True)
+        elif r.get("lane") == "missing":                # it looked for an episode there was none of, not for a better copy
+            continue
+        elif r["result"] in ("nothing", "other"):
+            out.update(n=out["n"] + 1, since=out["since"] or r["at"], last=r["at"])
+        else:                                           # "coming" and "unknown" are not counted: nothing is known of them
+            out["lost" if r["result"] == "lost" else "open"] = r["at"]
+    return out
+
+
+def title_searches(model, at=None):
+    """{(library, title id, season or ""): its result rows, oldest first}, for searches_since_better: the file read once for
+    every title"""
+    out = collections.defaultdict(list)
+    for (inst, i, sn, _t), r in sorted(load_results(model, at=at)[0].items(), key=lambda x: x[0][3]):
+        out[inst, i, sn].append(r)
+    return dict(out)
+
+
+def title_looked(state_dir, inst, item, app, files, at=None):
+    """searches_since_better for one title's page: {season as text ("" for a movie): the answer} for each season with a file.
+    files: the arr's own records"""
+    cut = ((at or utcnow()) - datetime.timedelta(days=RESULTS_KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    rows, came = {}, collections.defaultdict(list)
+    for r in _end_rows(os.path.join(state_dir, RESULTS_FILE), lambda t: t[:19] >= cut,
+                       has=re.compile(rf'"id": ?{int(item)}\b')):
+        if r["instance"] == inst and r["id"] == item:
+            rows[result_key(r)] = r
+    for f in files:
+        sn = "" if app == "radarr" else f.get("seasonNumber")
+        if sn is not None:
+            came[sn].append(f.get("dateAdded"))
+    # a season's oldest file: a new episode of it is no better copy of the others
+    return {str(sn): searches_since_better(sorted((r for k, r in rows.items() if k[2] == sn), key=lambda r: r["at"]),
+                                           min(ds) if all(_iso_ts(d) for d in ds) else None) for sn, ds in came.items()}
 
 
 def found_counts(results, lanes=None):

@@ -558,6 +558,21 @@ def search_out_words(look, them=False):
             f"The upgrade search leaves {it} out (Why not? says why).")
 
 
+def title_looked_html(res):
+    """1.3.0 (opt-BEST): Diagnostics' line of what the upgrade search found since the last better copy (looked_words); a
+    series has one a season, folded. Where the search never looks for a better copy and never did, nothing"""
+    x, app = res.get("looked") if isinstance(res.get("looked"), dict) else {}, res.get("app")
+    searched = res.get("mode") == "tiered" and res.get("protected") is not True
+    said = [(sn, looked_words(v, app, app == "sonarr")) for sn, v in x.items() if isinstance(v, dict) and (
+        searched and sn != "0" or v.get("n") or v.get("lost") or v.get("open"))]
+    said = sorted(((_int(sn) if str(sn).isdecimal() else -1, w) for sn, w in said if w), key=lambda y: y[0])
+    if len(said) == 1:
+        sn, w = said[0]
+        return f"<p>{f'Season {sn}: ' if sn >= 0 else ''}{_e(w)}</p>"
+    return ("<details><summary>What the upgrade search found, by season</summary><ul class=alist>" + "".join(
+        f"<li>Season {sn}: {_e(w)}</li>" for sn, w in said) + "</ul></details>") if said else ""
+
+
 def search_rest_words(look, them=False):
     """"Its last 6 searches found nothing, so it rests until Jan 16." for the rows that are left, "" with none"""
     live = look["live"] if look else []
@@ -1688,7 +1703,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
     elif hist is None:
         d.append("<p class=mut>Radarr/Sonarr's history for this title was not read (an older version?).</p>")
     # the same verdict as the hero, named once here so Diagnostics never reads as a second answer
-    where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>"
+    where = f"<p>Where it stands: <b>{_e(st['label'])}</b></p>" + title_looked_html(res)
     out.append("<section id=diag><h2>Diagnostics</h2>" + where + ("".join(d) if d else
                                                    "<p class='mut emptyl'>Nothing open for this title in the reports.</p>")
                + "<p class=mut>From the jobs' last reports and Radarr/Sonarr's history. Nothing here changes anything "

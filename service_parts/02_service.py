@@ -17289,7 +17289,7 @@ class Service(PushRetry):
             items[-1].update({k_: v_ for k_, v_ in extra_.items() if v_})
             if ref:
                 items[-1]["ref"] = ref        # the title it is about, for a Dubbed row of the same file (1.F40)
-        for kw in self._import_fix_rows(broken, self.search_near_keys()) + import_filed_rows(ic):
+        for kw in self._import_fix_rows(broken) + import_filed_rows(ic):
             grp_ = kw.pop("igroup", None)
             gs_ = kw.pop("gspec", None)
             parts_ = kw.pop("parts", None)
@@ -18536,7 +18536,7 @@ class Service(PushRetry):
                     detail="; ".join(notes[:3]) + (f"; +{len(notes) - 3} more" if len(notes) > 3 else ""),
                     fix=fix, link=link, acts=acts, files=files[:200] or None, ref=ref, **tied)
 
-    def _import_fix_rows(self, broken, near=()):
+    def _import_fix_rows(self, broken):
         """the import check's broken-file rows (add()'s arguments), worst kind first (unreadable, no sound, smaller
         than its label, low bitrate, then shorter than expected: import_problem_kind), each kind in the report's
         order; "igroup" names its kind for the list at the top. broken: [(library, row, problems, file id)]. One
@@ -18573,7 +18573,7 @@ class Service(PushRetry):
                              label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
             rank, kind = import_problem_kind(other)
-            filed = FILED_OLD_SD.format(year=FILED_OLD_SD_YEAR) if old_sd_best(n, r, other, near) else None
+            filed = old_sd_filed(((self.cfg or {}).get("instances") or {}).get(n, {}).get("app"), r, other)
             # 1.0.8 A14: an episode's row names its episode ("Show (2001) · S02E04"), so two rows of one season never
             # read as the same row; a season's episodes of one kind are one group row (fix_group_rows)
             sn_, ep = r.get("season"), episode_of(r.get("file"))
@@ -20282,13 +20282,6 @@ class Service(PushRetry):
         return {"sweep_running": run and not os.path.exists(self.stop_file), "staged": staged_count(self.pending_edits()),
                 "jobs_off": sorted(n for n in TOOLBAR_JOBS if self.job_spec(n).get("enabled") is False),
                 "configured": sorted(k for k in JOB_NEEDS_APPS if cfg.get(k))}
-
-    def search_near_keys(self):
-        """the upgrade search's keys ("library:id:season") that a release turned up for and was turned down (a near
-        miss, in its last report): a better copy is known to exist for them"""
-        sr0 = self.report("search") or {}
-        return {str(x.get("key")) for x in list(sr0.get("snoozed") or []) + list(sr0.get("give_up") or [])
-                if isinstance(x, dict) and x.get("near")}
 
     def loop_rested(self):
         """{sweep key: until (epoch)} of the titles the upgrade search rests after looping (arrtool.rest_looping),

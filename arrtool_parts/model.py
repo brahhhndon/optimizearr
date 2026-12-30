@@ -136,6 +136,14 @@ def utc_from_ts(ts):
     return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).replace(tzinfo=None)
 
 
+def _cf_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _int0(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else 0
+
+
 def sha256_file(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:

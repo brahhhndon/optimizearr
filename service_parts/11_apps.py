@@ -2503,7 +2503,10 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
         if x.get("last_search"):
             bits.append(f"{where} was last searched {_when(x.get('last_search'))}.")
             k = _int(x.get("streak"))           # settle_snoozes: a search whose result isn't known adds nothing
-            if k:
+            lk = x.get("looked") if isinstance(x.get("looked"), dict) else {}
+            if lk.get("n") or lk.get("lost"):   # 1.3.0 (opt-BEST): the count Filed as fine and Trends go by
+                bits.append(_e(looked_words(lk, t.get("app"), where != "It")))
+            elif k:
                 bits.append(f"Nothing better came in from the last {'search' if k == 1 else f'{k:,} searches'} with a "
                             "known result.")
         else:

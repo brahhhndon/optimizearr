@@ -2578,6 +2578,39 @@ def measured_full_length(f, expected, probed, ms):
     return None
 
 
+OLD_SD_YEAR = 2008                  # a title from before this year is often SD: a low bitrate is common for it
+LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
+
+
+def old_sd_file(problems, year):
+    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), of a title from before
+    OLD_SD_YEAR: common for its age (To fix files it as fine)"""
+    m = LOW_SD_RX.search(str(problems[0])) if len(problems) == 1 else None
+    return bool(m) and int(m.group(1)) <= 576 and _plain_int(year) and 1900 < year < OLD_SD_YEAR
+
+
+def old_sd_looks(model):
+    """f(library, app, title id, file) -> what the upgrade search found for an old SD file (searches_since_better), with
+    "held": why its last list leaves the title alone, "" when it doesn't. Reads the state folder, at the first call only"""
+    got, let = {}, sweep_protected(model, dict(model.c.get("sweep") or {}))
+
+    def look(n, app, item, f):
+        if not got:
+            got["searches"], got["plan"] = title_searches(model), collections.defaultdict(list)
+            for r in _last_plan(model)[0]:
+                if r.get("lane") != "missing":
+                    got["plan"][r.get("instance"), str(r.get("id")), str(r.get("season") or "")].append(r)
+        sn = "" if app == "radarr" else f.get("seasonNumber")
+        out = searches_since_better(got["searches"].get((n, item, sn)) or [], f.get("dateAdded"))
+        rows = got["plan"].get((n, str(item), str(sn))) or []
+        held = "" if any((r.get("cls") or "") in FINISH_OPEN for r in rows) else next(
+            (str(r["skip"])[:300] for r in rows if r.get("skip")), "")
+        if model.protected(n) and n not in let:
+            held = "its library is Read only"
+        return dict(out, held=held)
+    return look
+
+
 def cmd_import_check(model, args):
     banner(model, "import-check")
     clients = connect(model, args.only)
@@ -2590,6 +2623,7 @@ def cmd_import_check(model, args):
     facts, (probe, probe_save) = audio_facts(model), flagged_prober(model)
     wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
     own_langs, own_counts = library_languages(model.c), {}       # 1.2.0: "Not in your language" (language_list.py)
+    looks = old_sd_looks(model)
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
@@ -2674,6 +2708,8 @@ def cmd_import_check(model, args):
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
+                if any(old_sd_file([p], it.get("year")) for p in probs):
+                    rows[-1]["looked"] = looks(n, app, it.get("id"), f)      # 1.3.0 (opt-BEST): for Filed as fine
         # filed: runtimes a second measurement says are right (1.0.8): To fix shows them under Filed as fine
         out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows, "filed": filed}
         total += len(rows)
