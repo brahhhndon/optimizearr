@@ -312,6 +312,10 @@ def cli_parser():
     sp = p("repair-names"); sp.add_argument("--apply", action="store_true"); sp.add_argument("--overwrite", action="store_true")
     for nm in ("relabel-lo", "relabel-hq", "relabel-groups", "label-imports", "label-fragments", "overlay-pin"):
         sp = p(nm); sp.add_argument("--apply", action="store_true")
+    sp = p("legacy-groups", help="only reads: the real release group of files with a legacy label or none, from "
+                                 "Radarr and Sonarr's own records")
+    sp.add_argument("--minutes", type=int, default=LEGACY_GROUPS_MINUTES, help="stop after this long; the next run goes on")
+    sp.add_argument("--again", action="store_true", help="read every file again, not only those not read yet")
     sp = p("undo-labels"); sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
     sp = p("relabel-files", help="the page's Relabel…: one library, one stored group -> the group its files are named")
     sp.add_argument("--library", required=True); sp.add_argument("--stored", required=True)
@@ -424,7 +428,7 @@ def run_parsed(a):
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
-              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "early-fakes": cmd_early_fakes, "legacy-groups": cmd_legacy_groups, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
               "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,
