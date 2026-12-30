@@ -1307,6 +1307,27 @@ class RenameAndLabels(RV.Base):
         self.assertEqual([w for w in self.radarr.writes if w[0] != "GET"], [])
         self.assertFalse([c for c in self.radarr.commands if c.get("name") == "RenameFiles"])
 
+    def test_a_deleted_title_does_not_stop_the_batch(self):
+        """1.3.0 (F7-6): skipped only when the app itself says that it has no such title"""
+        first = self.radarr.items[0]
+        I.wjson(os.path.join(self.model.state_dir, "rename-plan.json"), {"order": [
+            {"instance": "radarr", "id": i, "title": t, "monitored": True} for i, t in ((777, "Gone"), (first["id"], first["title"]))]})
+        real, why = self.radarr.get, {"/movie/777": "HTTP 404 NotFound"}
+
+        def get(path, *a, **k):
+            if path in ("/rename?movieId=777", "/movie/777"):
+                raise RuntimeError(f"GET {path}: " + why.get(path, "HTTP 404 NotFound"))
+            return real(path, *a, **k)
+        self.radarr.get = get
+        rc, out = self.rename(affected=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Gone (radarr): not in radarr any more; skipped", out)
+        self.assertIn(f"{first['title']} (radarr): ", out)
+        for said in ("HTTP 502 Bad Gateway", "HTTP 404 <html>proxy</html>", "timed out"):
+            why["/movie/777"] = said
+            with self.assertRaises(RuntimeError, msg=said):
+                self.rename(affected=True)
+
     def test_pilot_in_two_libraries_needs_only(self):
         self.model.c["instances"]["radarr-archive"]["rename"] = True
         self.disney.items = [{"id": 1, "title": "Fast Five", "year": 2011, "qualityProfileId": 1}]

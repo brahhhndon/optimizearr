@@ -1665,7 +1665,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(code, h, "text/html; charset=utf-8")
         if path == "/naming":
             svc = self.service
-            return self._send(200, render_naming(svc.naming_state(), svc.flash.get(q.get("error", ""), ""),
+            return self._send(200, render_naming(dict(svc.naming_state(), join=svc.naming_join()), svc.flash.get(q.get("error", ""), ""),
                                                  NAMING_DONE.get(q.get("done", ""), "")), "text/html; charset=utf-8")
         if path == "/activity":
             svc = self.service
@@ -3062,7 +3062,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 done, refused = svc.bulk_rename_preview([parse_rename_pick(v)[:3] for v in picks])
                 if not done:
                     raise ValueError("nothing to rename: " + ("; ".join(refused[:3]) or "the names already match"))
-                fields = {f"t{i}": rename_pick(k, [x.get("file") for x in fs]) for i, (k, _, fs) in enumerate(done)}
+                fields = {f"t{i}": rename_pick(k, [x.get("file") for x in fs], arrtool.rename_key(fs)) for i, (k, _, fs) in enumerate(done)}
                 if back != "/mismatches":
                     fields["back"] = back
                 self._readable = True
@@ -3179,7 +3179,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "import", "sweep-allow"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow", "rename"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -3204,7 +3204,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         ids = [str(x.get("file")) for x in preview.get("files") or [] if isinstance(x, dict)]
                         if not ids:
                             raise ValueError("nothing to rename: the file names already match the naming format")
-                        f["files"] = ",".join(ids)
+                        f["files"], f["key"] = ",".join(ids), arrtool.rename_key(preview["files"])
                         svc.act_args(f)                      # the ids the arr listed pass the same checks
                     if do == "unblock":
                         f["after"] = ""
@@ -3353,19 +3353,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_undo_confirm(res), "text/html; charset=utf-8")
         if job["f"].get("do") == "relabel-preview":
             self._readable = True
-            return self._send(200, render_relabel_confirm(res), "text/html; charset=utf-8")
+            return self._send(200, render_relabel_confirm(dict(res, back=back)), "text/html; charset=utf-8")
         if job["f"].get("do") == "reslabel-preview":
             self._readable = True
-            return self._send(200, render_reslabel_confirm(res), "text/html; charset=utf-8")
+            return self._send(200, render_reslabel_confirm(dict(res, back=back)), "text/html; charset=utf-8")
         if job["f"].get("do") == "remuxlabel-preview":
             self._readable = True
-            return self._send(200, render_remuxlabel_confirm(res), "text/html; charset=utf-8")
+            return self._send(200, render_remuxlabel_confirm(dict(res, back=back)), "text/html; charset=utf-8")
         if job["f"].get("do") == "replabel-preview":
             self._readable = True
-            return self._send(200, render_replabel_confirm(res), "text/html; charset=utf-8")
+            return self._send(200, render_replabel_confirm(dict(res, back=back)), "text/html; charset=utf-8")
         if job["f"].get("do") == "realow-preview":
             self._readable = True
-            return self._send(200, render_realow_confirm(res), "text/html; charset=utf-8")
+            return self._send(200, render_realow_confirm(dict(res, back=back)), "text/html; charset=utf-8")
+        if job["f"].get("do") in ("relabel", "reslabel", "replabel", "remuxlabel", "realow") and res.get("ok"):
+            back = self._answered(back)          # 1.3.0 (X2-4): from a review card, on to the next one
         if job["f"].get("do") in ("queue-look", "queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
                                   "fix-bulk"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
@@ -3521,6 +3523,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         row = f.get("row", "")
         back = "/fix?area=group"
+        back = gate_back(f, back)                # 1.3.0: from a review card, back to it
         try:
             svc.relabel_target(row)
             if f.get("confirmed") != "1":
@@ -3560,6 +3563,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
         shown = [v for k, v in got if k == "file"]
         back = "/fix?area=mislabeled-remux"
+        back = gate_back(f, back)                # 1.3.0: from a review card, back to it
         try:
             svc.remuxlabel_argv(ids)
             if f.get("confirmed") != "1":
@@ -3598,6 +3602,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
         shown = [v for k, v in got if k == "file"]
         back = "/fix?area=hdr"
+        back = gate_back(f, back)                # 1.3.0: from a review card, back to it
         try:
             if "all" in f:
                 # Set all N to 1080p…: every row the service's own report can set to that size (the ticked boxes
@@ -3645,6 +3650,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         shown = [v for k, v in got if k == "file"]
         # back to the tab the rows came from (Files far smaller than usual, or Audio language)
         back = "/fix?area=size" if ids and all(str(i).startswith("size:") for i in ids) else "/fix?area=language"
+        back = gate_back(f, back)                # 1.3.0: from a review card, back to it
         try:
             svc.replabel_argv(ids)
             if f.get("confirmed") != "1":
@@ -3686,6 +3692,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         ids = svc.fix_group_members([v for k, v in got if k == "id"][:BULK_HIDE_MAX])
         shown = [v for k, v in got if k == "file"]
         back = replabel_back(ids)
+        back = gate_back(f, back)                # 1.3.0: from a review card, back to it
         try:
             svc.realow_argv(ids)
             if f.get("confirmed") != "1":
@@ -5619,6 +5626,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("tick that you checked the pilot in your media server")
                 svc.naming_pilot_checked(inst)
                 return self._send(303, "ok", extra={"Location": "/naming?done=checked"})
+            if do == "join":
+                svc.naming_join_save({k[4:] for k, v in f.items() if k.startswith("lib_") and v == "1"})
+                return self._send(303, "ok", extra={"Location": "/naming?done=join"})
             kind = NAMING_STEP.get(do)
             if not kind:
                 raise ValueError("unknown step")

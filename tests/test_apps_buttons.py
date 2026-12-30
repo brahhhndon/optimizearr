@@ -452,6 +452,26 @@ class ActFix(ActFixBase):
             self.run_act(do="delay-protocol", instance="rad", target="2", value="torrent")
         self.assertEqual(len(self.rad.sent), sent)
 
+    def test_undo_of_a_delay_profile_that_is_another_one_now(self):
+        """1.3.0 (171c): the app was rebuilt, so number 1 is a profile with other delays; its number was its only name"""
+        rec = self.rad.records["/delayprofile/1"]
+        rec.update(preferredProtocol="torrent", usenetDelay=0, torrentDelay=60, tags=[])
+        self.rad.records["/downloadclient"] = [{"id": 2, "protocol": "usenet", "enable": True}]
+        p = self.run_act(do="delay-protocol", instance="rad", target="1", value="usenet", preview=True)["preview"]
+        self.assertEqual(p["rows"][0]["name"], "delay profile 1 (Usenet 0 min, torrent 60 min, no tag)")
+        self.run_act(do="delay-protocol", instance="rad", target="1", value="usenet")
+        rec = self.rad.records["/delayprofile/1"]
+        rec.update(tags=[4], usenetDelay=30)
+        sent = len(self.rad.sent)
+        with self.assertRaises(T.Abort) as e:
+            self.run_act(do="delay-protocol", instance="rad", target="1", value="torrent")
+        self.assertIn("rad now calls it delay profile 1 (Usenet 30 min, torrent 60 min, tags 4)", str(e.exception))
+        self.assertEqual(len(self.rad.sent), sent)
+        fx = {"before": "torrent", "name": "delay profile 1"}                  # a change from before 1.3.0 says only the number
+        with mock.patch.object(T, "fix_latest", lambda *_a: fx):
+            self.run_act(do="delay-protocol", instance="rad", target="1", value="torrent")
+        self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")
+
     def test_delay_and_media_management(self):
         self.run_act(do="delay-protocol", instance="rad", target="1")
         self.assertEqual(self.rad.records["/delayprofile/1"]["preferredProtocol"], "torrent")

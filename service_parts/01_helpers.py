@@ -778,7 +778,8 @@ REPORTS = {"queue": "queue-clean.json", "upgrades": "upgrades.json", "import-che
            "subs": "sub-audit.json", "requests": "requests-audit.json", "usenet": "usenet-audit.json",
            "storage": "storage-audit.json", "watch": "watch-audit.json", "blocklist": "blocklist-report.json",
            "torrents": "torrent-audit.json", "integrity": "integrity-scan.json",
-           "templates": "profile-templates.json", "language": "language-list.json"}
+           "templates": "profile-templates.json", "language": "language-list.json",
+           "library-ids": arrtool.LIBRARY_IDS}
 # a job that runs past this is killed and alerts (service.jobs.<name>.timeout_min overrides); a stuck arr used to
 # hold the scheduler for hours
 JOB_TIMEOUT_MIN = {"fleet": 30, "queue-clean": 30, "trash-watch": 30, "dict-watch": 15, "drift": 60, "import-check": 60,
@@ -2706,9 +2707,37 @@ def _journal_time(stem):
         return None
 
 
+def journal_still_needed(path):
+    """1.3.0: does this journal hold the move of a file that is still in the quarantine? Empty expired… deletes a file only with
+    the record of its move. A journal or a folder that can't be read, or is empty (a disk that isn't there), is a yes"""
+    roots = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"quarantine"' not in line:
+                    continue
+                try:
+                    q = json.loads(line).get("quarantine")
+                except (ValueError, AttributeError):
+                    continue
+                if not isinstance(q, dict) or q.get("undo_of") or not q.get("dst"):
+                    continue
+                dst = str(q["dst"])
+                if os.path.lexists(dst):
+                    return True
+                root = next((dst.split(f"/{d}/")[0] for d in arrtool.QUARANTINE_DIRS if f"/{d}/" in dst), None)
+                if root and root not in roots:
+                    roots[root] = bool(os.listdir(root))
+                if root and not roots[root]:
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def retention_plan(state_dir, ret, now):
     """paths the retention rules remove: audit-*.md past audits_days, plan-*.json past plans_days, journals past
-    journals_days, and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
+    journals_days (journal_still_needed: not one with a file still in the quarantine), and backup folders beyond the newest backups_keep of their kind (those the backup job took, and
     those an Apply or a Restore took first, are counted apart, so a row of backups never pushes out an Apply's). Never
     a library's newest backup, nor its newest and its oldest one saved before an Apply (the way back from the last
     Apply, and to how the library was: docs/install.md, Uninstall).
@@ -2754,7 +2783,8 @@ def retention_plan(state_dir, ret, now):
         for f in os.listdir(jd):
             ts = _journal_time(f[:-6]) if f.endswith(".jsonl") else None
             # never under 30 days, whatever the setting: an Undo reads its journal that long
-            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]):
+            if ts and (now - ts).total_seconds() / 86400 > max(30, ret["journals_days"]) and \
+                    not journal_still_needed(os.path.join(jd, f)):
                 out.append(os.path.join(jd, f))
     except OSError:
         pass
@@ -2844,6 +2874,14 @@ FIX_TABS = collections.OrderedDict([
                                      "config"))),
     ("storage", ("Storage ideas", ("storage", "unmanaged", "watch", "torrents", "lists"))),
 ])
+# 1.3.0 (M3-5): a Managed library's files under 4K whose name leaves out what the video is (arrtool picture_notes)
+PICTURE_NOTES = (
+    ("bits10", "with 10-bit x264 video", "Nothing is wrong, and no score changes: Radarr and Sonarr score names, and these names don't "
+     "say it. Many TVs and phones can't play 10-bit x264 directly, so your media server converts it. Replace one only if it "
+     "plays badly."),
+    ("hdr", "under 4K with HDR that their names don't say", "Nothing is wrong, and no score changes: Radarr and Sonarr score names, and "
+     "these names leave HDR out. On a TV without HDR the colors can look pale. Put the HDR kind in the app's naming format, "
+     "then rename these files, and the formats see it."))
 FIX_TAB_OF = {a: t for t, (_, areas) in FIX_TABS.items() for a in areas}
 # 1.1.3 (the owner, 2026-12-22): lists of things that are true of the library and need nothing from the owner. They
 # stay on To fix with their buttons, last on their tab, but no number counts them: the menu badge, the tabs, Status,

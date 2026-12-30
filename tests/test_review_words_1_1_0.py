@@ -19,13 +19,12 @@ class SmallerWords(unittest.TestCase):
         self.assertIn("LQ means low quality, and a blocked group is never ", SRC)
 
     def test_storage_columns_name_their_unit(self):
-        self.assertIn('sort_th("hours", "hours"', SRC)
         self.assertIn('sort_th("GB per hour", "gbh"', SRC)
 
     def test_rss_and_backed_off_explained(self):
         h = S.render_load_report(None, job={"enabled": False})
         self.assertIn("RSS is the list of new releases each indexer publishes.", h)
-        self.assertIn("switches an indexer off for a while after failures", S.IX_SAME_WORDS["till"]("-"))
+        self.assertIn("switches an indexer off for a while after failures", S.IX_SAME_WORDS["flags"]("-"))
 
     def test_read_only_as_a_status_word(self):
         self.assertEqual(S.restore_button("b", "radarr4k", protected=("radarr4k",)),

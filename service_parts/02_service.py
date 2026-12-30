@@ -520,6 +520,9 @@ class Service(PushRetry):
         self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
                             if isinstance(k, str) and isinstance(v, str) and k in hides} \
             if isinstance(st.get("ignored_for"), dict) else {}
+        # 1.3.0 (C14-3): {library: {"at", "ids"}}: the rows hidden by a number before that library was rebuilt (_rebuilt_hides)
+        rh = st.get("rebuilt_hides")
+        self.rebuilt_hides = {n: v for n, v in rh.items() if isinstance(v, dict)} if isinstance(rh, dict) else {}
         self._hide_tokens = None         # no To fix list built yet (_hide_ready)
         # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
         fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
@@ -2450,6 +2453,7 @@ class Service(PushRetry):
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "hides_over": self.hides_over, "housekept": getattr(self, "housekept", None) or {},
                     "first_start": getattr(self, "first_start", None),
+                    "rebuilt_hides": getattr(self, "rebuilt_hides", None) or {},
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "results_rev": RESULTS_REV,
@@ -8669,6 +8673,13 @@ class Service(PushRetry):
                        f"the {kind} stopped with an error (exit code {res['rc']})", "low")
         elif res["rc"] == 0 and kind:
             self.recheck_after("page-write", kind, scope=meta.get("instance"))
+        if res["rc"] == 0 and kind == "rename-batch":
+            # 1.3.0 (F7-8): the preview (it only reads) runs again, so step 4 says how many titles are left
+            try:
+                self.queue_page_write("rename-plan", self.naming_args("rename-plan", {}),
+                                      {"after": res.get("summary") or "done"}, req.get("who"))
+            except ValueError as e:
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} the preview after the batch didn't run: {e}\n")
         if res["rc"] == 0 and kind:
             self.page_cut = [x for x in self.page_cut if not cut_over(x, kind, meta.get("instance"))]
             if not self.page_cut:
@@ -8759,6 +8770,27 @@ class Service(PushRetry):
                 "run": self.page_write_state(), "auth_on": self.auth_on(),
                 "sweep_busy": bool(self.sweep_alive() or self.sweep_lock_held())}
 
+    def naming_join(self):
+        """1.3.0 (F7-8): {library: True when it is ticked in} for the Naming fix's step 1: the Radarr and Sonarr libraries
+        that aren't marked as a main one ("primary": in anyway) and aren't Read only (their Renames box, a red confirm, is on
+        Settings → Libraries)"""
+        return {n: c.get("rename") is True for n, c in ((self.cfg or {}).get("instances") or {}).items()
+                if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and c.get("mode") != "protect"
+                and not c.get("primary") and not c.get("archived")}
+
+    def naming_join_save(self, names):
+        """the ticked libraries join the Naming fix ("rename": true), the others leave it. Only a setting: a joined library
+        is previewed, and nothing of it is renamed before its own format, pilot and tick. -> whether anything changed"""
+        may = self.naming_join()
+
+        def mutate(c):
+            for n in may:
+                if n in names:
+                    c["instances"][n]["rename"] = True
+                else:
+                    c["instances"][n].pop("rename", None)
+        return self.save_config(mutate, "which libraries the naming fix covers")
+
     def ms_search_bases(self):
         """[(name, address)] of the media servers set up under Settings → Integrations (http(s) only), for the pilot's
         search link"""
@@ -8811,7 +8843,7 @@ class Service(PushRetry):
             return None
         if rc != 0 or not isinstance(p, dict):
             return None
-        return [x for x in p.get("files") or [] if isinstance(x, dict)][:50]
+        return [x for x in p.get("files") or [] if isinstance(x, dict)]
 
     def naming_args(self, kind, meta):
         if kind == "rename-plan":
@@ -9548,13 +9580,21 @@ class Service(PushRetry):
             if lb["instance"] == lib:
                 for k in ("in", "added"):
                     out["leaving"] += [dict(x, list=k) for x in lb[k] if _int(x.get("id")) == item]
-        px = self.report("plex") or {}
-        # a Plex row is this title's only when it names this library, or has its title AND year in a section of the
+        # 1.3.0 (M7-1): Jellyfin's and Emby's rows by the same rule, a list each; a server that didn't answer: its last good check
+        out["ms"], mc = {}, read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
+        srcs = [("plex", self.report("plex") or {})]
+        for kind_ in arrtool.MS_KINDS if isinstance(mc, dict) and isinstance(mc.get("servers"), dict) else ():
+            r = mc["servers"].get(kind_)
+            r = r.get("last") if isinstance(r, dict) and r.get("error") else r
+            if isinstance(r, dict) and (self.cfg or {}).get(kind_):
+                srcs.append((kind_, r))
+        # a media server's row is this title's only when it names this library, or has its title AND year in a section of the
         # app's kind (movie: Radarr, show: Sonarr). A row matched by name alone is another title's (a remake, a
         # same-named show): never shown here, and never the item a button refreshes.
-        stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
         want = {"radarr": "movie", "sonarr": "show"}.get(app)
-        for k in ("missing", "stale", "unmatched", "duplicates", "watched_lost"):
+        for src, px, k in [(s_, p_, k_) for s_, p_ in srcs for k_ in ("missing", "stale", "unmatched", "duplicates", "watched_lost")]:
+            to = out["plex"] if src == "plex" else out["ms"].setdefault(src, [])
+            stype = {str(x.get("key")): x.get("type") for x in _lst(px.get("sections")) if isinstance(x, dict)}
             for r in px.get(k) or [] if isinstance(px.get(k), list) else []:
                 if not isinstance(r, dict):
                     continue
@@ -9568,11 +9608,11 @@ class Service(PushRetry):
                             mine = bool(low) and str(r.get("title") or "").lower() == low and \
                                 (not year or r.get("year") in (None, "") or _int(r.get("year")) == _int(year))
                         if mine:
-                            out["plex"].append(dict(r, kind=k))
+                            to.append(dict(r, kind=k))
                     continue
                 if low and str(r.get("title") or "").lower() == low and year and _int(r.get("year")) == _int(year) \
                         and want and stype.get(str(r.get("section_key"))) == want:
-                    out["plex"].append(dict(r, kind=k))
+                    to.append(dict(r, kind=k))
         return out
 
     def title_overlay(self, lib, app, ids):
@@ -12023,7 +12063,10 @@ class Service(PushRetry):
                       (snap, self.config_path, self.overlay_path, os.path.join(self.pending_dir, "pending.json")))
         got = self._view_cached("styles", lib, stamp, lambda: self._styles_compute(model, lib))
         counts = collections.Counter(r["style"] for r in got["rows"])
-        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ in ("Standard",)]
+        ov = self.safe_overlay_choices()
+        # 1.3.0 (F11-6): a list this library can take that holds nothing opens as an empty list, never as Standard's
+        styles = [s_ for s_ in got["styles"] if counts.get(s_) or s_ == "Standard" or
+                  (s_ == style and s_ in (ov.get(lib) or ()))]
         if style not in styles:
             style = next((s_ for s_ in ("Keep", "Efficient") if counts.get(s_)), None) or \
                 next((s_ for s_ in styles if s_ != "Standard" and counts.get(s_)), "Standard")
@@ -12056,12 +12099,12 @@ class Service(PushRetry):
             rows.sort(key=lambda r: (re.sub(r"^(?:the|a|an)\s+", "", r["title"].lower()), r["year"] or 0))
         pages = max(1, -(-len(rows) // STYLES_PAGE))
         pg = min(max(1, _int(pg) or 1), pages)
-        ov = self.safe_overlay_choices()
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
                     src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
-                    if lib in ov else [], stageable=lib in ov)
+                    if lib in ov else [], stageable=lib in ov,
+                    waiting=sum(1 for r in got["rows"] if r.get("staged") == style and r["style"] != style))
 
     def _styles_compute(self, model, lib):
         """one library's titles from the last audit (one row per title, by its arr id), with the overlay and the
@@ -12382,6 +12425,7 @@ class Service(PushRetry):
             # differs) the staged one; th_default None: this tool never sets them in this library
             lb_ = out["libraries"][-1]
             lb_["th_default"] = None if c.get("mode") == "protect" else self.threshold_defaults(n)
+            lb_["small_files"] = small_files_on(c) or (pend is not None and small_files_on(pend.get(n)))
             lb_["th_config"] = profile_entry(c, THRESHOLD_SECTION, "") or {}
             if pend is not None and isinstance(pend.get(n), dict):
                 st_ = profile_entry(pend[n], THRESHOLD_SECTION, "") or {}
@@ -12856,6 +12900,11 @@ class Service(PushRetry):
                                if at and t > at and apps.get(lib) == "radarr"}
         if view == "space":
             out["space"] = self.space_steps()
+            # 1.3.0: the file rows of the 4K copies on the list, for their Delete this copy…; one deleted here since is off
+            sf = self.storage_files() or {}
+            gone = self.deleted_since(sf.get("at"))
+            on = {(t["lib"], t["item"]) for s in out["space"]["steps"] if s["id"] == "uhd" for t in s.get("titles") or ()} - gone
+            out["uhd_files"] = [r for r in sf.get("files") or () if (r.get("lib"), _int(r.get("item"))) in on] if on else []
             out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
@@ -14431,6 +14480,10 @@ class Service(PushRetry):
                 if len(ids) > arrtool.SAFE_RENAME_MAX or not all(re.match(r"^\d{1,9}\Z", x) for x in ids):
                     raise ValueError("files: the file ids the rename preview listed")
                 args.append(f"--files={f['files']}")
+            if f.get("key"):
+                if not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                    raise ValueError("key: the fingerprint of the new names the confirm page showed")
+                args.append(f"--key={f['key']}")
         if do in ("snooze-series", "unsnooze-series"):
             # the whole series: one "library:id:*" key in the sweep's own state, never an arr call
             if app != "sonarr" or f.get("season"):
@@ -14702,17 +14755,17 @@ class Service(PushRetry):
         return done, refused
 
     def bulk_rename(self, picks):
-        """[(library, item, season, file ids)] from the confirm page: each one is the single Rename (act re-checks
+        """[(library, item, season, file ids, names' fingerprint)] from the confirm page: each one is the single Rename (act re-checks
         it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. -> the message"""
         ok, bad = 0, []
-        for n, item, season, files in picks[:BULK_RENAME_MAX]:
+        for n, item, season, files, *key in picks[:BULK_RENAME_MAX]:
             title = self._rename_title(n, item, season)
             if not files:
                 bad.append(f"{title}: no files")
                 continue
             try:
                 res = self.act({"do": "rename", "instance": n, "item": item, "season": season, "title": title,
-                                "files": files})
+                                "files": files, "key": "".join(key)})
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 bad.append(f"{title}: {arrtool.redact(e)}"[:200])
                 continue
@@ -14853,6 +14906,8 @@ class Service(PushRetry):
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
             raise ValueError("files: confirm the rename on its preview page first")
+        if do == "rename" and not f.get("key"):
+            raise ValueError("look at the new names on the confirm page first: nothing was renamed")
         if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
@@ -17001,6 +17056,14 @@ class Service(PushRetry):
                 it_["info"] = True
             if rl and rl["ok"]:
                 items[-1]["reslabel"] = [rl["res"], len(rl["files"])]   # the section's Set all N to 1080p…
+        for n, v in sorted(((self.report("hdr") or {}).get("notes") or {}).items()):
+            for k, what, fix in PICTURE_NOTES if self._act_ok(n) and isinstance(v, dict) else ():
+                x = v.get(k) if isinstance(v.get(k), dict) else {}
+                c, ts = _int(x.get("count")), _strs(x.get("titles"))
+                if c and ts:
+                    it_ = add("hdr", n, f"note-{k}", f"{plural(c, 'file')} {what}", ", ".join(ts[:5]) + (" …" if len(ts) > 5 else ""),
+                              fix, files=ts)
+                    it_["info"], it_["hide_for"] = True, hide_set([str(i) for i in _lst(x.get("ids"))])
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):
@@ -17465,11 +17528,74 @@ class Service(PushRetry):
             it["gkey"] = fix_group_key(it)
         return items
 
+    def _rebuilt_fix_items(self, add):
+        """1.3.0 (C14-3): one row for a library whose numbers belong to other titles now (the audit's library-ids.json), with a
+        Skip for each title skipped under its old number. Nothing is cleared by itself"""
+        libs, all_ = self.libs(), (self.report("library-ids") or {}).get("instances")
+        if not isinstance(all_, dict) or not all_:
+            return
+        meta = read_json_or_none(os.path.join(self.state_dir, "sweep-meta.json")) or {}
+        for n, v in sorted(all_.items()):
+            reb = v.get("rebuilt") if isinstance(v, dict) and n in libs else None
+            if not isinstance(reb, dict) or not reb.get("at"):
+                continue
+            self._rebuilt_hides_note(n, str(reb["at"]))
+            acts, files = [], []
+            for key, x in sorted((reb.get("skips") or {}).items()):
+                m = meta.get(key) if isinstance(meta.get(key), dict) else {}
+                if not isinstance(x, dict) or not m.get("manual") or _int(m.get("next")) <= time.time() or \
+                        m.get("ext") == (v.get("ids") or {}).get(key.rsplit(":", 2)[1]):
+                    continue
+                _n, num, sn = key.rsplit(":", 2)
+                new, own = f"{n}:{_int(x.get('id'))}:{sn}", {}
+                own = meta.get(new) if isinstance(meta.get(new), dict) else {}
+                done = own.get("manual") and own.get("ext") == x.get("ext")
+                name = f"{x.get('title') or 'A title that is not in the library now'}{f' season {sn}' if sn not in ('', '*') else ''}"
+                files.append({"text": name, "note": f"skipped as number {num}, which is {x.get('now') or 'no title'} now",
+                              "href": title_href(n, x["id"]) if x.get("id") else None})
+                t = snooze_target(n, v.get("app"), *((num, sn, x.get("now")) if done or not x.get("id") else (x["id"], sn, x.get("title"))),
+                                  libs)
+                if t and len(acts) < 10:
+                    whole, days = bool(t.pop("series", None)), str(m["manual"])
+                    t.pop("snoozed", None)
+                    acts.append(dict(t, do="unsnooze" + "-series" * whole, label=f"Stop skipping number {num}") if done or not x.get("id")
+                                else dict(t, do="snooze" + "-series" * whole, days=days, label=f"Skip {str(x['title'])[:60]} again"))
+            day = parse_iso(str(reb["at"]))
+            it = add("setup", n, f"rebuilt:{reb['at']}", f"{n} looks rebuilt: {_int(reb.get('moved')):,} of {_int(reb.get('of')):,} numbers "
+                "belong to another title now", f"Noticed {f'{day:%b} {day.day}' if day else ''}. Since then the Undo of older label "
+                "runs is held, and the rows you hid by their number show again." + (
+                    f" {plural(len(files), 'skip')} in the upgrade search: the title you meant rests, and so does the one that has its "
+                    "number now." if files else ""),
+                ("Skip each title below again, then stop skipping its old number. " if files else "") + "Then hide this row. Nothing is "
+                "cleared by itself.", files=files or None, acts=acts or None)
+            it["files_noun"] = "title"
+
+    def _rebuilt_hides_note(self, n, at):
+        """the rows of library n hidden by a number when the rebuild was first seen, once for each rebuild"""
+        rh = self.__dict__.setdefault("rebuilt_hides", {})
+        if (rh.get(n) or {}).get("at") == at:
+            return
+        with self.lock:
+            rh[n] = {"at": at, "ids": [i for i in self.ignored if not i.startswith("setup:") and
+                                       re.search(rf":{re.escape(n)}:(?:.*:)?\d{{1,9}}(?::|\Z)", i)]}
+        try:
+            self.save()
+        except OSError:
+            pass                         # in memory; the next save writes it
+
+    def _hidden_again(self, ids):
+        """these rows were hidden just now, so for the titles their numbers have now; call with the lock held"""
+        for v in self.__dict__.setdefault("rebuilt_hides", {}).values():
+            v["ids"] = [i for i in _strs(v.get("ids")) if i not in ids]
+
     def _fix_row_state(self, it, now, seen):
         """a To fix row's hidden state ("forever" or until a date) and whether it is new since the last scan (seen:
         the ids of that scan; a row seen under an earlier id, or a group row whose titles were seen, is not new)"""
         until = self.ignored.get(it["id"])
         it["ignored"] = bool(until) and (until == "forever" or (parse_iso(until) or now) > now)
+        if it["ignored"] and it["id"] in _strs((self.__dict__.get("rebuilt_hides") or {}).get(it.get("library"), {}).get("ids")):
+            it["ignored"] = False        # hidden for the title that had this number before the rebuild
+            it["why"] = _strs(it.get("why")) + [f"You hid this row before {it['library']} was rebuilt. Hide it again if it is still right."]
         if it["ignored"] and until != "forever" and parse_iso(until):
             it["ignored_until"] = f"{parse_iso(until):%b} {parse_iso(until).day}"
         if it["ignored"] and until == "forever":
@@ -18478,6 +18604,7 @@ class Service(PushRetry):
         self._subscore_fix_items(add, sa, bz_url)
         self._hygiene_fix_items(add)
         self._settings_fix_items(add)
+        self._rebuilt_fix_items(add)
         for name, b in sorted((sa.get("bazarr") or {}).items() if isinstance(sa.get("bazarr"), dict) else []):
             if not isinstance(b, dict):
                 continue
@@ -18903,7 +19030,9 @@ class Service(PushRetry):
             else:
                 what, fix = (f"4K only, transcoded {plural(r.get('transcodes'), 'time')}" +
                              (f"; add it to {r['suggest_in']}" if r.get("suggest_in") else ""),
-                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file.")
+                             "Add a 1080p copy so 1080p screens stop transcoding the 4K file." if r.get("picture") else
+                             "Look in Tautulli first: was the picture converted, or only the sound? A 1080p copy helps with the "
+                             "picture only.")
             ov = {"instance": r.get("instance"), "item": r.get("id"), "title": r.get("title"), "year": r.get("year")} \
                 if r["kind"] in ("efficient", "keep") and r.get("instance") and r.get("id") is not None else None
             want = "Keep" if r["kind"] == "keep" else "Efficient" if r["kind"] == "efficient" else None
@@ -19097,9 +19226,12 @@ class Service(PushRetry):
                 f"{gb(low)} GB idle {arrtool.SEED_IDLE_DAYS}+ days, uploading under "
                 f"{arrtool.SEED_LOW_PER_GB_MONTH:g} GB per GB a month",
                 "Check the tracker's rules (hit-and-run, minimum seeding) before removing any in the torrent client. "
+                + ("Those with no other seed seen are last: without yours the release may be gone. "
+                   if any(arrtool.last_seed(r) for r in low) else "") +
                 "This is a report: nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
                        f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
+                       + (f" · {arrtool.seeds_words(r)}" if arrtool.seeds_words(r) else "")
                        for r in low][:200])["hide_for"] = hide_set(
                            [arrtool.HIDE_THING["seed"](r) for r in low], 0, sv.get("low_marks"))
         for r in rows("unregistered"):
@@ -19260,11 +19392,15 @@ class Service(PushRetry):
             acts = []
             if r.get("kind") not in arrtool.INTEGRITY_FAIL_KINDS:
                 # a timeout or an ffprobe that couldn't open it: nothing certain about the file, so no Delete button
+                shut = _int(r.get("nights")) >= 2      # 1.3.0: ffprobe called it no video twice, and the app could read it
                 add("decode", n or None, f"chk:{_int(r.get('file'))}:"
                     f"{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}", _title(r),
+                    f"won't open, two nights in a row: {r.get('error') or ''}" if shut else
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
+                    "Look at it yourself: play it. ffprobe can't read it as a video, though the file itself can be read. That is no "
+                    "proof that it is broken, so there is no Replace button here." if shut else
                     "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "
-                    "The next run tries again.", path=short_path(str(r.get("path") or "")),
+                    "A later run tries again.", path=short_path(str(r.get("path") or "")),
                     acts=[{"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200], "do": "refresh",
                            "label": "Rescan files"}] if self._act_ok(n) and _int(r.get("item")) > 0 and r.get("app") != "lidarr"
                     else None)["parts"] = [file_part(os.path.basename(str(r.get("path") or "")), r.get("season"))]
@@ -19527,6 +19663,7 @@ class Service(PushRetry):
                 self._tie_hide(i)
                 for m in members.get(i) or ():
                     self.ignored[m] = until   # a group's titles stay hidden if the group later breaks up
+                self._hidden_again({i, *(members.get(i) or ())})
         self.save()
         return len(ids)
 
@@ -19681,6 +19818,7 @@ class Service(PushRetry):
                 self._tie_hide(item_id)
                 for m in members:
                     self.ignored[m] = until
+                self._hidden_again({item_id, *members})
         self.save()
 
     def _job_view(self, n):
@@ -20224,7 +20362,8 @@ class Service(PushRetry):
         # the cache pool by its name (the guard that read it may say only "cache")
         pool = next((str(b.get("cache_pool")) for b in (cfg.get("connection"), cfg.get("sweep"))
                      if isinstance(b, dict) and isinstance(b.get("cache_pool"), str) and b.get("cache_pool")), "")
-        return disk_rows(guards, {n: v.get("free_now") for n, v in libs.items()}, pool)
+        return disk_rows(guards, {n: v.get("free_now") for n, v in libs.items()}, pool,
+                         {n: (v.get("total_now"), bool(v.get("low"))) for n, v in libs.items()})
 
     def torrent_client_set_up(self):
         cfg = self.cfg or {}

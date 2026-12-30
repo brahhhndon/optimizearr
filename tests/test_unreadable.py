@@ -866,6 +866,30 @@ class StorageCheck(TorrentCheck):
                 self.assertIn(f"1 folder couldn't be read: {d}", r["notes"][0])
                 back()
 
+    def test_a_bin_file_counts_once_and_a_linked_one_apart(self):
+        """1.3.0 (F8-4): two apps on one bin under two paths; a second name in the bin; a hardlink in the library"""
+        big = lambda p: (os.truncate(self.put(p), 10**9), os.path.join(self.root, p))[1]      # noqa: E731  sparse: no room taken
+        a, seed = big("bin/a.mkv"), big("m/Kept/seed.mkv")
+        os.link(a, os.path.join(self.root, "bin", "one", "a again.mkv"))
+        os.link(seed, os.path.join(self.root, "bin", "seed.mkv"))
+        os.symlink(self.root, os.path.join(self.root, "again"))
+        per = {n: {"app": "radarr", "items": [], "files": [], "roots": [], "recycle_bin": p, "error": None}
+               for n, p in (("radarr", "/bin"), ("radarr-4k", "/other"))}
+        conf = {"path_map": {"/bin": os.path.join(self.root, "bin"), "/other": os.path.join(self.root, "again", "bin")},
+                "torrent_roots": [], "video_ext": (".mkv",), "max_files": 1000}
+        r = T.storage_fs_audit(per, conf)
+        self.assertEqual([(b["gb"], b["linked_gb"], b["files"]) for b in r["recycle_bins"].values()], [(1.0, 1.0, 4)] * 2)
+        rep = {"at": "2026-12-27", "fs": dict(r, ran=True)}
+        got = T.recycle_bins_total(rep)
+        self.assertEqual((got["bytes"], got["linked"]), (10**9, 10**9))
+        self.assertEqual(T.recycle_bins_total(rep, "radarr-4k")["bytes"], 10**9)          # its own, in full
+        self.assertIn("emptying them won't free", T.recycle_bins_words(got))
+        os.symlink(os.path.join(self.root, "bin"), os.path.join(self.root, "link"))
+        conf["path_map"]["/other"] = os.path.join(self.root, "link")            # never walked, so not "0 GB"
+        self.assertIn("not measured", T.storage_fs_audit(per, conf)["recycle_bins"]["radarr-4k"]["note"])
+        old = {n: {"path": p, "gb": 1.0} for n, p in (("radarr", "/bin"), ("radarr-4k", "/bin"))}    # a report from before
+        self.assertEqual(T.recycle_bins_total({"at": "2026-12-27", "fs": {"recycle_bins": old}})["bytes"], 10**9)
+
     def test_listed_only_and_not_here(self):
         """a Recycle Bin: not measured when nothing of it was read, "at least" when a part was"""
         self.close(os.path.dirname(self.old), 0)

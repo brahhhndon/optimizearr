@@ -186,6 +186,8 @@ titles share with `--pilot TITLE --pilot-id ID --only NAME`. The fix is a naming
 The status page has the same steps on **Mis-scored files → Naming fix** (`/naming`): rename-plan, set the format, rename one
 title, tick that you checked it in your media server, then batches of 10, 25 or 50, each behind a confirm page. Step 1
 lists the libraries the fix covers and the ones it leaves out (Read only, or not marked `"primary"` / `"rename": true`).
+**Add another library** there ticks one in (it saves `"rename": true`). The pilot it suggests is the title with the fewest files,
+and after each batch the preview runs again by itself and says how many titles are left.
 
 On **Mis-scored files**, a file whose name already carries the codec and the release group (cause *x265 file matches
 no rank*) is not a naming problem: if you applied changes since the audit, **Check again** first; a file still listed

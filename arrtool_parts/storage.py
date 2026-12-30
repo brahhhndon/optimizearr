@@ -1630,7 +1630,10 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
                         seen.add(lp)
                         rep["not_linked"].append({"instance": n, "path": lp, "torrent": p,
                                                   "gb": round(st.st_size / 1e9, 2)})
-    # recycle bins
+    # recycle bins. 1.3.0 (F8-4): each file (inode) once, by the folder entries that hold it, so a bin two apps share, also
+    # under two paths, isn't counted twice; and one with a hardlink outside the bins apart: emptying the bin frees none of it
+    walked, entries, dirs = {}, collections.defaultdict(set), {}      # bin -> {inode: size}; inode -> its entries in the bins
+    links = {}
     for n, d in sorted(per.items()):
         rb = d.get("recycle_bin")
         if not rb or d.get("error"):
@@ -1645,18 +1648,40 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
         if not os.path.isdir(lr):
             rep["recycle_bins"][n] = {"path": rb, "note": f"{lr} is not a folder here: not measured"}
             continue
-        size, count, oldest = 0, 0, None
+        if os.path.islink(lr):                       # the walk never enters one: that isn't an empty bin
+            rep["recycle_bins"][n] = {"path": rb, "note": f"{lr} is a symlink here: not measured"}
+            continue
+        count, oldest, mine = 0, None, {}
         for p, st in w.files(lr, lambda name: name.lower() in _USENET_DIR_NAMES):
-            size += st.st_size
             count += 1
             oldest = st.st_mtime if oldest is None else min(oldest, st.st_mtime)
-        rep["recycle_bins"][n] = {"path": rb, "gb": round(size / 1e9, 2), "files": count,
+            ino, up = (st.st_dev, st.st_ino), os.path.dirname(p)
+            if up not in dirs:
+                try:
+                    ds = os.stat(up)
+                    dirs[up] = (ds.st_dev, ds.st_ino)
+                except OSError:
+                    dirs[up] = up
+            mine[ino], links[ino] = st.st_size, st.st_nlink
+            entries[ino].add((dirs[up], os.path.basename(p)))
+        walked[n] = mine
+        rep["recycle_bins"][n] = {"path": rb, "gb": 0.0, "files": count,
                                   "oldest_days": round((now_ts - oldest) / 86400) if oldest is not None else None}
         shut = [x for x in w.unread if _path_under(x, os.path.normpath(lr))]
         if shut and not count:                       # 1.2.6: nothing of it could be read: that isn't an empty bin
             rep["recycle_bins"][n] = {"path": rb, "note": "couldn't be read: not measured"}
         elif shut:
             rep["recycle_bins"][n]["part"] = True
+    told = set()
+    for n, mine in walked.items():
+        b = rep["recycle_bins"][n]
+        if "gb" not in b:
+            continue
+        gb = lambda inos: round(sum(mine[i] for i in inos) / 1e9, 2)      # noqa: E731
+        out_ = {i for i in mine if links[i] > len(entries[i])}
+        b.update(gb=gb(mine.keys() - out_), linked_gb=gb(out_), again_gb=gb((mine.keys() - out_) & told),
+                 again_linked_gb=gb(out_ & told), again_files=len(mine.keys() & told))
+        told |= mine.keys()
     rep["files_seen"] = w.seen
     if w.unread:
         rep["unread"], rep["unread_count"] = list(w.unread)[:UNREAD_MAX], len(w.unread)
@@ -2321,7 +2346,9 @@ def cmd_storage_audit(model, args):
                 print(f"  RECYCLE BIN {n}: {b['path']} {b['note']}")
             else:
                 print(f"  RECYCLE BIN {n}: {'at least ' if b.get('part') else ''}{b['gb']:.1f} GB in {b['files']} file(s)"
-                      + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else ""))
+                      + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else "")
+                      + (f"; {b['linked_gb']:.1f} GB more is also linked outside the bins, so emptying it frees none of that"
+                         if b.get("linked_gb") else ""))
         for note in f["notes"]:
             print(f"  note: {note}")
         if f["stopped"]:
@@ -3421,7 +3448,7 @@ INTEGRITY_HARMLESS = (r"dovi|dolby vision|side data|rpu", r"could not find codec
 _INTEGRITY_HARMLESS_RX = re.compile("|".join(f"(?:{x})" for x in INTEGRITY_HARMLESS), re.I)
 IMAGE_SUB_CODECS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 # only these kinds are "fails to decode" (To fix, with Delete the file): a timeout or an ffprobe that could not open the
-# file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again next run
+# file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again
 INTEGRITY_FAIL_KINDS = ("zero_duration", "decode_errors")
 
 
@@ -3458,6 +3485,13 @@ def integrity_not_scanned(cache, path):
 INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"
+# 1.3.0: files that couldn't be checked, by path ("tries"), and when each library's files were all last looked at ("full")
+INTEGRITY_STATE = "integrity-scan-state.json"
+INTEGRITY_STEP = "integrity-scan-step.json"        # a run's own new results until it ends; a killed run's are taken in by the next
+INTEGRITY_FULL_DAYS = 7                # in between, a file whose record in the app is unchanged isn't asked for on the disk
+INTEGRITY_NIGHT = 12 * 3600            # two tries this far apart are two nights
+# ffprobe's answers that say the data isn't a video it can read; a refused, missing or failing disk answers otherwise
+_INTEGRITY_WONT_OPEN_RX = re.compile(r"moov atom not found|invalid data found when processing input|ebml header parsing failed", re.I)
 
 
 def integrity_conf_errors(c):
@@ -3611,12 +3645,48 @@ def ffprobe_file(exe, path, timeout, count_packets=False, run=subprocess.run):
     return {"ok": True, "kind": "", "error": "", "duration": dur, "tracks": tracks}
 
 
+def _integrity_arr_key(f):
+    """the app's own record of a file (its number, size and the date it was added), or None when one is missing"""
+    got = [f.get(k) for k in ("id", "size", "dateAdded")]
+    return "|".join(map(str, got)) if all(got) else None
+
+
+def _integrity_mounted(files, pm):
+    """is there something in every folder of the map that these files are in? An empty or missing one may not be mounted"""
+    for d in {pm[k] for k in pm if any(_map_path(p, {k: pm[k]}) for p in files)}:
+        try:
+            with os.scandir(d) as it:
+                if next(it, None) is None:
+                    return False
+        except OSError:
+            return False
+    return True
+
+
+def _integrity_try(old, key, res, path, now_ts):
+    """the record of a file that couldn't be checked: how often it was tried, and on how many nights in a row (nights) this app
+    could read it from the disk while ffprobe said that it isn't a video"""
+    old = old if isinstance(old, dict) and old.get("key") == key else {}
+    out = {"key": key, "n": int(old.get("n") or 0) + 1, "kind": res["kind"], "error": res["error"], "at": int(now_ts)}
+    if res["kind"] == "probe_failed" and _INTEGRITY_WONT_OPEN_RX.search(str(res["error"] or "")):
+        try:
+            with open(path, "rb") as fh:
+                readable = bool(fh.read(1 << 16))
+        except OSError:
+            readable = False
+        if readable:
+            far = now_ts - (old.get("night") or 0) >= INTEGRITY_NIGHT
+            out.update(nights=int(old.get("nights") or 0) + far, night=int(now_ts) if far else old["night"])
+    return out
+
+
 def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now_ts=None, save=None, deadline=None,
-                   clock=time.monotonic, followups=None, index=None):
+                   clock=time.monotonic, followups=None, index=None, state=None):
     """per: {instance: {"app", "files": [(item, file)]}}. Probes at most files_per_run files not in the cache (keyed
     by local path; a changed size or mtime probes again). Only INTEGRITY_FAIL_KINDS are failures (cached); a timeout
-    or probe_failed is "unchecked" (not cached, tried again). save(cache): called every INTEGRITY_SAVE_SECS;
-    deadline (clock() value): the run stops before it. -> (report, new cache)"""
+    or probe_failed is "unchecked" (not cached, tried again after the files never tried). save(results): called every
+    INTEGRITY_SAVE_SECS with this run's own new entries; deadline (clock() value): the run stops before it. state:
+    INTEGRITY_STATE's content, brought up to date in place. -> (report, new cache)"""
     now_ts = now_ts or time.time()
     new_cache, todo, failures, notes, unchecked = {}, [], [], [], []
     budget = conf["files_per_run"]
@@ -3625,7 +3695,14 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     # coverage per library: its files this run could see, and how many of them have a cached result
     lib_cov = {n: {"files": 0, "checked": 0} for n in sorted(per)}
     lost = collections.Counter()              # files the library lists that aren't on this disk now
+    state = {} if state is None else state
+    for k in ("tries", "full"):
+        state[k] = state[k] if isinstance(state.get(k), dict) else {}
+    tries, fresh, tried, away = state["tries"], {}, {}, set()
     for n, d in sorted(per.items()):
+        # every file is asked for on the disk once a week; in between only new or changed ones, and those not read yet
+        week = 0 <= now_ts - (state["full"].get(n) or 0) < INTEGRITY_FULL_DAYS * 86400
+        light = week and _integrity_mounted([p for p in (_arr_file_path(it, f) for it, f in d["files"]) if p], pm)
         for it, f in d["files"]:
             ap = _arr_file_path(it, f)
             lp = _map_path(ap, pm) if ap else None
@@ -3642,11 +3719,21 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
             if index is not None:
                 index[lp] = (_integrity_follow_key(ref), _iso_ts(f.get("dateAdded")))
             c = cache.get(lp)
+            ak = _integrity_arr_key(f)
+            if light and ak and isinstance(c, dict) and c.get("arr") == ak and (
+                    c.get("kind") in INTEGRITY_FAIL_KINDS and not c.get("ok") or c.get("ok") and not (
+                        conf.get("decode_seconds") and conf.get("_ffmpeg") and (c.get("decoded") or 0) < conf["decode_seconds"])):
+                new_cache[lp] = c if c.get("ok") else dict(c, ref=_integrity_ref(ref))
+                lib_cov[n]["checked"] += 1
+                if not c.get("ok"):
+                    failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
+                continue
             try:
                 st = os.stat(lp)
             except OSError:
                 # the library still lists it: the folder may not be mounted, so what is known of it stays
                 lost[n] += 1
+                away.add(lp)
                 if isinstance(c, dict):
                     new_cache[lp] = c
                     lib_cov[n]["checked"] += 1
@@ -3659,16 +3746,32 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                             and (c.get("decoded") or 0) < conf["decode_seconds"])
             if isinstance(c, dict) and c.get("key") == key and not redecode and \
                     (c.get("ok") or c.get("kind") in INTEGRITY_FAIL_KINDS):
+                if ak and c.get("arr") != ak:
+                    c = dict(c, arr=ak)
                 new_cache[lp] = c if c.get("ok") else dict(c, ref=_integrity_ref(ref))
                 lib_cov[n]["checked"] += 1
                 if not c.get("ok"):
                     failures.append(dict(ref, kind=c.get("kind"), error=c.get("error"), at=c.get("at")))
                 continue
-            todo.append((lp, key, ref, added))
+            t = tries.get(lp)
+            if isinstance(t, dict) and t.get("key") == key:
+                tried[lp] = t
+            todo.append((lp, key, ref, added, ak))
+        if not light and 2 * lost[n] <= lib_cov[n]["files"]:
+            state["full"][n] = int(now_ts)
     # what to probe first: the new copy of a file that failed and was deleted (Delete & search), then the newest
     # imports, then the rest of the library, newest first (a scan that never ends still checks what just arrived)
     todo.sort(key=lambda x: (0 if _integrity_follow_key(x[2]) in follow else 1, -x[3], x[0]))
-    todo = [(lp, key, ref) for lp, key, ref, _ in todo]
+    # 1.3.0: files that couldn't be checked before come after those never tried, the longest ago first. They get a tenth of the
+    # run, or what the others leave
+    again = sorted((x for x in todo if x[0] in tried), key=lambda x: (tried[x[0]].get("at") or 0, x[0]))
+    todo = [x for x in todo if x[0] not in tried]
+    room = min(len(again), max(budget // 10, budget - len(todo)))
+    todo = todo[:budget - room] + again[:room] + todo[budget - room:] + again[room:]
+    seen = {x[0] for x in todo} | set(new_cache)
+    for k, t in list(tries.items()):          # checked or changed since, or not seen for two months (a deleted file)
+        if k not in tried and k not in away and (k in seen or not isinstance(t, dict) or now_ts - (t.get("at") or 0) > 60 * 86400):
+            del tries[k]
     for n, k in sorted(lost.items()):
         if 2 * k > lib_cov[n]["files"]:
             lib_cov[n]["unreadable"] = k
@@ -3681,7 +3784,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     fexe = conf.get("_ffmpeg") if dsec else None
     if dsec and not fexe:
         notes.append("decode_seconds is set but ffmpeg is not installed: files are only probed")
-    for lp, key, ref in todo[:budget]:
+    for lp, key, ref, _added, ak in todo[:budget]:
         if deadline is not None and clock() >= deadline:
             stopped = True
             notes.append("stopped early to finish before the job's time limit; the rest is probed next run")
@@ -3699,7 +3802,9 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 res["decoded"] = dsec
         scanned += 1
         if res["ok"] or res["kind"] in INTEGRITY_FAIL_KINDS:
-            new_cache[lp] = dict(res, key=key, at=int(now_ts))
+            new_cache[lp] = fresh[lp] = dict(res, key=key, at=int(now_ts), **({"arr": ak} if ak else {}))
+            tries.pop(lp, None)
+            tried.pop(lp, None)
             if not res["ok"]:                  # who it belonged to, so its replacement can be followed
                 new_cache[lp]["ref"] = _integrity_ref(ref)
             cached_new += 1
@@ -3708,10 +3813,15 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
             if not res["ok"]:
                 failures.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
         else:
-            unchecked.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts)))
+            t = tries[lp] = _integrity_try(tries.get(lp), key, res, lp, now_ts)
+            tried.pop(lp, None)
+            unchecked.append(dict(ref, kind=res["kind"], error=res["error"], at=int(now_ts), nights=t.get("nights") or 0))
         if save is not None and clock() - saved >= INTEGRITY_SAVE_SECS:
-            save(new_cache)
+            save(fresh)
             saved = clock()
+    refs = {x[0]: x[2] for x in todo}
+    for lp, t in sorted(tried.items()):       # not tried again this time: still not checked
+        unchecked.append(dict(refs[lp], kind=t.get("kind"), error=t.get("error"), at=t.get("at"), nights=t.get("nights") or 0))
     # what the probes saw per track (report only): files whose only subtitles are images (PGS, VobSub: a player
     # must burn them in, often a transcode), and Dolby Vision profiles (5: no HDR10 base layer to fall back to)
     tsum = {"probed": 0, "image_subs_only": 0, "dv_profiles": {}, "dv_no_fallback": []}
@@ -3852,6 +3962,14 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     cp = state_path(model, INTEGRITY_CACHE)
     cache = read_json_quiet(cp)
     cache = cache if isinstance(cache, dict) else {}
+    on_disk, stepp, statep = dict(cache), state_path(model, INTEGRITY_STEP), state_path(model, INTEGRITY_STATE)
+    step, state = read_json_quiet(stepp), read_json_quiet(statep)
+    step, state = step if isinstance(step, dict) else {}, state if isinstance(state, dict) else {}
+    was = json.dumps(state, sort_keys=True)
+    if isinstance(step.get("new"), dict):      # the last run was killed: what it found counts
+        cache = dict(cache, **step["new"])
+    if isinstance(step.get("tries"), dict):
+        state["tries"] = step["tries"]
     forbid = usenet_client_dirs(model.c)
     only = bool(getattr(args, "only", None))
     # a library not read this run (unreachable: connect() leaves it out, or its files couldn't be listed) keeps its
@@ -3859,12 +3977,30 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     partial = only or lidarr_down or any(isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and nm not in per
                           for nm, ic in (model.c.get("instances") or {}).items())
 
+    def save_step(new):
+        """1.3.0: while it runs only this run's own results are written. A file found bad goes to the cache itself at once: the
+        deletes that ask the cache for a damaged copy must know it"""
+        bad = {k: v for k, v in new.items() if not v.get("ok") and k not in told}
+        if bad:
+            told.update(bad)
+            on_disk.update(new)
+            write_json_atomic(cp, on_disk)
+        write_json_atomic(stepp, {"new": new, "tries": state["tries"]})
+    told = {}
+
     def save(nc):
         nc = dict(nc)
         if partial:                            # a --only or partial run keeps the other libraries' cached results
             nc.update({k: v for k, v in cache.items() if k not in nc and
                        not (isinstance(v, dict) and (v.get("ref") or {}).get("instance") in per)})
-        write_json_atomic(cp, nc)
+        if nc != on_disk or not os.path.exists(cp):
+            write_json_atomic(cp, nc)
+        if json.dumps(state, sort_keys=True) != was:
+            write_json_atomic(statep, state)
+        try:
+            os.remove(stepp)
+        except OSError:
+            pass
     jt = ((((model.c.get("service") or {}).get("jobs") or {}).get("integrity-scan") or {}).get("timeout_min")
           if isinstance(model.c.get("service"), dict) else None)
     jt = jt if isinstance(jt, (int, float)) and not isinstance(jt, bool) and jt > 0 else INTEGRITY_JOB_TIMEOUT_MIN
@@ -3874,7 +4010,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     fol = fol if isinstance(fol, dict) else {}
     waiting = fol.get("waiting") if isinstance(fol.get("waiting"), dict) else {}
     index = {}
-    rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save,
+    rep, new_cache = integrity_scan(per, sc["path_map"], cache, exe, conf, run, forbid, save=save_step, state=state,
                                     deadline=time.monotonic() + minutes * 60, followups=waiting, index=index)
     save(new_cache)
     # the bad files known of a library that wasn't read this time stay in the report, with the date they were found
@@ -4176,11 +4312,76 @@ def _counts_as_play(h):
     return True
 
 
+PICTURE_CACHE = "tautulli-picture.json"      # {a play's number in Tautulli: was the picture converted}: numbers only
+PICTURE_ASK_MAX = 100                         # plays asked about a run, and of one title
+PICTURE_ASK_TITLE = 5
+
+
+def tautulli_picture(conf, row_id):
+    """was the picture converted in this play (get_stream_data)? True, False ("copy" and "direct play": only the sound,
+    the subtitles or the container were) or None when Tautulli doesn't say. Raises RuntimeError when it can't be read"""
+    key = os.environ.get(conf["api_key_env"]) or ""
+    if not key:
+        raise RuntimeError(f"environment variable {conf['api_key_env']} (the Tautulli API key) is not set")
+    add_secret(key)
+    q = urllib.parse.urlencode({"apikey": key, "cmd": "get_stream_data", "row_id": row_id})
+    try:
+        with _SIDE_OPENER.open(conf["url"].rstrip("/") + "/api/v2?" + q, timeout=min(conf.get("timeout") or 20, 20)) as r:
+            body = json.loads(r.read() or b"{}")
+        resp = body["response"]
+        if resp["result"] != "success":
+            raise RuntimeError("Tautulli: get_stream_data was refused")
+        said = str(resp["data"].get("stream_video_decision") or resp["data"].get("video_decision") or "").strip().lower()
+    except (http.client.HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise RuntimeError("Tautulli: " + redact(str(e)).replace(key, "[redacted]")) from None
+    return {"transcode": True, "copy": False, "direct play": False}.get(said)
+
+
+def watch_pictures(model, rows):
+    """1.3.0 (F12-5): Tautulli calls a play "transcode" when the picture or only the sound was converted. A 1080p copy helps
+    with the picture only, so each listed 4K title's plays are asked about (cached, capped). -> the rows without the titles
+    whose every such play kept its picture; "picture": True when one didn't, None when that isn't known"""
+    p = state_path(model, PICTURE_CACHE)
+    known, conf = read_json_quiet(p), model.c.get("tautulli")
+    known, left, out, used = known if isinstance(known, dict) else {}, PICTURE_ASK_MAX, [], {}
+    for r in rows:
+        ids = r.pop("tr", None) or []
+        if r["kind"] != "transcoded_4k":
+            out.append(r)
+            continue
+        said = []
+        for i in ids[:PICTURE_ASK_TITLE]:
+            got = known.get(str(i))
+            if not isinstance(got, bool) and conf and left:
+                left -= 1
+                try:
+                    got = tautulli_picture(conf, i)
+                except RuntimeError as e:
+                    print(f"  note: whether the picture was converted isn't known ({redact(str(e))[:100]})")
+                    left = 0
+            if isinstance(got, bool):
+                used[str(i)] = got
+            said.append(got)
+            if got:
+                break
+        if any(said):
+            r["picture"] = True
+        elif said and len(said) == r["transcodes"] and all(x is False for x in said):
+            continue
+        else:
+            r["picture"] = None
+        out.append(r)
+    if used != known:
+        write_json_atomic(p, used)
+    return out
+
+
 def tautulli_watch_stats(conf, days, now_ts=None):
     """{watch key: {"last": epoch, "plays": n, "transcodes": n}} over the last `days`. Same hashed keys as
     tautulli_history, and each movie or show once more under its Plex item (_plex_key). A movie's plays are its finished viewings; a show's are the finished plays of its episodes
     divided by the episodes played (about how many times the part that was watched was seen). transcodes: rows whose
-    transcode_decision is "transcode" ("copy" and "direct play" are not)."""
+    transcode_decision is "transcode" ("copy" and "direct play" are not). "tr", only with a transcode: the numbers of
+    the latest of those plays, for watch_pictures."""
     now_ts = now_ts or time.time()
     out, eps = {}, collections.defaultdict(set)
     # grouping=1: a viewing paused and resumed later is one row, not two plays
@@ -4194,6 +4395,8 @@ def tautulli_watch_stats(conf, days, now_ts=None):
                 s["last"] = max(s["last"], int(h.get("date") or h.get("stopped") or 0))
                 if str(h.get("transcode_decision") or "").strip().lower() == "transcode":
                     s["transcodes"] += 1
+                    if _plain_int(h.get("row_id")) and len(s.setdefault("tr", [])) < PICTURE_ASK_TITLE + 1:
+                        s["tr"].append(h["row_id"])
                 if _counts_as_play(h):
                     s["plays"] += 1
                     if h.get("media_type") == "episode":
@@ -4580,7 +4783,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             size = (it.get("movieFile") or {}).get("size") if app == "radarr" else \
                 (it.get("statistics") or {}).get("sizeOnDisk")
             row("transcoded_4k", n, app, it, profiles.get(it.get("qualityProfileId"), ""), w,
-                (size or it.get("sizeOnDisk") or 0) / 1e9, 0, suggest_in=targets)
+                (size or it.get("sizeOnDisk") or 0) / 1e9, 0, suggest_in=targets, tr=w.get("tr"))
     order = {"efficient": 0, "keep": 1, "rule": 2, "transcoded_4k": 3}
     rows.sort(key=lambda r: (order[r["kind"]], -r["gb_reclaimable"], -r["plays"], -r["transcodes"], -r["gb"],
                              str(r["title"] or "")))
@@ -4621,7 +4824,7 @@ def cmd_watch_audit(model, args):
     plays = server_plays(model)
     clients = connect(model, args.only)
     rep = watch_audit(model, clients, stats, now_ts, since, who, plays)
-    rows = rep["rows"]
+    rows = watch_pictures(model, rep["rows"])
     eff = [r for r in rows if r["kind"] == "efficient"]
     keep = [r for r in rows if r["kind"] == "keep"]
     k4 = [r for r in rows if r["kind"] == "transcoded_4k"]
@@ -4661,7 +4864,8 @@ def cmd_watch_audit(model, args):
         print(f"\n## TRANSCODED 4K: {len(k4)} 4K title(s) Plex had to transcode, with no 1080p copy")
         for r in k4[:show]:
             print(f"  {r['transcodes']:3} transcodes  {r['instance']:14} {what(r)}: {r['gb']:.1f} GB; a 1080p copy "
-                  f"in {' or '.join(r['suggest_in'])} could spare the transcode")
+                  f"in {' or '.join(r['suggest_in'])} could spare the transcode"
+                  + ("" if r.get("picture") else " if it was the picture (it may be only the sound: look in Tautulli)"))
     by_rule = collections.OrderedDict()
     for r in ruled:
         by_rule.setdefault((r["rule_index"], r["rule"], r["variant"]), []).append(r)

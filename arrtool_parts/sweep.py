@@ -3589,7 +3589,7 @@ def owner_skips(meta, r, now_ts=None):
     since the list was made; else "" """
     now_ts = now_ts or time.time()
     m = meta.get(season_key(r)) if isinstance(meta.get(season_key(r)), dict) else {}
-    if series_skip(meta, r, now_ts) or (m.get("manual") and (m.get("next") or 0) > now_ts):
+    if series_skip(meta, r, now_ts) or rebuilt_skip(meta, r, now_ts) or (m.get("manual") and (m.get("next") or 0) > now_ts):
         return "you skipped it"
     if r.get("allowed") and sweep_allow_of(m) is None:
         return "you ended its allow"
@@ -3717,6 +3717,7 @@ def hold_lossless(model, clients, rows, items=None):
     until Apply has moved it, its profile still lets a smaller x265 release take its lossless sound. A library that can't
     be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them.
     1.2.8: so is a title on the Keep list whose move there is held (keep_held_ids)"""
+    mark_rebuilt(model, rows)
     for n in {r["instance"] for r in rows}:
         cli, app = clients[n][:2]
         try:
@@ -3766,7 +3767,7 @@ def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
         return "held: " + (r.get("guard_why") or SWEEP_GUARD_WORDS.get(r["guard"], r["guard"]))
     if r["instance"] in blocked and r["lane"] != "missing":
         return "naming fix not applied"         # cutoff unmet and the fix lanes go by the same unknown scores
-    why = series_skip(meta, r, now_ts)          # a whole series skipped on its page wins over its seasons
+    why = series_skip(meta, r, now_ts) or rebuilt_skip(meta, r, now_ts)    # a whole series skipped on its page wins over its seasons
     if why:
         return why
     rest = m

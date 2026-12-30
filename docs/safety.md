@@ -129,7 +129,8 @@ with title links, a type filter and an **Last night** filter (20:00–08:00, wit
 do while I slept?". Below it, each journal with its undo; **Undo** lists every run that can still be undone.
 
 Journals are kept at least 30 days, because Undo reads them (`service.retention` removes older ones after the
-nightly audit; the newest backup of each library, and its newest and oldest from before an Apply, are always kept).
+nightly audit; the newest backup of each library, and its newest and oldest from before an Apply, are always kept). A
+journal also stays while a file it moved is still in the quarantine: **Empty expired…** needs it.
 
 ## Every undo
 
@@ -152,6 +153,11 @@ back and asks first), or "No undo" and why.
 | Relabeled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
 | **Delete this copy…**, **Replace file…**, Leaving Soon's **Delete ticked…** | The arr's Recycle Bin, if it has one set (the confirm page says when there is none) |
 | A blocklist entry | **Unblock…** on Queue |
+
+An Undo of a label leaves a file alone when its number belongs to another title now, and says so (1.3.0).
+When Radarr or Sonarr was rebuilt, its titles have new numbers. The audit notices (three or more, and a fifth of the numbers it
+knew, belong to other titles). Undo of older label runs, skips and hidden rows are then held for that library. To fix says so
+once, and nothing is cleared by itself.
 
 **No undo**, and the confirm page says so: a search (the arr may grab something), a removed queue item or torrent (a
 torrent's files can come back if they went to the quarantine), a rename (rename back in the arr), **Empty

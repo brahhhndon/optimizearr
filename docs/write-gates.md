@@ -1410,6 +1410,7 @@ above, and nothing else:
 | **Search subtitles for the ticked…** | Bazarr's Search subtitles (`subs`) | 10 | none here: delete a subtitle in Bazarr |
 | **Rescan the ticked…** | Rescan files (`refresh`) | 20 | none needed: it only reads the files again |
 | **Refresh the ticked in Plex…** | Refresh in Plex (`plex-refresh`) | 20 | none needed |
+| **Refresh the ticked in Jellyfin or Emby…** (1.3.0, the owner's approval of 2026-12-29) | Refresh in Jellyfin/Emby… (`ms-refresh`) | 20 | none needed |
 | **Unmonitor the ticked…** | Unmonitor… (`unmonitor`) | 10 | Monitor… on each title's page |
 | **Monitor the ticked…** (1.1.1, the owner's approval of 2026-12-19) | Monitor… (`monitor`) | 25 | Unmonitor the ticked… (or Unmonitor… on each title's page); a download that already started stays until removed on Queue |
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
@@ -1451,6 +1452,8 @@ above, and nothing else:
   `BULK_ACT_MAX` for it (`bulk_act_refusal`), before it reads or writes anything.
 - **Libraries in the confirm's list:** each `cmd=` names its library with arrtool's own instance-name pattern
   (`INSTANCE_NAME_RX`). Only **Refresh the ticked in Plex…** leaves it empty: a Plex item is its ratingKey alone.
+  **Refresh the ticked in Jellyfin or Emby…** has the server (`jellyfin` or `emby`) in that place, and that server's own
+  item id. It keeps the tick box: the decision of 2026-12-21 names only the commands listed above.
 - **Journal:** each command is journaled by `arrtool act` as the single one is (attempt, then ok / error), and the
   service log notes the press first.
 - **Libraries:** the same as the single commands: these may act on any library in the config, protect mode included.
@@ -1842,7 +1845,12 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   adds no POST route, no gate and no new shape; not in `JS_POSTS`, never a schedule, Run now or webhook. An Apply of
   one library keeps its one Restore… button.
 - **Mis-scored files → Naming fix** (`POST /naming/act`):
-  - `rename-plan` (only reads; no confirm).
+  - `rename-plan` (only reads; no confirm). It also runs by itself after each batch that ended well (1.3.0), so step 4 says
+    how many titles are left.
+  - **Add another library** (1.3.0; `do=join`, needs a login, no arr write): a tick per Radarr or Sonarr library that isn't
+    marked `"primary"`. It saves `"rename": true` for a ticked one and takes it out again. A joined library still needs its own
+    format, pilot and tick. A Read only library is never listed: its Renames box is on Settings → Libraries, behind a red
+    confirm, and a library made Read only loses the tick given here.
   - **Set the format…**: a confirm page with each library's naming change (example names, the tokens folded; folder
     formats apart, "new titles only"), then `rename-apply --set-format --apply`. The PUT is journaled first with the
     old values of the fields it changes; arrtool then keeps the old formats and the naming hash in
@@ -1985,7 +1993,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - The Leaving Soon collection (above).
 - **Jellyfin and Emby** are only read (`MediaServerClient`: GETs, a redirect refused) with exactly three
   writes that `MediaServerClient.write_refusal` lets through, in the libraries `<server>.sections` lists:
-  - **Refresh one item** (`ms-refresh`, To fix and the media page, after a confirm page): `POST /Items/<id>/Refresh`
+  - **Refresh one item** (`ms-refresh`, To fix, a title's page and the media page, after a confirm page; To fix's bar takes 20): `POST /Items/<id>/Refresh`
     with no body and exactly `MS_REFRESH_PARAMS` (Jellyfin: `metadataRefreshMode=Default&imageRefreshMode=Default&
     replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
     for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a
@@ -2769,7 +2777,8 @@ it wrongly.
   job says "ffprobe not installed" and exits 0. It is in `WEBHOOK_JOBS` (an arr Download queues it) only once
   the owner has turned it on. Only `zero_duration` and `decode_errors` show in To fix ("Files that
   won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
-  button, not cached, tried again.
+  button, not cached, tried again. After two nights of "not a video" for a file that can be read, the row says to look at
+  it yourself, still with no delete button.
 - **Replace file…** as one confirmed action (off until
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`
@@ -3375,8 +3384,11 @@ rule at the top of this file.
   storage-audit also keeps dated copies of that list in `state/storage-copies`. `keep_storage_copy` is the only code that
   removes one. The download and the comparison with the current list (`/storage/copy`) are for the admin role only: never open
   them to the viewer, and never give the comparison a search button.
-  **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
-  that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
+  **Free up space** (`?view=space`, `space_steps`) adds up saved reports and lists the quarantine. Its one button is **Delete this
+  copy…** (1.3.0; approved by the owner on 2026-12-29) on a movie of its list of 4K copies nobody played: Copies' own form
+  (`delete_copy_form`), one file a press, with every check and the red confirm. It is there only when the file list has that very
+  file and the HD copy could be checked on the disk. Never give the page another button, a tick box, a bulk form or one for a
+  series. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.
 - **All undos** (`/undo`, `UNDO_LIST_PATH`, 1.1.2, the owner's decision 13 of 2026-12-21) only reads: one list, newest

@@ -33,7 +33,8 @@ QB_TORRENT_KEYS = ("hash", "name", "state", "progress", "availability", "num_see
                    # qB 5.2+ (share_limit_action) and 5.3+ (share_limits_mode): Seed without limit echoes them back
                    "share_limit_action", "share_limits_mode",
                    # torrent-audit's seed value: upload per GB and how long since it last moved
-                   "uploaded", "completion_on",
+                   # (1.3.0) and the seeds in the whole swarm as the tracker counts them (num_seeds: only those connected)
+                   "uploaded", "completion_on", "num_complete",
                    # 1.2.6, queue cleaning's own check (queue_clean_shared_reason): the bytes it ever got, and where its
                    # unfinished files are
                    "completed", "downloaded", "download_path")

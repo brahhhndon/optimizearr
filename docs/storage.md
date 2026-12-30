@@ -41,7 +41,7 @@ already makes.
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
   yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
   (Managed ones) and how much is in libraries it doesn't search. What upgrades saved is on **Upgrades**.
-  **Space per library** has one bar per library, the biggest first, all on one scale: x265, x264, and other or unknown
+  **Space per library**, under the files, has one bar per library, the biggest first, all on one scale: x265, x264, and other or unknown
   codecs. Each number opens exactly those files (**Show:** x265 only, x264 only, Other or unknown codec). **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
@@ -57,7 +57,7 @@ already makes.
   torrents done seeding, titles kept in two libraries at the same resolution (the number **Copies side by side** has),
   Leaving Soon titles past their date, 4K copies nobody played, and x264 files the upgrade search could replace.
   A file counts once, in the first way that has it.
-  - It only adds up. Each way links to the page that has its button.
+  - It adds up. Each way links to the page that has its button.
   - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
     is deleted. Torrents and old files are the exceptions, because their links are checked: a linked one adds nothing.
   - **Already in the quarantine** is listed when you open the page. Only files older than the days you set add space. It
@@ -74,6 +74,8 @@ already makes.
       server's own last play counts too. Plex needs Tautulli beside it, and Tautulli needs Plex. Without one of the two,
       or with **Read watch history** off for Jellyfin or Emby, there is no list and the page says why.
     - Pairs that are left out are counted under the list, with the reason.
+    - A movie has **Compare →** (its place on Copies side by side) and **Delete this copy…**, the same button as there. It
+      deletes that one 4K file after its confirm page. A series is deleted in Sonarr.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess. Files the search leaves alone aren't counted: titles or seasons that aren't
     monitored, and files whose profile upgrades no further by score. The step says how many. (A storage check from before
@@ -130,7 +132,8 @@ already makes.
   dated quarantine folder with its age, file count and size, open it to see the files, and **Move back…** beside a
   folder whose move is still inside the 30 days.
 - **Disk space:** free space now; the cache pool by its name, libraries on one disk sharing a row, the libraries with
-  no reading yet named, and the colors (green under 80% used, amber from 80%, red above 90%). The trend and the day
+  no reading yet named, and the colors. The cache pool is green under 80% used, amber from 80% and red above 90%. A
+  disk with libraries has a bar once the nightly audit knows its size. It is amber only when it is nearly full. The trend and the day
   each disk fills are on [Trends](trends.md#disk-forecast).
 
 The rest of the audit's findings land on **To fix → Storage ideas**: files stored twice, untracked files, recent
@@ -251,9 +254,13 @@ far as one press needs, so with more than that waiting the page says "at least".
 ## Integrity scan
 
 `integrity-scan` (off by default; Run now works) runs `ffprobe` on library files, newest imports first,
-`integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that won't open, have no
-duration or report decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through
-the arr, then search; the Recycle Bin is the undo). A library that is down, or whose folder isn't mounted, keeps what
-earlier runs found. Details: [commands.md](commands.md#files-and-storage).
+`integrity_scan.files_per_run` (200) a run, remembering each file it checked. Files that have no duration or report
+decode errors go to To fix → *Files that won't play*, with **Replace file…** (delete it through the arr, then search;
+the Recycle Bin is the undo). A file that `ffprobe` can't open, or that takes too long, shows there as "couldn't
+check", without that button: it may be the disk or a permission. When Optimizearr can read the file, and `ffprobe` said
+on two nights in a row that it isn't a video, the row says "won't open, two nights in a row": look at it yourself. Such
+files are tried again after the ones never tried, with a tenth of each run. Once a week the scan looks at every file on
+the disk. In between it asks only for new files, files that Radarr or Sonarr lists differently, and files not checked
+yet. A library that is down, or whose folder isn't mounted, keeps what earlier runs found. Details: [commands.md](commands.md#files-and-storage).
 
 What each write here does, its gate and its undo: [safety.md](safety.md) and [write-gates.md](write-gates.md#files-on-disk).
