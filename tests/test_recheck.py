@@ -375,7 +375,7 @@ class AfterApplyAndUpdate(Base):
         svc.update_plan = None
         au = svc.after_update()
         html = S.after_update_html(au)
-        self.assertIn(f"<h3>Updated to {T.VERSION}</h3><p>Run plan and Apply", html)
+        self.assertIn(f"<h2>Updated to {T.VERSION}</h2><p>Run plan and Apply", html)
         self.assertIn("href='/changes'", html)
         self.assertIn(f"value='{S.RUN_ALL_UPDATE}'", html)
         # an Apply that passed after the update ends the plan line

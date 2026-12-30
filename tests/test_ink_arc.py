@@ -294,7 +294,7 @@ class DarkBand(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_the_fixed_rules(self):
-        self.assertIn("nav .links a .offw{font-size:11.5px;color:var(--sidemut)", S.CSS)
+        self.assertIn("nav .links a .offw{font-size:12px;color:var(--sidemut)", S.CSS)
         self.assertIn("nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--sidefocus)", S.CSS)
         self.assertIn("header.top form.find input:focus-visible{outline:2px solid var(--sidefocus)", S.CSS)
         self.assertIn("border-top:1px solid var(--sideline);max-height:70vh", S.CSS)
@@ -307,7 +307,7 @@ class Markup(unittest.TestCase):
 
     def test_phone_padding_after_the_card_rules(self):
         card = S.CSS.index("section:not(.dlg):not(.empty)>h2:first-child{margin:-14px -18px 12px")
-        phone = S.CSS.index("@media (max-width:760px){section{padding:12px}section:not(.dlg):not(.empty)>"
+        phone = S.CSS.index("@media (max-width:47.5em){section{padding:12px}section:not(.dlg):not(.empty)>"
                             "h2:first-child,section.fold>details>summary{")
         self.assertGreater(phone, card)
 

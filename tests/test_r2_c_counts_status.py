@@ -300,7 +300,7 @@ class BarWords(unittest.TestCase):
         with open(os.path.join(ROOT, "ui", "css", "53-r2-c.css"), encoding="utf-8") as fh:
             css = fh.read()
         self.assertIn("var(--oa-bmh,96px)", css)
-        self.assertIn("(min-width:761px) and (max-width:1024px)", css)
+        self.assertIn("(min-width:47.5625em) and (max-width:64em)", css)
         self.assertNotRegex(css, r"#[0-9a-fA-F]{3,6}\b(?!-)")   # colors only through tokens
 
     def test_part_of_a_section(self):

@@ -4,9 +4,9 @@
 /** C16: Status tiles on one grid. A wide screen has four columns and a last row of fewer tiles keeps their edges:
     the last tile takes the rest of the row (4 + 3 is 1 1 2; 4 + 2 is 2 2; 4 + 1 is 4). Between a phone and a wide
     screen two columns, the last one alone taking its row. A phone keeps 11-phone-round26.css's two columns */
-@media (min-width:761px){.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (min-width:47.5625em){.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .tiles>a.tile:last-child:nth-child(odd){grid-column:1/-1}}
-@media (min-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (min-width:68.75em){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tiles>a.tile:last-child:nth-child(odd){grid-column:auto}
 .tiles>a.tile:last-child:nth-child(4n+1){grid-column:1/-1}
 .tiles>a.tile:nth-last-child(2):nth-child(4n+1),.tiles>a.tile:last-child:nth-child(4n+2),.tiles>a.tile:last-child:nth-child(4n+3){grid-column:span 2}}
@@ -14,7 +14,7 @@
     staged choice. The action column is wide enough for both buttons side by side */
 table.fmttab td button.pri.rowpri.fkrec{color:var(--hi);border-color:var(--btnb)}
 table.fmttab td button.pri.rowpri.fkrec:hover{color:var(--hi);border-color:var(--btnhb)}
-@media (min-width:761px){table.fmttab col.c-fn{width:36%}table.fmttab col.c-act{width:38%}
+@media (min-width:47.5625em){table.fmttab col.c-fn{width:36%}table.fmttab col.c-act{width:38%}
 table.fmttab td.act.fx .acts>form{flex:none}}
 /** B5: Apps' recommendations line is its own line, not glued under the chips above it */
 section.fleetsum p.recsum{margin:14px 0 0}

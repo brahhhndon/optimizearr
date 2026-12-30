@@ -6,7 +6,7 @@
     first_number(html, "{n} missing")               # 2, from "... 2 missing ..." in the page's text
 
 css_winner reads service.CSS: the rules outside any @media block (rules inside @supports count; a browser that runs
-the page supports them), or, with media="(max-width:760px)", the rules inside that @media block as well. It returns
+the page supports them), or, with media="(max-width:47.5em)", the rules inside that @media block as well. It returns
 the selector that wins the cascade for the property: the one whose rule says !important, else the more specific one,
 else the one written later. None when either selector has no rule for the property (css_has_rule says which). It
 does not check that both selectors match the same element: the test names two that do.

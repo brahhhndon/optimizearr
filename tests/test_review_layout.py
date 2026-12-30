@@ -61,8 +61,8 @@ class Unit(unittest.TestCase):
 
 class Css(unittest.TestCase):
     def test_header_height_and_full_width(self):
-        self.assertIn("@media (min-width:761px){.toolbar{min-height:61px}}", CSS)
-        self.assertIn("@media (max-width:760px){header.top .hl form.wdt{display:none}}", CSS)
+        self.assertIn("@media (min-width:47.5625em){.toolbar{min-height:61px}}", CSS)
+        self.assertIn("@media (max-width:47.5em){header.top .hl form.wdt{display:none}}", CSS)
         self.assertIn("23-review-layout.css", S.css_files())
 
     def test_phone_header_one_row(self):

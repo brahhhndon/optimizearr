@@ -345,7 +345,7 @@ class LayoutAndLinks(unittest.TestCase):
         self.assertIn("To fix", labels)
 
     def test_phone_shows_the_totals_only(self):
-        self.assertIn("@media (max-width:760px){table.usum{display:none}p.uphone{display:block}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){table.usum{display:none}p.uphone{display:block}", S.CSS)
         self.assertIn("#needs table.cards td:nth-child(2)::before{display:none}", S.CSS)
         h = S.upgrades_summary_html(report(insts=2), report(insts=2)["instances"], 0)
         self.assertIn("<p class='mut uphone'><a href='#per-library'>Per library ↓</a></p>", h)

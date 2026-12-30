@@ -1288,14 +1288,16 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
     rows, hidden = v.get("rows") or [], _int(v.get("hidden"))
     hid = f"{plural(hidden, 'staged title')} hidden" if hidden else ""
-    # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows
-    bar = bulk_bar(fid, BULK_POST, here, [styles_move_button(x) for x in v["stage"]],
+    # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows. 1.3.0 (U4-6): on a phone
+    # it is To fix's: the count, the first list and More, which opens the rest
+    moves = [styles_move_button(x) for x in v.get("stage") or []]
+    bar = bulk_bar(fid, BULK_POST, here, [b.replace("<button ", "<button class=bfirst ", 1) for b in moves[:1]],
                    f"<label>Reason <span class=mut>(optional)</span> <input name=note maxlength={OVERLAY_NOTE_MAX}></label> "
                    "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
                    "Sonarr until you plan and Apply on Changes.</span>"
                    + bulk_caps_line([("to stage", BULK_MAX)])
-                   + f"<span class=bsall>{select_all_links(here, select_all)}</span>") \
-        if v.get("stage") and rows else ""
+                   + f"<span class=bsall>{select_all_links(here, select_all)}</span>", more=moves[1:]) \
+        if moves and rows else ""
     if not rows:
         shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
                          look="1" if v.get("look") else "")

@@ -19,7 +19,7 @@ import arrtool  # noqa: E402
 import service as S  # noqa: E402
 from _csscheck import css_has_rule  # noqa: E402
 
-PHONE = "(max-width:760px)"
+PHONE = "(max-width:47.5em)"
 
 
 class HubIntros(unittest.TestCase):
@@ -96,8 +96,8 @@ class Profiles(unittest.TestCase):
 
     def test_h7_headers_keep_their_words_together(self):
         # 1.0.7: from 1400 px, so a 1280 px window with the side menu open keeps the auto layout (no 6 px column)
-        self.assertTrue(css_has_rule("table.pft tr:first-child>th.num", "white-space", media="(min-width:1400px)"))
-        self.assertTrue(css_has_rule("table.pft th.pfa", "width", media="(min-width:1400px)"))
+        self.assertTrue(css_has_rule("table.pft tr:first-child>th.num", "white-space", media="(min-width:87.5em)"))
+        self.assertTrue(css_has_rule("table.pft th.pfa", "width", media="(min-width:87.5em)"))
 
     def test_h8_upgrades_already_on(self):
         lb = prof_lib(lang_any=True)

@@ -565,7 +565,7 @@ const JUMP_WORDS_SHORT = "Jump to";
  * @param {HTMLInputElement} box
  */
 function say(box) {
-  const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
+  const narrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 47.5em)").matches;
   box.placeholder = narrow ? JUMP_WORDS_SHORT : JUMP_WORDS;
   box.setAttribute("aria-label", "Jump to a page or a title, or find a release name");
   const hint = document.createElement("kbd");

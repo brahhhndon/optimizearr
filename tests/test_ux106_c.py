@@ -92,7 +92,7 @@ class Toolbar(unittest.TestCase):
         tb = S.toolbar_links("Status")
         self.assertIn(">Check for edits<span class=tbl> in Radarr or Sonarr</span></span></button>", tb)
         self.assertIn("aria-label='Check for edits in Radarr or Sonarr: run the", tb)
-        self.assertIn("@media (max-width:760px){.toolbar .tb form.tba>button span.tbl{display:none}}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){.toolbar .tb form.tba>button span.tbl{display:none}}", S.CSS)
 
 
 class ReviewAll(unittest.TestCase):

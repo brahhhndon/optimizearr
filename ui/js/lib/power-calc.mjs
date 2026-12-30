@@ -282,8 +282,9 @@ export function nearestAt(xs, x) {
 
 /**
  * The Trends chart's value range (its y axis): a count starts at 0, so a line's height reads as its size; free space
- * spans its own values. A flat range is widened, so the axis's two labels never say the same number. The x265 share spans
- * its own values too, but at least 10 points of the 0 to 100, so a move from 41% to 42% is no cliff.
+ * spans its own values, but at least a tenth of the most free (1.3.0), so 7.90 to 7.88 TB is no cliff. A flat range is
+ * widened, so the axis's two labels never say the same number. The x265 share spans its own values too, but at least 10
+ * points of the 0 to 100, so a move from 41% to 42% is no cliff.
  * @param {number[]} vals every shown series' values
  * @param {string} series x265, misscored, cutoff or free
  * @returns {{ lo: number, hi: number }}
@@ -300,13 +301,54 @@ export function chartRange(vals, series) {
     lo = Math.min(100 - span, Math.max(0, Math.round((lo + hi - span) / 2)));
     return { lo, hi: lo + span };
   }
-  if (series !== "free") {
-    lo = Math.min(0, lo);
+  if (series === "free") {
+    const span = Math.max(hi - lo, hi / 10, 1e9);
+    lo = Math.max(0, (lo + hi - span) / 2);
+    return { lo, hi: lo + span };
   }
+  lo = Math.min(0, lo);
   if (hi <= lo) {
-    hi = lo + (series === "free" ? Math.max(1e9, Math.abs(lo) * 0.01) : 1);
+    hi = lo + 1;
   }
   return { lo, hi };
+}
+
+/**
+ * 1.3.0: what the chart's lines say, in a sentence or two: for a count the total then and now, then the library that
+ * moved most and the one that moved least. Only libraries with a point on both the first and the last day count. No
+ * reason is given, as the chart doesn't know one.
+ * @param {{ lib: string, vals: number[], at: number[] }[]} lines the lines shown
+ * @param {string} series x265, misscored, cutoff or free
+ * @param {number} from the first day's number
+ * @param {number} to the last day's
+ * @param {string} since the first day in words
+ * @returns {string} "" with fewer than two such libraries, or one day
+ */
+export function movedWords(lines, series, from, to, since) {
+  const both = lines
+    .filter((l) => l.at.includes(from) && l.at.includes(to))
+    .map((l) => ({ lib: l.lib, was: l.vals[l.at.indexOf(from)], now: l.vals[l.at.indexOf(to)] }));
+  if (both.length < 2 || to <= from) {
+    return "";
+  }
+  const size = (/** @type {number} */ d) => {
+    const a = Math.abs(d);
+    return series === "x265" ? `${a.toFixed(1)} points` : valueText(a, series);
+  };
+  const move = (/** @type {{ lib: string, was: number, now: number }} */ x) => {
+    const d = x.now - x.was;
+    return `${x.lib}, ${Math.abs(d) < 0.05 ? "no change" : `${d > 0 ? "up" : "down"} ${size(d)}`}`;
+  };
+  const order = [...both].sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was));
+  if (Math.abs(order[0].now - order[0].was) < 0.05) {
+    return `Nothing moved since ${since}.`;
+  }
+  const sum = (/** @type {"was" | "now"} */ k) => both.reduce((n, x) => n + x[k], 0);
+  const total =
+    series === "x265" || series === "free"
+      ? ""
+      : `In all ${valueText(sum("was"), series)} files on ${since}, ${valueText(sum("now"), series)} now. `;
+  return `${total}Moved most since ${since}: ${move(order[0])}. Least: ${move(order[order.length - 1])}.`;
 }
 
 // the Trends chart's name for a line drawn from the one share every library is on (its free space)

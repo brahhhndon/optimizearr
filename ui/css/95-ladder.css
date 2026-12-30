@@ -223,7 +223,7 @@ html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:5rem}
 html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem) + 8rem)}
 
 /** ---- a tablet and a phone: the row's name over its groups and files, then its score; the fold's word an arrow */
-@container lmain (max-width:720px){
+@container lmain (max-width:45rem){
   table.lgrid tr.lhd{display:none}
   table.lgrid tr.lrow,table.lgrid.lcnt tr.lrow{grid-template-columns:1.15rem minmax(0,1fr) auto 1rem;grid-template-rows:minmax(3.4rem,auto);
     column-gap:.5rem;padding-inline:.7rem}
@@ -255,12 +255,12 @@ html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem)
   ul.ladd li>b,ul.ladd li>span.mut{grid-column:1/-1}
   ul.ladd li>form{grid-row:3}
 }
-@media (pointer:coarse),(max-width:760px){
+@media (pointer:coarse),(max-width:47.5em){
   .lpan :is(button,select,input:not([type=checkbox])),details.lsd li button{min-height:2.75rem}
   .lgrip{min-width:2.75rem}
   .lctl:has(>.lwhy)>.lgrip{display:none}
 }
-@media (max-width:760px){
+@media (max-width:47.5em){
   .lchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:.2rem}
   label.lmto{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;width:100%;min-width:0}
   .lmove form.frow .ctl{flex-direction:column;align-items:stretch;width:100%}
@@ -281,13 +281,13 @@ html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem)
   .lstagedp .lrun>:is(form.runplan,a.btn)+.mut,.lstagedp .lrx{display:none}
   .lstagedp div.lrun{min-height:2.75rem}
 }
-@media (max-width:767px){
-  .lstagedp:not(.lsempty){bottom:calc(64px + env(safe-area-inset-bottom,0px))}
-  html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:calc(64px + 8rem)}
-  html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem) + 64px + 8rem)}
+@media (max-width:47.9375em){
+  .lstagedp:not(.lsempty){bottom:calc(4rem + env(safe-area-inset-bottom,0px))}
+  html:has(.lstagedp:not(.lsempty)){scroll-padding-bottom:calc(4rem + 8rem)}
+  html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:calc(min(45vh,24rem) + 4rem + 8rem)}
 }
 /** a very short window (a laptop at 400% zoom): the bar stays at the end of the page, or it and the menu leave no room */
-@media (max-height:500px){
+@media (max-height:31.25em){
   .lstagedp:not(.lsempty){position:static}
   html:has(.lstagedp:not(.lsempty)),html:has(.lstagedp details.lsd[open]){scroll-padding-bottom:5rem}
 }

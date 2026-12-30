@@ -287,7 +287,7 @@ class Pages(unittest.TestCase):
         self.assertLess(libs.index("<summary>What do these types do?</summary>"), libs.index("<table class=libs>"))
         self.assertIn("id=libraries-card", libs)
         self.assertIn(":is(section#libraries-card,section#schedule-card){overflow:visible}", S.CSS)
-        self.assertIn("@media (max-width:760px){:is(section#libraries-card,section#schedule-card) form .saverow"
+        self.assertIn("@media (max-width:47.5em){:is(section#libraries-card,section#schedule-card) form .saverow"
                       "{position:sticky;", S.CSS)
         self.assertIn("<span class=othl>Other profiles to score</span>", S.libraries_profiles_cell(
             "radarr", {"mode": "tiered", "score_profiles": []}, [{"name": "HD", "scored": 1}]))
@@ -295,8 +295,8 @@ class Pages(unittest.TestCase):
         self.assertRegex(libs, r"name='vk~radarr~0' value='Keep' class=sw")
 
     def test_c11_one_settings_nav_and_a_wrapping_tab_row(self):
-        self.assertIn("@media (min-width:1024px){div.hub[aria-label='Settings pages']{display:none}}", S.CSS)
-        self.assertIn("@media (max-width:1023px){div.hub[aria-label='Settings pages']{flex-wrap:wrap;", S.CSS)
+        self.assertIn("@media (min-width:64em){div.hub[aria-label='Settings pages']{display:none}}", S.CSS)
+        self.assertIn("@media (max-width:63.9375em){div.hub[aria-label='Settings pages']{flex-wrap:wrap;", S.CSS)
         # the sidebar keeps the tabs (one link each), the page keeps its row for narrower windows
         nav = S.page("Settings", "", current="/settings?tab=keys")
         for k, _ in S.SETTINGS_TABS:

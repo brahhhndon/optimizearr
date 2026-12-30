@@ -95,7 +95,7 @@ class NoPageShowsALabelsCode(unittest.TestCase):
 class TheRedRows(unittest.TestCase):
     """the look itself was measured in a browser: 17.6 px over the capitals and 17.5 under them (it was 14.1 and 21.0)"""
     def test_short_words_sit_in_the_middle_of_the_row(self):
-        wide = "(min-width:1024px)"
+        wide = "(min-width:64em)"
         row = "ol.todo>li:has(>.tda>*)>.tdw"
         self.assertEqual(declared(row, "min-height", wide), "28px")            # as high as the row's button
         self.assertEqual(declared(row, "align-content", wide), "center")
@@ -106,10 +106,10 @@ class TasksOnANarrowWindow(unittest.TestCase):
     """761 to 919 px: Next was 12% of the table, less than "turn on →" and its padding (72 + 16 px), so the link ran into
     Actions; on a touch screen Run now (92 + 16 px) ran out of Actions"""
     def test_next_and_actions_hold_what_is_in_them(self):
-        self.assertEqual(declared("table.tasks:not(.toff) th:nth-child(5)", "width", "(min-width:761px) and (max-width:919px)"),
+        self.assertEqual(declared("table.tasks:not(.toff) th:nth-child(5)", "width", "(min-width:47.5625em) and (max-width:57.4375em)"),
                          "92px")
         self.assertEqual(declared("table.tasks:not(.toff) th:nth-child(6)", "width",
-                                  "(min-width:761px) and (max-width:919px) and (pointer:coarse)"), "112px")
+                                  "(min-width:47.5625em) and (max-width:57.4375em) and (pointer:coarse)"), "112px")
 
 
 JOBS = {"fleet": {"enabled": True, "last": SINCE, "rc": 1, "summary": "error: boom", "duration": 3},
@@ -180,7 +180,7 @@ class TheCountsUnderTasks(unittest.TestCase):
         first = "#jobs table.tasks+:is(details.trest,details.toffs)"
         self.assertEqual(declared(first, "margin-top"), "18px")
         self.assertEqual(declared(first, "border-top"), "1px solid var(--line)")
-        self.assertEqual(declared("#jobs :is(details.trest,details.toffs)>summary", "padding-left", "(min-width:761px)"), "27px")
+        self.assertEqual(declared("#jobs :is(details.trest,details.toffs)>summary", "padding-left", "(min-width:47.5625em)"), "27px")
 
 
 if __name__ == "__main__":

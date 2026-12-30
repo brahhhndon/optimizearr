@@ -191,7 +191,7 @@ class Look(unittest.TestCase):
     def test_a_phone_leaves_the_long_words_out(self):
         for step in ("planning", "applying"):
             self.assertIn("<span class=lrx>", S.staged_run_plan_html(state={"step": step}))
-        self.assertTrue(css_has_rule(".lstagedp .lrx", "display", media="(max-width:760px)"))
+        self.assertTrue(css_has_rule(".lstagedp .lrx", "display", media="(max-width:47.5em)"))
 
 
 if __name__ == "__main__":

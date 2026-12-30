@@ -38,13 +38,13 @@ class Css(unittest.TestCase):
 
     def test_rules(self):
         # F3 1: the hero's gray sentence is a block of its own on a phone (not the broken state's flex row of counts)
-        self.assertIn("@media (max-width:760px){section.needs.hero p.verdict>.vsub:not(:has(>.nw>.vdot)){display:block",
+        self.assertIn("@media (max-width:47.5em){section.needs.hero p.verdict>.vsub:not(:has(>.nw>.vdot)){display:block",
                       CSS)
         # F3 2: numbered steps; the box's lines use its whole width
         self.assertIn("ol.alist{margin:6px 0 0;padding-left:22px}", CSS)
         self.assertIn("div.applygo p,div.applygo li{text-wrap:wrap}", CSS)
         # F3 6: no second rule over a group's box after a card row on a phone
-        self.assertIn("@media (max-width:760px){table.fixt.cards tr:not(.grp)+tr.grp>td{border-top:0}}", CSS)
+        self.assertIn("@media (max-width:47.5em){table.fixt.cards tr:not(.grp)+tr.grp>td{border-top:0}}", CSS)
         # F3 8: Set all… under the steps, Select these N at the top right
         self.assertIn("div.bgrp:has(>span.bwhole)>span.bwhole{grid-area:2/1/3/3", CSS)
         self.assertIn("div.bgrp:has(>span.bwhole)>a.bsel-g{grid-area:1/2}", CSS)

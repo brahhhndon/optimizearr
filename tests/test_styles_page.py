@@ -160,6 +160,20 @@ class Page(Base):
         h = S.render_styles(self.svc.styles_view("sonarr", "Keep"), select_all=True)
         self.assertEqual(len(re.findall(r"form=bulk-styles name=sel [^>]* checked>", h)), S.STYLES_PAGE)
 
+    def test_the_phones_bar_is_one_button_and_more(self):
+        """1.3.0 (U4-6): the count, the first list's button and More; the other lists, the reason, the note and Select all open with it"""
+        h = S.render_styles(self.svc.styles_view("sonarr", "Keep"))
+        form = h[h.index("<form id=bulk-styles"):]
+        form = form[:form.index("</form>")]
+        self.assertIn("class='bulk inline stick bmbar'", form)
+        bar, more = form.split("<span class=bmx>")
+        self.assertEqual(re.findall(r"<button class=bfirst name=variant value='(\w+)'", bar), ["Standard"])
+        self.assertEqual(bar.count("<button"), 1)
+        self.assertIn("name=variant value='Efficient'", more)
+        for part in ("name=note", "Nothing changes in Radarr and Sonarr until you plan and Apply on Changes.", "Select all"):
+            self.assertIn(part, more)
+            self.assertNotIn(part, bar)
+
     def test_a_library_that_takes_no_list_gets_no_tick_box(self):
         del self.cfg["instances"]["sonarr"]["features"]["variants"]
         svc = self.service({"drift": {"enabled": False}})

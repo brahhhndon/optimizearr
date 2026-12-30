@@ -81,7 +81,7 @@ class JumpIndex(unittest.TestCase):
         links = S.nav_html("/", 3).split("<div class=links>", 1)[1]
         self.assertTrue(links.startswith("<div class=mtools><a class=mfind href='/find'>Find a page or title</a></div>"))
         self.assertTrue(css_has_rule("nav .mtools", "display"))
-        self.assertTrue(css_has_rule("header.top .hl a[href='/help']", "display", media="(max-width:767px)"))
+        self.assertTrue(css_has_rule("header.top .hl a[href='/help']", "display", media="(max-width:47.9375em)"))
         self.assertIn("<form class=findbig method=get action='/find' role=search><input type=search name=q", S.render_find("", [], []))
 
     def test_index_is_served_once_by_hash_not_inline(self):
@@ -211,9 +211,9 @@ class KeepTheLibrary(unittest.TestCase):
 
 class Css(unittest.TestCase):
     def test_held_pill_rule_is_inside_the_narrow_media_query(self):
-        self.assertTrue(css_has_rule("header.top a.pill.heldpill+.hl", "margin-left", media="(max-width:1023px)"))
+        self.assertTrue(css_has_rule("header.top a.pill.heldpill+.hl", "margin-left", media="(max-width:63.9375em)"))
         self.assertFalse(css_has_rule("header.top a.pill.heldpill+.hl", "margin-left"))
-        self.assertTrue(css_has_rule("header.top a.pill.heldpill", "display", media="(min-width:1024px)"))
+        self.assertTrue(css_has_rule("header.top a.pill.heldpill", "display", media="(min-width:64em)"))
 
     def test_width_button_shows_only_where_full_width_changes_something(self):
         cap = int(re.search(r"\.content\{[^}]*max-width:(\d+)px", S.CSS).group(1))
@@ -221,7 +221,7 @@ class Css(unittest.TestCase):
         self.assertTrue(css_has_rule("header.top .hl form.wdt", "display", media=f"(max-width:{cap + side}px)"))
 
     def test_tasks_took_column_is_not_display_none(self):
-        for m in ("(min-width:761px) and (max-width:1279px)", "(min-width:1280px) and (max-width:1399px)"):
+        for m in ("(min-width:47.5625em) and (max-width:79.9375em)", "(min-width:80em) and (max-width:87.4375em)"):
             self.assertTrue(css_has_rule("table.tasks:not(.toff) :is(th,td):nth-child(4)", "width", media=m), m)
             self.assertFalse(css_has_rule("table.tasks:not(.toff) :is(th,td):nth-child(4)", "display", media=m), m)
 

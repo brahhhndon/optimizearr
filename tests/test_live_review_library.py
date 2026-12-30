@@ -403,7 +403,7 @@ class SpaceHogsFitAt1024(unittest.TestCase):
 
     def test_quality_detail_wraps_between_its_parts(self):
         css = S.load_css()
-        i = css.index("@media (min-width:761px) and (max-width:1200px){table.hogs td.lib{white-space:normal")
+        i = css.index("@media (min-width:47.5625em) and (max-width:75em){table.hogs td.lib{white-space:normal")
         self.assertIn("table.hogs td.q div.mut{white-space:normal}}", css[i:i + 500])
 
 

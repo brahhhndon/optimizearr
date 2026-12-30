@@ -71,7 +71,7 @@ class MenuCount(unittest.TestCase):
     def test_shown_only_where_the_sidebar_folds(self):
         c = css()
         self.assertIn("nav a.mfix{display:none}", c)
-        self.assertIn("@media (max-width:1023px){nav a.mfix{display:inline-flex", c)
+        self.assertIn("@media (max-width:63.9375em){nav a.mfix{display:inline-flex", c)
 
 
 class FixFirstScreen(unittest.TestCase):
@@ -97,7 +97,7 @@ class FixFirstScreen(unittest.TestCase):
         self.assertIn("label.fxttl{display:none}", c)
         # no tab stop on a wide screen, where its label is hidden
         self.assertIn("input.fxtt{display:none;", c)
-        self.assertIn("@media (max-width:760px){input.fxtt{display:block}", c)
+        self.assertIn("@media (max-width:47.5em){input.fxtt{display:block}", c)
         self.assertIn("input.fxtt:not(:checked)~div.fxtools{display:none}", c)
         self.assertIn("input.fxtt:focus-visible+label.fxttl{outline", c)
 
@@ -107,7 +107,7 @@ class PhoneRules(unittest.TestCase):
         self.assertIn("td.act .acts:has(>span.rmenu)>:not(span.rmenu){max-width:calc(100% - 92px);min-width:0}", css())
 
     def test_pills_wrap_not_clip(self):
-        self.assertIn("@media (max-width:760px){div.qf,div.qf.sortp{flex-wrap:wrap;overflow-x:visible;", css())
+        self.assertIn("@media (max-width:47.5em){div.qf,div.qf.sortp{flex-wrap:wrap;overflow-x:visible;", css())
 
     def test_toolbar_actions_readable(self):
         c = css()

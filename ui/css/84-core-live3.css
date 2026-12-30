@@ -2,7 +2,7 @@
     an Often-watched row's, one in a row's More menu, a title page's) is outlined like the Ladder's Stage link: staging
     changes nothing until Apply, so it never looks like the filled main button */
 div.ovb button:not([disabled]):not(.pri):not(.del):not(.danger){background:transparent;color:var(--link);
-border-color:color-mix(in srgb,var(--link) 35%,transparent);font-weight:500}
+border-color:color-mix(in srgb,var(--link) 35%,transparent);font-weight:600}
 div.ovb button:not([disabled]):not(.pri):not(.del):not(.danger):hover{
 background:color-mix(in srgb,var(--link) 10%,transparent);border-color:var(--link);color:var(--hi)}
 /** core-7, system-4: a jump row's "+N more" (section_index): the chips past the first few fold behind one chip-shaped
@@ -14,10 +14,10 @@ div.sidx summary.spms::-webkit-details-marker{display:none}
 div.sidx summary.spms:hover{border-color:var(--link);color:var(--hi)}
 /** /mismatches at 1024 px (layout check): the Actions column (15%, 110 px there) is never narrower than its one
     button, "Open the title →" (130 px with the cell's padding), so the button never runs into the next column */
-@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.mmcols) col.mm-act{width:132px}}
+@media (min-width:47.5625em) and (max-width:79.9375em){table:has(>colgroup.mmcols) col.mm-act{width:132px}}
 div.sidx details.spm:not([open]) span.spmf,div.sidx details.spm[open] span.spmo{display:none}
 /** Queue at 1280 px and up (layout check): a Needs you row's quote of Radarr/Sonarr's own words, under the plain why,
     is 12px. core-11 widened Library from 9% (88 px) to 7.2em (101 px) for "documentaries", which took Why to 254 px,
     and "Found matching movie via grab history…" ran to four lines; the other columns are already as narrow as their
     widest content (Download's release name, State's "held by the delay profile", Actions' one row of buttons) */
-@media (min-width:1280px){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}
+@media (min-width:80em){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}

@@ -676,7 +676,7 @@ class RealBars(unittest.TestCase):
     def test_a_phones_unticked_bar_may_sit_still(self):
         # on a phone a bar sticks only while a row of its section is ticked: unticked and static is no finding,
         # ticked and static is
-        page = ("<style>@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick"
+        page = ("<style>@media (max-width:47.5em){section:not(:has(input.bsel:checked)) form.bulk.stick"
                 "{position:static}}form.bulk.stick{position:sticky;bottom:0}form#f2{position:static}</style>"
                 "<section><input type=checkbox class=bsel form=f1><form class='bulk stick' id=f1><button>Go</button>"
                 "</form></section><section><input type=checkbox class=bsel form=f2 checked>"
@@ -700,7 +700,7 @@ class FoundByTheLayoutCheck(unittest.TestCase):
     def test_naming_format_is_not_an_80px_column_on_a_phone(self):
         # Naming's Now/After table: the key column's usual 200px (tr:has(td)>th) starved the format on a phone
         from _csscheck import css_winner
-        self.assertEqual(css_winner("table.ndiff tr>th", "tr:has(td)>th", "width", media="(max-width:760px)"),
+        self.assertEqual(css_winner("table.ndiff tr>th", "tr:has(td)>th", "width", media="(max-width:47.5em)"),
                          "table.ndiff tr>th")
 
 

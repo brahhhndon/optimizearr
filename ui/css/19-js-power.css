@@ -3,7 +3,7 @@
 /** the header's jump-to list (power-jump.mjs) */
 html.js .jumpl{position:absolute;top:100%;left:0;z-index:20;width:min(420px,90vw);max-height:60vh;overflow:auto;padding:4px 0;background:var(--panel);border:1px solid var(--line2);border-radius:6px;box-shadow:0 8px 24px var(--sh2)}
 html.js .jumpl[hidden]{display:none}
-html.js .jumph{padding:6px 10px 2px;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+html.js .jumph{padding:6px 10px 2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
 html.js .jumpl a[role=option]{display:block;padding:5px 10px;color:var(--text);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html.js .jumpl a[role=option]:hover,html.js .jumpl a[role=option][aria-selected=true]{background:var(--surf2);color:var(--hi)}
 /** keys: the focused To fix row and the help (power-keys.mjs) */
@@ -16,7 +16,7 @@ html.js dialog.keyhelp dt{text-align:right}
 html.js dialog.keyhelp dd{margin:0}
 html.js dialog.keyhelp kbd{padding:1px 6px;border:1px solid var(--line2);border-radius:4px;background:var(--surf2);font:inherit;font-size:13px}
 /** Trends: values under the pointer, and the larger chart (power-trends.mjs) */
-html.js .sptip{position:absolute;z-index:20;padding:3px 8px;font-size:12.5px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);border-radius:4px;pointer-events:none;white-space:nowrap}
+html.js .sptip{position:absolute;z-index:20;padding:3px 8px;font-size:13px;background:var(--panel2);color:var(--hi);border:1px solid var(--line2);border-radius:4px;pointer-events:none;white-space:nowrap}
 html.js .sptip[hidden]{display:none}
 html.js svg.spark{cursor:crosshair}
 html.js svg.spark:focus{outline:2px solid var(--focus);outline-offset:2px}

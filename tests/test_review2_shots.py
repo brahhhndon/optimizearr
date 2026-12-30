@@ -50,7 +50,7 @@ class Stylesheet(unittest.TestCase):
         self.assertIn("--link:", _testenv.read(os.path.join(ROOT, "ui", "css", "light", "base.css")))
 
     def test_space_hogs_fits_its_card(self):
-        self.assertIn("@media (min-width:1280px){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}", CSS)
+        self.assertIn("@media (min-width:80em){table.hogs td:first-child .mut.hp:not([open]){max-width:34ch}}", CSS)
 
 
 class TrendsKey(unittest.TestCase):

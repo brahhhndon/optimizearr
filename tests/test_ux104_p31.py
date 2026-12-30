@@ -120,7 +120,7 @@ class PhoneLayout(unittest.TestCase):
         self.assertEqual(css_winner("div.sortp", "div.qf", "display"), "div.sortp")
 
     def test_2_f2_sort_pills_show_on_a_phone(self):
-        self.assertEqual(css_winner("div.sortp", "div.qf", "display", media="(max-width:760px)"), "div.sortp")
+        self.assertEqual(css_winner("div.sortp", "div.qf", "display", media="(max-width:47.5em)"), "div.sortp")
         self.assertIn("div.qf.sortp{flex-wrap:wrap;overflow-x:visible}", S.CSS)     # never cut off at 375px
 
     def test_2_f13_checksums_fold_is_readable(self):

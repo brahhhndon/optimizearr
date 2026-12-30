@@ -1717,7 +1717,7 @@ class AppsOneHistory(unittest.TestCase):
 
 class MismatchesActions(unittest.TestCase):
     def test_the_actions_column_fits_its_button(self):
-        self.assertIn("@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.mmcols) col.mm-act{width:132px}}", CSS3)
+        self.assertIn("@media (min-width:47.5625em) and (max-width:79.9375em){table:has(>colgroup.mmcols) col.mm-act{width:132px}}", CSS3)
 
 
 class MergeFollowUps(unittest.TestCase):
@@ -1726,7 +1726,7 @@ class MergeFollowUps(unittest.TestCase):
     advice's allowance); Undo this search run's flash lists its skips and failures with " · ", not "; " """
 
     def test_queue_arr_quote_fits_three_lines_at_1280(self):
-        self.assertIn("@media (min-width:1280px){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}", CSS3)
+        self.assertIn("@media (min-width:80em){table:has(>colgroup.qcols) td div.qsaid{font-size:12px}}", CSS3)
 
     def test_old_drift_list_warning_is_two_short_sentences(self):
         why = S.OLD_RESULT_WHY["apply"]

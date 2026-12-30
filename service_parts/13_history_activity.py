@@ -67,7 +67,8 @@ def x265_share(line):
 def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None, least=0):
     """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
     days: each value's day (YYYY-MM-DD): the line has one point a day (that day's last value), placed by its date, and
-    a gap where a day has none. least: the smallest span its height stands for, so a small move stays small. key: the
+    a gap where a day has none. least: the smallest span its height stands for, so a small move stays small (1.3.0:
+    a count starts at 0 and free space spans a tenth of the most free, as in the large chart). key: the
     series' name (x265, misscored, cutoff, free): with both the SVG carries its numbers
     as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
     dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
@@ -87,6 +88,9 @@ def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None, least=0):
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
+    if key in ("misscored", "cutoff"):
+        lo = min(0, lo)
+    least = max(least, hi / 10) if key == "free" else least
     if least > hi - lo:
         lo, hi = (lo + hi - least) / 2, (lo + hi + least) / 2
     steps = [k - at[0] for k in at] if at else list(range(len(v)))

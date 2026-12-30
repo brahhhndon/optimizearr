@@ -48,7 +48,7 @@ class FoldFade(unittest.TestCase):
 
 class WideScreens(unittest.TestCase):
     def test_queue_actions_wrap_inside_the_card_and_line_up_right(self):
-        wide = media(CSS, "min-width:1280px")
+        wide = media(CSS, "min-width:80em")
         self.assertIn("table:has(>colgroup.qcols) td.act.fx{min-width:0}", wide)
         self.assertIn("table:has(>colgroup.qcols) td.act.fx .acts{flex-wrap:wrap;justify-content:flex-end}", wide)
         self.assertIn("td.act.fx>.v>.acts{justify-content:flex-end}", wide)     # cards tables wrap cells in div.v
@@ -58,7 +58,7 @@ class WideScreens(unittest.TestCase):
         self.assertIn("div.mrow.inl{flex-wrap:nowrap;white-space:nowrap}div.mrow.inl>span.mut{flex-basis:auto;white-space:nowrap}", CSS)
 
     def test_head_toolbar_and_footer_end_where_the_content_ends(self):
-        big = media(CSS, "min-width:1600px")
+        big = media(CSS, "min-width:100em")
         self.assertIn("header.top,.toolbar{padding-right:max(20px,calc(100% - 1580px))}", big)
         self.assertIn("body>footer{max-width:1560px}", big)
 
@@ -148,12 +148,12 @@ class AfterApply(unittest.TestCase):
 
 class Tablets(unittest.TestCase):
     def test_sidebar_folds_into_the_menu_below_1024(self):
-        tab = media(CSS, "max-width:1023px")
+        tab = media(CSS, "max-width:63.9375em")
         self.assertIn("body{padding-left:0}nav{position:sticky;", tab)
         self.assertIn("nav .links{display:none;", tab)
         self.assertIn("nav input.mtog:checked~.links{display:block}", tab)
         self.assertIn("nav input.mtog:checked~label.mbtn{font-size:0}", tab)
-        self.assertNotIn("body{padding-left:0}", media(CSS, "max-width:760px"))
+        self.assertNotIn("body{padding-left:0}", media(CSS, "max-width:47.5em"))
         # the Menu button keeps the ink band's colors in both themes
         self.assertIn("border:1px solid var(--sideline2);background:transparent;\nborder-radius:4px;"
                       "color:var(--sidehi)", tab)
@@ -170,7 +170,7 @@ class Phones(unittest.TestCase):
         self.assertIn("table.cards td:first-child{overflow-wrap:break-word}", CSS)
 
     def test_history_bar_targets_ticks_and_gauge(self):
-        ph = media(CSS, "max-width:760px")
+        ph = media(CSS, "max-width:47.5em")
         self.assertIn("table.cards tr[class^=ev-] td:first-child{padding-left:8px}", ph)
         self.assertIn("nav div.sub>a,div.qf>a,div.tabs a,a.chip,span.chip{min-height:40px", ph)
         self.assertIn("header.top .hl a{width:40px;height:40px}", ph)

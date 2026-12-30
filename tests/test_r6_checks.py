@@ -42,7 +42,7 @@ class Css(unittest.TestCase):
         self.assertIn("span.lnls>span.lnl{display:block}", CSS)
         self.assertIn("col.mm-act{width:15%}", CSS)
         # Space hogs at desktop widths: the Title column takes what it needs, headings and the quality line wrap
-        self.assertRegex(CSS, r"@media \(min-width:1280px\)\{table\.hogs :is\(th,td\):first-child\{width:auto\}")
+        self.assertRegex(CSS, r"@media \(min-width:80em\)\{table\.hogs :is\(th,td\):first-child\{width:auto\}")
         self.assertIn("table.hogs th{white-space:normal}", CSS)
         self.assertIn("table.hogs td[data-label=Quality] div.mut{white-space:normal}", CSS)
         # the scroll rule's other finds: Leaving Soon's libraries and Indexers' scorecard headings wrap
