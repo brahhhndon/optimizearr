@@ -10,8 +10,10 @@ whole command as one.
 
 The modules are split by tools/test_shards.py into one lane for each process, so every module runs in exactly one lane. A
 lane is `PYTHONPATH=tests python3 -m unittest -v <its modules>` from the repository root, with a log of its own; the logs are
-printed one after another at the end (only those of failed lanes without --job). Exit 1 when a lane failed or ran no test."""
+printed one after another at the end (only those of failed lanes without --job). With --job the last line has each module's
+seconds, for tests/shard_times.json (tools/test_shards.py --times-from). Exit 1 when a lane failed or ran no test."""
 import argparse
+import json
 import os
 import re
 import signal
@@ -24,6 +26,7 @@ import test_shards
 
 ROOT = test_shards.ROOT
 RAN_RX = re.compile(r"(?m)^Ran (\d+) tests? in ")
+TIME_RX = re.compile(r"(?m)^(\d+\.\d+)s\s+\w+ \((test\w*)\..*\n")       # a line of unittest's --durations list
 TAIL = 60                                  # lines of a lane that was still running when the run was stopped
 
 
@@ -54,6 +57,14 @@ def memory_mb(usage):
     return usage.ru_maxrss // (1024 ** 2 if sys.platform == "darwin" else 1024)
 
 
+def module_seconds(log):
+    """{module: the seconds its tests took}, from unittest's --durations list (setUp and tearDown are in it, setUpClass isn't)"""
+    out = {}
+    for secs, name in TIME_RX.findall(log):
+        out[name] = out.get(name, 0) + float(secs)
+    return out
+
+
 def passed(code, log):
     """whether a lane passed: it ended well and says that it ran tests"""
     ran = RAN_RX.findall(log)
@@ -74,12 +85,13 @@ def run(todo, folder, show_all):
     def stop(signum, _frame):
         raise KeyboardInterrupt(signum)
 
+    more = ["--durations", "0"] if show_all else []
     old = signal.signal(signal.SIGTERM, stop)
     done = []
     try:
         for n, mods in todo:
             with open(path(n), "wb") as fh:
-                p = subprocess.Popen([sys.executable, "-m", "unittest", "-v", *mods], cwd=ROOT, stdout=fh, stderr=fh,
+                p = subprocess.Popen([sys.executable, "-m", "unittest", "-v", *more, *mods], cwd=ROOT, stdout=fh, stderr=fh,
                                      stdin=subprocess.DEVNULL, env=dict(os.environ, PYTHONPATH="tests"))
             live[p.pid] = (n, p)
             print("lane %d: %d modules" % (n, len(mods)), flush=True)
@@ -106,10 +118,15 @@ def run(todo, folder, show_all):
     for n, good in sorted(done):
         if show_all or not good:
             print("---- lane %d, %s" % (n, "passed" if good else "FAILED"))
-            print(text(n), flush=True)
+            print(TIME_RX.sub("", text(n)), flush=True)
     for n, good in sorted(done):
         if not good:
             print("lane %d failed: %s" % (n, ", ".join(re.findall(r"(?m)^(?:FAIL|ERROR): (.+)$", text(n))) or "see its log"))
+    if show_all:
+        secs = {}
+        for n, _good in done:
+            secs.update(module_seconds(text(n)))
+        print(test_shards.TIMES_LINE + json.dumps({k: round(v, 1) for k, v in sorted(secs.items())}), flush=True)
     return ok and len(done) == len(todo)
 
 

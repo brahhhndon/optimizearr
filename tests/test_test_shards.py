@@ -120,6 +120,33 @@ class TestAssign(unittest.TestCase):
             self.assertEqual(TS.main(["--of", "4", "--shard", "0"]), 2)
 
 
+class TestTimes(unittest.TestCase):
+    """1.3.0 (P8-5): the timings come from a GitHub run's log, where a shard builds the demo once"""
+    LINE = "test (3.14, 1, 2)\tRun\t2026-01-04T03:26:01.35Z " + TS.TIMES_LINE
+
+    def test_the_longest_time_of_a_module_that_is_still_there(self):
+        log = "x\n" + self.LINE + '{"test_a": 3.0, "test_gone": 9}\n' + self.LINE + '{"test_a": 2.0, "test_b": 1.5}\n'
+        self.assertEqual(TS.times_from(log, ["test_a", "test_b", "test_new"]), {"test_a": 3.0, "test_b": 1.5})
+        for bad in ("", self.LINE + "{", self.LINE + '{"test_gone": 9}'):
+            with self.assertRaises(TS.ShardError):
+                TS.times_from(bad, ["test_a"])
+
+    def test_it_writes_the_file_and_keeps_what_the_run_did_not_have(self):
+        with tempfile.TemporaryDirectory() as d:
+            times, log = os.path.join(d, "t.json"), os.path.join(d, "run.log")
+            with open(times, "w") as fh:
+                json.dump({"test_test_shards": 1.0, "test_sweep": 7.0, "test_gone": 5}, fh)
+            with open(log, "w") as fh:
+                fh.write(self.LINE + '{"test_test_shards": 2.5}\n')
+            with mock.patch.object(TS, "TIMES", times), mock.patch.object(TS.load_times, "__defaults__", (times,)), \
+                    mock.patch.object(TS, "modules", return_value=["test_test_shards", "test_sweep"]), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(TS.main(["--times-from", log]), 0)
+                self.assertEqual(TS.load_times(times), {"test_test_shards": 2.5, "test_sweep": 7.0})
+                self.assertEqual(TS.main(["--times-from", times]), 2)            # no run's log: the file stays
+                self.assertEqual(TS.load_times(times), {"test_test_shards": 2.5, "test_sweep": 7.0})
+
+
 class TestRunTests(unittest.TestCase):
     """tools/run_tests.py (1.3.0, P8-1): lanes side by side, and one that failed or ran nothing never passes"""
 
@@ -156,7 +183,10 @@ class TestRunTests(unittest.TestCase):
         ok, said = self.go(files, [(1, ["test_good"]), (2, ["test_good"])])
         self.assertTrue(ok, said)
         self.assertNotIn("----", said)
-        self.assertIn("---- lane 1, passed", self.go(files, [(1, ["test_good"])], True)[1])
+        ok, said = self.go(files, [(1, ["test_good"])], True)
+        self.assertIn("---- lane 1, passed", said)
+        self.assertRegex(said, r'(?m)^seconds per module: \{"test_good": \d+\.\d+\}$')
+        self.assertNotRegex(said, r"(?m)^\d+\.\d+s ")                 # the list of each test's seconds isn't repeated
         ok, said = self.go(files, [(1, ["test_good"]), (2, ["test_bad"])])
         self.assertFalse(ok)
         self.assertIn("made up", said)
