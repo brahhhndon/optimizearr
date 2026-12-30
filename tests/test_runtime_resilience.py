@@ -342,7 +342,7 @@ class StopWhileStarting(C.ServiceBase):
 
     def test_at_each_step_of_the_start(self):
         for at in ("config_state_dir", "take_service_lock", "Service.queue_after_update", "Service._recheck_init",
-                   "statedb.drop_old_snapshots", "make_server", "Service.login_choice", "start_cfcache"):
+                   "statedb.at_start", "make_server", "Service.login_choice", "start_cfcache"):
             with self.subTest(at=at):
                 out, _ = self.start(["-c", EARLY.format(root=os.path.dirname(HERE), at=at, config=self.cpath)]).communicate(timeout=60)
                 self.assertEqual(out.strip().splitlines()[-1:], ["stopped"], out)

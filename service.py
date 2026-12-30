@@ -37,7 +37,7 @@ if __name__ == "__main__" and hasattr(signal, "pthread_sigmask"):    # a stop wh
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import arrtool  # noqa: E402
-import statedb  # noqa: E402  the state database (1.1.0); every call falls back to the files
+import statedb  # noqa: E402  the state database (1.1.0): Find's title index; every call falls back to the files
 import importlib.machinery  # noqa: E402  _load_part: each part's compiled .pyc, as an import uses its own
 
 

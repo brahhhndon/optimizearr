@@ -3001,13 +3001,10 @@ def history_rollup(model, n, app, cli, files, mis, items):
             "data_sha": model.tool_info().get("data_sha")}
     d = state_path(model, "history")
     os.makedirs(d, exist_ok=True)
-    hpath, text = os.path.join(d, f"{now():%Y-%m}.jsonl"), json.dumps(line) + "\n"
-    off = append_line(hpath, text)
-    statedb.record_line(hpath, off, text)              # 1.1.0 dual write (quiet on a database error)
+    append_line(os.path.join(d, f"{now():%Y-%m}.jsonl"), json.dumps(line) + "\n")
     months = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
     for f in months[:-HISTORY_KEEP_MONTHS]:
         os.remove(os.path.join(d, f))
-        statedb.forget_file(os.path.dirname(d), f"history/{f}", datetime.datetime.min)   # not a journal: no Undo reads it
     return line
 
 

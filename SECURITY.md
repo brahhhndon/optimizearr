@@ -40,8 +40,8 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   cleaning's journals can hold such a name too. If others could read your pages or your `/config` folder, make new keys in
   SABnzbd and at the indexer after the update. Then put SABnzbd's new key in Radarr, Sonarr, Optimizearr and every other app
   that uses it, and the indexer's in Prowlarr or your apps: until then they can't connect.
-- If only you can read your pages and `/config`, you need no new keys. Journals and the state database from before the update
-  keep these addresses until they expire (180 days unless you changed it), and an old report file does until its job runs
+- If only you can read your pages and `/config`, you need no new keys. Journals from before the update
+  keep these addresses until they expire (180 days unless you changed it; the state database's copy of them ends with 1.3.0), and an old report file does until its job runs
   again. So don't share a copy of `/config`.
 
 **The page:**

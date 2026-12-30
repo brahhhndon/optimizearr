@@ -732,7 +732,6 @@ def write_snapshot(model, fname, data):
     with gzip.open(tmp, "wb") as fh:
         fh.write(blob)
     os.replace(tmp, path)
-    statedb.put_snapshot(os.path.dirname(path), fname)       # 1.1.0 dual write (quiet on a database error)
 
 
 # what reading a snapshot can raise: a missing or bad file (OSError, BadGzipFile among them), bad JSON (ValueError), a
@@ -744,9 +743,6 @@ def read_snapshot(state_dir, fname):
     path = os.path.join(state_dir, fname)
     if not os.path.exists(path):
         return None
-    got = statedb.read_snapshot(state_dir, fname)       # the database's copy when it is the file's current one
-    if got is not None:
-        return got
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         return json.load(fh)
 

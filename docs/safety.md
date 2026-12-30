@@ -219,26 +219,31 @@ again instead).
 
 ## The state database
 
-From 1.1.0 the state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps Find's
-title index in a form that is quicker to search, and a second copy of the journals and the Trends history.
+The state folder (`/config/state`) also holds one SQLite file, `optimizearr.db`. It keeps Find's title index in a form
+that is quicker to search, and nothing else.
 
-- **The files stay the record.** Every journal and history line is still written to its own file first, so an older
-  version, back to 1.0.10, finds them all. (Settings are another matter:
-  [Going back a version](install.md#going-back-a-version).) Activity, Trends, the weekly report and every Undo read
-  these files themselves (1.3.0), so a missing or damaged database never changes what they show.
-- **What stays in its own file only.** `sweep-history.jsonl` (the upgrade search's searches) and `search-results.jsonl`
-  (what each ended with, 1.1.8) are in the state folder, not in the database. Both are in your backup of `/config`.
-- **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept. One dated
-  after today, made while the clock ran ahead, isn't counted until its day comes (1.2.11).
-  You never need to restore one, and shouldn't put one back alone: next to the `-wal` file a crash left behind it can end
-  up damaged. If the database is damaged, stop the app, delete `optimizearr.db`, `optimizearr.db-wal` and
-  `optimizearr.db-shm` in the state folder, and start it again: it is built again from the files. Back up `/config` as you do now.
+- **The log files are the record.** Every journal and history line is in its own file in the state folder. Activity, Trends, the
+  weekly report and every Undo read these files, so a missing or damaged database never changes what they show.
+- **The second copy is gone (1.3.0).** Versions 1.1.0 to 1.2.12 also copied the journals and the Trends history into the
+  database. The first start of 1.3.0 empties that copy and makes the file smaller. It never touches the log files. If it can't (a
+  full disk), the app starts all the same and tries again at the next start.
+- **Old nightly copies.** Those versions also copied the database into `state/db-backups/` each night and kept the newest 3. No
+  copy is made any more. The nightly cleanup removes each old one 30 days after the date in its name, whatever your retention
+  setting is, and then the empty folder. The days are counted by your audits: a gap of more than 8 days between two of them counts for
+  nothing, so a clock that jumps ahead removes none early. Any other file there stays. You never need a copy.
+- **Going back.** An earlier version copies the files in again by itself, so nothing is lost and there is nothing to do.
+  (Settings are another matter: [Going back a version](install.md#going-back-a-version).)
+- **Backups.** Back up `/config` as you do now: the files are all in it. The database itself needs no backup.
+- **A damaged database (1.3.0).** Each start checks the file. A damaged one is kept beside the new one as
+  `optimizearr.db.damaged` (then `-2` and `-3`). The app never deletes one; you can. With three there, one more damaged file
+  stays where it is and isn't used: Find then reads the last audit's list until you delete the kept ones. Otherwise Find builds its index again from the last
+  audit. The service log says so. One that is only locked, or was made by a newer version, is left as it is.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
   "Local storage is recommended". Nothing is lost. A share that can't lock files at all stops the start, in words:
   without the lock, two copies could run on one folder.
 - **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. Find then reads the last
-  audit's list, and no second copy is written.
+  audit's list. What an earlier version copied in stays there, unread, until you turn it on again or delete the file.
 
 Going back completely is in [install.md](install.md#undoing-and-uninstalling). How keys are kept and what leaves
 your server: [SECURITY.md](../SECURITY.md).

@@ -61,8 +61,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the one Python the project supports (AGENTS.md), which the image runs too: the suite once on the files alone
-        # and once with the state database on, as an owner's container runs it (statedb.py is on by default;
+        # the one Python the project supports (AGENTS.md), which the image runs too: the suite once without the state database
+        # and once with it (Find's title index), as an owner's container runs it (statedb.py is on by default;
         # tests/_testenv.py turns it off unless OPTIMIZEARR_STATE_DB says otherwise). Each leg x shard is its own job,
         # with its own time limit
         python: ["3.14"]

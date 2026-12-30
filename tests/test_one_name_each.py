@@ -6,10 +6,15 @@ import ast
 import glob
 import os
 import re
+import sys
 import unittest
 
-import arrtool as T
-import service as S
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # old words -> the few strings that may still hold them, as patterns

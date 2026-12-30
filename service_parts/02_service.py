@@ -2162,9 +2162,6 @@ class Service(PushRetry):
     def housekeep(self):
         """after the nightly audit, remove state files past service.retention; logged, never the newest backup. Nothing goes on
         the night after a jump of the clock (cleanup_due)"""
-        # 1.1.0: a dated copy of the state database by Connection.backup() (never a file copy of a live WAL file),
-        # so a file-level backup of /config holds a consistent one; the newest statedb.BACKUP_KEEP are kept
-        statedb.backup(self.state_dir, now=self.clock())
         wait, self.housekept = cleanup_due(getattr(self, "housekept", None), self.clock())
         if wait:
             if self.svc.get("retention"):
@@ -2175,9 +2172,13 @@ class Service(PushRetry):
             self.hides_over = {}
             if getattr(self, "folder_hides", None):
                 self.folder_hides["before"] = prune_ignored(self.folder_hides["before"], self.clock())
-        # the rows of journals that are gone and past the Undo's 60 days (a backup folder removed by count, or a
-        # journals_days under 60: forget_journal_rows was asked once, while they were younger)
-        statedb.forget_gone(self.state_dir, self.clock())
+        # 1.3.0: the nightly database copies up to 1.2.12 made, 30 days after their date, whatever service.retention says
+        # (it never covered them: the version that made them kept three). By the audits on record, not the clock alone
+        copies = os.path.isdir(os.path.join(self.state_dir, statedb.OLD_COPIES_DIR)) and statedb.drop_old_copies(
+            self.state_dir, self.clock(), [parse_iso(r["at"]) for r in load_history(self.state_dir, 400, self.clock())])
+        if copies:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} removed {len(copies)} old nightly database "
+                                      f"cop{'y' if len(copies) == 1 else 'ies'}: {', '.join(copies)}\n")
         ret = self.svc.get("retention")
         if not ret:
             return []
@@ -2192,7 +2193,6 @@ class Service(PushRetry):
                 continue
             gone.append(os.path.relpath(p, self.state_dir))
             freed += size
-            forget_journal_rows(self.state_dir, p, now)
         if gone:
             self.log("service").write(f"{now:%m-%d %H:%M} retention removed {len(gone)} old state file(s), "
                                       f"{freed / 1e6:.1f} MB: {', '.join(gone[:10])}{' …' if len(gone) > 10 else ''}\n")

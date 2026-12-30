@@ -6,7 +6,7 @@ import sys
 
 
 def cant_start(e):
-    """arrtool didn't import (its parts don't match, a part can't be read, statedb is missing): exit 3, the code for
+    """arrtool didn't import (its parts don't match, a part can't be read, arrtool.py is missing): exit 3, the code for
     "failed", never 1, which drift and groups-report use for "found something". The owner's sentence is the last
     line, as "STOP: Optimizearr can't start: …", hints above it, as arrtool.py itself prints it"""
     msg = str(e).strip()

@@ -1700,7 +1700,7 @@ def journal_rows(jdir, key, days=60, interrupted=False):
         return out
     for f in names[:days]:
         try:
-            # 1.3.0: always the file, the record an Undo and Empty expired… rest on, never the state database's copy
+            # 1.3.0: always the file, the record an Undo and Empty expired… rest on
             with open(os.path.join(jdir, f), encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     try:

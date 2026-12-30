@@ -239,7 +239,7 @@ class DeployTests(unittest.TestCase):
             self.assertIn("timeout-minutes:", body, name)       # never GitHub's 6-hour default
 
     def test_ci_runs_the_suite_with_the_state_database_on_too(self):
-        # an owner's container reads the state database first (statedb.py: on by default); the suite runs with it off
+        # an owner's container has the state database on (statedb.py: Find's title index); the suite runs with it off
         # (tests/_testenv.py) unless OPTIMIZEARR_STATE_DB says otherwise: one leg says 1
         wf = read(ROOT, ".github", "workflows", "image.yml")
         test_job = wf.split("\n  test:\n")[1].split("\n  js:\n")[0]

@@ -1951,7 +1951,6 @@ def write_storage_files(model, rows, libs=None):
     with gzip.open(tmp, "wb") as fh:               # one write, as write_snapshot
         fh.write(blob)
     os.replace(tmp, path)
-    statedb.put_snapshot(os.path.dirname(path), STORAGE_FILES)        # 1.1.0 dual write (quiet on a database error)
 
 
 # Dated copies of that list (1.2.0): the list itself is written over by the first check after a disk died, and with it
@@ -2183,12 +2182,9 @@ def keep_storage_copy(model, libs):
 def read_storage_files(state_dir, slim=False):
     """-> {"at", "files": [rows], "libs": {library that was read: its files}, or None from an older check} or None. slim: rows
     with only what storage_gone reads"""
-    d = statedb.read_snapshot(state_dir, STORAGE_FILES) if os.path.exists(os.path.join(state_dir, STORAGE_FILES)) \
-        else None
     try:
-        if d is None:
-            with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
-                d = json.load(fh, object_hook=storage_slim() if slim else None)
+        with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
+            d = json.load(fh, object_hook=storage_slim() if slim else None)
     except (OSError, ValueError, EOFError, zlib.error):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
