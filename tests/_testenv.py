@@ -8,8 +8,8 @@ in a clean state:
 - arrtool's Report only flag (`REPORT_ONLY`, set when a Model loads a config with report_only on) is put back;
 - the service's list of failed saves starts and ends empty, and a late write into a deleted folder is not noted;
 - environment variables a test set or removed are put back;
-- the state database (statedb.py) is off (`OPTIMIZEARR_STATE_DB=0`) unless a test turns it on, so other tests see
-  the files only;
+- the state database (statedb.py) is off (`OPTIMIZEARR_STATE_DB=0`) unless a test turns it on, so in other tests
+  Find reads the last audit's list;
 - HOME and the temp folder point into one folder of the run's own (removed when it ends), and API keys and tokens
   exported in the shell (`*_API_KEY`, `*_TOKEN`, ...) are dropped, so no test (or arrtool subprocess it starts) can
   write into the real home, leave temp folders behind or reach a real arr;
@@ -47,7 +47,7 @@ def _isolate_env():
     """once per process: a private HOME and temp folder (one folder, removed at exit, so a test's mkdtemp that is
     never cleaned up leaves nothing behind) and no exported keys"""
     # the state database (statedb.py) stays off unless a test turns it on (tests/test_statedb.py does), so every
-    # other test sees the files only, as before 1.1.0. OPTIMIZEARR_STATE_DB=1 runs the suite with it on.
+    # other test's Find reads the last audit's list, as before 1.1.0. OPTIMIZEARR_STATE_DB=1 runs the suite with it on.
     os.environ.setdefault("OPTIMIZEARR_STATE_DB", "0")
     if os.environ.get("_OPTIMIZEARR_TEST_HOME") and os.environ.get("HOME") == os.environ["_OPTIMIZEARR_TEST_HOME"]:
         return
@@ -353,17 +353,10 @@ def fix_clock(case, sv, clock):
 
 
 def new_history(state_dir):
-    """empty state/history for a test that writes it afresh: the files, and the state database's copy of them (the
-    app only ever appends, so the database rightly keeps the rows of a file whose size didn't shrink)"""
+    """empty state/history for a test that writes it afresh"""
     import shutil
-    import statedb
     shutil.rmtree(os.path.join(state_dir, "history"), ignore_errors=True)
     os.makedirs(os.path.join(state_dir, "history"))
-    store = statedb.get(state_dir)
-    if store:
-        with store.tx() as c:
-            for table in ("lines", "files"):
-                c.execute(f"DELETE FROM {table} WHERE file LIKE 'history/%'")
 
 
 def result_row(model, key, sent, result, **more):

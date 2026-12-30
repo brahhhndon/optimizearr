@@ -153,10 +153,10 @@ class PartsHash(unittest.TestCase):
     covers every part. Each case runs a copy of the tool in a child process"""
 
     def copy_tool(self, sha=None):
-        """an installed copy, PARTS_SHA256 set as a release sets it, or to sha"""
+        """an installed copy, PARTS_SHA256 set as a release sets it, or to sha; without statedb.py, which only the service reads (1.3.0)"""
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
-        for f in ("arrtool.py", "arrtool_main.py", "statedb.py"):
+        for f in ("arrtool.py", "arrtool_main.py"):
             shutil.copy(os.path.join(ROOT, f), d)
         shutil.copytree(T.PARTS_DIR, os.path.join(d, "arrtool_parts"),
                         ignore=shutil.ignore_patterns("__pycache__"))
@@ -278,10 +278,10 @@ class PartsHash(unittest.TestCase):
         self.refuses(d)
 
     def test_any_import_failure_exits_3_with_one_stop_line(self):
-        """code review 2 (H2): arrtool_main.py's import failing for any other reason (statedb missing, a part that
+        """code review 2 (H2): arrtool_main.py's import failing for any other reason (arrtool.py missing, a part that
         can't be read) is a failed start too: exit 3 and one STOP line last, never Python's exit 1"""
         d = self.copy_tool()
-        os.remove(os.path.join(d, "statedb.py"))
+        os.remove(os.path.join(d, "arrtool.py"))
         r = self.run_tool(d, "arrtool_main.py", "--help")
         self.assertEqual(r.returncode, 3, r.stderr)
         last = r.stderr.strip().splitlines()[-1]

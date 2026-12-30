@@ -2962,18 +2962,6 @@ def retention_plan(state_dir, ret, now):
     return sorted(out)
 
 
-def forget_journal_rows(state_dir, path, now):
-    """after retention removed a journal (or a backup folder with its journal): its rows in the state database go
-    too, but only once no Undo can read them (statedb.forget_file keeps any under UNDO_KEEP_DAYS days)"""
-    rel = os.path.relpath(path, state_dir).replace(os.sep, "/")
-    if rel.startswith("journals/") and rel.endswith(".jsonl"):
-        return statedb.forget_file(state_dir, rel, _journal_time(os.path.basename(rel)[:-6]), now)
-    st = _stamp(os.path.basename(path))
-    if st and st[2] is None and "/" not in rel:
-        return statedb.forget_file(state_dir, f"{rel}/journal.jsonl", st[1], now)
-    return False
-
-
 def tree_size(path):
     total = 0
     for root, _, files in os.walk(path):
@@ -4208,11 +4196,11 @@ LOOKUP_WORKER_LOG_MAX = 500       # characters of one worker stderr line kept in
 
 def lookup_worker_files(config_path, overlay_path, moves_path, data_path):
     """the files whose change starts a new worker: the config, the overlay, secrets.json (a key saved on Settings), the
-    rank moves, the tier data, and arrtool's code (arrtool.py, its launcher, statedb.py and every part)"""
+    rank moves, the tier data, and arrtool's code (arrtool.py, its launcher and every part)"""
     cdir = os.path.dirname(os.path.abspath(config_path))
     return [config_path, overlay_path, os.path.join(cdir, arrtool.SECRETS_FILE), moves_path,
-            data_path or os.path.join(HERE, "data", "tiers.json"), ARRTOOL, ARRTOOL_MAIN,
-            os.path.join(HERE, "statedb.py")] + list(arrtool.PART_FILES)
+            data_path or os.path.join(HERE, "data", "tiers.json"), ARRTOOL, ARRTOOL_MAIN] + \
+        list(arrtool.PART_FILES)
 
 
 def lookup_worker_stamp(flags, files):

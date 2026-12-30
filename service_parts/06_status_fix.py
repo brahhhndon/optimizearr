@@ -7521,10 +7521,9 @@ GLOSSARY = (
     ("Staged changes", "Changes you staged and haven't applied yet. Nothing in Radarr and Sonarr changes until you plan "
      "and Apply them on Changes, or you discard them. They are kept in /config/pending (instances.json, "
      "rank-moves.json, overlay.json)."),
-    ("State database", "One SQLite file in the state folder (optimizearr.db). It holds Find's title index, "
-     "and a second copy of the journals and the Trends history that no page and no Undo reads: they read the log files "
-     "themselves, so nothing is lost if the database is missing or damaged. A copy is made each night in db-backups, "
-     "which you never need to restore. Keep /config on a local disk, not a network share."),
+    ("State database", "One SQLite file in the state folder (optimizearr.db). It holds Find's title index and "
+     "nothing else: every page and every Undo reads the log files themselves. Nothing is lost without it, and Find builds it "
+     "again. Keep /config on a local disk, not a network share."),
     ("Optional", "A Setup step any server may skip, such as phone alerts. It has no number and isn't counted in "
      "\"N of M steps done\". It is listed in its own fold."),
     ("Not needed here", "A Setup step this server doesn't need, such as private trackers with no torrent client, or "

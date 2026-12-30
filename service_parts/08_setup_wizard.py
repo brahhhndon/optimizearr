@@ -4123,11 +4123,11 @@ def render_logs(state_dir, job=None, now=None, level="", q="", jobs=None, run=""
 
 
 def state_db_words(sd):
-    """the About page's State database line: SQLite and its mode, or that the files are read"""
+    """the About page's Find's title index line: SQLite and its mode, or that Find reads the last audit's list"""
     if not isinstance(sd, dict):
         return "not checked"
     if not sd.get("ok"):
-        return "not in use: the files are read, as before"
+        return "not in use: Find reads the last audit's list"
     if not sd.get("wal"):
         return f"SQLite. {statedb.LOCAL_STORAGE_WORDS}"
     return "SQLite database (write-ahead log)" + ("" if sd.get("fts") else ", title search without FTS5")
@@ -4222,7 +4222,7 @@ def render_about(st, info):
             ("State folder", Html(_e(f"{info.get('state')}{on_host(info.get('state'))}"
                                      + (f", {st['state_mb']} MB" if st.get("state_mb") is not None else ""))
                                   + state_health_html(info.get("state_health")))),
-            ("State database", state_db_words(st.get("state_db"))),
+            ("Find's title index", state_db_words(st.get("state_db"))),
             ("Connection to Radarr and Sonarr", CONNECTION_WORDS.get(str(st.get("connection") or "api"),
                                                             str(st.get("connection") or "api"))),
             ("Login", re.sub(r"^Login: ", "", access_note())),

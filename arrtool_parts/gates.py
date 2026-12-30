@@ -1782,12 +1782,9 @@ class Journal:
         new = not os.path.exists(self.path)
         line = json.dumps(dict({"at": now().isoformat(), "instance": inst, "method": method, "path": path,
                                 "body": body, "old": old}, **extra), default=str) + "\n"
-        off = append_line(self.path, line)
+        append_line(self.path, line)            # on disk when it returns: an "attempt" row is there before the write is sent
         if new:                                 # a new file's name is in its folder only once the folder is synced
             fsync_dir(os.path.dirname(self.path))
-        # 1.1.0 dual write: the same row in the state database, committed before this returns (so an "attempt" row
-        # is in both before the write is sent). Quiet on any database error: the file holds the row
-        statedb.record_line(self.path, off, line)
 
 
 def cut_row(text):

@@ -1688,7 +1688,7 @@ button at all.
   Its **State folder** row gives the path, its size, its free space and whether it can be saved to.
   It reads "permissions allow saving" in green, or in amber "permissions don't allow saving" or "saving failed" with
   the reason from the last failed save.
-  Its **State database** row says whether the database is in use and in which mode.
+  Its **Find's title index** row says whether the [state database](safety.md#the-state-database) is in use and in which mode.
   On a network share it says "Local storage is recommended".
 - **Activity log** (`/activity`): every Apply, page button (the **Buttons pressed** tab), write, webhook call, backup
   and config save in one list, in words with title links, with a type filter (**All entries**, **Done by jobs** for

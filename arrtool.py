@@ -99,8 +99,6 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
-
 VERSION = "1.2.12"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)

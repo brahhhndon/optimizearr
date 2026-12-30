@@ -101,11 +101,11 @@ def main(argv=None):
             return _no_file_locks(svc.state_dir, e)
         if one is None:
             return _second_service(svc.state_dir)
-    # an earlier 1.1.0 build's snapshots table: emptied (with its one VACUUM) before the page and the scheduler start,
-    # so the VACUUM's write lock never holds up a journal write; a database without old snapshot rows skips it
     if stop.hit:
         return end_service(svc)
-    statedb.drop_old_snapshots(svc.state_dir)
+    # 1.3.0: the second copy of the logs an earlier version kept in the state database goes, before the page and the scheduler
+    # start; the log files are the record and aren't touched. What fails (a full disk, a lock) waits for the next start
+    statedb.drop_copies(svc.state_dir)
     port = a.port or svc.svc["port"]
     try:
         srv = make_server(svc, port, svc.svc.get("bind") or "0.0.0.0")
@@ -122,9 +122,6 @@ def main(argv=None):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print(f"Optimizearr service: status page on port {port}; state in {svc.state_dir}", flush=True)
     svc.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} started, version {arrtool.VERSION}\n")
-    # 1.1.0: copy the journals and Trends history into the state database once (the files are kept); in the
-    # background, so the page is up meanwhile (readers catch a file up on their own)
-    threading.Thread(target=statedb.migrate, args=(svc.state_dir,), daemon=True, name="statedb-migrate").start()
     global ANNOUNCE_SETUP_CODE
     ANNOUNCE_SETUP_CODE = True
     if svc.login_choice() is None:

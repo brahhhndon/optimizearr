@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
-import statedb  # noqa: E402
 import test_features as F  # noqa: E402
 import test_grab_loop_why as G  # noqa: E402
 import test_left_behind as L  # noqa: E402
@@ -85,14 +84,13 @@ class Run(L.Base):
         self.assertTrue(olds)
         self.assertEqual({o["qb"]["tracker"] for o in olds}, {"t.example"})
 
-    def test_the_state_database_too(self):
+    def test_with_the_state_database_on_too(self):
         with mock.patch.dict(os.environ, {"OPTIMIZEARR_STATE_DB": "1"}):
             out = self.removal()
-            d = self.model.state_dir
-            rows = [x for f in os.listdir(os.path.join(d, "journals")) for x in statedb.read_lines(d, f"journals/{f}") or []]
-            self.assertTrue(any('"t.example"' in x for x in rows))
-            self.assertNotIn(KEY, "".join(rows))
-            statedb.backup(d)                                    # its nightly copy
+            jd = os.path.join(self.model.state_dir, "journals")
+            rows = "".join(_testenv.read(os.path.join(jd, f)) for f in os.listdir(jd))
+            self.assertIn('"t.example"', rows)
+            self.assertNotIn(KEY, rows)
             self.clean(out)
 
     def test_a_download_named_after_its_address(self):

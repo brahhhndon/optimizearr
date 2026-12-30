@@ -47,11 +47,10 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   without pictures, plots and the like (`Client.get_slim`), and each such record says so (`SLIM_MARK`, also in a copy). `Client._req`
   refuses any write that holds one, before every other gate, and names the missing fields. A write that needs the whole record reads
   it again first.
-- From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
-  the file first, as before, then the database, both before the write is sent. The files are the record: every Undo
-  (torrents and the quarantine too), Empty expired…'s look for the kept copy, Activity and Trends read the file itself
-  (1.3.0), never the database's rows. Retention drops a journal's database rows only after the file
-  is gone and the journal is over 60 days old (the nightly housekeep drops them then, if the file went earlier). If the database can't be opened, the files alone are used.
+- **The journal files are the only record (1.3.0).** A row is on disk in its file before the write is sent (`append_line`).
+  Every Undo (torrents and the quarantine too), Empty expired…'s look for the kept copy, Activity and Trends read the file. The
+  state database (`<state>/optimizearr.db`, `statedb.py`) holds Find's title index alone: 1.1.0 to 1.2.12 copied the rows there
+  too, and every start empties that copy (`drop_copies`: all of it in one transaction or nothing, never a file).
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write joins it only as
