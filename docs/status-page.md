@@ -2043,7 +2043,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   here; its own section, each row's "Now:" reading first, each row's box `#guard-cache`, `#guard-mover`,
   `#guard-parity`, where Setup's "Fix the mover check →" and Upgrade search's **Fix it →** land), and **Config backups**: first how
   many settings differ from their defaults, with **Show** for each one now and by default (read only; addresses, keys, folders,
-  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest under **Older** (below them the rank moves copies and, from 1.3.0, the copies of the
+  notification targets and libraries have no default, so they are left out), then the newest five backups, the rest
+  under **Older** (below them the rank moves copies and, from 1.3.0, the copies of the
   Keep, Efficient and style lists, whose **Roll back…** stages the difference on Changes): each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
@@ -2181,7 +2182,8 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 
 **Delete…** a Prowlarr indexer whose definition is gone has a red confirm page with a tick box the server checks too
 (Prowlarr can't open or save it, so it can't be disabled first; no undo). **Stop checking…** has an amber confirm page
-without a tick box (1.3.0), like Remove… on Settings → Libraries. It is for an unreachable library marked `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
+without a tick box (1.3.0), like Remove… on Settings → Libraries. It is for an unreachable library marked
+`"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
 (the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
 the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
 above what a profile's formats can reach has no button on a Managed library: the row says why and links to Changes to

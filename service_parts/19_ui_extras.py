@@ -3959,6 +3959,7 @@ RECHECK_POSTS = {
     "/settings/home-look": ((), "the page login"),
     "/settings/notify-mute": ((), "it mutes a push. Nothing changed in an app"),
     "/settings/rollback-moves": ((), "rank moves: Changes says to plan again"),
+    "/settings/rollback-lists": ((), _STAGES_ONLY),
     "/settings/webhook": ((), "it sets up incoming webhooks"),
     "/settings/import": ((), "it reads a file into a proposal"), "/settings/import/stage": ((), _STAGES_ONLY),
     "/status/hide-setup": ((), "it hides a banner"), "/login": ((), "the page login"), "/logout": ((), "the page login"),
