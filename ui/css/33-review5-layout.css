@@ -5,6 +5,10 @@
     that release names ran to four lines). Why gives it: State still holds "held by the delay profile" (13em, part
     30). A name breaks only between its parts, never inside "H.264" or "DDP5.1" (_wb in the page code) */
 @media (min-width:1400px){col.qc-dl{width:20%}}
+/** 1.3.0: the Queue's one list: what comes next under a row's pill, and Left behind's three columns (no buttons there) */
+div.qnext{margin-top:4px}
+b.qnow{font-weight:600}
+@media (min-width:761px){col.qc-ldl{width:34%}col.qc-lnow{width:33%}}
 /** B2: To fix: every group's What to do in a section is the one tinted box with the left rule, not only the first
     (Downloads that need you's second block, 4K HDR's later groups were plain text under a rule). The box keeps the
     rule over it that parts the groups */

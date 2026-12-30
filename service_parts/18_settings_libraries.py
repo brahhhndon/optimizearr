@@ -301,6 +301,29 @@ def read_only_now_words(n, cfg):
             f"formats stay in {app} as they are.")
 
 
+def switch_price_words(edits, svc):
+    """1.3.0 (S14-4): Settings → Libraries' Save… confirm: what each library this makes Managed could download and free
+    (price_words), from the last audit's files. Ranks are worked out by the plan, so this goes by codecs and says so"""
+    cfg = svc.cfg or {}
+    new = [e["instance"] for e in edits if e.get("mode") == "tiered" and
+           ((cfg.get("instances") or {}).get(e["instance"]) or {}).get("mode") != "tiered"]
+    if not new:
+        return []
+    try:
+        snap = arrtool.read_snapshot(svc.state_dir, "snapshot-files.json.gz")
+    except arrtool.SNAPSHOT_READ_ERRORS:
+        snap = None
+    out = []
+    for n in new:
+        got = arrtool.switch_price(snap, n)
+        said = price_words(got, None, cfg.get("sweep")) if got else []
+        out.append(f"{n}: " + (f"by the last audit, counting only its x264 files: {' '.join(said)} The plan's Estimate counts by "
+                               "rank." if said else "no x264 file in the last audit that x265 could replace." if got else
+                               "how many files can be replaced, and how much that downloads, isn't known: the last audit has no list "
+                               "of its files. The plan's Estimate says it once the library is Managed and audited."))
+    return out
+
+
 def variants_left_words(f, cfg):
     """Settings → Libraries' Save… confirm: for each Managed library with per-title copies (Keep, Efficient, Lossless)
     that this form gives a type that builds none, what happens to them, in words. The config keeps features.variants
@@ -590,7 +613,7 @@ def notify_add_words(kind, t, household, details):
 # The form carries sched_seen, the fingerprint of the keys it shows (schedule_seen): a config changed since (another
 # tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
 SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
-SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
+SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "extra_searches_per_day", "max_gb_per_week", "wait_while_watching", "skip_file_only", "library_priority",
                        "lanes", "own_score_under", "root_free_margin_gb", *arrtool.SWEEP_HOLDS.values())
 SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
                   "file). Nothing was saved: open Settings → Schedule again and make your change there.")
@@ -6320,7 +6343,7 @@ def clean_report(kind, rep):
     if kind in ("queue", "trash"):
         rep["rows"] = [r for r in rep.get("rows") or [] if isinstance(r, dict)] \
             if isinstance(rep.get("rows"), list) else []
-        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "early_imports"):
+        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "idle", "early_imports"):
             rep[k] = [r for r in rep.get(k) or [] if isinstance(r, dict)] if isinstance(rep.get(k), list) else []
         for x in rep["grab_loops"]:
             # why each grab left the queue ([text, count] pairs), the arr's own messages, one hint
@@ -6332,7 +6355,7 @@ def clean_report(kind, rep):
             x["hint"] = str(x.get("hint") or "")[:400]
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
-        for k in ("rows", "delayed", "normal"):
+        for k in ("rows", "delayed", "normal", "idle"):
             # the rows are grouped by library and reason: a damaged one of these is none, and the page still opens
             rep[k] = [plain_protocol(dict(r, **{x: _key(r[x]) for x in ("instance", "category") if x in r})) for r in rep[k]]
     else:

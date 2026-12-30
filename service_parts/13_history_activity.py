@@ -981,7 +981,13 @@ def queue_removal_row(name, r):
     """1.1.3 (OPS-5): a queue cleaning journal row's {title, item, change, alarm} from the names and reason it keeps
     ("Quiet Pines S04E06", "Queue cleaning's removal: malware, …"): never only an entry number. {} for any other row,
     or one that names no title"""
-    o = r.get("old") if isinstance(r.get("old"), dict) else {}
+    o, left = (r.get(k) if isinstance(r.get(k), dict) else {} for k in ("old", "qbit"))
+    if str(name).startswith("queue-clean-") and left.get("do") == "left-behind" and isinstance(left.get("title"), str):
+        # 1.3.0: a torrent it had to leave in qBittorrent, removed there by a later run
+        return {"title": arrtool.redact(left["title"])[:200], "instance": str(left.get("instance") or ""),
+                "change": arrtool.app_words(f"Queue cleaning's removal: {left.get('why') or 'left behind'}; deleted with its data")[:400]}
+    if str(name).startswith("queue-clean-") and str(r.get("path") or "").startswith("/history/failed/"):
+        return {"change": "Queue cleaning's failed mark for the torrent it just deleted: blocklisted and searched again"}
     if not str(name).startswith("queue-clean-") or r.get("method") != "DELETE" or not isinstance(o.get("title"), str):
         return {}
     ep = QC_EP_RX.search(str(o.get("release") or "")) if o.get("seriesId") else None
@@ -1295,7 +1301,7 @@ def what_is_left_table(rows):
     return "".join(out) + "</table>"
 
 
-def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False):
+def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False, players=None):
     """/trends: the last audit (audit: render_status_audit's section), then each library over 90 days. sweep is no
     longer shown here: the upgrade search's days are on Upgrade search. read_only: the Read only libraries the audit
     skips (named as not checked, never counted as 0); none_managed: every library is Read only. estimate:
@@ -1420,6 +1426,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                + ro_p + "</section>")
     if estimate is not False:
         out.append(what_is_left_html(estimate, libs))
+    out.append(players_html(players))
     if (sweep or {}).get("libraries"):
         out.append("<p class=mut>The upgrade search's searches and grabs per library: <a href='/search#searches-30d'>"
                    "Upgrade search →</a></p>")
@@ -2149,7 +2156,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         out.append(f"<section class=warn><p>{_e(ls_uncounted_words(d['uncounted']))}</p></section>")
     j = d.get("job") or {}
     _, pill = job_pill("leaving-soon", j)
-    out.append(ls_summary_html(d))
+    out.append(ls_summary_html(d) + ls_came_back_html(d.get("came_back"), libs))
     out.append("<section><h2>How it works</h2>" + help_list(
         [Html("After that, the next plan on <a href='/changes'>Changes</a> lists them to be unmonitored" +
               ("" if d.get("unmonitor") else " (unmonitoring is off in the Leaving Soon rules)") +
@@ -2342,13 +2349,15 @@ def ls_preview_html(d, libs=None):
     ready = bool(d.get("libraries")) and not d.get("needs_server")
     cmd = ("<details class='cmd lsdry'><summary>Preview command (changes nothing)</summary>"
            f"<code class=cmd>{_e(d['dry_run'])}</code></details>") if ready and d.get("dry_run") else ""
+    # 1.3.0 (M1-4): the same command from the page; the service adds nothing to it
+    now_ = f"<p>{post_form(LS_PREVIEW_POST, {}, 'Preview again' if pv else 'Preview now', 'small')}</p>" if cmd else ""
     if not pv:
         return ("<section id=ls-preview><h2>See who would enter first</h2><p>A preview lists the titles your rules "
-                "would pick, and why. It only reads: nothing goes into a collection. Run it on the server, then open "
-                f"this page again.</p>{cmd}</section>") if cmd else ""
+                "would pick, and why. It only reads: nothing goes into a collection.</p>"
+                f"{now_}{cmd}</section>") if cmd else ""
     out = ["<section id=ls-preview><h2>Preview: who would enter</h2>"
            f"<p>This is a preview, made {_when(pv.get('at'))}. These titles are in no collection, no days are "
-           "counted, and nothing was changed.</p>"]
+           f"counted, and nothing was changed.</p>{now_}"]
     if pv.get("error"):
         out.append(f"<div class='bad errbox'>The preview stopped: {_e(plain_error(pv['error']))}</div>")
     elif not pv["libraries"]:
@@ -2377,6 +2386,23 @@ def ls_preview_html(d, libs=None):
                  for w, v in ls_skip_rows(lb["skipped"], rules.get(lb["instance"]))]) + "</details>")
         out.append("</details>")
     return "".join(out) + cmd + "</section>"
+
+
+def ls_preview_run(svc):
+    """Preview now (LS_PREVIEW_POST): exactly `leaving-soon`, never --apply, and only while Leaving Soon is off -> {"message"}"""
+    if arrtool.leaving_soon_conf(type("M", (), {"c": svc.cfg or {}})())["enabled"]:
+        raise ValueError("Leaving Soon is on, so its daily run makes this list. Nothing was run.")
+    if getattr(svc, "config_error", None):
+        raise ValueError("The settings can't be read now. Nothing was run.")
+    if not svc.ls_preview_lock.acquire(blocking=False):
+        raise BlockingIOError("A preview is running already. Its result shows on this page.")
+    try:
+        r = svc.act_runner([sys.executable, ARRTOOL] + svc.flags() + ["leaving-soon"], JOB_TIMEOUT_MIN["leaving-soon"] * 60)
+    finally:
+        svc.ls_preview_lock.release()
+    if r.returncode != 0:
+        raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="leaving-soon"))
+    return {"ok": True, "message": "The preview is ready. Nothing was changed."}
 
 
 def ls_off_steps(d):
@@ -2445,6 +2471,21 @@ def ls_summary_html(d):
     tail = (f" {plural(past, 'title')} past the grace period: see below." if past else
             " Nothing to do, unless you want to keep one: press <b>Stage: Keep this copy</b> on its row.")
     return f"<p class=pans><b>{plural(len(rows), 'title')} in {_e(d.get('collection') or 'Leaving Soon')}.</b>{when}{tail}</p>"
+
+
+def ls_came_back_html(b, libs=None):
+    """1.3.0 (I4-5): one line: how many titles Leaving Soon deleted are in the library again, and after how many days. "Back"
+    says nothing of why: a restore or an import list looks the same as a request"""
+    if not isinstance(b, dict) or not _int(b.get("deleted")):
+        return ""
+    back, unsure = [r for r in b.get("back") or [] if isinstance(r, dict)], _int(b.get("unsure"))
+    names = ", ".join(f"{_e(title_words(r.get('title'), r.get('year')))} ({_e(r.get('instance'))}, after "
+                      f"{plural(_int(r.get('days')), 'day') if _int(r.get('days')) else 'less than a day'})" for r in back[:20])
+    n = _int(b["deleted"])
+    return (f"<p id=came-back><b>{len(back):,} of {plural(n, 'deleted title')} {'is' if len(back) == 1 else 'are'} back in the library.</b>"
+            + (f" {names}{f' and {len(back) - 20:,} more' if len(back) > 20 else ''}." if back else "")
+            + f" <span class=mut>Whole titles deleted from Leaving Soon in the last {arrtool.LS_FORGET_DAYS} days, by the last library audit."
+            + (f" {unsure:,} can't be told yet: no audit has looked since." if unsure else "") + "</span></p>")
 
 
 def ls_why_rows(lines):

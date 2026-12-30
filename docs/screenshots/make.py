@@ -922,7 +922,8 @@ def write_queue(sd):
         {"instance": "sonarr", "downloadId": "1F7B2D90AC55E4C1D3B8", "title": "The Expanse", "seriesId": 102,
          "queue_id": 418, "release": "The.Expanse.S03.1080p.BluRay.x265-SEV", "category": "stalled",
          "detail": "stalled for 9 h, 2 of 3 strikes", "protocol": "torrent", "status": "downloading",
-         "waiting": "strike 2 of 3", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82},
+         "waiting": "strike 2/3, 9/6 h", "qb": {"state": "stalledDL", "num_seeds": 0, "availability": 0.82, "progress": 0.41},
+         "ends": {"client": True, "block": True, "search": True},
          "strikes": 2, "strikes_need": 3, "hours_need": 6, "first_seen": utc(0, 9),
          "strike_log": [[(NOW - datetime.timedelta(hours=9)).timestamp(), "stalled", 1],
                         [(NOW - datetime.timedelta(minutes=12)).timestamp(), "stalled", 2]]},
@@ -973,7 +974,24 @@ def write_queue(sd):
                                                              "errors": {}, "sections": {"notifications": {
                                                                  "3": {"name": "Cleanuparr", "implementation": "Webhook",
                                                                        "fields": {"url": "http://cleanuparr:11011"}}}}})
+    # 1.3.0: the rest of the Queue's one list: what goes fine, what is queued, and what only the client still has
+    def fine(i, title, item, release, left, qb, **kw):
+        return dict({"instance": "radarr", "title": title, "movieId": item, "release": release, "protocol": "torrent", "queue_id": i,
+                     "size": 9.4e9, "left": left, "timeleft": "01:12:00", "status": "downloading", "downloadId": f"{i:020X}",
+                     "added": utc(0, 5), "qb": dict(qb, private=False)}, **kw)
+    normal = [fine(341, "Heat", 21, "Heat.1995.1080p.BluRay.x265-TAoE", 3.1e9, {"state": "downloading", "num_seeds": 14, "progress": 0.67}),
+              fine(342, "Moon", 24, "Moon.2009.1080p.BluRay.x265-SEV", 9.3e9, {"state": "downloading", "num_seeds": 6, "progress": 0.01},
+                   added=utc(0, 0, 20))]
+    idle = [fine(343, "Gravity", 25, "Gravity.2013.1080p.BluRay.x265-SEV", 9.4e9, {"state": "queuedDL", "num_seeds": 3, "progress": 0}, status="queued",
+                 timeleft="")]
+    off = {"at": utc(2, 4), "by": "queue-clean", "left": True, "why": "nothing is downloaded yet, and no other torrent here shows that the folder is "
+           "mapped right", "category": "stalled", "instance": "radarr", "blocked": False, "searched": False}
+    left = [{"hash": "d" * 40, "name": "Sunshine.2007.1080p.BluRay.x265-SEV", "category": "radarr", "state": "stalledDL", "progress": 0,
+             "client": "qBittorrent", "took_off": off},
+            {"hash": "e" * 40, "name": "Contact.1997.1080p.BluRay.x265-SEV", "category": "radarr", "state": "stalledDL", "progress": 0.35,
+             "client": "qBittorrent", "took_off": dict(off, why="Prowlarr not readable")}]
     wj(os.path.join(sd, "queue-clean.json"), {"at": at(0, 0, 12), "applied": False, "rows": rows, "delayed": delayed,
+                                             "normal": normal, "idle": idle, "qb_only": left,
                                              "grab_loops": loops, "settings": {"grab_loop_days": 7, "categories": {
                                                  k: True for k in T.QUEUE_CATEGORIES}},
                                              "qbit": {"configured": True, "ok": True, "connection_status": "connected"}})

@@ -288,6 +288,8 @@ def _act_journal_body(method, path, body):
             out["seasons"] = [{"seasonNumber": s.get("seasonNumber"), "monitored": s.get("monitored")}
                               for s in body["seasons"] if isinstance(s, dict)]
         return out
+    if method == "PUT" and isinstance(body, dict) and re.match(r"^/album/\d+\Z", str(path)):
+        return {"id": body.get("id"), "edition": next((r.get("id") for r in body.get("releases") or [] if r.get("monitored")), None)}
     if method == "POST" and isinstance(body, dict) and path in ("/movie", "/series"):
         return {k: v for k, v in body.items() if k != "seasons"}
     if method == "POST" and path == "/command" and isinstance(body, dict) and body.get("name") == "ManualImport":
@@ -298,7 +300,7 @@ def _act_journal_body(method, path, body):
                "downloadId": next((str(f.get("downloadId")) for f in fs if f.get("downloadId")), None), "files": []}
         for f in fs:
             row = {"file": os.path.basename(str(f.get("path") or ""))}
-            for k in ("movieId", "seriesId"):
+            for k in ("movieId", "seriesId", "albumId", "albumReleaseId"):
                 if _plain_int(f.get(k)):
                     row[k] = f[k]
             if isinstance(f.get("episodeIds"), list):
@@ -603,10 +605,6 @@ def plex_refresh_one(model, rk, jpath):
         die(redact(e)[:200])
     j.write("plex", "PUT", path, None, phase="ok")
     return f"Plex is refreshing {title}"
-
-
-def _int0(x):
-    return x if isinstance(x, int) and not isinstance(x, bool) else 0
 
 
 def plex_fix_one(model, rk, section, apply, jdir):

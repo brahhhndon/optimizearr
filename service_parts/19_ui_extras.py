@@ -5,9 +5,6 @@
 # arr, Plex or disk read here is an arrtool subprocess (the keys stay out of this process) or a report a job wrote.
 ROW_FRAG_RX = re.compile(r"^r-[A-Za-z0-9_-]{1,80}\Z")
 IMG_PATH_RX = re.compile(r"^/img/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/([1-9]\d{0,8})\.jpg\Z")
-WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutoff|calendar|gaps))?"
-                            r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?(&q=[A-Za-z0-9%._~-]{1,900})?|all=1(&tab=(cutoff|calendar))?"
-                            r"(&sort=(oldest|title))?)\Z")
 WANTED_TTL = 300               # seconds a library's Wanted lists are reused before arrtool reads them again
 # 1.1.2: past WANTED_TTL a library's page 1 is still shown at once while one background read gets it again
 WANTED_FAIL_TTL = 60           # seconds a failed Wanted read is kept (the every-library view doesn't wait on it again)
@@ -115,8 +112,7 @@ JOB_BLURB = {
     "integrity-scan": ("File integrity scan", "Runs ffprobe on library files once each and lists the ones that "
                                               "fail to decode (only reads)."),
     "lidarr-report": ("Lidarr profiles", "Reads each Lidarr's quality profiles, size limits, Wanted totals and "
-                                         "artists per profile, for Profiles → Lidarr. Only reads: Lidarr is never "
-                                         "changed."),
+                                         "artists per profile, for Profiles → Lidarr. Only reads."),
     "load-report": ("RSS load report", "Shows how often each library checks its indexers for new releases and which "
                                        "ones grabbed nothing in 30 days."),
     "blocklist-report": ("Blocklist report", "Counts each library's blocklist by reason and finds good releases "
@@ -321,7 +317,7 @@ JOB_WORDS = {
                     "folders and host settings (never a password or key) and lists what changed since the last run, "
                     "under [[fix:settings|To fix → Settings changed in Radarr/Sonarr]].",
     "lidarr-report": "Only reads. Reads each Lidarr's quality profiles, size limits, Wanted totals and artists per "
-                     "profile, for [[lidarr|Profiles → Lidarr]]. Lidarr is never changed.",
+                     "profile, for [[lidarr|Profiles → Lidarr]]. It changes nothing in Lidarr.",
     "load-report": "Only reads. Counts how often each library checks its indexers for new releases (RSS) and what it "
                    "grabbed in 30 days, and names the idle ones, where you can turn RSS off in Radarr/Sonarr. Shown on "
                    "[[rssload|Indexers → RSS load per library]].",
@@ -1303,7 +1299,7 @@ def render_lidarr_page(rep, job=None, static=False):
     body = render_lidarr_report(rep, job)
     if not body:
         body = ("<section class=empty><h2>No Lidarr</h2><p>Lidarr is read when the config lists one: its quality "
-                "profiles, size limits and Wanted totals show here. This tool never changes Lidarr.</p></section>")
+                "profiles, size limits and Wanted totals show here. This page only reads.</p></section>")
     return page("Lidarr", body, current="/profiles/lidarr")
 
 
@@ -1320,7 +1316,7 @@ def render_lidarr_report(rep, job=None):
                    "Settings → Schedule</a>.") + "</p>" +
                 (run_now_cell("lidarr-report", job, "/profiles/lidarr") if job.get("enabled") else
                  turn_on_form("lidarr-report", "/profiles/lidarr")) + "</section>")
-    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. It only reads: this tool never changes Lidarr.</p>"]
+    out = [head, f"<p class=mut>read {when_text(rep.get('at'))}. This page only reads.</p>"]
     nr = _strs(rep.get("not_read"))
     if nr:
         out.append(f"<p class=warn>Not reachable: {_e(', '.join(nr)[:300])}</p>")
@@ -1569,6 +1565,7 @@ def removal_reasons_html(rep, inst):
             if x.get("final"):
                 c["later"] += 1
                 c["worse"] += x.get("regret") is True
+                c["same"] += x.get("same") is True
                 c["blind"] += _num_or_none(x.get("score")) is None or _num_or_none(x.get("final_score")) is None
             elif not at or not read or not (x.get("movieId") or x.get("seriesId")) or x.get("seriesId") and not (
                     arrtool._episodes_named(name) or arrtool._SEASON_IN_NAME_RX.search(name)):
@@ -1579,6 +1576,7 @@ def removal_reasons_html(rep, inst):
     for reason, c in sorted(by.items(), key=lambda x: (-x[1]["all"], x[0])):
         share = f" ({c['later'] * 100 / c['all']:.0f}%)" if c["all"] >= REGRET_SHARE_MIN and c["later"] else ""
         bits = [f"{c['later']:,} got a copy later{share}" + (f", {c['worse']:,} of them a worse one" if c["worse"] else "")
+                + (f", {c['same']:,} of them the same release again (or one with only a lower sound or season pack score)" if c["same"] else "")
                 + (f", {c['blind']:,} with no known score" if c["blind"] else "")] if c["later"] else []
         bits += [f"{c[k]:,} {w}" for k, w in (("none", f"where nothing new came in {REGRET_WAIT_DAYS} days or more"), ("new", "too new to say"),
                                               ("unknown", "can't be told (no time, no title, or no episode in the name)")) if c[k]]
@@ -1633,11 +1631,11 @@ def render_removal_regret(rep, job=None, removing=False):
                    f"<span class=ln>If one reason keeps coming up, loosen that rule on <a href='{_e(rules)}'>Settings → "
                    "Rules → Queue cleaning rules</a>. To get a better copy now, search the title again in Radarr/Sonarr."
                    "</span></p>")
-        trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(str(x.get('release') or '')[:160])}"
+        trs = [f"<tr><td>{_e(x.get('title') or '?')}<div class='mut small'>{_e(shown_release(x.get('release'))[:160])}"
                f"</div></td><td>{_e(x['instance'])}</td><td>{_e(str(x.get('category') or '?').replace('_', ' '))}</td>"
                f"<td class=num>{_e(x.get('score')) if _num_or_none(x.get('score')) is not None else '?'}</td>"
                f"<td class=num>{_e(x.get('final_score')) if _num_or_none(x.get('final_score')) is not None else '?'}"
-               f"<div class='mut small'>{_e(str(x.get('final') or '')[:160])}</div></td>"
+               f"<div class='mut small'>{_e(shown_release(x.get('final'))[:160])}</div></td>"
                f"<td>{_e(str(x.get('at') or '')[:10])}</td></tr>" for x in rows[:100]]
         out.append(fold_rows(("regret",), "<tr><th>title and the release removed</th><th>library</th><th>removed as"
                                          "</th><th class=num>its score</th><th class=num>score of what came in</th>"
@@ -1914,6 +1912,30 @@ def wanted_acts(app, lib, r, back, libs, future=False):
             act_form(dict(base, do="releases", label="Interactive Search"), back, "small"))
 
 
+# 1.3.0 (M7-6, the owner's yes of 2026-12-29): tick boxes on Missing and Below cutoff, and Search the ticked…: To fix's own bulk
+# search (FIX_BULK_ACT_POST, kind search): its cap of 10, its confirm that lists each one, its journal lines
+WANTED_TICK_FORM = "wsearch"
+
+
+def wanted_tick(app, lib, r, libs, season=False):
+    """the tick box of a Wanted row that has a Search button ("" for one that hasn't); season: a show's heading row of one season"""
+    got = [x for x in wanted_ticks(app, lib, r) if (x[1].get("do") == "search") == (season or app == "radarr")]
+    if not got or lib not in (libs or {}):
+        return ""
+    return (f"<label class='mut pick'><input type=checkbox form={WANTED_TICK_FORM} name=id value='{_e(got[0][0])}' class=bsel "
+            f"aria-label='Select {_e(wanted_tick_name(app, r, got[0][1])[:120])} for Search the ticked'><span class=sr>Select</span></label>")
+
+
+def wanted_tick_bar(back):
+    """the bar under a list with tick boxes"""
+    spec = FIX_BULK_ACTS["search"]
+    why = NOPASS_TIP_ONE if not PAGE_AUTH_FN() else "Report only is on: nothing is searched" if REPORT_ONLY_FN() else ""
+    return bulk_bar(WANTED_TICK_FORM, FIX_BULK_ACT_POST, back, [
+        f"<button class=bfirst disabled title='{_e(why)}'>{_e(spec['button'])}</button> " if why else
+        f"<button class=bfirst name=kind value=search title='Lists them and asks first (at most {spec['max']} a press)'>{_e(spec['button'])}"
+        "</button> "], "<span class='mut tkoff'>Tick rows first. </span>" + bulk_caps_line([("to search", spec["max"])]), lead="")
+
+
 # a Radarr calendar row's kind, in words
 RELEASE_KIND_WORDS = {"digital": "Digital release", "physical": "Physical release", "cinemas": "In cinemas",
                       "incinemas": "In cinemas", "inCinemas": "In cinemas",
@@ -1937,13 +1959,6 @@ def wanted_date(x, year=False):
     if year and not re.search(r" \d{4}\Z", lbl):
         lbl += f" {raw[:4]}"            # library-9: a range that crosses a year says the year on both ends
     return f"<time title='{_e(tip)}'>{_e(lbl)}</time>"
-
-
-def _utc_time(r):
-    """a Wanted row's date is a moment (an episode's air time, with a Z or an offset), not a plain day: a Radarr
-    row's dates (it carries "kind") are days, written at midnight UTC, and stay the day they name"""
-    d = str(r.get("date") or "")
-    return "kind" not in r and bool(re.search(r"T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\Z", d))
 
 
 def _cal_release(app, r):
@@ -1972,7 +1987,8 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
     title = str(r.get("title") or "?")
     where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
-    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where)
+    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where,
+                       lead=wanted_tick(app, lib, r, libs) if show_date and not future else "")
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
     if r.get("has_file") and not show_date:
         ref = title_href(lib, r["item"]) if _int(r.get("item")) > 0 else ""
@@ -1994,7 +2010,7 @@ def _wanted_ep_parts(lib, r, back, libs, future=False):
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
            if r.get("season") is not None and r.get("episode") is not None else "")
-    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
+    return (rid, f"<div class=ep>{'' if future else wanted_tick('sonarr', lib, r, libs)}{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
             wanted_date(r), wanted_acts("sonarr", lib, r, row_back(back, rid), libs, future))
 
 
@@ -2004,17 +2020,6 @@ def _wanted_ep_li(lib, r, back, libs, future=False):
     rid, ep, date, acts = _wanted_ep_parts(lib, r, back, libs, future)
     return (f"<li id='{rid}' class=wsub><div class=wgc>{ep}</div><div class=wgc>{date}</div>"
             f"<div class='wgc act'><div class=acts>{acts}</div></div></li>")
-
-
-def wanted_future(r, today=None):
-    """a Wanted row that hasn't come out: Radarr says it isn't available yet, or its date (as the row shows it, in
-    this machine's time) is after today"""
-    if r.get("available") is False:
-        return True
-    if r.get("available") is True:
-        return False
-    day = _cal_day(r)
-    return bool(day) and day > (today or datetime.date.today().isoformat())
 
 
 def wanted_split(items, today=None):
@@ -2066,7 +2071,8 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
                        f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" + _wanted_group_state(rows) +
-                       (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
+                       (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""),
+                       lead=wanted_tick("sonarr", lib, r, libs, season=True) if len(nums) == 1 and not future else "")
     return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
             f"<div class=acts>{act}</div></td></tr>")
 
@@ -2156,7 +2162,8 @@ def _wanted_rows_html(items, back, libs, show_lib=False, date_head="air date", f
         else:
             chunks.append(_wanted_row_html(app, lib, r, back, libs, show_lib, future=future))
         i = j
-    return fold_rows((key, back, future), head, chunks, what="titles")
+    return fold_rows((key, back, future), head, chunks, what="titles") + (
+        wanted_tick_bar(back) if any(f"form={WANTED_TICK_FORM} " in c for c in chunks) else "")
 
 
 WANTED_GROUP_SHOWN = 0         # a show's episodes listed under its heading before "Show N more episodes" (R2: none)
@@ -2214,14 +2221,6 @@ def _wanted_merge(items, sort):
     dated.sort(key=lambda x: (str(x[2]["date"]), x[1], str(x[2].get("title") or "").lower(),
                               _int(x[2].get("season")), _int(x[2].get("episode"))), reverse=sort != "oldest")
     return dated + rest
-
-
-def _cal_day(r):
-    """a calendar or Wanted row's local day (YYYY-MM-DD): an episode's air time in UTC is moved to this machine's
-    time first; a Radarr release date is a day already (moving its midnight UTC would put it a day early west of
-    UTC)"""
-    d = local_dt(r.get("date")) if _utc_time(r) else None
-    return f"{d:%Y-%m-%d}" if d else str(r.get("date") or "")[:10]
 
 
 def _cal_group_key(app, r):
@@ -2775,7 +2774,7 @@ SAFE_MODE_POSTS = ("/login", "/logout", "/settings/password", ROLLBACK_POST, "/c
 REPORT_ONLY_POSTS = (APPLY_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST, NAMING_POST, QUEUE_BULK_POST, UNDO_POST,
                      SEARCH_UNDO_PATH,
                      RELABEL_POST, RESLABEL_POST, REPLABEL_POST, REMUX_POST, APPS_BULK_POST, APPS_UNDO_ALL_POST,
-                     REALLOW_POST, LEGACYGROUP_POST)
+                     REALLOW_POST, LEGACYGROUP_POST, SWEEP_TRY_POST)
 # FIX_BULK_ACT_POST is checked by its kind (_fix_bulk_act_post, fix_bulk_send): only Skip the ticked for 30 days…
 # (snooze: this tool's own state, never an app) works while Report only is on; every other
 # kind is refused, and arrtool refuses an act --bulk of any other command too (BULK_REPORT_ONLY_OK)
@@ -3895,7 +3894,7 @@ RECHECK_ACTS = {
     "replace-corrupt": ((), "the replacement is searched for. The integrity scan reads every file (slow) and checks "
                             "the new one at its next run"),
     "remove-fake": ((), "it takes its row out of the fake episode check's report itself"),
-    "force-import": (("import-check",), ""), "import": (("import-check",), ""),
+    "lidarr-edition": ((), _QUEUE_MARKS), "force-import": (("import-check",), ""), "import": (("import-check",), ""),
     # the slow buttons act_start runs: the dry runs change nothing
     "undo-preview": ((), "a dry run"), "relabel-preview": ((), "a dry run"), "reslabel-preview": ((), "a dry run"),
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
@@ -3903,6 +3902,7 @@ RECHECK_ACTS = {
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit", "import-check"), ""),
+    "sweep-try-preview": ((), "a dry run"), "ls-preview": ((), "a dry run"),
     "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
@@ -3976,6 +3976,8 @@ RECHECK_POSTS = {
     "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES), "/apps/recommendation": ((), _HIDES),
     "/jobs/run": ((), "it is a run itself"), "/api/stop-sweep": ((), "it stops the upgrade search"),
     PROBLEM_RECHECK_POST: ((), "a connection test only reads; the row clears at its job's next run"),
+    LS_PREVIEW_POST: ((), "it only reads: Leaving Soon's run without --apply"),
+    SWEEP_TRY_POST: ((), "it runs the upgrade search on the titles it names: that search looks at each one itself"),
     SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",

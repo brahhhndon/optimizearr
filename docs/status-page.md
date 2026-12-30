@@ -439,7 +439,8 @@ Dictionarry differences, and titles that never find anything.
   on Status. Files whose name lacks the codec, and every other problem, show and count as always.
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
-  from before 2008 with a low bitrate when the upgrade search has noted no better release, audio in the title's original
+  from before 2008 with a low bitrate when no search of the title since the file came in brought or grabbed a better copy
+  (the row says how many searches and when the last was; a search with no known result says so), audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
   language), and titles replaced with worse or going back and forth that the upgrade search is resting. Of those titles
   these are filed too (1.1.3), each with its reason: a low import score of a good release that the next audit has yet to
@@ -601,6 +602,11 @@ Dictionarry differences, and titles that never find anything.
   Its advice names the media server's own library and the scan that clears all its rows at once; **Refresh in Plex** rereads
   one item only, so it shows only where that helps. A Plex row links to the item in Plex. Two different films joined
   into one item are both yours: the row says to split them apart and to delete neither. Its page lists 20 rows, as many as one press takes.
+- **Had a better copy before** and **Shows still downloading that nobody watches** (Suggestions, 1.3.0) only show; neither sends
+  an alert or has a button that changes something. The first lists titles whose file scores lower than one they had since the upgrade
+  report began to note it, both scored by today's ladder. Titles you put on Efficient or picked by hand stay out. The second lists
+  monitored shows with new files in the last 90 days that nobody has played since the first of them came in, 30 days ago or more,
+  with their GB, the last play and the next episode. It says *never played* only when the watch history covers the show's whole time in the library.
 - **Storage ideas from watch history** (Storage ideas) and **Often-watched titles to protect** (Suggestions: protecting a
   copy you watch isn't a storage idea): an Efficient row carries **Stage:
   Efficient (prefer smaller)**, a Keep row **Stage: Keep this copy**; in a library without Efficient the row says why
@@ -751,6 +757,13 @@ starts its strikes again (a slow one only once it is fast enough); when that kee
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
+- **One list (1.3.0).** Every download of Radarr and Sonarr stands there once, in this order, and the row of buttons above it shows one
+  group alone, each with its count: **Needs you**, **Stuck**, **Left behind**, **Downloading** and **Just added**. **Now** is what
+  the torrent client says ("Stalled: nothing is coming in, 0%, no seeders"). **Next** is one sentence with a time: "Removed about 17:44
+  if nothing comes in. Blocklisted and searched again. Strike 2 of 3". The time is the first run of queue cleaning that finds all the
+  strikes and hours, so it is "about": progress starts the count again. With removals off or paused it says what would happen.
+  Titles in a grab loop, tracker errors and the reports stay folded below the list. If the report of the last check is damaged,
+  Queue and Strikes say so instead of showing an empty queue. Past 300 queued and 300 running downloads, a line says how many more there are.
 - **Checked 12 min ago · Check now**, on Queue and Strikes, reads the queues once and shows what it found. It only looks:
   it removes nothing, searches for nothing and gives no strike.
 - **A season's downloads are one row** when three or more of one season are in the same state. The row says how many,
@@ -765,16 +778,18 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   as a sample or as matched by id (the confirm lists each file and the title it matched, then the arr imports it in
   copy mode, so the download stays; a file it replaces is named first, and a "sample" never replaces one;
   refused on Read only libraries, and for a Usenet download unless its download
-  client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Remove…**, and for a
+  client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Import this edition…** for an
+  album whose tracks are those of one other edition than Lidarr expects (1.3.0; the confirm lists each track, no undo
+  here); **Remove…**, and for a
   torrent **Remove and blocklist…** (a red confirm with a tick box: the torrent's files are deleted from the client)
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
   torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
   grab it again). Every queued release has an Explain link. A needs-you row without Import…
-  says so in one line in its Why cell ("Import it in Radarr: Activity → Queue → Manual Import."), each with its own app's
+  says so in one line in its Now cell ("Import it in Radarr: Activity → Queue → Manual Import."), each with its own app's
   name, Lidarr's too (1.3.0);
   for a Usenet one whose Import… was withheld the reason (Remove Completed not known off) and where to import it are
   in the Needs you group's lead line, the row has **Open in Radarr ↗** instead of that line (when the arr's address is
-  known), and it offers no import-as command either. A Needs you row's Why says the arr's reason in plain words
+  known), and it offers no import-as command either. A Needs you row's Now says the arr's reason in plain words
   first ("Radarr thinks this is a sample clip, but at 5.4 GB it is probably the whole movie"), the arr's own words
   under it, and its Remove… confirms say the download is probably fine and what keeps it. A download still unpacking
   or held by a delay profile gets a plain (not red) **Remove…**; an unpacking one's confirm says the arr
@@ -787,7 +802,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
-- **In the download client only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
+- **Left behind in the download client:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
   and were never imported, with their folder (To fix has one row for them), then the fakes, then the unfinished ones it
   took off, each with when and why it stayed. The rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
@@ -813,7 +828,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
-- *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
+- *Downloading normally*, *Not downloading now* and *Just added* say what the client does, how far it is and the time left.
+  Each has the same **Remove…** as the other rows, for a release
   picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
   is and the time left. A Usenet download goes on in its client, and the confirm says so. A row from a check
   made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
@@ -1347,8 +1363,15 @@ back to the page it was opened from and its library (with a **disk use →** lin
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
   list and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
   and says how many.
+  - Since 1.3.0 a style you choose keeps its day and, if you type one beside the button, your reason. Both show under where the
+    choice comes from. A choice from before has no day.
+  - **Old choices → worth a second look** lists the choices that may be out of date: a kept movie whose file was replaced after
+    you chose, a kept title nobody plays, and an Efficient title that is played often. Plays come from the watch history check
+    (`watch-audit`); a title whose plays aren't known is never listed for that.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
-  this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
+  this move on the Ladder →** to fill the move in (What if itself stages nothing). It also says what the move costs (1.3.0): how
+  many files would become worth an upgrade, the GB to download, the GB that could come back, the searches, and the days at
+  your daily limits. These are estimates, and a number that can't be worked out says so. It starts from your staged changes and
   says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
   (marked **(now)**) says **Nothing would change**. The rank list starts with the ranks every Managed library shares,
   then **Only <libraries>**. Every rank a file would match is shown, joined by +, with a warning when two would add up;
@@ -1432,7 +1455,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   says why on its fold header, and an anime preset warns when offered to a library that isn't anime), each with
   Stage. See
   [profiles.md](profiles.md#templates-from-trash-and-dictionarry).
-- **Lidarr:** the `lidarr-report` job's read of each Lidarr's profiles and sizes. Lidarr is never written. Like the
+- **Lidarr:** the `lidarr-report` job's read of each Lidarr's profiles and sizes. It changes nothing in Lidarr. Like the
   tabs beside it, it has About this page and a toolbar (Check again once the job is on, Apps, its log). A Lidarr is only
   found by a local or SSH connection: with an address for each app the page says so and offers no job.
 
@@ -1816,6 +1839,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   and To fix's **Skip the ticked for 30 days…** still work, because they only hide rows here and never write to an
   app; each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
+  - **Remind me on** (optional, 1.3.0): a day on which one notice says that Report only is still on. The banner shows that day.
+    The notice never turns a writer back on: that stays the red confirm. Without a day nothing changes.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
   a field of the General card (its one **Save general…** sets it; nothing goes into the config). The header's
   **Full width** button sets the same cookie from any page (not on a phone, where a page is one column).
@@ -2034,7 +2059,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   confirm, since removed torrents' files are deleted from then on. **Blocklisting slow torrents and searching again** (on
   by default, `queue_clean.slow_blocklist`) matters only with **Remove: slow** on; it has the same two buttons.
   **Removing imported fake episodes** (off, `queue_clean.remove_imported_fakes`, 1.3.0) is a red confirm to turn on
-  ([Fake episodes](queue-cleaning.md#fake-episodes)). To fix lists each imported fake with **Remove this fake…**.
+  ([Fake episodes](queue-cleaning.md#fake-episodes)), and so is **Removing torrents it had to leave behind** (off,
+  `queue_clean.remove_left_behind`, 1.3.0; [Left behind in qBittorrent](queue-cleaning.md#left-behind-in-qbittorrent)). To fix
+  lists each imported fake with **Remove this fake…**.
   Under **Files and checks** (1.0.5), cards with the
   limits that were config file keys before, each blank field showing its default, a **Defaults** pill until one is
   saved: **Quarantine rules** (most files a press, `quarantine.max_per_confirm`; how long files wait,
@@ -2145,6 +2172,7 @@ With a confirm page that says what will happen:
 | **Replace file…** | To fix (broken files), title pages | Deletes one file through the arr, then searches again (a series: exactly the episodes that file held, monitored or not). When it can't be sure each one is searched for, it deletes nothing. The confirm page names what is searched, and says when the title isn't monitored, so nothing looks for it after that one search | The arr's Recycle Bin |
 | **Delete this copy…** | Storage → Copies side by side (movies), duplicates | One file through the arr; the copy's title is then unmonitored there. The other libraries are read right before it: nothing is deleted when none has a copy now, one lists the same file, or one can't be read | The arr's Recycle Bin |
 | **Import…** / **Force import…** | Queue | A needs-you or held download (above) | None |
+| **Import this edition…** (1.3.0) | Queue, To fix (Lidarr) | One album: the edition Lidarr expects, then the import of its download in copy mode | None: in Lidarr, the old edition no longer counts the files |
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
 | **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Files far smaller than usual (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |

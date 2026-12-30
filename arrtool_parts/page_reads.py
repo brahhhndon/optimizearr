@@ -130,8 +130,9 @@ def cmd_search_report(model, args):
     for v in near.values():
         for r, c in v.get("reasons") or []:
             reasons[rejection_kind(r)] += c             # one kept before 1.3.0 still has its numbers
+    shares = _read_sweep_state(model)
     out = {"at": now().isoformat(timespec="seconds"),
-           "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
+           "lanes": {L: {"per_day": lanes.get(L), "today": lane_share_today(shares, meta, L)} for L in LANE_ORDER},
            "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
            "give_up": sorted(give, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
            "give_up_count": len(give), "snoozed_count": len(snoozed), "profiles": profiles,
@@ -684,6 +685,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
         if blocked is None:
             blocked = naming_blocked(model, clients, sw) if not light or sw.get("tv_requires_naming_fix") else set()
+        looked = None
         if light:
             recent[n], queued[n] = {}, set()
         elif n in later:
@@ -734,6 +736,10 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
                              **({"ended": h["ended"]} if h.get("ended") else {})}
                             for h in hist if h.get("instance") == n and h.get("id") == r["id"]
                             and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
+            if looked is None and not light:
+                looked = title_looked(model.state_dir, n, r["id"], app, files)
+            if lane != "missing" and str(r["season"]) in (looked or {}):
+                t["looked"] = looked[str(r["season"])]
             nm = near.get(k) or {}
             if nm:
                 t["near_miss"] = {"at": nm.get("at"), "top": (nm.get("top") or [])[:3],
@@ -746,7 +752,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
                             p.get("id") == str(r["id"]) and p.get("season") == str(r["season"])), None)
                 t["plan"] = {"at": datetime.datetime.fromtimestamp(plan_at).strftime("%Y-%m-%d %H:%M"),
                              "position": pos, "eligible": len(same)}
-            t["lane_today"] = lane_count_today(meta, lane, now_ts)
+            t["lane_today"] = lane_share_today(state, meta, lane, now_ts)
             t["lane_per_day"] = lanes.get(lane)
             t["all_per_day"] = sw.get("max_searches_per_day") or None       # 1.3.0 (F9-6): over all kinds together
             res["targets"].append(t)
@@ -832,6 +838,8 @@ def cmd_why_not(model, args):
             if x.get("last_search"):
                 print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
                       + (f"; {x['streak']} empty search(es)" if x["streak"] else ""))
+            if (x.get("looked") or {}).get("n"):
+                print(f"            {x['looked']['n']} search(es) since {str(x['looked']['since'])[:10]} took no better copy")
             for h in x["history"]:
                 e = h.get("ended") or {}
                 rel = e.get("release") or h.get("release")
@@ -1107,6 +1115,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                 h["ep"] = eps[h["ep_id"]]
     if app == "radarr" and not it.get("movieFile") and raw:
         it = dict(it, movieFile=raw[0], hasFile=True)
+    out["looked"] = title_looked(model.state_dir, n, item_id, app, raw)       # 1.3.0 (opt-BEST), for Why not's card too
     # 1.2.7: the page promises no search that Why not says won't happen: both from the one answer, by the sweep's own rules
     t = time.monotonic()
     try:

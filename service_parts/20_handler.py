@@ -358,7 +358,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 back = theme_back(pu.path, "", code == 200)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
-                                   bool(getattr(self.service, "report_only_on", lambda: False)()) and self._let_in(), back)
+                                   bool(getattr(self.service, "report_only_on", lambda: False)()) and self._let_in(), back,
+                                   getattr(self.service, "report_only_day", str)())
             if getattr(self, "_viewer", False):
                 # a read-only viewer gets no form that writes; a home reader's note offers the login
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
@@ -1277,7 +1278,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._remember_lib(path, q)
         if path == "/storage":
             view = q.get("view") if q.get("view") in STORAGE_VIEWS else "hogs"
-            return self._send(200, render_storage(self.service.storage_page(view), q,
+            sp = self.service.storage_page(view)
+            if view == "backup":
+                sp["backup"] = hard_to_get_view(self.service)        # service_parts/09_space.py
+            return self._send(200, render_storage(sp, q,
                                                   self.service.flash.get(q.get("msg", ""), ""),
                                                   self.service.flash.get(q.get("error", ""), ""),
                                                   disk=self.service.disk_space(),
@@ -1332,7 +1336,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
                                                  not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
-                                                 estimate=self.service.simulate()),
+                                                 estimate=self.service.simulate(),
+                                                 players=(self.service.report("watch") or {}).get("players")),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
@@ -1830,6 +1835,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  st=self.service.status(),
                                                  activity=self.service.search_activity(),
                                                  first=search_first_html(self.service.cfg),
+                                                 trial=sweep_try_html(self.service),
                                                  plan=sweep_plan_view(read_json_or_none(os.path.join(
                                                      self.service.state_dir, arrtool.SWEEP_PREVIEW_FILE)))),
                               "text/html; charset=utf-8")
@@ -1863,7 +1869,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
             return self._send(200, render_queue_strikes(self.service.report("queue"), self.service.queue_apply_hold(),
-                                                        self.service.libs()),
+                                                        self.service.libs(), bad=self.service.queue_report_bad()),
                               "text/html; charset=utf-8")
         if path in ("/queue", "/upgrades", "/api/queue", "/api/upgrades", "/api/trash",
                     "/api/import-check"):
@@ -1896,7 +1902,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         bl_, self.service.job_brief("blocklist-report"))
                                        + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
                                                                removing=hold_ is None))),
-                                    recheck=self.service.recheck_clients())
+                                    recheck=self.service.recheck_clients(), sched=self.service.queue_check_times(),
+                                    bad=self.service.queue_report_bad())
             elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
                 body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
             else:
@@ -2035,7 +2042,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
                                     q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
-                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide")
+                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide", look=q.get("look") == "1")
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
@@ -2185,7 +2192,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, rank_order(self.service.whatif_tiers()), group, tier,
                                                  now=self.service.whatif_now(group, lib_ or None, staged=True),
-                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
+                                                 by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_,
+                                                 sw=(self.service.cfg or {}).get("sweep")),
                               "text/html; charset=utf-8")
         if path == "/api/stop-sweep":
             return self._send(405, "use POST", extra={"Allow": "POST"})
@@ -2760,7 +2768,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST,
                         RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
-                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
+                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST, LS_PREVIEW_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS
         if unknown and self._let_in():         # without a login: the same answer as a button that exists
@@ -2780,7 +2788,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST, LEGACYGROUP_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
-                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + BULK_SETUP_POSTS
+                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST, LS_PREVIEW_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -2921,6 +2929,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._fix_bulk_act_post()
         if path == SEARCH_FIRST_POST:
             return self._search_first_post()
+        if path == SWEEP_TRY_POST:
+            return self._sweep_try_post()
+        if path == LS_PREVIEW_POST:
+            return self._ls_preview_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -3085,7 +3097,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
             loc = back_with(back, "msg", self.service.flash_error(words, undo=undo)) + (f"&at={area}" if area else "")
             return self._send(303, "ok", extra={"Location": loc if "#" in loc else loc + "#msg"})
+        tried = self.service.sweep.get("trial") and not self.service.sweep["enabled"]
         self.service.request_stop(by_user=True)
+        if tried and "text/html" in (self.headers.get("Accept") or "") and not self._script():        # M6-2
+            return self._send(303, "stop requested", extra={"Location": flash_to("/search", "msg", self.service.flash_error(
+                "Stop requested. The try ends after the search it is on. What it already grabbed keeps downloading.")) + "#try"})
         if self._script() or "text/html" in (self.headers.get("Accept") or ""):
             off = self.service.job_spec("verify").get("enabled") is False
             words = (f"Stop requested. {SWEEP_NO_RESUME}. " if off else
@@ -3243,7 +3259,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "import", "sweep-allow", "rename"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow", "rename", "lidarr-edition"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -3279,7 +3295,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         force_import_check(preview)
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)
-                    if do == "sweep-allow":
+                    if do in ("sweep-allow", "lidarr-edition"):
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
                     if do in arrtool.CLIENT_ACTIONS:
@@ -3412,7 +3428,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "search-undo-preview":
             self._readable = True
             return self._send(200, render_search_undo_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") == "undo-preview" and res.get("nothing"):
+        if job["f"].get("do") == "sweep-try-preview" and not res.get("nothing"):
+            self._readable = True
+            return self._send(200, sweep_try_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") in ("undo-preview", "sweep-try-preview") and res.get("nothing"):
             # the dry run found nothing to put back: a note (blue) on the page it came from, not a red error
             return self._send(303, "nothing", extra={"Location": flash_to(back, "note", svc.flash_error(
                 str(res["nothing"])))})
@@ -3830,6 +3849,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
 
+    def _ls_preview_post(self):
+        """Leaving Soon → Preview now (LS_PREVIEW_POST, 1.3.0): no field; it runs `leaving-soon` without --apply (ls_preview_run)"""
+        svc, html_ = self.service, "text/html" in (self.headers.get("Accept") or "")
+        try:
+            if self._form():
+                raise ValueError(STALE_FORM)
+            fn = (lambda: ls_preview_run(svc))
+            if not html_:
+                return self._send(200, json.dumps(fn()), "application/json")
+            tok, done = svc.act_start({"do": "ls-preview"}, "/leaving-soon#ls-preview", fn)
+            if not done:
+                return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+            return self._act_result(svc.act_take(tok))
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/leaving-soon", "error", svc.flash_error(why))})
+            return self._send(400, f"{why}\n")
+
+    def _sweep_try_post(self):
+        """Upgrade search → Try 10 titles… (SWEEP_TRY_POST, 1.3.0): the owner's login, same origin only. A fixed shape: nothing, for
+        the list (a dry run behind the Working… page, then the confirm that names the titles), or at, the keys and confirmed=1: then
+        exactly those are searched once (sweep_try_start)"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(4096, pairs=True)
+            keys = [v for k, v in got if k == "key"]
+            f = {k: v for k, v in got if k != "key"}
+            if set(f) - {"at", "confirmed"} or len(got) != len(f) + len(keys) or f.get("confirmed", "1") != "1" or \
+                    bool(f.get("confirmed")) != bool(keys):
+                raise ValueError(STALE_FORM)
+            if f.get("confirmed") != "1":
+                why = sweep_try_refusal(svc)
+                if why:
+                    raise ValueError(why)
+                fn = (lambda: sweep_try_list(svc))
+                if not html_:
+                    return self._send(200, json.dumps(fn()), "application/json")
+                tok, done = svc.act_start({"do": "sweep-try-preview"}, SWEEP_TRY_BACK, fn)
+                if not done:
+                    return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+                return self._act_result(svc.act_take(tok))
+            msg = sweep_try_start(svc, f.get("at", ""), keys)
+            if not html_:
+                return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+            return self._send(303, "started", extra={"Location": flash_to("/search", "msg", svc.flash_error(msg)) + "#try"})
+        except (ValueError, RuntimeError, BlockingIOError, OSError, subprocess.TimeoutExpired) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/search", "error", svc.flash_error(why)) + "#try"})
+            return self._send(400, f"{why}\n")
+
     def _search_first_post(self):
         """Upgrade search → Searched first (SEARCH_FIRST_POST): logged in as the owner, same origin only (never a
         bearer token). A fixed shape: lib (a library the upgrade search searches), do (first / unfirst) and seen (the
@@ -3880,7 +3952,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "cmd")}
         ids = [v for k, v in got if k == "id"]
-        back = fix_list_back(f.get("back")) or "/fix"
+        back = fix_list_back(f.get("back")) or (f["back"] if WANTED_BACK_RX.match(f.get("back") or "") else
+                                                "/wanted" if any(i.startswith("wanted:") for i in ids) else "/fix")   # M7-6
         kind = f.get("kind", "")
         if kind not in FIX_BULK_REPORT_ONLY_KINDS and svc.report_only_on():
             # Report only: every bulk kind that sends to an app is refused, the confirm page included (Skip only
@@ -4952,7 +5025,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if f.get("section") == "report_only":
                         off = f.get("enabled") == "off"
                         return self._send(200, render_confirm(
-                            "Confirm", report_only_confirm_text(f.get("enabled")), CONFIG_POST,
+                            "Confirm", report_only_confirm_text(f.get("enabled"), f.get("until") or ""), CONFIG_POST,
                             self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
                             "Turn writers back on" if off else "Turn report only on", back, danger=off,
                             check=REPORT_ONLY_UNDERSTOOD if off else None), "text/html; charset=utf-8")
@@ -5028,6 +5101,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                  "taken out." if svc.mode_staged(n) else "")
                             for n in ro_now]
                     lead += [x for e in mode_edits for x in [svc.mode_edit_words(e)] if x]
+                    lead += switch_price_words(mode_edits, svc)
                     lead += [x for e in file_edits for x in [svc.files_edit_words(e)] if x]
                     if f.get("section") == "general" and any(k.startswith(("spshown~", "sp_")) for k in f):
                         # 1.1.3 (F-01): "profiles to score: none" alone isn't true while one already carries scores
@@ -5819,7 +5893,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if left and not picks:
                     # 1.1.3 (G-02): rows were ticked, none can be staged like this: which, and why
                     raise ValueError(f"nothing staged: {left_out_words(left)}.")
-                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1")
+                n, skipped = svc.stage_bulk(f.get("variant", ""), picks, keep_guard=f.get("from_rule") == "1", **({"note": f["note"]} if f.get("note") else {}))
                 lib_ = re.match(r"^/styles\?lib=([A-Za-z0-9_.-]{1,100})", str(f.get("back") or ""))
                 if lib_ and STYLES_BACK_RX.match(str(f.get("back") or "")):
                     # 1.1.2 (R08-7): Titles by style says the move and the library

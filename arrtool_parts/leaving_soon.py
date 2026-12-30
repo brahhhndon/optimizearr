@@ -359,6 +359,39 @@ def ls_forgotten(e, now_ts):
     return now_ts - (_ts(since) or now_ts) >= LS_FORGET_DAYS * 86400
 
 
+def ls_came_back(state, snap):
+    """1.3.0 (I4-5): the titles Leaving Soon deleted whole (its state keeps one LS_FORGET_DAYS days) that the last library
+    audit saw in the same library again, by a file that came in after the delete -> {"deleted": how many, "back":
+    [{"instance", "title", "year", "days": after how many}], "unsure": those no audit could look for since}. "Back", never
+    "missed": a restore or an import list looks the same"""
+    out = {"deleted": 0, "back": [], "unsure": 0}
+    libs = (snap or {}).get("instances") if isinstance(snap, dict) else None
+    try:
+        at = datetime.datetime.fromisoformat(snap["at"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        at = None
+    for n, v in ((state or {}).get("instances") or {}).items() if isinstance((state or {}).get("instances"), dict) else []:
+        gone = {k: e for k, e in ((v or {}).get("entries") or {}).items() if isinstance(e, dict) and e.get("deleted") == "title"
+                and _ts(e.get("deleted_at"))} if isinstance(v, dict) and isinstance(v.get("entries"), dict) else {}
+        if not gone:
+            continue
+        out["deleted"] += len(gone)
+        lib, came = libs.get(n) if isinstance(libs, dict) else None, {}
+        for f in (lib.get("files") or []) if isinstance(lib, dict) else []:
+            for k in (f"tmdb:{f.get('tmdbId')}", f"tvdb:{f.get('tvdbId')}"):
+                ts = _iso_ts(f.get("added")) if k in gone else None
+                if ts and ts > gone[k]["deleted_at"]:
+                    came[k] = min(ts, came.get(k, ts))
+        for k, e in gone.items():
+            if k in came:
+                out["back"].append({"instance": n, "title": str(e.get("title") or "?")[:200], "year": e.get("year"),
+                                    "days": int((came[k] - e["deleted_at"]) // 86400)})
+            elif not isinstance(lib, dict) or not at or at <= e["deleted_at"]:
+                out["unsure"] += 1
+    out["back"].sort(key=lambda r: (r["days"], r["title"]))
+    return out
+
+
 def ls_note_gone(app, entries, items, now_ts):
     """the unmonitored entries whose files are gone, or that somebody monitors again: gone_at, when that was first seen"""
     for k, e in entries.items():

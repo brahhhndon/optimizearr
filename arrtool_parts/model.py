@@ -136,6 +136,14 @@ def utc_from_ts(ts):
     return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).replace(tzinfo=None)
 
 
+def _cf_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _int0(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else 0
+
+
 def sha256_file(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -283,6 +291,12 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     "library_priority",
                     # 1.2.0: search by the owner's own scores: a number per library (own_score.py)
                     "own_score_under",
+                    # 1.3.0: more searches a day for missing and cutoff when nothing else is left (20 unless set, 0: none)
+                    "extra_searches_per_day",
+                    # 1.3.0: the search waits while searches grabbed this many GB in the last 7 days (off unless set)
+                    "max_gb_per_week",
+                    # 1.3.0: the search and the file check wait while people are watching (off unless true)
+                    "wait_while_watching",
                     # 1.2.9: {library: true}: its files with HDR / lossless sound are left alone by the upgrade search
                     "hold_hdr", "hold_lossless"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)

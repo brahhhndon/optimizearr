@@ -223,7 +223,7 @@ def render_strike_recent(rep, hold, filtered=False):
             "</a></p></section>")
 
 
-def render_queue_strikes(rep, hold, libs=None):
+def render_queue_strikes(rep, hold, libs=None, bad=False):
     """Queue → Strikes: every download with strikes, newest first, each strike's time, and when it would go. Each
     title opens its title page (libs: the config's libraries) and its row on Queue (R14-F16)"""
     rep = clean_report("queue", rep) if isinstance(rep, dict) else None
@@ -231,6 +231,8 @@ def render_queue_strikes(rep, hold, libs=None):
     intro = ("<p class=mut>Each failed check on a stuck download is a strike. Queue cleaning removes a download once "
              "it has the strikes and hours its rules ask for. In a Read only library it only reports. Nothing is "
              "changed from this page.</p>")
+    if not rep and bad:
+        return page("Strikes", intro + empty_state(*QUEUE_REPORT_BAD, "queue-clean", "/queue/strikes"))
     if not rep:
         return page("Strikes", intro + empty_state("No queue check yet", "Strikes are counted by queue cleaning's "
                                                    "runs.", "queue-clean", "/queue/strikes"))
@@ -515,6 +517,7 @@ def page_flash_html(body):
 # existing ones (Stage: Efficient, Delete this copy…) and Empty expired… (a danger confirm, can't be undone).
 STORAGE_VIEWS = collections.OrderedDict([("hogs", "Space hogs"), ("space", "Free up space"),
                                          ("copies", "Copies side by side"),
+                                         ("backup", "Hard to get again"),
                                          ("quarantine", "Quarantine"), ("integrity", "Integrity scan")])
 STORAGE_SHOWS = collections.OrderedDict([("largest", "Largest files"), ("gbh", "Most GB per hour"),
                                          ("holdouts", "Not x265 yet"), ("x265", "x265 only"), ("x264", "x264 only"),
@@ -1766,6 +1769,16 @@ def _storage_integrity(d, q):
                f"{_int(rep.get('left'))} left for later runs. " +
                (f"<a href='/fix?area=decode'>{_e(FIX_AREAS['decode'])}</a> (To fix) has Replace file… for each." if
                 fails else "") + "</p>")
+    moved = len(rep.get("changed") or []) if isinstance(rep.get("changed"), list) else 0
+    again = "<a href='/settings?tab=rules&amp;open=integrity_scan#int-integrity_scan'>Old files read again, a run</a>"
+    if _int(rep.get("reread")) or moved:
+        out.append(f"<p>{plural(_int(rep.get('reread')), 'old file')} read again last time, {moved} changed on the disk"
+                   + (" (listed on <a href='/fix?area=decode'>To fix</a>)" if moved else "")
+                   + ". <span class=mut>It compares samples only: most small damage is missed.</span></p>")
+    elif time.time() - _int(rep.get("rebuilt")) < 60 * 86400 and not d.get("recheck_on"):
+        out.append(f"<section class=info><p>A disk rebuild ran {when_text(rep['rebuilt'])}. To read files again after it, "
+                   f"those read longest ago first, set {again} in Settings. It compares samples only: most small damage is "
+                   "missed.</p></section>")
     return "".join(out)
 
 
@@ -1797,7 +1810,7 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
         f"<a href='/storage?view={v}'{' aria-current=page' if v == view else ''}>{_e(lbl)}</a>"
         for v, lbl in STORAGE_VIEWS.items()) + "</div>"
     body = {"hogs": _storage_hogs, "space": _storage_space, "copies": _storage_copies, "quarantine": _storage_quarantine,
-            "integrity": _storage_integrity}[view](d, q)
+            "integrity": _storage_integrity, "backup": _storage_backup}[view](d, q)
     # the page starts with its tabs like every other hub, Disk space sits in Space hogs (the view
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar

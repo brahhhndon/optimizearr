@@ -206,7 +206,7 @@ class QueueWords(unittest.TestCase):
         h = queue(rows=[], qb_only=[dict(row, client="Deluge")], arr_only=[{"name": "A", "instance": "sonarr"}],
                   tracker_errors=[{"name": "B", "kind": "unregistered"}])
         self.assertIn("and left it in Deluge", h)
-        self.assertIn("In the download client only", h)
+        self.assertIn("Left behind in the download client", h)
         self.assertNotIn("qBittorrent", h[h.index("id='q-tracker_errors'"):])
         self.assertIn("and left it in the download client", S.qb_left_words(row))            # an older report
 

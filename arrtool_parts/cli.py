@@ -182,7 +182,7 @@ def cli_parser():
     sp.add_argument("--target", help="an Apps fix button: the record's id (indexer, delay profile; all for a retest)")
     sp.add_argument("--value", help="an Apps fix button's value (an Undo sends the old one back)")
     sp.add_argument("--understood", action="store_true", help="indexer-delete, qbit-remove-*-files, quarantine, quarantine-expire, "
-                                                              "replace-corrupt, remove-fake, sweep-allow: you "
+                                                              "replace-corrupt, remove-fake, lidarr-edition, sweep-allow: you "
                                                               "ticked the danger confirm's box; with --bulk: "
                                                               "you ticked the bulk confirm's I checked the list")
     sp = p("watch-audit", help="only reads: Keep/Efficient and 4K suggestions from Tautulli watch history")
@@ -192,7 +192,7 @@ def cli_parser():
     p("hygiene-audit", help="only reads: tags nothing uses, and per import list what it added and how much of it was "
                             "watched, went to Leaving Soon or is gone")
     p("lidarr-report", help="only reads: each Lidarr's quality profiles, size limits, Wanted totals and artists per "
-                            "profile (Lidarr is never written)")
+                            "profile")
     sp = p("why-not", help="only reads: why the sweep hasn't upgraded or fetched one movie or series")
     sp.add_argument("--title", required=True, help="the movie or series name, optionally 'Title (2011)'")
     sp.add_argument("--season", type=int); sp.add_argument("--json", action="store_true")
@@ -430,6 +430,9 @@ def cli_parser():
                          "(with counts; also state/sweep-preview.json); no indexer call, no write to Radarr or Sonarr")
     sp.add_argument("--probe", type=int, metavar="N",
                     help="interactive-search the next N targets (indexer load, never grabs) and report the best")
+    sp.add_argument("--try", dest="trial", action="append", metavar="LIBRARY:ID:SEASON",
+                    help="with --apply: search only this title, once, with every limit and check (repeat it, at most 10; the page's "
+                         "Try 10 titles): it never waits, and sends searches only")
     return ap
 
 

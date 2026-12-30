@@ -242,17 +242,101 @@ LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b
                     "groups, best first. Each rank is a custom format worth more points the better the group.</p>")
 
 
-def whatif_line_html(res):
+def search_days_words(by_lane, sw):
+    """1.3.0 (M5-5): how long the upgrade search takes to ask once for so many titles and seasons: by_lane {its kind: how
+    many}, by the limits in sw (the sweep config). "At least", since everything else on its list shares those limits; it says
+    how long searching takes, never when something is done. "" with nothing to search for or no config"""
+    if not isinstance(sw, dict):
+        return ""
+    p, by = sweep_pace(sw), {k: n for k, n in (by_lane or {}).items() if _int(n) > 0}
+    off, on = ({k: n for k, n in by.items() if (p["caps"].get(k) == 0) is x} for x in (True, False))
+    out, most = [], min([p["turns"], *([p["searches"]] if p["searches"] is not None else [])])
+    n = sum(on.values())
+    if n and most > 0:
+        days = max([-(-n // most), *(-(-k // p["caps"][x]) for x, k in on.items() if p["caps"].get(x))])
+        out.append(f"Asking for {'it' if n == 1 else 'each'} once is {plural(n, 'search', 'searches')} (one a movie or a season): by "
+                   f"searching, at least {plural(days, 'day')} at the limits you set.")
+    out += [f"The search for {sweep_lane_words(k)} is off, so {plural(m, 'title or season', 'titles and seasons')} of these "
+            f"{'waits' if m == 1 else 'wait'} for Radarr's or Sonarr's own feed." for k, m in off.items()]
+    return " ".join(out)
+
+
+def players_html(p, short=False):
+    """1.3.0 (I5-2): how often each player had the picture converted, x265 beside x264 on the same player (arrtool
+    player_codecs). "" with no player that played enough of both. short: the Estimate's one line"""
+    p = p if isinstance(p, dict) else {}
+    two = lambda r, c: isinstance(r.get(c), list) and len(r[c]) == 2 and _int(r[c][0]) > 0             # noqa: E731
+    rows = [r for r in (p.get("players") if isinstance(p.get("players"), list) else []) if isinstance(r, dict) and two(r, "x265") and two(r, "x264")]
+    if not rows:
+        return ""
+    if short:
+        said = "".join(f"<li>{_e(r.get('player'))}: {_int(r['x265'][1]):,} of {_int(r['x265'][0]):,} x265 plays, "
+                       f"{_int(r['x264'][1]):,} of {_int(r['x264'][0]):,} x264 plays</li>" for r in rows[:5])
+        return f"<p class=mut>Plays here whose picture was converted (<a href='/trends#players'>all players →</a>):</p><ul class=mut>{said}</ul>"
+    cell = lambda r, c: f"<td class=num>{_int(r[c][1]):,} of {_int(r[c][0]):,}</td>"                      # noqa: E731
+    wait = _int(p.get("waiting"))
+    return ("<section id=players><h2>x265 and x264 on your players</h2><table><tr><th>player</th><th class=num>x265 plays converted</th>"
+            "<th class=num>x264 plays converted</th></tr>"
+            + "".join(f"<tr><td>{_e(r.get('player'))}</td>{cell(r, 'x265')}{cell(r, 'x264')}</tr>" for r in rows[:50]) + "</table>"
+            f"<p class=mut>From your own plays of the last {_int(p.get('days'))} days in Tautulli. Only a converted picture counts, not converted sound. "
+            f"A player shows here from {arrtool.PLAYER_LEAST} plays of each. A play counts only when the file it played is still there."
+            + (f" {plural(wait, 'player')} not shown yet: some of the plays are still to be looked up at the next watch history check." if wait else "")
+            + "</p></section>")
+
+
+def price_words(lanes, got=None, sw=None):
+    """1.3.0 (S14-4, M5-5): what a library's upgrades would cost, as sentences, for the Estimate and for the confirm that makes
+    a library Managed: its files that can be replaced, what that downloads and frees when every one finds a copy, the same by
+    how often a search here found one so far, and the days of searching. A number that isn't known says so, with the counts.
+    lanes: {kind of search: arrtool.lane_price}. got: the library's part of estimate_beside. sw: the sweep config"""
+    ls = {k: v for k, v in (lanes or {}).items() if isinstance(v, dict) and _int(v.get("files")) > 0}
+    n, gb = sum(_int(v["files"]) for v in ls.values()), sum(_num(v.get("size_gb")) for v in ls.values())
+    if not n:
+        return []
+    good = [v for v in ls.values() if isinstance(v.get("est_saved_gb"), (int, float)) and not isinstance(v["est_saved_gb"], bool)]
+    size = lambda v: size_text(abs(v) * 1e9)                      # noqa: E731
+    files = f"{plural(n, 'file')} ({size(gb)} now) can be replaced."
+    if not good:
+        have = max((_int(v.get("target_files")) for v in ls.values()), default=0)
+        out = [files + f" How much that downloads and frees isn't known: {plural(have, 'file')} to measure by, and it takes "
+               f"{arrtool.SIMULATE_MIN_SAMPLE} with a known running time on each side."]
+    else:
+        had = sum(_num(v.get("est_size_gb") if "est_size_gb" in v else v.get("size_gb")) for v in good)
+        k = sum(_int(v.get("est_files") if "est_files" in v else v.get("files")) for v in good)
+        saved = sum(v["est_saved_gb"] for v in good)
+        down, near = max(0.0, had - saved), abs(saved) < max(1.0, 0.02 * had)
+        out = [files + f" If {'it finds' if n == 1 else 'every one finds'} a copy, that is about {size(down)} to download"
+               + (", for files of about the same size." if near else f", to free about {size(saved)}." if saved > 0 else
+                  f", and the files are about {size(saved)} larger in all.")
+               + (f" That counts {k:,} of the {n:,}: the others can't be measured." if k < n else "")]
+        c = arrtool.found_counts(got.get("results"), tuple(ls)) if isinstance(got, dict) else None
+        if c and c["judged"] >= arrtool.FIND_RATE_MIN:
+            part = c["better"] / c["judged"]
+            out.append(f"So far {c['better']:,} of {c['judged']:,} searches here found one. At that rate, asking once downloads "
+                       + (f"about {size(down * part)}." if c["better"] else "nothing.")
+                       + (" The two are far apart, so go by neither." if part < 0.25 else ""))
+        elif c:
+            out.append(f"How many would find one can't be said yet: {c['judged']:,} of {arrtool.FIND_RATE_MIN} searches here have a "
+                       "known result.")
+    days = search_days_words({k: v.get("searches") for k, v in ls.items()}, sw)
+    return out + [days] * bool(days)
+
+
+def whatif_line_html(res, sw=None):
     """1.1.9: how many of a library's files cross the line where their own profile's upgrades stop with the move ("" when
-    none does), and the formats of the owner's the scores leave out"""
+    none does), and the formats of the owner's the scores leave out. 1.3.0 (M5-5): what they weigh now, and the searches and
+    days those that can be replaced take (sw: the sweep config)"""
     c, out = res.get("counts") or {}, []
     a, b = _int(c.get("files_start")), _int(c.get("files_stop"))
+    gb = lambda k: f" ({size_text(c['bytes_' + k])} now)" if _int(c.get("bytes_" + k)) > 0 else ""      # noqa: E731
     if a:
-        out.append(f"better releases can replace {plural(a, 'more file')}")
+        out.append(f"better releases can replace {plural(a, 'more file')}" + gb("start"))
     if b:
-        out.append(f"{plural(b, 'file')} can no longer be replaced by a better score")
+        out.append(f"{plural(b, 'file')}{gb('stop')} can no longer be replaced by a better score")
     left = [str(x[0]) for x in res.get("own_missing") or () if isinstance(x, (list, tuple)) and x]
+    days = search_days_words(res.get("searches"), sw) if a else ""
     return (f"<p{data_counts(start=a, stop=b)}>With the move, {_e(' and '.join(out))}.</p>" if out else "") + (
+        f"<p class=mut>{_e(days)}</p>" if days else "") + (
         f"<p class=mut>Scored without {_e(own_missing_words(left))}.</p>" if left else "")
 
 
@@ -316,7 +400,7 @@ def whatif_stacked(r):
                if isinstance(res, dict) for k in ("files_stacked", "grabs_stacked"))
 
 
-def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None):
+def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None, sw=None):
     data = bool(r.get("files_at") or r.get("grabs_at"))
     same = bool(now) and now == tier
     where_ = f" in {lib}" if lib else ""
@@ -376,7 +460,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    f"{tone_n(c['files_up'], 'up', 'ok')}, "
                    f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group"
                    f"<span class=fixline>Grabs: {tone_n(c['grabs_up'], 'up', 'ok')}, "
-                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res))
+                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res, sw))
         for kind, rows, key in (("Files on disk", res["files"], "files"), ("Recent grabs", res["grabs"], "grabs")):
             if not rows:
                 continue
@@ -3387,6 +3471,8 @@ def sweep_next_words(st, sn, back, run=True):
         m = re.search(r"(?:at|until) (\d{1,2}:\d{2})", plain)
         nxt = (f"at {_e(m.group(1))}" if m and word in ("between runs", "quiet hours") else
                "as older searches age out" if word in ("limit reached", "making room") else
+               "as older downloads age out" if word == "weekly limit" else
+               "when nobody is watching, or after 4 hours" if word == "people watching" else
                "once that check is set up" if sweep_wait_unset(sw.get("reason")) else
                "when the check clears" if word == "waiting on a safety check" else "by itself")
     elif st.get("sweep_quiet"):
@@ -3611,6 +3697,14 @@ def sweep_reason_words(state, reason):
             per = "a day" if m.group(2) == "24 h" else "an hour"
             return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
                     "older searches age out.", "")
+        m = re.fullmatch(r"([\d,]+) GB grabbed by searches in the last 7 days \(limit ([\d,]+) GB, sweep\.max_gb_per_week\)", raw)
+        if m:
+            return ("weekly limit", f"Weekly download limit reached: searches grabbed {m.group(1)} GB in the last 7 days, of {m.group(2)} "
+                    "GB. It goes on by itself as older downloads age out.", "")
+        m = re.fullmatch(r"(\d+) streams? playing \(sweep\.wait_while_watching\)", raw)
+        if m:
+            return ("people watching", f"Waiting while people are watching ({plural(_int(m.group(1)), 'stream', 'streams')} playing). It goes "
+                    "on by itself when nothing plays, or after 4 hours.", "")
         m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)"
                          r"(?:, for (.+))?", raw)
         if m:
@@ -3919,7 +4013,8 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room", "plan first",
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "weekly limit", "making room", "people watching",
+                     "plan first",
                      "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
@@ -3985,6 +4080,29 @@ def about_days(d):
     """a time to go: "under a day", "about 40 days", past 60 days "about 5 months" """
     return "under a day" if d < 1 else f"about {plural(round(d), 'day')}" if d <= 60 else \
         f"about {round(d / 30.4)} months"
+
+
+def sweep_extra_now(sw, state):
+    """1.3.0 (M6-4): the extra searches: how many a day, how many of the last 24 h, the kinds that may get them and the
+    titles each got. state: sweep-state.json"""
+    used, turns = arrtool.extra_used(state)
+    sw = sw if isinstance(sw, dict) else {}
+    return {"per_day": arrtool.extra_per_day(sw), "used": used, "kinds": arrtool.extra_lanes(sw), "turns": turns}
+
+
+def sweep_extra_words(x):
+    """whether the extra searches may be used and were, in a sentence or two (escaped), "" when not known"""
+    if not isinstance(x, dict):
+        return ""
+    n, kinds, used = _int(x.get("per_day")), x.get("kinds") or [], _int(x.get("used"))
+    was = f"{plural(used, 'extra search', 'extra searches')} {'was' if used == 1 else 'were'} used in the last 24 hours" if used else \
+        "No extra search was used in the last 24 hours"
+    if not n:
+        return "Extra searches are off." + (f" {was}." if used else "")
+    if not kinds:
+        return "No kind may get extra searches: each has a daily number of your own, or is off." + (f" {was}." if used else "")
+    return (f"{was}, of up to {n}. They go to {_e(and_words([sweep_lane_words(k) for k in kinds]))}, only when no other kind has a "
+            "title to search now and their own daily number is used up.")
 
 
 def sweep_finish_words(sw):
@@ -4891,6 +5009,8 @@ def sweep_status_line(st, back="/"):
 # the private trackers question in one sentence: Setup's step and the wizard's step 5 say the same (J17)
 PRIVATE_TRACKERS_ASK = ("If you use private trackers, list them: queue cleaning never removes their torrents, so your "
                         "ratio is safe. (Ones qBittorrent or Prowlarr already mark private are kept anyway.)")
+# 1.3.0 (M6-5): the number itself is on Schedule with the other pace numbers, off until it is set
+WEEK_GB_ASK = "Is your ratio tight? How many GB may the upgrade search download in a week? No limit unless you set one."
 SETUP_STEPS = {
     "page password": ("Set a page password", "It takes the one-time setup code from the container's log "
                       "(docker logs optimizearr). You then log in once, as in Radarr and Sonarr. The risky buttons "
@@ -5039,7 +5159,9 @@ def setup_action(key, st):
     if key == "private trackers":
         # 2.11: two answers of the same weight (neither is the main button)
         return ("<a class=btn href='" + PRIVATE_TRACKERS_HREF + "'>Yes: list private trackers →</a> " +
-                post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers"))
+                post_form("/fix/ignore", {"id": PRIVATE_TRACKERS_ID, "days": "forever"}, "No private trackers")
+                + f"<div class='mut fhelp'>{WEEK_GB_ASK} <a href='/settings?tab=schedule&amp;open=sweep#job-sweep-pace'>Set the limit "
+                "on Settings → Schedule</a>.</div>")
     if key == "phone alerts":
         return ("<a class=btn href='/settings?tab=notifications#notify-targets'>Set up alerts →</a> "
                 + post_form("/fix/ignore", {"id": PHONE_ALERTS_ID, "days": "forever"}, "No thanks"))

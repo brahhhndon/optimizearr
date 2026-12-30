@@ -76,8 +76,8 @@ below are the same settings in the config file.
 }
 ```
 
-5. Leave `enabled` at `false` at first. Run `python3 arrtool.py leaving-soon` (only reads), open the **Leaving Soon**
-   page, and check who would enter and why. Then set `enabled` to `true` and turn on the job on Settings → Schedule.
+5. Leave `enabled` at `false` at first. Press **Preview now** on the **Leaving Soon** page (or run `python3 arrtool.py
+   leaving-soon`; both only read), and check who would enter and why. Then set `enabled` to `true` and turn on the job on Settings → Schedule.
    `enabled` is a writer switch: from then on the job fills the collection, and the next plan offers the titles past
    their grace period for unmonitoring.
 
@@ -88,10 +88,11 @@ profile) shows **Hold out (this run only)** instead, which keeps the title off t
 ## Preview while it is off
 
 With a media server and a library's rules set, `leaving-soon` without `--apply` shows who would enter, and why, before
-you turn anything on. The page shows the same list under **Preview: who would enter**.
+you turn anything on. The page shows the same list under **Preview: who would enter**. **Preview now** on the page runs that same
+command (1.3.0).
 
 - It only reads. No title goes into a collection, no days are counted, and no notification is sent.
-- The preview has no button, tick box or date. **Keep this copy** works after Leaving Soon's first sync, not on a preview.
+- The preview's titles have no button, tick box or date. **Keep this copy** works after Leaving Soon's first sync, not on a preview.
 - `--apply`, the scheduled sync, a plan's unmonitor and **Delete ticked…** all refuse while Leaving Soon is off, also
   with a preview there.
 - With no library, no media server, or a rule that needs Seerr without Seerr, it says which one is missing.
@@ -244,6 +245,8 @@ Optimizearr does not rely on it:
   - switch the season to monitored, then back to unmonitored (that sets every episode in it).
 
   The next run then goes ahead.
+- The page counts how many of the titles deleted in the last 60 days are back in the library, and after how many days (1.3.0). It
+  says "back", not why: a restore looks the same as a new request. A title no audit has looked for since is counted apart.
 - Turning `per_season` off while a season is in Leaving Soon gives the whole series a new grace period, and a new notice.
 - A title monitored again after Leaving Soon unmonitored it gets a new grace period too, from the next run on (1.2.11). After it the title can be
   deleted, monitored or not. Press Keep to hold it for good.
