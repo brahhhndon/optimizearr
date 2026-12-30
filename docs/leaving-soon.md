@@ -245,6 +245,8 @@ Optimizearr does not rely on it:
   - switch the season to monitored, then back to unmonitored (that sets every episode in it).
 
   The next run then goes ahead.
+- The page counts how many of the titles deleted in the last 60 days are back in the library, and after how many days (1.3.0). It
+  says "back", not why: a restore looks the same as a new request. A title no audit has looked for since is counted apart.
 - Turning `per_season` off while a season is in Leaving Soon gives the whole series a new grace period, and a new notice.
 - A title monitored again after Leaving Soon unmonitored it gets a new grace period too, from the next run on (1.2.11). After it the title can be
   deleted, monitored or not. Press Keep to hold it for good.

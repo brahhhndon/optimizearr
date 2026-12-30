@@ -1608,6 +1608,8 @@ def upgrade_ledger(model, n, cli, app, days, loop_min=3):
             if "old_score" in row:
                 row["change"] = "up" if row["score"] > row["old_score"] else "down" \
                     if row["score"] < row["old_score"] else "same"
+                if row["change"] == "down":
+                    row["gap"] = gap
                 if row["change"] == "down" and row["old_score"] - row["score"] < gap:
                     row["small_drop"] = True       # under the upgrade gap: the arr never acts on it (1.1.2, 68)
                 g_new, g_old = _parse_ctx(t).get("group"), _parse_ctx(ot).get("group") if ot else None
@@ -2015,6 +2017,90 @@ def newer_than(rows, hours, at=None):
     return [r for r in rows if str(r.get("date") or "") >= cut]
 
 
+BEST_COPIES = "best-copies.json"        # 1.3.0 (M2-5): {library: {"upto", "titles": {movie or episode id: its better copy before}}}
+BEST_SHOW = 200
+
+
+def best_copies(kept, rows):
+    """1.3.0 (M2-5): one library's titles that had a better copy before than they have now, out of the ledger's rows. kept: what
+    was known before; only imports after its "upto" are taken in, so a title stays known after its import leaves the report's
+    days. A title is in it only from the import that made it worse, with the best copy it had, until one at least as good
+    comes in. -> {"upto", "titles"}"""
+    kept = kept if isinstance(kept, dict) else {}
+    upto = str(kept.get("upto") or "")
+    titles = {k: v for k, v in kept["titles"].items() if isinstance(v, dict)} if isinstance(kept.get("titles"), dict) else {}
+    new = sorted((r for r in rows if str(r.get("date") or "") > upto), key=lambda r: str(r["date"]))
+    for r in new:
+        k, was, sc = str(r.get("key")), titles.get(str(r.get("key"))), r.get("score")
+        if not _cf_int(sc) or not was and r.get("change") != "down":
+            continue
+        old = r["old_score"] if _cf_int(r.get("old_score")) else None
+        if not was or old is not None and old > was["best_score"]:
+            was = {"best": r["old"], "best_size": r.get("old_size"), "best_score": old, "best_release": r.get("old_release"),
+                   "until": r["date"]}
+        if sc >= was["best_score"]:
+            titles.pop(k, None)
+            continue
+        titles[k] = dict(was, title=r.get("title"), item=r.get("item"), season=r.get("season"), now=r.get("release"), date=r["date"],
+                         gap=r.get("gap") or was.get("gap") or UPGRADE_GAP_DEFAULT, by_hand=r.get("source") in HANDPICKED_SOURCES)
+    return {"upto": max([upto, *(str(r["date"]) for r in new)]), "titles": titles}
+
+
+def best_before(model, n, app, kept, snap, flagged, prov=None):
+    """the titles of best_copies whose file now scores lower than their best one, by a whole upgrade step, both scored by today's
+    formats and profile (flagged_now_scores) -> (the rows, biggest drop first; how many can't be told; the ids whose file is
+    gone). Left out: a copy picked by hand, a title in Efficient, and those the report flags already. prov: the library's
+    provenance_index"""
+    skip, by_item, rows, unknown, gone = {str(it.get("key")) for it in flagged}, collections.defaultdict(list), [], 0, []
+    inst = ((snap or {}).get("instances") or {}).get(n) if isinstance(snap, dict) else None
+    for f in (inst or {}).get("files") or []:
+        if isinstance(f, dict):
+            by_item[f.get("item")].append(f)
+    its = [{"key": k, "title": v.get("title"), "item": v.get("item"), "chain": [
+        {"date": v.get("date"), "release": v.get("now"), "old": v.get("best"), "old_size": v.get("best_size"), "change": "down",
+         **({"old_release": v["best_release"]} if v.get("best_release") else {})}]}
+        for k, v in kept.items() if k not in skip and not v.get("by_hand")]
+    flagged_now_scores(model, n, app, its, snap)
+    for it in its:
+        v, c = kept[it["key"]], it["chain"][0]
+        if it.get("gone_at"):
+            gone.append(it["key"])
+            continue
+        if not _cf_int(it.get("now_score")) or not _cf_int(c.get("old_now_score")):
+            unknown += 1
+            continue
+        f = next((f for f in by_item[it["item"]] if it["now_file"] in (f.get("file"), _base_name(f.get("name")))), {})
+        src = file_provenance(prov, it["item"], {"dateAdded": f.get("added"), "id": f.get("fid")})
+        if variant_of(f.get("profile")) == "Efficient" or src and src[2] in HANDPICKED_SOURCES or \
+                c["old_now_score"] - it["now_score"] < (v.get("gap") or UPGRADE_GAP_DEFAULT):
+            continue
+        rows.append({"key": it["key"], "title": it["title"], "item": it["item"], "season": v.get("season"), "until": str(v.get("until"))[:10],
+                     "best": str(v.get("best"))[:300], "best_score": c["old_now_score"], "now": it["now_file"], "now_score": it["now_score"]})
+    rows.sort(key=lambda r: (r["now_score"] - r["best_score"], str(r["title"])))
+    return rows, unknown, gone
+
+
+def note_best_copies(model, n, app, rows, flagged, snap):
+    """best_copies of library n brought up to date and kept, and best_before's answer for the report ({} for a library that
+    isn't Managed: nothing here scores its files)"""
+    if (model.inst(n) or {}).get("mode") != "tiered":
+        return {}
+    path = state_path(model, BEST_COPIES)
+    doc = read_json_quiet(path)
+    doc = doc if isinstance(doc, dict) else {}
+    doc[n] = best_copies(doc.get(n), rows)
+    if doc[n]["titles"] and snap is False:
+        try:
+            snap = read_snapshot(model.state_dir, "snapshot-files.json.gz")
+        except SNAPSHOT_READ_ERRORS:
+            snap = None
+    got, unknown, gone = best_before(model, n, app, doc[n]["titles"], snap or None, flagged, provenance_index(load_provenance(model).get(n)))
+    for k in gone:
+        del doc[n]["titles"][k]
+    write_json_atomic(path, doc)
+    return {"worse": got[:BEST_SHOW], "worse_total": len(got), "worse_unknown": unknown}
+
+
 def cmd_upgrade_report(model, args):
     banner(model, "upgrade-report")
     clients = connect(model, args.only)
@@ -2064,6 +2150,12 @@ def cmd_upgrade_report(model, args):
                                                          UPGRADE_NIGHT_HOURS)[:UPGRADE_NIGHT_KEEP]}
         if args.days >= 7:               # 1.1.3 (U7-04): the whole week's counts, never counted from "recent" (50 rows)
             out["instances"][n]["counts_7d"] = dict(collections.Counter(r["change"] for r in newer_than(rows, 7 * 24)))
+        try:
+            was_better = note_best_copies(model, n, app, rows, items, snap)
+        except Exception as e:           # noqa: BLE001  a side note: never stops the report
+            was_better = {}
+            print(f"  (which titles had a better copy before could not be worked out: {redact(str(e))[:80]})")
+        out["instances"][n].update(was_better)
         # a title whose file is gone, or that loop_standing says needs nothing now, is no problem to act on: kept in the
         # report (To fix files it, with why), never counted or alerted
         items = [it for it in items if not it.get("gone_at") and not loop_standing(it)]
@@ -2095,6 +2187,8 @@ def cmd_upgrade_report(model, args):
                      if fc["judged"] >= FIND_RATE_MIN else f"; no rate under {FIND_RATE_MIN} known results"))
         for m, k in moves.most_common(8):
             print(f"  {k:4} x {m}")
+        if was_better.get("worse_total"):
+            print(f"  {was_better['worse_total']} title(s) had a better copy before than now, by today's scores (To fix -> Suggestions)")
         if bonus:
             print(f"  {len(bonus)} upgrade(s) of {cnt.get('up', 0)} were bonus-only (same group and tier; a streaming, "
                   "repack or edition format added the score). Many? Raise thresholds.minUpgradeFormatScore for that "
@@ -2605,6 +2699,39 @@ def measured_full_length(f, expected, probed, ms):
     return None
 
 
+OLD_SD_YEAR = 2008                  # a title from before this year is often SD: a low bitrate is common for it
+LOW_SD_RX = re.compile(r"Mbit/s overall: small for (\d+)p")
+
+
+def old_sd_file(problems, year):
+    """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), of a title from before
+    OLD_SD_YEAR: common for its age (To fix files it as fine)"""
+    m = LOW_SD_RX.search(str(problems[0])) if len(problems) == 1 else None
+    return bool(m) and int(m.group(1)) <= 576 and _plain_int(year) and 1900 < year < OLD_SD_YEAR
+
+
+def old_sd_looks(model):
+    """f(library, app, title id, file) -> what the upgrade search found for an old SD file (searches_since_better), with
+    "held": why its last list leaves the title alone, "" when it doesn't. Reads the state folder, at the first call only"""
+    got, let = {}, sweep_protected(model, dict(model.c.get("sweep") or {}))
+
+    def look(n, app, item, f):
+        if not got:
+            got["searches"], got["plan"] = title_searches(model), collections.defaultdict(list)
+            for r in _last_plan(model)[0]:
+                if r.get("lane") != "missing":
+                    got["plan"][r.get("instance"), str(r.get("id")), str(r.get("season") or "")].append(r)
+        sn = "" if app == "radarr" else f.get("seasonNumber")
+        out = searches_since_better(got["searches"].get((n, item, sn)) or [], f.get("dateAdded"))
+        rows = got["plan"].get((n, str(item), str(sn))) or []
+        held = "" if any((r.get("cls") or "") in FINISH_OPEN for r in rows) else next(
+            (str(r["skip"])[:300] for r in rows if r.get("skip")), "")
+        if model.protected(n) and n not in let:
+            held = "its library is Read only"
+        return dict(out, held=held)
+    return look
+
+
 def cmd_import_check(model, args):
     banner(model, "import-check")
     clients = connect(model, args.only)
@@ -2617,6 +2744,7 @@ def cmd_import_check(model, args):
     facts, (probe, probe_save) = audio_facts(model), flagged_prober(model)
     wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
     own_langs, own_counts = library_languages(model.c), {}       # 1.2.0: "Not in your language" (language_list.py)
+    looks = old_sd_looks(model)
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
@@ -2701,6 +2829,8 @@ def cmd_import_check(model, args):
                              # the stored release group (1.0.6): To fix → Audio language offers "Let the upgrade
                              # search replace these…" (relabel-replace) only for a legacy label
                              "group": str(f.get("releaseGroup") or "").strip()[:100]})
+                if any(old_sd_file([p], it.get("year")) for p in probs):
+                    rows[-1]["looked"] = looks(n, app, it.get("id"), f)      # 1.3.0 (opt-BEST): for Filed as fine
         # filed: runtimes a second measurement says are right (1.0.8): To fix shows them under Filed as fine
         out["instances"][n] = {"app": app, "checked": checked, "no_mediainfo": no_info, "rows": rows, "filed": filed}
         total += len(rows)

@@ -607,10 +607,6 @@ def plex_refresh_one(model, rk, jpath):
     return f"Plex is refreshing {title}"
 
 
-def _int0(x):
-    return x if isinstance(x, int) and not isinstance(x, bool) else 0
-
-
 def plex_fix_one(model, rk, section, apply, jdir):
     """plex-addedat for one item: the same plan (every rule: external-id match only, never later than Plex's date,
     the snapshot / history / fallback order), only this item's row. Without apply -> the row (the confirm page);

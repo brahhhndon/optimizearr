@@ -60,6 +60,8 @@ already makes.
   Leaving Soon titles past their date, 4K copies nobody played, and x264 files the upgrade search could replace.
   A file counts once, in the first way that has it.
   - It adds up. Each way links to the page that has its button.
+  - With Seerr connected, one line counts the requested titles that nobody has played (1.3.0): in the library for 30 days or
+    more, with their size. It never says who asked. Titles whose plays aren't known are counted apart.
   - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
     is deleted. Torrents and old files are the exceptions, because their links are checked: a linked one adds nothing.
   - **Already in the quarantine** is listed when you open the page. Only files older than the days you set add space. It
@@ -82,6 +84,10 @@ already makes.
     those lost in size, so it is a guess. Files the search leaves alone aren't counted: titles or seasons that aren't
     monitored, and files whose profile upgrades no further by score. The step says how many. (A storage check from before
     1.2.7 doesn't know them yet.)
+- **Hard to get again** (1.3.0): the files you imported by hand, picked by hand in a search, or keep in Keep, with their size. These
+  are worth a real backup. **Download the list** gives one path a line, as Radarr and Sonarr see it, for `rsync --files-from` or
+  `restic --files-from-verbatim`. It needs the library audit and the storage check. A file whose origin isn't known is counted, and
+  whether a file's indexer is gone isn't checked.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
   Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. No copy is named when a score or a

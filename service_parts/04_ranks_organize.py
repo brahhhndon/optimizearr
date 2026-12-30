@@ -1209,6 +1209,12 @@ def styles_source_words(r, app):
     return "the library's own ladder"
 
 
+def styles_choice_html(r):
+    """1.3.0 (M2-6): under where a choice comes from: its day and reason, when it has them, and why it is worth a look"""
+    said = " · ".join(x for x in (f"since {_e(day_label(r['since']))}" if r.get("since") else "", _e(r.get("note") or "")) if x)
+    return (f"<div class=mut>{said}</div>" if said else "") + "".join(f"<div class=warn>{_e(w)}</div>" for w in r.get("looks") or [])
+
+
 def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     """/styles: one Managed library's titles in one list, filtered, each with a tick box for Move selected to ….
     select_all: every row not staged yet starts ticked; hide_staged: styles_view left out the
@@ -1261,18 +1267,22 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                + sel("mostly", "Files", [("", "any files"), ("x264", "mostly x264"), ("x265", "mostly x265")],
                      v.get("mostly") or "")
                + sel("sort", "Order", [(k, STYLES_SORT_WORDS[k]) for k in STYLES_SORTS], v.get("sort"))
+               + sel("look", "Old choices", [("", "every choice"), ("1", "worth a second look")], "1" if v.get("look") else "")
                + sel("staged", "Staged titles", [("", "staged shown"), ("hide", "hide staged")],
                      "hide" if hide_staged else "")
                + "<button>Show</button>"
                + (f" <a href='{_e(page_url(STYLES_PATH, **keep))}'>Clear</a>"
-                  if v.get("q") or v.get("src") or v.get("mostly") or hide_staged else "") + "</form>")
+                  if v.get("q") or v.get("src") or v.get("mostly") or v.get("look") or hide_staged else "") + "</form>"
+               + ("<p class=mut>Worth a second look: a kept movie whose file was replaced since, a kept title nobody plays, and an "
+                  "Efficient title that is played often. Plays come from the watch history check. A choice from before 1.3.0 has "
+                  "no day, so whether its file was replaced isn't known.</p>" if v.get("look") else ""))
     if not v.get("audited"):
         out.append("<p class=mut>No library audit yet: run <b>audit</b> on <a href='/system/tasks'>Tasks</a>, then "
                    "come back.</p></section>")
         return page("Titles by style", "".join(out), current=STYLES_PATH)
     here = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
                     sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
-                    staged="hide" if hide_staged else "",
+                    staged="hide" if hide_staged else "", look="1" if v.get("look") else "",
                     page=v.get("page") if _int(v.get("page")) > 1 else "")
     fid = "bulk-styles"
     ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
@@ -1280,17 +1290,19 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     hid = f"{plural(hidden, 'staged title')} hidden" if hidden else ""
     # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows
     bar = bulk_bar(fid, BULK_POST, here, [styles_move_button(x) for x in v["stage"]],
+                   f"<label>Reason <span class=mut>(optional)</span> <input name=note maxlength={OVERLAY_NOTE_MAX}></label> "
                    "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
                    "Sonarr until you plan and Apply on Changes.</span>"
                    + bulk_caps_line([("to stage", BULK_MAX)])
                    + f"<span class=bsall>{select_all_links(here, select_all)}</span>") \
         if v.get("stage") and rows else ""
     if not rows:
-        shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"))
+        shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"),
+                         look="1" if v.get("look") else "")
         out.append(f"<p class='mut emptyl'>Every title listed here is staged already: {_e(hid)}. "
                    f"<a href='{_e(shown)}'>Show staged titles</a></p>" if hidden else
                    nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
-                   (v.get("q") or v.get("src") or v.get("mostly")) else
+                   (v.get("q") or v.get("src") or v.get("mostly") or v.get("look")) else
                    f"<p class='mut emptyl'>No title of {_e(lib)} is in {_e(style)}.</p>")
         n_wait = _int(v.get("waiting"))
         if n_wait and not hidden:
@@ -1311,7 +1323,7 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                         f"{prof}</td><td class=num>{_e(fmt_n(r['files']))}</td><td class=num>{_e(fmt_gb(r['size']))}"
                         f"</td><td class=num>{_e(fmt_n(r['x264']))} / {_e(fmt_n(r['x265']))}</td>"
                         f"<td>{_e(', '.join(r.get('groups') or [])) or '<span class=mut>none named</span>'}</td>"
-                        f"<td>{_e(styles_source_words(r, app))}{stg}</td></tr>")
+                        f"<td>{_e(styles_source_words(r, app))}{styles_choice_html(r)}{stg}</td></tr>")
         out.append("<table class=styl><tr><th>title</th><th class=num>files</th><th class=num>size</th>"
                    "<th class=num>x264 / x265</th><th>main groups</th><th>where the choice comes from</th></tr>"
                    + "".join(body) + "</table>" + bar)
@@ -1323,7 +1335,8 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
             def at(p_):
                 return page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"),
                                 mostly=v.get("mostly"), sort=v.get("sort") if v.get("sort") != STYLES_SORTS[0] else "",
-                                staged="hide" if hide_staged else "", page=p_ if p_ > 1 else "")
+                                staged="hide" if hide_staged else "", look="1" if v.get("look") else "",
+                                page=p_ if p_ > 1 else "")
             if pg > 1:
                 nav.append(f"<a href='{_e(at(pg - 1))}'>Previous</a>")
             if pg < pages:

@@ -2,7 +2,7 @@
 numbers.
 
 Run: python3 -m unittest discover -s tests -v"""
-import gzip, json, os, re, shutil, sys, tempfile, unittest
+import datetime, gzip, json, os, re, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -72,9 +72,7 @@ class Estimate(unittest.TestCase):
     def test_the_groups_add_up_and_say_why(self):
         self.rows([self.row(3), self.row(4), self.row(5, "skipped by you until Dec 30"), self.row(8, "held: x", guard="blocked"),
                    self.row(9, "resting until Dec 30 (4 empty searches)")])
-        with open(os.path.join(self.tmp, "sweep-meta.json"), "w") as fh:
-            json.dump({"_data_sha": self.model.tool_info().get("data_sha"), "radarr:9:": {"streak": 4, "next": 9e9},
-                       "radarr:4:": {"streak": 2}}, fh)
+        self.searched({9: 4, 4: 2})
 
         def change(lib):
             next(f for f in lib["files"] if f["item"] == 10)["monitored"] = False
@@ -89,15 +87,27 @@ class Estimate(unittest.TestCase):
         self.assertGreaterEqual(f["waits"], len(x264) - 5)
         self.assertIs(v["finish_quality"], False)
 
-    def test_searches_counted_under_other_rank_data(self):
-        """the search starts counting again then, so three empty ones of before say nothing"""
-        for sha, want in ((self.model.tool_info().get("data_sha"), {"radarr:3:": 5}), ("other", {})):
-            with open(os.path.join(self.tmp, "sweep-meta.json"), "w") as fh:
-                json.dump({"_data_sha": sha, "radarr:3:": {"streak": 5}, "radarr:4:": {"streak": None}, "x": 1}, fh)
-            self.assertEqual(T.finish_streaks(self.model, self.tmp), want)
+    def searched(self, by):
+        """{title id: how many searches of it brought nothing}, in the last days"""
+        with open(os.path.join(self.tmp, T.RESULTS_FILE), "w") as fh:
+            for i, n in by.items():
+                for d in range(n, 0, -1):
+                    at = (T.utcnow() - datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    fh.write(json.dumps({"at": at, "instance": "radarr", "id": i, "season": "", "lane": "x264", "result": "nothing"}) + "\n")
+
+    def test_the_searches_are_counted_from_their_results(self):
+        """1.3.0 (opt-BEST): the one count (searches_since_better), no longer the rests' own number, and since the file came in"""
+        self.rows([self.row(3), self.row(4)])
         with open(os.path.join(self.tmp, "sweep-meta.json"), "w") as fh:
-            fh.write("[")
-        self.assertEqual(T.finish_streaks(self.model, self.tmp), {})
+            json.dump({"_data_sha": self.model.tool_info().get("data_sha"), "radarr:3:": {"streak": 5}}, fh)
+        self.assertEqual(self.run_est()["instances"]["radarr"]["finish"]["asked"], 0)
+        self.searched({3: 3, 4: 3})
+        self.assertEqual(self.run_est()["instances"]["radarr"]["finish"]["asked"], 2)
+
+        def change(lib):
+            next(f for f in lib["files"] if f["item"] == 4)["added"] = T.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.snap(change)
+        self.assertEqual(self.run_est()["instances"]["radarr"]["finish"]["asked"], 1)
 
     def test_files_below_the_quality_cutoff(self):
         self.rows([self.row(i, lane="cutoff") for i in range(1, 61)])

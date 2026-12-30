@@ -1297,7 +1297,7 @@ def what_is_left_table(rows):
     return "".join(out) + "</table>"
 
 
-def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False):
+def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False, players=None):
     """/trends: the last audit (audit: render_status_audit's section), then each library over 90 days. sweep is no
     longer shown here: the upgrade search's days are on Upgrade search. read_only: the Read only libraries the audit
     skips (named as not checked, never counted as 0); none_managed: every library is Read only. estimate:
@@ -1422,6 +1422,7 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                + ro_p + "</section>")
     if estimate is not False:
         out.append(what_is_left_html(estimate, libs))
+    out.append(players_html(players))
     if (sweep or {}).get("libraries"):
         out.append("<p class=mut>The upgrade search's searches and grabs per library: <a href='/search#searches-30d'>"
                    "Upgrade search →</a></p>")
@@ -2151,7 +2152,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         out.append(f"<section class=warn><p>{_e(ls_uncounted_words(d['uncounted']))}</p></section>")
     j = d.get("job") or {}
     _, pill = job_pill("leaving-soon", j)
-    out.append(ls_summary_html(d))
+    out.append(ls_summary_html(d) + ls_came_back_html(d.get("came_back"), libs))
     out.append("<section><h2>How it works</h2>" + help_list(
         [Html("After that, the next plan on <a href='/changes'>Changes</a> lists them to be unmonitored" +
               ("" if d.get("unmonitor") else " (unmonitoring is off in the Leaving Soon rules)") +
@@ -2466,6 +2467,21 @@ def ls_summary_html(d):
     tail = (f" {plural(past, 'title')} past the grace period: see below." if past else
             " Nothing to do, unless you want to keep one: press <b>Stage: Keep this copy</b> on its row.")
     return f"<p class=pans><b>{plural(len(rows), 'title')} in {_e(d.get('collection') or 'Leaving Soon')}.</b>{when}{tail}</p>"
+
+
+def ls_came_back_html(b, libs=None):
+    """1.3.0 (I4-5): one line: how many titles Leaving Soon deleted are in the library again, and after how many days. "Back"
+    says nothing of why: a restore or an import list looks the same as a request"""
+    if not isinstance(b, dict) or not _int(b.get("deleted")):
+        return ""
+    back, unsure = [r for r in b.get("back") or [] if isinstance(r, dict)], _int(b.get("unsure"))
+    names = ", ".join(f"{_e(title_words(r.get('title'), r.get('year')))} ({_e(r.get('instance'))}, after "
+                      f"{plural(_int(r.get('days')), 'day') if _int(r.get('days')) else 'less than a day'})" for r in back[:20])
+    n = _int(b["deleted"])
+    return (f"<p id=came-back><b>{len(back):,} of {plural(n, 'deleted title')} {'is' if len(back) == 1 else 'are'} back in the library.</b>"
+            + (f" {names}{f' and {len(back) - 20:,} more' if len(back) > 20 else ''}." if back else "")
+            + f" <span class=mut>Whole titles deleted from Leaving Soon in the last {arrtool.LS_FORGET_DAYS} days, by the last library audit."
+            + (f" {unsure:,} can't be told yet: no audit has looked since." if unsure else "") + "</span></p>")
 
 
 def ls_why_rows(lines):

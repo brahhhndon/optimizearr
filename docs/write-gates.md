@@ -994,6 +994,8 @@ everywhere.
 
 ### Report only (Settings → General)
 
+- `report_only.until` ("2027-01-31", optional, 1.3.0) is a day for one notice that Report only is still on (`_report_only_tick`).
+  No gate reads it: on and after that day every writer is held as before.
 - `report_only: {"enabled": true}` holds every writer at once, each job's own setting untouched. While it is on,
   arrtool refuses every send at its one gate per sink (`report_only_gate`, "BLOCKED: …: Report only is on (Settings →
   General): nothing was sent"): `Client._req` for any non-GET to an arr or Prowlarr, `QbitWriter.write`, the

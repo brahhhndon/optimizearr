@@ -301,6 +301,29 @@ def read_only_now_words(n, cfg):
             f"formats stay in {app} as they are.")
 
 
+def switch_price_words(edits, svc):
+    """1.3.0 (S14-4): Settings → Libraries' Save… confirm: what each library this makes Managed could download and free
+    (price_words), from the last audit's files. Ranks are worked out by the plan, so this goes by codecs and says so"""
+    cfg = svc.cfg or {}
+    new = [e["instance"] for e in edits if e.get("mode") == "tiered" and
+           ((cfg.get("instances") or {}).get(e["instance"]) or {}).get("mode") != "tiered"]
+    if not new:
+        return []
+    try:
+        snap = arrtool.read_snapshot(svc.state_dir, "snapshot-files.json.gz")
+    except arrtool.SNAPSHOT_READ_ERRORS:
+        snap = None
+    out = []
+    for n in new:
+        got = arrtool.switch_price(snap, n)
+        said = price_words(got, None, cfg.get("sweep")) if got else []
+        out.append(f"{n}: " + (f"by the last audit, counting only its x264 files: {' '.join(said)} The plan's Estimate counts by "
+                               "rank." if said else "no x264 file in the last audit that x265 could replace." if got else
+                               "how many files can be replaced, and how much that downloads, isn't known: the last audit has no list "
+                               "of its files. The plan's Estimate says it once the library is Managed and audited."))
+    return out
+
+
 def variants_left_words(f, cfg):
     """Settings → Libraries' Save… confirm: for each Managed library with per-title copies (Keep, Efficient, Lossless)
     that this form gives a type that builds none, what happens to them, in words. The config keeps features.variants
