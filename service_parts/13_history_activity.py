@@ -2330,13 +2330,15 @@ def ls_preview_html(d, libs=None):
     ready = bool(d.get("libraries")) and not d.get("needs_server")
     cmd = ("<details class='cmd lsdry'><summary>Preview command (changes nothing)</summary>"
            f"<code class=cmd>{_e(d['dry_run'])}</code></details>") if ready and d.get("dry_run") else ""
+    # 1.3.0 (M1-4): the same command from the page; the service adds nothing to it
+    now_ = f"<p>{post_form(LS_PREVIEW_POST, {}, 'Preview again' if pv else 'Preview now', 'small')}</p>" if cmd else ""
     if not pv:
         return ("<section id=ls-preview><h2>See who would enter first</h2><p>A preview lists the titles your rules "
-                "would pick, and why. It only reads: nothing goes into a collection. Run it on the server, then open "
-                f"this page again.</p>{cmd}</section>") if cmd else ""
+                "would pick, and why. It only reads: nothing goes into a collection.</p>"
+                f"{now_}{cmd}</section>") if cmd else ""
     out = ["<section id=ls-preview><h2>Preview: who would enter</h2>"
            f"<p>This is a preview, made {_when(pv.get('at'))}. These titles are in no collection, no days are "
-           "counted, and nothing was changed.</p>"]
+           f"counted, and nothing was changed.</p>{now_}"]
     if pv.get("error"):
         out.append(f"<div class='bad errbox'>The preview stopped: {_e(plain_error(pv['error']))}</div>")
     elif not pv["libraries"]:
@@ -2365,6 +2367,23 @@ def ls_preview_html(d, libs=None):
                  for w, v in ls_skip_rows(lb["skipped"], rules.get(lb["instance"]))]) + "</details>")
         out.append("</details>")
     return "".join(out) + cmd + "</section>"
+
+
+def ls_preview_run(svc):
+    """Preview now (LS_PREVIEW_POST): exactly `leaving-soon`, never --apply, and only while Leaving Soon is off -> {"message"}"""
+    if arrtool.leaving_soon_conf(type("M", (), {"c": svc.cfg or {}})())["enabled"]:
+        raise ValueError("Leaving Soon is on, so its daily run makes this list. Nothing was run.")
+    if getattr(svc, "config_error", None):
+        raise ValueError("The settings can't be read now. Nothing was run.")
+    if not svc.ls_preview_lock.acquire(blocking=False):
+        raise BlockingIOError("A preview is running already. Its result shows on this page.")
+    try:
+        r = svc.act_runner([sys.executable, ARRTOOL] + svc.flags() + ["leaving-soon"], JOB_TIMEOUT_MIN["leaving-soon"] * 60)
+    finally:
+        svc.ls_preview_lock.release()
+    if r.returncode != 0:
+        raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="leaving-soon"))
+    return {"ok": True, "message": "The preview is ready. Nothing was changed."}
 
 
 def ls_off_steps(d):

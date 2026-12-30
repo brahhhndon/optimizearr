@@ -150,7 +150,8 @@ ACT_WAIT_FULL = (f"{ACT_WAIT_MAX} slow buttons are still running. Wait for one t
                  "Nothing was sent.")
 ACT_WAIT_RX = re.compile(r"^[0-9a-f]{16}\Z")
 # what the Working… page says, and the wait each slow button's label shows
-ACT_WAIT_WORDS = {"sweep-try-preview": ("Reading your libraries for the titles that are first in line (nothing is searched yet)", "a few minutes"),
+ACT_WAIT_WORDS = {"ls-preview": ("Reading your libraries and what was watched, to see who would enter (nothing is changed)", "a few minutes"),
+                  "sweep-try-preview": ("Reading your libraries for the titles that are first in line (nothing is searched yet)", "a few minutes"),
                   "releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
                   "episode-releases": ("Asking every indexer for this episode's releases", "1–2 min"),
                   "import": ("Radarr/Sonarr is importing the download", "up to a minute"),
@@ -311,6 +312,7 @@ def searches_last_day(state_dir, now_ts):
 
 SWEEP_TRY_POST = "/search/try"              # 1.3.0 (M6-2): Upgrade search's Try 10 titles
 SWEEP_TRY_FILE = "sweep-try.json"
+LS_PREVIEW_POST = "/leaving-soon/preview"   # 1.3.0 (M1-4): Leaving Soon's Preview now, only while it is off
 
 
 def sweep_try_end(state_dir, now, rc, lines):
@@ -327,7 +329,7 @@ def sweep_try_end(state_dir, now, rc, lines):
 
 
 ACT_READS = ("releases", "episode-releases", "queue-look", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "sweep-try-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "sweep-try-preview", "ls-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -587,7 +589,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "queue-look": "Check now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
                   "undo-preview": "Undo this run", "undo": "Undo this run",
-                  "sweep-try-preview": "Try 10 titles",
+                  "sweep-try-preview": "Try 10 titles", "ls-preview": "Preview now",
                   "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",

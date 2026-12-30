@@ -9773,6 +9773,7 @@ class Service(PushRetry):
         self.find_cache = (None, None)        # (snapshot mtime, index)
         self.find_lock = threading.Lock()
         self.extras_lock = threading.Lock()   # one Wanted read at a time
+        self.ls_preview_lock = threading.Lock()      # Leaving Soon's Preview now: one at a time
         self.wanted_cache = {}                # (lib, page, sort) -> (monotonic time, result)
         self.discover_cache = None            # (monotonic time, `arrtool.py discover` result)
         self.detect_cache = None              # (monotonic time, `arrtool.py detect-apps` result)

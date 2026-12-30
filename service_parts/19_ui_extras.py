@@ -3945,7 +3945,7 @@ RECHECK_ACTS = {
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit", "import-check"), ""),
-    "sweep-try-preview": ((), "a dry run"),
+    "sweep-try-preview": ((), "a dry run"), "ls-preview": ((), "a dry run"),
     "queue-bulk": ((), _QUEUE_MARKS), "search-undo-preview": ((), "a dry run"), "search-undo": ((), _QUEUE_MARKS),
     "fix-bulk": ((), "each command it sends is the single button, which queues its own re-check"),
 }
@@ -4018,6 +4018,7 @@ RECHECK_POSTS = {
     "/fix/ignore": ((), _HIDES), "/fix/ignore-bulk": ((), _HIDES), "/apps/recommendation": ((), _HIDES),
     "/jobs/run": ((), "it is a run itself"), "/api/stop-sweep": ((), "it stops the upgrade search"),
     PROBLEM_RECHECK_POST: ((), "a connection test only reads; the row clears at its job's next run"),
+    LS_PREVIEW_POST: ((), "it only reads: Leaving Soon's run without --apply"),
     SWEEP_TRY_POST: ((), "it runs the upgrade search on the titles it names: that search looks at each one itself"),
     SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }

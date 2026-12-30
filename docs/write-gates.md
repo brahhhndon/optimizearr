@@ -1907,6 +1907,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 
 ## Leaving Soon
 
+- **Preview now** and **Preview again** (`POST /leaving-soon/preview`, 1.3.0) write to no app. While Leaving Soon is off, the button runs
+  exactly `leaving-soon`, never with `--apply`, and shows who would enter and why. It takes no field, needs the login, comes from the
+  page itself only, isn't in `JS_POSTS` or `RUN_NOW`, runs one at a time, and is refused once Leaving Soon is on.
 - **Collection** (`leaving-soon --apply`): adds titles to, and takes titles it added out of, one regular collection
   (`leaving_soon.collection`, default "Leaving Soon"), and nothing else. Plex: `PlexClient.write` and
   `ls_plex_write` both allow only `_LS_WRITES` (create, add, take out), and `ls_plex_write_refusal` checks the
