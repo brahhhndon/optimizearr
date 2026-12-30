@@ -1432,8 +1432,6 @@ def waiting_app_words(n):
     return "waiting for " + INTEGRATION_EDITORS.get(need[0], (need[0],))[0]
 
 
-TASKS_SORTS = ("job", "result", "last", "took", "next")
-TASKS_SHOWS = ("findings", "failed", "ood", "overdue", "missed", "writers", "off")
 TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
 TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|overdue|missed|writers|off|all)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")

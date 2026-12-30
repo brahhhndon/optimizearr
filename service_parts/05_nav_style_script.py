@@ -4558,8 +4558,6 @@ ERROR_WORDS = {
     "proxy": ("refuses calls through a proxy it doesn't trust",
               ": add the proxy's address to xff_trusted_hosts in SABnzbd (Config → Specials), with verify_xff_header on."),
 }
-# the classes that are about one app or library: "radarr isn't answering"; the rest don't name one
-ERROR_APP_KINDS = frozenset(ERROR_WORDS)
 
 
 class ErrorWords(collections.namedtuple("ErrorWords", "kind head tail fix detail")):
@@ -5138,8 +5136,6 @@ FILED_SHORT_SERIES = ("All {n} episodes of these {s} seasons run {run}: Sonarr's
 _FILED_SHORT_RX = re.compile(r"^All (\d+) episodes of this season run (?:about (\d+) min|(\d+) to (\d+) min):")
 FILED_OLD_SD = "An SD file from before {year}. SD is common for a title that old."
 FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as Radarr/Sonarr says it should be."
-FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
-                   "the file, just not first\" in this section says which).")
 FILED_LOOP_REST = ("Rested until {until}: it looped, so the upgrade search skips it for 90 days. Pick a release "
                    "yourself if you care (Interactive Search on its title page).")
 # 1.1.1: a health message several apps share (one group row): what to do, for all of them

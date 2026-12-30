@@ -1880,12 +1880,6 @@ def writer_not_set_up_html(n, parts=None):
 ICARD_CLOSE = "<span class='btn small iact iclose'>Close</span>"
 
 
-# 7.17: the torrent jobs' sentence (JOB_BLURB, also on Tasks) points to Settings → Schedule; on Schedule itself the box
-# is right below it
-APPLY_SELF_REF = "report only until its tick on Settings → Schedule is ticked"
-APPLY_BELOW = "only reports until you tick the box below"
-
-
 def schedule_next_words(when, now=None):
     """a job's next run as one clock style (6.F11): "today 07:40", "tomorrow 03:05", "Sun 07:40" within the week,
     else "Dec 21 07:40"; "" when unknown"""
@@ -3561,13 +3555,6 @@ QC_APPLY_WORDS = (
 JOB_LIMIT_MAX = 1440
 
 
-def job_limit_now(n, spec):
-    """the time limit a job runs with now, in minutes: its timeout_min, else the built-in one"""
-    t = (spec or {}).get("timeout_min") if isinstance(spec, dict) else None
-    return t if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0 else \
-        JOB_TIMEOUT_MIN.get(n, JOB_TIMEOUT_DEFAULT)
-
-
 def job_limit_field(n, spec, typed=None):
     """the Time limit field in a job's Change fold: the saved value, or blank with the built-in limit as a gray
     placeholder ("30 (default)")"""
@@ -3835,7 +3822,6 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
     return "".join(out)
 
 
-SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
 SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
                        "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB, "extra_searches_per_day": arrtool.EXTRA_SEARCHES}
