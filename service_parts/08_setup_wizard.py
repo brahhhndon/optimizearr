@@ -4189,10 +4189,12 @@ def state_health_html(h):
 # (what, the page that shows it, its name). Set with the version that ships it; the changelog has everything else
 ACTS_MAX = 3
 ACTS_DIFFERENTLY = {
-    "1.3.0": (("News that comes back daily is a push every day, no longer in the digest on some days.",
-               "/settings?tab=notifications", "Notifications"),
-              ("Monday's weekly report is about the week that ended, not the new one.", "/report/weekly?weeks_ago=1", "Last week"),
-              ("All entries on Activity also lists the runs that failed by day, with the reason.", "/activity", "Activity")),
+    "1.3.0": (("The upgrade search, when it is on, can search up to 20 more titles a day.",
+               "/settings?tab=schedule&open=sweep#job-sweep-pace", "Extra searches a day"),
+              ("Queue cleaning, when it removes, takes a proven fake episode at its first look, without strikes.",
+               "/settings?tab=rules", "Queue cleaning rules"),
+              ("Leaving Soon always takes out a title that somebody watches or requests, whatever its rules say.",
+               "/leaving-soon", "Leaving Soon")),
 }
 
 
