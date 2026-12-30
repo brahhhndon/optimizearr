@@ -3303,11 +3303,15 @@ def explain_waits(b, R, prof, why):
     return False
 
 
+def _parse_path(title):
+    return "/parse?title=" + urllib.parse.quote(title)
+
+
 def explain_title(model, n, cli, app, title, file=True):
     """what the arr itself says about a release title (GET /parse, its own parser and scores) next to what arrtool's
     formats expect. A difference means the live formats are not what the data/config describe (run plan). file: also
     whether it would replace the file of the title the arr tied it to (explain_file)"""
-    live = cli.get("/parse?title=" + urllib.parse.quote(title)) or {}
+    live = cli.get(_parse_path(title)) or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     got = sorted(cf["name"] for cf in (live.get("customFormats") or []))
     # matched_title: the arr tied the name to a title in its library (it scores a name only for such a title)
@@ -3397,7 +3401,12 @@ def cmd_explain(model, args):
     if getattr(args, "offline", False):
         results = bench_titles(model, titles, args.only)
     else:
-        clients = connect(model, args.only)
+        clients = {n: (_ReadOnce(c[0]), *c[1:]) for n, c in connect(model, args.only).items()}
+        pool = ReadAhead(8, 1)              # the libraries side by side (1.3.0), each still asked one name at a time
+        for t in titles:
+            for n, c in clients.items():
+                if model.inst(n) is not None:
+                    c[0].ahead(pool, _parse_path(t))
         one = {} if len(titles) == 1 else {"file": False}       # many names at once: no read of each title's file
         # the library that holds the title (the arr tied the name to one of its titles) first
         results = [{"title": t, "instances": sorted(
