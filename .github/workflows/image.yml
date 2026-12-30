@@ -202,12 +202,12 @@ jobs:
           docker run --rm --network none --entrypoint python3 optimizearr:check -c "import service, arrtool, arrtool_main, cfcache, statedb; assert service.js_bundle()['files'] and service.script_html(); assert service.load_css(); assert service.page('Queue', '<p>x</p>'); print('image imports ok', arrtool.VERSION)"
           docker run --rm --network none --entrypoint python3 optimizearr:check /app/arrtool_main.py --help > /dev/null
           docker run --rm --network none --entrypoint python3 optimizearr:check /app/service.py --help > /dev/null
+          docker run --rm --network none --entrypoint python3 optimizearr:check -c "import subprocess, sys; open('/app/arrtool_parts/gates.py', 'a').write('# changed'); r = subprocess.run([sys.executable, '/app/arrtool_main.py', '--help'], stderr=subprocess.PIPE, text=True); assert r.returncode == 3 and 'STOP: Optimizearr can\'t start' in r.stderr, r; print('a changed part refuses to start')"
       # the image's own health check, with its own wget: a good answer, a 503, a dead port, the port file and a proxy setting
       - name: the health check tells a good page from a bad one
         run: |
           check=$(docker inspect -f '{{index .Config.Healthcheck.Test 1}}' optimizearr:check)
           docker run --rm -i --network none --entrypoint python3 optimizearr:check - "${check}" < tools/check_health_command.py
-          docker run --rm --network none --entrypoint python3 optimizearr:check -c "import subprocess, sys; open('/app/arrtool_parts/gates.py', 'a').write('# changed'); r = subprocess.run([sys.executable, '/app/arrtool_main.py', '--help'], stderr=subprocess.PIPE, text=True); assert r.returncode == 3 and 'STOP: Optimizearr can\'t start' in r.stderr, r; print('a changed part refuses to start')"
 
   helm:
     runs-on: ubuntu-latest
@@ -269,8 +269,12 @@ jobs:
       group: image-${{ github.ref }}
       cancel-in-progress: false
     permissions:
-      contents: write          # the GitHub release for a new version (About's update check reads the latest one)
+      contents: read           # the GitHub release is the release job's, which holds no package token
       packages: write
+    outputs:
+      release: ${{ steps.meta.outputs.release }}
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.pushed.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,7 +306,7 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
           # the release on its own: a run that pushed :v<ver> but failed to create the release (an API error) would
-          # otherwise never make it, since the tag now exists. The release step's own check keeps it to one.
+          # otherwise never make it, since the tag now exists. The release job's own check keeps it to one.
           if [ "${{ github.event.repository.private }}" != "true" ] && ! gh release view "v${ver}" >/dev/null 2>&1; then
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
@@ -328,11 +332,54 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
-      - name: GitHub release for a new version
+      # which commit :v<ver> was built from, by its label: usually this one, but an earlier run may have pushed the tag and
+      # then failed to make the release. Not readable: empty, and the release job stops
+      - name: the commit the version's image was built from
+        id: pushed
         if: steps.meta.outputs.release == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ steps.meta.outputs.version }}
         run: |
-          gh release view "v${VER}" >/dev/null 2>&1 || gh release create "v${VER}" --target "${GITHUB_SHA}" \
-            --title "v${VER}" --notes "Image: ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/optimizearr:v${VER}. What changed: CHANGELOG.md."
+          img="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/optimizearr:v${VER}"
+          docker buildx imagetools inspect "${img}" --format '{{json .Image}}' > /tmp/image.json || echo '{}' > /tmp/image.json
+          commit=$(python3 tools/release.py --image-commit /tmp/image.json)
+          echo "${img} was built from ${commit:-an unknown commit}"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+
+  # the GitHub release for a new version (About's update check reads the latest one). A job of its own: only it may write to the
+  # repository, and it runs nothing but git's checkout and this repository's own script
+  release:
+    needs: [image]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.image.result == 'success' && needs.image.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # one at a time: a second run waits, then finds the first one's release
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - name: GitHub release for a new version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ needs.image.outputs.version }}
+          COMMIT: ${{ needs.image.outputs.commit }}
+        run: |
+          set -eu
+          if gh release view "v${VER}" >/dev/null 2>&1; then
+            echo "v${VER} has its release already"
+            exit 0
+          fi
+          # the release's own download must be the code the image was built from
+          if [ "${COMMIT}" != "${GITHUB_SHA}" ]; then
+            echo "::error::No release made for v${VER}: its image was built from ${COMMIT:-a commit that could not be read}, and this run is ${GITHUB_SHA}. Re-run the release job of that commit's run, or make the release by hand for that commit."
+            exit 1
+          fi
+          python3 tools/release.py --github-notes "${GITHUB_REPOSITORY}" > /tmp/notes.md
+          gh release create "v${VER}" --target "${GITHUB_SHA}" --title "v${VER}" --notes-file /tmp/notes.md

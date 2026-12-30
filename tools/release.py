@@ -14,10 +14,19 @@ number is wrong refuses to start, and setting it is this script's job).
   python3 tools/release.py --again   the same when CHANGELOG.md has VERSION's section already (a late fix before the
                                      release is out): the notes join that section
   python3 tools/release.py --parts   only PARTS_SHA256 (CI, right before it builds an image; or a copy without .git)
+  python3 tools/release.py --checked layout|template|clients --said "813 pages, 0 findings"
+                                     write down, with today's date, what came out of a check that nobody runs by itself:
+                                     the full layout check, the Unraid template's, the live download-client tests. Each
+                                     version needs a line for all three; one that wasn't run says so, and why
   python3 tools/release.py --check   change nothing; exit 1 and say what is missing when a step wasn't done
   python3 tools/release.py --check --if-new-since REV
                                      the same, but only when VERSION differs from REV's (CI, on every run). A REV git
                                      can't read counts as a new version: the check then runs
+  python3 tools/release.py --github-notes OWNER/REPO
+                                     print VERSION's text for its GitHub release, from CHANGELOG.md (CI)
+  python3 tools/release.py --image-commit FILE
+                                     print the commit an image was built from, by its label, or nothing (CI). FILE holds
+                                     what docker buildx imagetools inspect --format '{{json .Image}}' said
 
 An installed copy (the image, a downloaded release) has no .git, and arrtool.py refuses to start there unless
 PARTS_SHA256 names its parts. In a git checkout nobody sets it between releases (arrtool.py, _load_parts).
@@ -27,6 +36,7 @@ import argparse
 import ast
 import datetime
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -47,6 +57,14 @@ APPLY_LINES = {"needed": "After the update: read the plan, then press Apply. Unt
                "none": "After the update: nothing to apply. No score, format or profile changed."}
 APPLY_ASK = ("must the owner press Apply after updating to {} (does a score, a format or a profile change)? Say so: run "
              "again with --apply needed or --apply none")
+# the checks a release needs that no other step runs: what each is, and the command. A line in CHECKS_FILE for each version
+CHECKS = {"layout": ("the full layout check", "python3 tools/layout_check.py"),
+          "template": ("the Unraid template's check", "python3 tools/check_unraid_template.py"),
+          "clients": ("the live download-client tests", "OPTIMIZEARR_LIVE=1 python3 -m unittest discover -s tests/live -v")}
+CHECKS_FILE = os.path.join("tools", "release_checks.txt")
+CHECK_LINE_RX = re.compile(r"(\d+\.\d+\.\d+) \| (\w+) \| (\d{4}-\d\d-\d\d) \| (\S.*)\Z")
+MAX_SAID = 200
+REVISION = "org.opencontainers.image.revision"         # the label .github/workflows/image.yml puts on the image
 INTRO = "_intro.md"                        # the release's opening paragraph
 LAST = "For contributors"                  # the group that closes a section
 MAX_NOTE, MAX_INTRO = 300, 600             # characters in one entry and in the intro: an owner reads all of them
@@ -244,6 +262,68 @@ def join_notes(root, again=False, today=None, apply=None):
     return log[:old.start()] + section(head, intro or was, merged(have + groups), line) + log[old.end():], paths
 
 
+def checks_done(root):
+    """CHECKS_FILE's lines -> {(version, check): (date, what came out)}; a line it can't read stops, never counts"""
+    path, out = os.path.join(root, CHECKS_FILE), {}
+    for n, line in enumerate(read(path).splitlines() if os.path.exists(path) else (), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        m = CHECK_LINE_RX.match(line)
+        if not m or m.group(2) not in CHECKS:
+            raise Stop(f"{CHECKS_FILE}, line {n}: expected VERSION | {' or '.join(CHECKS)} | YYYY-MM-DD | what came out")
+        datetime.date.fromisoformat(m.group(3))
+        out[m.group(1), m.group(2)] = (m.group(3), m.group(4))
+    return out
+
+
+def write_check(root, name, said, today=None):
+    """add (or replace) VERSION's line for one check"""
+    said = " ".join(said.split())
+    if not said or len(said) > MAX_SAID:
+        raise Stop(f"--said: what came out, in 1 to {MAX_SAID} characters")
+    ver, path = version(read(os.path.join(root, "arrtool.py"))), os.path.join(root, CHECKS_FILE)
+    checks_done(root)                        # an unreadable file stops here, before it is written
+    lines = [x for x in read(path).splitlines() if not x.startswith(f"{ver} | {name} |")] if os.path.exists(path) else []
+    lines.append(f"{ver} | {name} | {(today or datetime.date.today()).isoformat()} | {said}")
+    if not os.path.exists(path):
+        open(path, "x").close()
+    write(path, "\n".join(lines) + "\n")
+
+
+def github_notes(root, repo):
+    """VERSION's text for its GitHub release: the opening paragraph, the line about Apply, what the groups are and how many
+    entries each has, the link to all of it, and the image"""
+    if not re.match(r"[\w.-]+/[\w.-]+\Z", repo):
+        raise Stop(f"--github-notes: expected OWNER/REPO, not {repo!r}")
+    ver = version(read(os.path.join(root, "arrtool.py")))
+    old = re.search(rf"(?ms)^## Version {re.escape(ver)}\b(?!\.).*?(?=^## |\Z)", read(os.path.join(root, "CHANGELOG.md")))
+    if not old:
+        raise Stop(f"CHANGELOG.md has no section for {ver}")
+    head, _, body = old.group(0).partition("\n")
+    m = re.match(r"\s*((?:(?!- |\*\*)[^\n]*\n)*)", body)
+    groups = blocks(body[m.end():], f"CHANGELOG.md's section for {ver}")
+    out = [m.group(1).strip()] if m.group(1).strip() else []
+    named = [f"- {name or 'General'}: {len(entries)} {'entry' if len(entries) == 1 else 'entries'}" for name, entries in groups]
+    if named:
+        out.append("What changed:\n\n" + "\n".join(named))
+    anchor = re.sub(r"[^\w -]", "", head[3:].strip().lower()).replace(" ", "-")
+    out.append(f"[Everything in this version](https://github.com/{repo}/blob/v{ver}/CHANGELOG.md#{anchor})")
+    out.append(f"Image: `ghcr.io/{repo.split('/')[0].lower()}/optimizearr:v{ver}`")
+    return "\n\n".join(out) + "\n"
+
+
+def image_commit(text):
+    """the commit every platform of an image names in its label, "" when one has none, they differ or it can't be read"""
+    try:
+        got = json.loads(text)
+        images = [got] if "config" in got else list(got.values())
+        found = {(x["config"].get("Labels") or {}).get(REVISION) for x in images}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    sha = found.pop() if len(found) == 1 else None
+    return sha if isinstance(sha, str) and re.match(r"[0-9a-f]{40}\Z", sha) else ""
+
+
 def missing(root):
     """the release steps root's files lack -> [sentence]"""
     out = []
@@ -257,6 +337,11 @@ def missing(root):
         out.append(f"CHANGELOG.md has no section for {ver}")
     if not rules_answered(root):
         out.append(RULES_ASK.format(ver))
+    done = checks_done(root)
+    for name, (what, command) in CHECKS.items():
+        if (ver, name) not in done:
+            out.append(f"no line that says how {what} went for {ver}. Run {command}, then: python3 tools/release.py "
+                       f"--checked {name} --said \"what came out\"")
     left = [os.path.basename(x) for x in notes(root)[2]]
     if left:
         out.append("notes in changes/ aren't in CHANGELOG.md yet: " + ", ".join(left))
@@ -280,17 +365,34 @@ def main(argv=None, root=ROOT):
     g.add_argument("--parts", action="store_true", help="only set PARTS_SHA256")
     g.add_argument("--check", action="store_true", help="change nothing; exit 1 when a step is missing")
     g.add_argument("--again", action="store_true", help="add the notes to VERSION's section, which exists already")
+    g.add_argument("--checked", choices=tuple(CHECKS), help="write down how one of these checks went (with --said)")
+    g.add_argument("--github-notes", metavar="OWNER/REPO", help="print VERSION's text for its GitHub release")
+    g.add_argument("--image-commit", metavar="FILE", help="print the commit in an image's label")
+    ap.add_argument("--said", help="with --checked: what came out, or that it wasn't run and why")
     ap.add_argument("--if-new-since", metavar="REV", help="with --check: only when VERSION differs from REV's")
     ap.add_argument("--rules", choices=("changed", "same"), help="whether a check's rules changed in this version")
     ap.add_argument("--apply", choices=tuple(APPLY_LINES), help="whether the owner must press Apply after the update")
     a = ap.parse_args(argv)
-    if a.rules and (a.parts or a.check):
-        ap.error("--rules goes with the release's steps, not with --parts or --check")
-    if a.apply and (a.parts or a.check):
-        ap.error("--apply goes with the release's steps, not with --parts or --check")
+    other = a.parts or a.check or a.checked or a.github_notes is not None or a.image_commit is not None
+    if a.rules and other:
+        ap.error("--rules goes with the release's steps, not with another command")
+    if a.apply and other:
+        ap.error("--apply goes with the release's steps, not with another command")
+    if (a.checked is None) != (a.said is None):
+        ap.error("--checked and --said go together")
     if a.if_new_since is not None and not a.check:
         ap.error("--if-new-since goes with --check")
     try:
+        if a.checked:
+            write_check(root, a.checked, a.said)
+            print(f"{CHECKS[a.checked][0]}: written down in {CHECKS_FILE}")
+            return 0
+        if a.github_notes is not None:
+            print(github_notes(root, a.github_notes), end="")
+            return 0
+        if a.image_commit is not None:
+            print(image_commit(read(a.image_commit)))
+            return 0
         if a.check:
             if a.if_new_since is not None and same_version_as(root, a.if_new_since):
                 print(f"no new version since {a.if_new_since}: nothing to check")

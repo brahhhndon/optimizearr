@@ -48,7 +48,7 @@ python3 tools/run_tests.py              # 3 processes side by side; --jobs 2 wit
 python3 -m unittest discover -s tests   # the same tests in one process
 ```
 
-The suite is offline: fake arrs, no network. It takes about 25 minutes (CI's container runs it in 25 to 30). Every test module imports
+The suite is offline: fake arrs, no network. In one process it takes about 25 minutes. Every test module imports
 `tests/_testenv.py`, which starts each test clean (known secrets, environment, page hooks) and stops the run with a
 traceback if one test hangs; build clients that must never send with its `offline_client()`, and start test servers
 with its `serve()`. Run one class or test while you work:
@@ -398,8 +398,12 @@ Changes merged without a bump ship in the next version.
 ```bash
 # --rules changed or same, --apply needed or none; sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
 python3 tools/release.py --rules changed --apply needed
+python3 tools/release.py --checked layout --said "813 pages, 0 findings"   # and template, clients: one line each
 python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
 ```
+
+`--checked` writes down the three checks that nobody runs by itself: the full layout check, the Unraid template's and the live
+download-client tests. `--check` asks for all three. One that wasn't run says so, and why.
 
 `--rules` answers one question a release must not forget: did a check's rules change (what a check finds, or how it words
 a row)? `changed` makes every report from before the update run again after it. Without an answer the script stops, and
