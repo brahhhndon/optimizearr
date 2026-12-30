@@ -1,6 +1,7 @@
 **Phones**
 
 - **Nothing is cut off.** Long names on a confirm page break, Setup's format map is cards, Renaming's button has its own line, Indexers' Show more folds again, and a ticked row's edge no longer covers its words.
+- **Titles by style has To fix's bar on a phone.** One button and More, so it no longer covers the list.
 - **More room to search.** The gear left the header on a phone. Settings is in the More menu.
 
 **Pages**
