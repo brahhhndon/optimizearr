@@ -357,9 +357,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 back = theme_back(cp, "", code == 200) if cp and cp != pu.path else "/"
             else:
                 back = theme_back(pu.path, "", code == 200)
-            body = page_prefs_html(body, self.headers.get("Cookie") or "",
-                                   bool(getattr(self.service, "report_only_on", lambda: False)()) and self._let_in(), back,
-                                   getattr(self.service, "report_only_day", str)())
+            held = bool(getattr(self.service, "report_only_on", lambda: False)()) and self._let_in()
+            body = page_prefs_html(body, self.headers.get("Cookie") or "", held, back,
+                                   getattr(self.service, "report_only_day", str)() if held else "")
             if getattr(self, "_viewer", False):
                 # a read-only viewer gets no form that writes; a home reader's note offers the login
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)

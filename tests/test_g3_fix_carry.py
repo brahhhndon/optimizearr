@@ -86,10 +86,14 @@ class Carry(B1.Base):
         self.carry([{"id": NEW, "was": [NEW]}])
         self.assertEqual(self.svc.ignored, {NEW: "forever"})
 
-    def test_two_rows_never_take_the_same_old_hide(self):
-        self.svc.ignored[OLD] = "forever"
-        self.carry([{"id": NEW, "was": [OLD]}, {"id": "language:radarr:t:51:first", "was": [OLD]}])
-        self.assertEqual(list(self.svc.ignored), [NEW])
+    def test_two_rows_that_were_one_are_both_hidden_once(self):
+        """1.3.0: the owner hid the one row that stood for both. Its Hide is moved, so a row that comes later gets none"""
+        two = "language:radarr:t:51:first"
+        self.svc.ignored[OLD] = "2027-01-15T00:00:00"
+        self.carry([{"id": NEW, "was": [OLD]}, {"id": two, "was": [OLD]}])
+        self.assertEqual(self.svc.ignored, dict.fromkeys((NEW, two), "2027-01-15T00:00:00"))
+        self.carry([{"id": "language:radarr:t:52:first", "was": [OLD]}])
+        self.assertEqual(sorted(self.svc.ignored), sorted((NEW, two)))
 
     def test_the_carried_hide_is_written_to_disk(self):
         self.svc.ignored[OLD] = "forever"

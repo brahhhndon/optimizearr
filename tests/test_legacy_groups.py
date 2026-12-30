@@ -474,7 +474,7 @@ class Relabel(Live):
         put = next(r for r in rows if r["method"] == "PUT" and r["phase"] == "ok")
         self.assertEqual((put["title"], put["tmdb"], put["body"], put["old"]),
                          ("Paper Lantern (2011)", 501, {"releaseGroup": "Vialle"}, {"releaseGroup": "LEGACY265"}))
-        self.assertNotIn("SECRETKEY", open(self.journal(d)).read())
+        self.assertNotIn("SECRETKEY", _testenv.read(self.journal(d)))
         self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
 
     def test_the_tick_the_list_and_the_ids_are_needed(self):

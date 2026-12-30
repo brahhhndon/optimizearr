@@ -488,12 +488,13 @@ class PageStaging(unittest.TestCase):
         self.assertIn("Stage: Keep this copy", html)
         self.svc.stage({"kind": "overlay", "instance": "radarr", "variant": "Keep", "item": "5", "tmdbId": "1"})
         keep = self.pending()["instances"]["radarr"]["variants"]["Keep"]
-        self.assertEqual(keep, [{"title": "Heat", "year": 1995, "tmdbId": 949}])    # the id from the audit
+        day = f"{self.svc.clock():%Y-%m-%d}"                    # 1.3.0: the day it was chosen is kept with it
+        self.assertEqual(keep, [{"title": "Heat", "year": 1995, "tmdbId": 949, "since": day}])    # the id from the audit
         self.assertEqual(self.svc.title_overlay("radarr", "radarr", {"tmdbId": 949})["staged"], ["Keep"])
         n, skipped = self.svc.stage_bulk("Efficient", ["radarr|6", "radarr|404"])
         self.assertEqual((n, len(skipped)), (1, 1))
         eff = self.pending()["instances"]["radarr"]["variants"]["Efficient"]
-        self.assertEqual(eff, [{"title": "Smart House", "year": 1999, "tmdbId": 26229}])
+        self.assertEqual(eff, [{"title": "Smart House", "year": 1999, "tmdbId": 26229, "since": day}])
 
     def test_no_staging_when_the_features_dont_list_it(self):
         self.base.cfg["instances"]["radarr"]["features"]["variants"] = ["Lossless"]

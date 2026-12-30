@@ -146,7 +146,7 @@ class Words(unittest.TestCase):
     def test_queue_footer_and_report_only_line(self):
         self.assertIn("never blocklisted (a blocklisted download counts as failed", SRC)
         self.assertNotIn("not blocklisted either unless", SRC)
-        self.assertIn('f" Removals turn on under {sched}." if str(hold).startswith("report only")', SRC)
+        self.assertIn('f" Removals turn on under {sched_a}." if str(hold).startswith("report only")', SRC)
 
 
 class FixRows(D.HttpBase):
