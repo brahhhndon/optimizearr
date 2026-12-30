@@ -5694,7 +5694,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == BULK_POST:
                 got = self._form(BULK_FORM_MAX, pairs=True)
                 f = dict(got)
-                if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")):
+                if f.get("back") in BULK_BACKS or STYLES_BACK_RX.match(str(f.get("back") or "")) or \
+                        HOGS_BACK_RX.match(str(f.get("back") or "")):
                     dest = f["back"]
                 picks, left = svc.fix_overlay_picks([v for k, v in got if k == "id"], f.get("variant", ""))
                 picks = [v for k, v in got if k == "sel"] + picks

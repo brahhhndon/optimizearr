@@ -1159,7 +1159,8 @@ backups, where Optimizearr's own settings are kept.
   back): then Set the format… is offered again.
 - **Storage** (`/storage`, only reads): **Space hogs** lists every library file from the weekly `storage-audit`:
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
-  Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; Read only
+  Efficient (prefer smaller)** where that library takes it, and with 25 rows a page a tick box on those rows and **Stage
+  selected: Efficient** under them (1.3.0: at most 50 a press, staged on Changes, nothing else; rows replaced since the audit are marked; Read only
   libraries are hidden unless asked, and the count line says so: "Showing 641 of 651 files (961 GB of 1.37 TB)";
   an episode file names its episode; 25/50/100/all rows a page), under one bar per library (x265, x264, other), whose
   numbers open those files. **Free up space** adds up what could come back, surest first, for the space you type, and

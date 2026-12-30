@@ -302,7 +302,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     the reason; ids come from the audit snapshot or overlay.json, never the request. Its form limit (16 KiB) is
     raised for that endpoint alone. From To fix the ticks arrive as To fix row ids (each section's own bar, the same
     tick box as Hide selected): the page maps each to that row's library and arr id from its own To fix list, then
-    stages exactly as above (same cap, same checks).
+    stages exactly as above (same cap, same checks). From Storage's Space hogs (1.3.0, the owner's approval of 2026-12-29) the
+    ticks are the rows that have their own **Stage: Efficient**, with 25 rows a page only, and the bar offers Efficient alone:
+    same endpoint, cap and checks, and no button for the whole list.
   - **One title's list** (`POST /changes/overlay`: `instance`, `variant`, `item`, `title`, `year`, `back`): Keep,
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for

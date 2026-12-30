@@ -1,7 +1,7 @@
 """1.3.0, logins and quicker buttons: the tests and the single media server refresh are one press; Stop skipping
 for several.
 Offline: a real page server on 127.0.0.1 and a fake arrtool. Run: python3 -m unittest discover -s tests -v"""
-import gzip, json, os, re, subprocess, sys, unittest
+import gzip, html as html_, json, os, re, subprocess, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -10,6 +10,8 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_decisions as D  # noqa: E402
+import test_titles_by_style as TBS  # noqa: E402
 import test_bulk_bar as BB  # noqa: E402
 import test_viewer_rollback as VR  # noqa: E402
 
@@ -283,6 +285,74 @@ class ListsRollback(VR.Base):
         self.assertNotIn("msg=", h.get("Location", ""))                       # no login
         self.assertNotIn(S.LISTS_ROLLBACK_POST, S.JS_POSTS)
         self.assertEqual(self.staged(), {})
+
+
+class StorageTicks(TBS.Base):
+    """X9-6: Space hogs' tick boxes and bar: the row's own Stage: Efficient, for several, only staged"""
+    def page(self, n=3, q=None, ov=None, libs=None, replaced=None, rows=None):
+        rows = rows or [{"lib": "sonarr", "app": "sonarr", "item": 42 + i, "title": f"Show {i}", "season": 1, "episode": 1,
+                         "path": f"/m/show{i}/a.mkv", "size": (900 - i) * 10**7, "codec": "x264", "runtime": 3000} for i in range(n)]
+        d = {"view": "hogs", "files": {"at": "2026-12-20T04:00:00", "files": rows}, "replaced": replaced or {},
+             "libs": libs or {"sonarr": {"app": "sonarr", "mode": "tiered"}, "ro": {"app": "sonarr", "mode": "protect"}},
+             "ov": {"sonarr": ["Efficient"]} if ov is None else ov}
+        return S._storage_hogs(d, dict(q or {}))
+
+    def boxes(self, html):
+        return re.findall(r"<input type=checkbox form=bulk-hogs name=sel value='([^']+)'[^>]*?( checked)?>", html)
+
+    def test_ticks_and_the_bar(self):
+        h = self.page()
+        self.assertEqual(self.boxes(h), [("sonarr|42", ""), ("sonarr|43", ""), ("sonarr|44", "")])
+        bar = h[h.index("<form id=bulk-hogs"):]
+        bar = bar[:bar.index("</form>")]
+        self.assertIn(f"action='{S.BULK_POST}'", bar)
+        self.assertEqual(re.findall("name=variant value='([^']+)'", bar), ["Efficient"])       # what a row offers, no more
+        self.assertIn("50 to stage", bar)
+        self.assertLess(h.index("<section id=files>"), h.index("<form id=bulk-hogs"))
+        self.assertLess(h.index("<form id=bulk-hogs"), h.index("</section>", h.index("<section id=files>")))
+
+    def test_select_all_ticks_a_title_once(self):
+        rows = [{"lib": "sonarr", "app": "sonarr", "item": 42, "title": "Show", "season": 1, "episode": e, "path": f"/m/{e}.mkv",
+                 "size": 10**9, "codec": "x264", "runtime": 3000} for e in (1, 2)]
+        h = self.page(rows=rows, q={"select_all": "1"})
+        self.assertEqual(sorted(c for _v, c in self.boxes(h)), ["", " checked"])
+        self.assertIn("Clear the ticks", h)
+
+    def test_no_ticks_on_a_longer_page_or_where_a_row_has_no_button(self):
+        for per in ("50", "100", "all"):                   # power-virt.mjs may keep such a list's rows off the page
+            h = self.page(n=130, q={"per": per})
+            self.assertEqual((self.boxes(h), "bulk-hogs" in h), ([], False), per)
+            self.assertIn("Stage: Efficient", h)
+        self.assertEqual(len(self.boxes(self.page(n=130))), S.STORAGE_PAGE)
+        self.assertNotIn("bulk-hogs", self.page(ov={}))
+        small = {"sonarr": {"app": "sonarr", "mode": "tiered", "small_files": True}}
+        self.assertNotIn("bulk-hogs", self.page(libs=small))
+        self.assertEqual([v for v, _c in self.boxes(self.page(replaced={"sonarr|43": "2026-12-21T04:00:00"}))],
+                         ["sonarr|42", "sonarr|44"])
+
+    def test_the_bar_comes_back_to_the_list_as_it_was(self):
+        h = self.page(n=60, q={"page": "2", "q": "show", "sort": "size", "dir": "desc"})
+        back = html_.unescape(re.search("<form id=bulk-hogs.*?name=back value='([^']*)'", h).group(1))
+        self.assertTrue(S.HOGS_BACK_RX.match(back), back)
+        for w in ("view=hogs", "q=show", "page=2", "sort=size"):
+            self.assertIn(w, back)
+        for bad in ("/storage?view=hogs\n", "/storage?view=hogs&x=\r\nSet-Cookie:a", "//evil/storage?view=hogs", "/storage?view=hogsx",
+                    "/storage?view=hogs&q=<b>", "https://evil/storage?view=hogs", "/storage?view=hogs#x"):
+            self.assertFalse(S.HOGS_BACK_RX.match(bad), bad)
+
+
+class StorageStagePress(D.HttpBase):
+    def test_the_press_only_stages_and_comes_back(self):
+        self.start()
+        got = []
+        self.svc.stage_bulk = lambda v, picks, keep_guard=False: (got.append((v, picks)), (len(picks), []))[1]
+        for back, want in (("/storage?view=hogs&lib=sonarr&page=2", "/storage?view=hogs&lib=sonarr&page=2&"),
+                           ("https://evil/", "/changes?")):
+            code, _b, h = self.req("POST", S.BULK_POST, dict(self.origin, Accept="text/html"),
+                                   {"variant": "Efficient", "sel": "sonarr|42", "back": back})
+            self.assertEqual(code, 303)
+            self.assertTrue(h["Location"].startswith(want), h["Location"])
+        self.assertEqual(got, [("Efficient", ["sonarr|42"])] * 2)
 
 
 if __name__ == "__main__":
