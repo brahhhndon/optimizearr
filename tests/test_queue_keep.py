@@ -320,7 +320,7 @@ class Page(SC.Page):
         page = self.req("POST", "/act", self.html(ck), dict(f, back="/queue"))[1].decode()
         self.assertEqual([a[-1] for a in self.ran], ["--preview"])          # 1.1.3 (B-07): the confirm's dry run
         self.ran.clear()
-        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("class='dlg dlg-bad dlg-del'", page)
         self.assertIn("name=understood value=1 required", page)
         self.assertIn(S._e(S.QUEUE_REMOVE_FILES_UNDERSTOOD), page)
         with self.assertRaises(ValueError):
@@ -434,7 +434,7 @@ class Page(SC.Page):
 
     def test_files_that_go_stay_red_and_a_form_cannot_say_keep(self):
         _, page, _ = self.confirm({})
-        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("class='dlg dlg-bad dlg-del'", page)
         self.assertIn("name=understood value=1 required", page)
         self.assertNotIn("name='keep'", page)                               # only the dry run sets it
 
@@ -445,7 +445,7 @@ class Page(SC.Page):
         self.fake_runner({"ok": False}, rc=2)
         f = {"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree"}
         page = self.req("POST", "/act", self.html(ck), dict(f, back="/queue"))[1].decode()
-        self.assertIn("class='dlg dlg-bad'", page)
+        self.assertIn("class='dlg dlg-bad dlg-del'", page)
         self.assertIn("couldn't be checked just now", page.replace("&#x27;", "'"))
         self.assertIn("name=understood value=1 required", page)
 

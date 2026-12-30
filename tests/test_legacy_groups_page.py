@@ -1,4 +1,4 @@
-"""1.3.0: To fix → Legacy files with a known group, and Legacy files that can be replaced after a fix
+"""1.3.0: To fix → Legacy files with a known group, and Legacy files that score lower after a fix
 (docs/write-gates.md, "Give legacy files their real release group"): the rows from the legacy-groups report, the dry run,
 the confirm with its tick boxes, one library a press, only the files the page listed. Offline. Made-up titles only."""
 import json, os, re, subprocess, sys, unittest
@@ -28,6 +28,7 @@ def part(rows, app="radarr", **kw):
 class Page(D.HttpBase):
     PW = "correct horse battery"
     A, B, RISK = "legacy-group:radarr:12", "legacy-group:radarr:13", "legacy-risk:radarr:14"
+    KEPT = "legacy-risk:radarr:17"             # a lower score that still reaches the until score
 
     def start(self, token=None, **service):
         super().start(token, **service)
@@ -36,7 +37,7 @@ class Page(D.HttpBase):
         p.start()
         self.addCleanup(p.stop)
         os.makedirs(self.svc.state_dir, exist_ok=True)
-        rows = [row(12), row(13), row(14, "replace"), row(15, list="unknown", after=None, why="no answer"), row(16, known=False)]
+        rows = [row(12), row(13), row(14, "lower"), row(17, "lower", after=1300, until=1250), row(15, list="unknown", after=None, why="no answer"), row(16, known=False)]
         with open(os.path.join(self.svc.state_dir, T.LEGACY_GROUPS_REPORT), "w") as fh:
             json.dump({"at": "2026-12-14T10:00:00", "instances": {
                 "radarr": part(rows), "sonarr": part([row(21, season=1)], "sonarr"), "radarr-archive": part([row(91)]),
@@ -48,7 +49,7 @@ class Page(D.HttpBase):
             self.ran.append(args)
             ids = next((a[8:] for a in args if a.startswith("--files=")), "")
             out = {"ok": True, "more": 0, "refused": [], "first": self.first, "journal": None, "summary": ["done"], "rows": [
-                dict(row(int(i)), new="Made Up [x265]-Vialle.mkv", result="") for i in ids.split(",") if i]}
+                dict(row(int(i), "lower" if "--list=lower" in args else "safe"), new="Made Up [x265]-Vialle.mkv", result="") for i in ids.split(",") if i]}
             if "--apply" in args:
                 out["journal"] = "legacy-group-20261214-101010.jsonl"
             return subprocess.CompletedProcess(args, 0, "banner\n" + json.dumps(out) + "\n", "")
@@ -72,7 +73,9 @@ class Page(D.HttpBase):
     def test_the_two_lists(self):
         self.start()
         items = {i["id"]: i for i in self.svc.fix_items() if i["area"] in ("legacy-group", "legacy-risk")}
-        self.assertEqual(set(items), {self.A, self.B, self.RISK, "legacy-group:radarr:15", "legacy-group:sonarr:21"})
+        self.assertEqual(set(items), {self.A, self.B, self.RISK, "legacy-group:radarr:15", "legacy-group:sonarr:21", self.KEPT})
+        self.assertIn("1,500 → 1,200, can be replaced afterwards", items[self.RISK]["detail"])
+        self.assertNotIn("replaced", items[self.KEPT]["detail"])
         self.assertIn("LEGACY265 → Vialle · score 1,500 → 1,700 · 5", items[self.A]["detail"])
         self.assertIn("new score unknown", items["legacy-group:radarr:15"]["detail"])
         self.assertNotIn("gate", items["legacy-group:radarr:15"])
@@ -122,13 +125,18 @@ class Page(D.HttpBase):
         self.post(ck, ("id", self.A), ("confirmed", "1"), ("understood", "1"), ("checked", "1"), ("file", "radarr:12"))
         self.assertEqual(self.argv(1)[-3:], ["--apply", "--understood", "--checked"])
 
-    def test_files_that_can_be_replaced_get_a_red_confirm_of_their_own(self):
+    def test_files_that_score_lower_get_a_red_confirm_of_their_own(self):
         self.start()
         ck = self.login()
         body = self.post(ck, ("id", self.RISK))[1].decode()
-        self.assertIn("--list=replace", self.argv(0))
+        self.assertIn("--list=lower", self.argv(0))
         self.assertIn("dlg-bad", body)
-        self.assertIn("can be replaced afterwards", body)
+        self.assertIn("This file scores lower afterwards.</b> It falls under", body)
+        for rows, words in (([row(14, "lower"), row(17, "lower", after=1300, until=1250)], "1 of them falls under"),
+                            ([row(14, "lower"), row(18, "lower")], "All of them fall under"),
+                            ([row(17, "lower", after=1300, until=1250)], "It stays at or over the score where upgrades stop")):
+            self.assertIn(words, S.render_legacygroup_confirm({"list": "lower", "library": "radarr", "rows": rows}))
+        self.assertNotIn("lower afterwards", S.render_legacygroup_confirm({"list": "safe", "library": "radarr", "rows": [row(12)]}))
         self.assertIn("error=", self.post(ck, ("id", self.RISK), ("id", self.A))[2]["Location"])      # never with the safe ones
         self.assertEqual(len(self.ran), 1)
 

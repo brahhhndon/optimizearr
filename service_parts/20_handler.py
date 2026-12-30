@@ -3101,16 +3101,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     fields["back"] = back
                 self._readable = True
                 text = bulk_rename_confirm_text(done, refused, [n for n in {k[0] for k, _, _ in done}
-                                                                 if getattr(svc, "naming_format_todo", lambda n_: None)(n)])
+                                                                 if getattr(svc, "naming_format_todo", lambda n_: None)(n)],
+                                                [n for n in {k[0] for k, _, _ in done} if svc.naming_unchecked(n)])
                 return self._send(200, render_confirm("Confirm", text, BULK_RENAME_POST, fields,
                                                       f"Rename {plural(sum(len(fs) for _, _, fs in done), 'file')}",
-                                                      back, **text.slots),
+                                                      back, tone="warn", check=RENAME_CHECK, **text.slots),
                                   "text/html; charset=utf-8")
             picks = [f[k] for k in (f"t{i}" for i in range(BULK_RENAME_MAX + 1)) if f.get(k)]
             if not picks or len(picks) > BULK_RENAME_MAX or any(k not in {f"t{i}" for i in range(BULK_RENAME_MAX)}
                                                                  for k in f if k.startswith("t")):
                 raise ValueError(f"1 to {BULK_RENAME_MAX} titles, as the confirm page listed them")
-            msg = svc.bulk_rename([parse_rename_pick(v) for v in picks])
+            msg = svc.bulk_rename([parse_rename_pick(v) for v in picks], f.get("understood") == "1")
         except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
             why = "it took too long; Radarr/Sonarr may still be working on it" if isinstance(
                 e, subprocess.TimeoutExpired) else arrtool.redact(e)
@@ -3240,6 +3241,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             raise ValueError("nothing to rename: the file names already match the naming format")
                         f["files"], f["key"] = ",".join(ids), arrtool.rename_key(preview["files"])
                         svc.act_args(f)                      # the ids the arr listed pass the same checks
+                        preview = dict(preview, unchecked=svc.naming_unchecked(f.get("instance")))
                     if do == "unblock":
                         f["after"] = ""
                     if do == "add-title":
@@ -3284,7 +3286,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
-                    do in ("grab", "sweep-allow", "queue-keep", "quarantine") else None,      # quarantine: Undo moves it back
+                    do in ("grab", "sweep-allow", "queue-keep", "quarantine", "rename") else None,      # quarantine: Undo moves it back
                     deletes=act_deletes_files(f, preview),
                     alt=("Unblock and search", {"after": "search"}) if do == "unblock" else None,
                     check=danger_check(do, bool(isinstance(preview, dict) and preview.get("quarantine")))
@@ -3292,6 +3294,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     DELETE_FILE_UNDERSTOOD if do == "delete-file" and delete_file_bin(preview) == "" else
                     DELETE_FILE_MAYBE if do == "delete-file" and not delete_file_bin(preview) else
                     SWEEP_ALLOW_CHECK if do == "sweep-allow" else
+                    RENAME_CHECK if do == "rename" and len(f["files"].split(",")) > arrtool.RENAME_TICK_FILES else
                     QUEUE_REMOVE_FILES_UNDERSTOOD if queue_remove_needs_tick(f, preview) else None,
                     inputs=delete_file_blocklist_box(preview) if do == "delete-file" else
                     add_title_inputs(preview) if do == "add-title" else "",

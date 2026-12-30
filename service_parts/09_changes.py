@@ -4684,7 +4684,7 @@ def rename_btn(n, x, libs, seen, checked=False, fid="brename", parts=False, back
 
 
 BULK_RENAME_POST = "/mismatches/rename-bulk"
-BULK_RENAME_MAX = 10             # titles one "Rename selected…" may rename (each is the single Rename, previewed first)
+BULK_RENAME_MAX = arrtool.BULK_ACT_MAX["rename"]     # titles one "Rename selected…" may rename (each is the single Rename, previewed first)
 BULK_RENAME_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([1-9]\d{0,8})\|(\d{0,4})(?:\|(\d{1,9}(?:,\d{1,9})*)(?:\|([0-9a-f]{16}))?)?\Z")
 
 
@@ -4735,15 +4735,9 @@ def bulk_rename_form(sel_url, select_all, fid="brename", section=None, n=None):
             + (f" <span class=mut>{sel}</span>" if sel and section is None else "") + "</form>")
 
 
-# the three lines of both rename confirms (one title and Rename selected…)
-RENAME_DOES = "Radarr/Sonarr renames these files on disk to its naming format."
-RENAME_KEEPS = "The files' contents, their folders and every other file."
-RENAME_UNDO = ("none by button. Rename the files back in Radarr/Sonarr. A media server may show a renamed file as new: "
-               "<a href='/media?server=plex'>Media servers → Plex</a> finds those.")
-
-
-def bulk_rename_confirm_text(done, refused, naming_todo=()):
-    """Rename selected…: per title, the arr's own rename preview (old → new); the titles left out and why"""
+def bulk_rename_confirm_text(done, refused, naming_todo=(), unchecked=()):
+    """Rename selected…: per title, the arr's own rename preview (old → new); the titles left out and why. unchecked: the
+    libraries whose pilot isn't checked (rename_risk_html)"""
     nf = sum(len(fs) for _, _, fs in done)
     out = [f"<h2>Rename {plural(nf, 'file')} of {plural(len(done), 'title')}?</h2><p>The new names come from each "
            "app's own rename preview. Only these files change. Each title is renamed separately and logged in the "
@@ -4753,7 +4747,7 @@ def bulk_rename_confirm_text(done, refused, naming_todo=()):
         out.append(f"<p class=warn>The naming format of {_e(', '.join(todo))} doesn't carry the codec and the release "
                    "group yet, so the new names may leave them out. Set it first: <a href='/naming'>Naming fix</a>, "
                    "step 2.</p>")
-    out.append(rename_warn_html([x for _, _, fs in done for x in fs]))
+    out.append(rename_warn_html([x for _, _, fs in done for x in fs]) + rename_risk_html(unchecked))
     # one fold per title (the first open), so ten titles of a season each don't make a wall before the button
     for i, ((n, _, season), title, fs) in enumerate(done):
         what = _e(title) + (f" season {_e(season)}" if season not in (None, "") else "")

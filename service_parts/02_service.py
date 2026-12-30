@@ -9084,6 +9084,14 @@ class Service(PushRetry):
             return None
         return n in st["pending_format"] and n not in st["format_set"]
 
+    def naming_unchecked(self, n):
+        """1.3.0 (X11-1): True when no title of library n was renamed and checked in the media server under its naming format
+        (the Naming fix's step 3): the rename confirms say so. False when it can't be told"""
+        try:
+            return n not in self.naming_state()["pilot_ok"]
+        except Exception:
+            return False
+
     def naming_refusal(self, kind, meta):
         st = self.naming_state()
         if st["plan"] is None:
@@ -13842,8 +13850,8 @@ class Service(PushRetry):
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
 
     def legacy_group_rows(self):
-        """To fix → Legacy files with a known group, and those that can be replaced after a fix -> {row id: {"library",
-        "list" ("safe", "replace"), "files": [file id], "row", "ok", "why"}} from the legacy-groups report this service
+        """To fix → Legacy files with a known group, and those that score lower after a fix -> {row id: {"library",
+        "list" ("safe", "lower"), "files": [file id], "row", "ok", "why"}} from the legacy-groups report this service
         read. ok: a Managed Radarr/Sonarr library in the config, and the app gave the new score. Plus one row for a run
         that was cut off ("list": "finish"). The request names a row, never a library, a file or a group"""
         out, cfg, shim = {}, self.cfg or {}, _CfgModel(self.cfg or {})
@@ -13855,8 +13863,8 @@ class Service(PushRetry):
             for r in v.get("rows") if isinstance(v.get("rows"), list) else []:
                 if not isinstance(r, dict) or not r.get("known") or _int(r.get("file")) <= 0:
                     continue
-                kind = r.get("list") if r.get("list") in ("safe", "replace") else ""
-                area = "legacy-risk" if kind == "replace" else "legacy-group"
+                kind = r.get("list") if r.get("list") in ("safe", "lower") else ""
+                area = "legacy-risk" if kind == "lower" else "legacy-group"
                 out[f"{area}:{n}:{_int(r['file'])}"] = {
                     "library": n, "list": kind, "files": [_int(r["file"])], "row": r, "ok": bool(kind),
                     "why": "" if kind else f"its new score isn't known ({r.get('why') or 'no answer'}), so it can't be offered"}
@@ -13909,6 +13917,7 @@ class Service(PushRetry):
                 it_ = add(area, n, str(r["files"][0]), f"{str(x.get('title') or '?')[:200]}{yr}{sn}",
                           f"{x.get('from') or 'no group'} → {x.get('to')} · " +
                           (f"score {_int(x.get('score')):,} → {_int(x.get('after')):,}" if r["ok"] else "new score unknown") +
+                          (", can be replaced afterwards" if arrtool.legacy_replaceable(x) else "") +
                           f" · {arrtool.fmt_bytes_signed(_int(x.get('size')))}",
                           LEGACY_RISK_FIX if area == "legacy-risk" else LEGACY_GROUP_FIX if r["ok"] else LEGACY_UNKNOWN_FIX,
                           link=title_href(n, x["item"]) if _int(x.get("item")) > 0 else None,
@@ -15195,9 +15204,12 @@ class Service(PushRetry):
             done.append(((n, item, season), title, fs))
         return done, refused
 
-    def bulk_rename(self, picks):
+    def bulk_rename(self, picks, understood=False):
         """[(library, item, season, file ids, names' fingerprint)] from the confirm page: each one is the single Rename (act re-checks
-        it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. -> the message"""
+        it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. understood: the confirm's tick box
+        (1.3.0: refused without it, here and by arrtool with --bulk). -> the message"""
+        if understood is not True:
+            raise ValueError(f"tick \"{RENAME_CHECK}\" first: nothing was renamed")
         ok, bad = 0, []
         for n, item, season, files, *key in picks[:BULK_RENAME_MAX]:
             title = self._rename_title(n, item, season)
@@ -15206,7 +15218,8 @@ class Service(PushRetry):
                 continue
             try:
                 res = self.act({"do": "rename", "instance": n, "item": item, "season": season, "title": title,
-                                "files": files, "key": "".join(key)})
+                                "files": files, "key": "".join(key), "understood": "1",
+                                "bulk": str(len(picks[:BULK_RENAME_MAX]))})
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 bad.append(f"{title}: {arrtool.redact(e)}"[:200])
                 continue
@@ -15349,6 +15362,11 @@ class Service(PushRetry):
             raise ValueError("files: confirm the rename on its preview page first")
         if do == "rename" and not f.get("key"):
             raise ValueError("look at the new names on the confirm page first: nothing was renamed")
+        if do == "rename" and (len(f["files"].split(",")) > arrtool.RENAME_TICK_FILES or f.get("bulk")):
+            # 1.3.0 (X11-1): many files at once have a tick box; arrtool refuses them without it too (RENAME_UNTICKED)
+            if f.get("understood") != "1":
+                raise ValueError(f"tick \"{RENAME_CHECK}\" first: nothing was renamed")
+            args = args + ["--understood"]
         if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":

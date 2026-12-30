@@ -353,7 +353,9 @@ A few things work the same on every page:
   and are counted there only: with something broken, Problems counts the rest (the cards under it) and the verdict
   says *9 broken now · 11 more problems*. The sidebar's To fix badge and To fix's headline say the same two numbers
   (one count); To fix's Problems tab counts its rows, the alerts included.
-- **Broken now:** failing jobs and checks, apps that don't answer, a failed Apply, a full disk. Each row has a red
+- **Broken now:** failing jobs and checks, apps that don't answer, a failed Apply, a full disk. The first three rows are
+  whole; more are named in one fold and are whole inside it (1.3.0). Two or more apps that can't be read are one row, with
+  what each one said and its exact error in a fold. The verdict counts every row, folded or not. Each row has a red
   edge and a bold red headline; its explanation and links are in the usual colors. A report that exited
   with its own findings headline is never broken, whatever an older version stored: the first start after an update
   closes such a "job failed" alert quietly (no push). Jobs that failed the
@@ -454,13 +456,14 @@ Dictionarry differences, and titles that never find anything.
   …*. A change that touches a safety rule (Remove Completed or Remove Failed on a Usenet download client, a root folder,
   a remote path mapping, who can log in) is a Problems row instead, under **Arr settings that touch the safety rules**,
   with why it matters for the Usenet, quarantine and login rules.
-- **Legacy files with a known group** and **Legacy files that can be replaced after a fix** (Suggestions, 1.3.0): what the
+- **Legacy files with a known group** and **Legacy files that score lower after a fix** (Suggestions, 1.3.0): what the
   **Real groups of legacy files** check is sure of. The check is off, and looks when you press **Run now** on Tasks. Each row says
   the group and the score, now and after, the size, and where the group was found. They are good to know and not counted.
   - A press takes the ticked files of one library, at most 200, behind a confirm that lists them all. The first press in a
     library does one title only.
-  - The second list is apart because those files score lower afterwards, so a new copy can replace them. Its confirm is red and says
-    their total size. Leaving them as they are is the safe choice.
+  - The second list holds every file whose score drops. One that falls under the score where upgrades stop can then be replaced
+    by a new copy, and its row says so. The confirm is red and says how many those are, with their size. Leaving these files as
+    they are is the safe choice.
   - If a run is cut off, a row with **Finish it…** stays there until you press it.
 - **4K HDR → Set all N to 1080p…** (also 720p, 480p) sets every fake-4K file of that size from one confirm that lists
   every file. Only Dolby Vision with no HDR10 fallback and a file labeled 4K that isn't are counted (1.1.3). A plain
@@ -656,7 +659,8 @@ Dictionarry differences, and titles that never find anything.
   *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
   **Encodes Radarr/Sonarr holds as Remux** says in plain words that they are safe to leave, with the command in a **Command line**
   fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back and forth** gives short steps with links (*See the
-  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list, and on Review one by one and the title page. Each row has a one-line verdict,
+  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list,
+  and on Review one by one and the title page. Each row has a one-line verdict,
   a *Before* / *Now* pair in two aligned columns (rank, score and the change; *Now* is the file on disk when the last
   audit scored it after the import), the scores at the grab and import in a fold, and one **Explain**, with Interactive
   Search filled. A title grabbed again and again without an import says so, here and on its title page, and says another
@@ -1166,7 +1170,8 @@ backups, where Optimizearr's own settings are kept.
   press takes. When the audit is from before the last Apply, **Check again** is the first button, and the banner
   above the list is the one place that says so. Rename… and Rename selected… warn on their confirm page when the library's naming format
   isn't set yet (Naming fix, step 2) and when a new name drops the release group or the codec (a hyphenated quality,
-  audio or year word such as WEB-DL, Blu-ray or DTS-HD is not taken for a group). Files that look
+  audio or year word such as WEB-DL, Blu-ray or DTS-HD is not taken for a group). Both pages are amber and say what
+  can go wrong; Rename selected… and more than 20 files have a tick box (1.3.0). Files that look
   broken (import-check) are on To fix.
 - **Naming fix** (Mis-scored files → Naming fix, `/naming`; logged in): **Preview the renames** (only reads; step 1
   lists the libraries it covers and the ones it leaves out, with why), **Set the format…** (a confirm page with each
@@ -2158,7 +2163,7 @@ With a confirm page that says what will happen:
 | **Unblock…** | Queue | One blocklist entry (with **Unblock and search**) | None |
 | **Allow an upgrade…** / **Allow upgrades for the ticked…** (1.1.1) | Why not, title pages (Diagnostics), To fix → Held by the upgrade search's guards | Lifts the guards that hold one title or season (hand-picked, score drift, compact collection; never the until score or a block-scored file) until its files change; amber, names the files. Only this tool's upgrade-search state | Hold again |
 | **Let the upgrade search replace it…** / **these N…** / **the ticked…** | To fix → Audio language and Files far smaller than usual (a file with a legacy import label) | Gives each listed file the label `LEGACYREPLACE`, scored low, so the upgrade search downloads a new copy (nothing is deleted) | Undo this run… (Activity log → Undo) |
-| **Give the real group…** / **Give the ticked their real group…** (1.3.0) | To fix → Legacy files with a known group, and Legacy files that can be replaced after a fix | Radarr/Sonarr stores the real release group of each listed file, then renames it so the name says it too. No search, no delete. A library's first press does one title | Undo this run… (Activity log → Undo) |
+| **Give the real group…** / **Give the ticked their real group…** (1.3.0) | To fix → Legacy files with a known group, and Legacy files that score lower after a fix | Radarr/Sonarr stores the real release group of each listed file, then renames it so the name says it too. No search, no delete. A library's first press does one title | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search replace the dub…** / **these N dubs…** | To fix → Dubbed (a file with a real release group; off until Settings → Rules → Subtitle check → **Turn the low score for these files on…**) | The same label, for up to 50 files a press, after a dry run that lists each file and the release it came from | Undo this run… (Activity log → Undo) |
 | **Let the upgrade search try another copy…** / **try other copies of these N…** | To fix → Foreign-language titles with no subtitle (the same switch), after **Search subtitles** | The same, with a stronger warning: no audio track and no subtitle in the file is in your language | Undo this run… (Activity log → Undo) |
 | **Turn Leaving Soon on…** | Settings → Rules → Leaving Soon, and Leaving Soon's step 2 | Sets `leaving_soon.enabled` on; red confirm with a tick box. **Turn off…** is one plain save | Turn off… (or Roll back…) |

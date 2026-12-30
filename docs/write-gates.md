@@ -1366,6 +1366,11 @@ These may act on any library in the config, protect mode included, unless noted.
   `"rename": true`. **Rename selected…** on Mis-scored files (`/mismatches/rename-bulk`, at most 10 titles) shows every
   ticked title's preview on one confirm page, then sends each title's single Rename through the same `act` checks,
   rate limits and journal; a title refused there is left out and named. Undo: none (rename back in the arr).
+  Both confirms are amber and say what a media server may do with a renamed file, and when no title of the library was
+  renamed and checked on the Naming fix (`naming_unchecked`; words only, it refuses nothing). **Tick box (1.3.0, the
+  owner's yes of 2026-12-29):** more than 20 files of one title (`RENAME_TICK_FILES`), and every Rename selected…. The
+  service refuses `confirmed=1` without `understood=1`; `arrtool act --do=rename` refuses more than 20 files without
+  `--understood` (`RENAME_UNTICKED`), and Rename selected… passes `--bulk=N`, which needs it too (`BULK_ACT_MAX`: 10).
 - **Refresh in Jellyfin/Emby** for one item (`ms-refresh`) is one press since 1.3.0: see Jellyfin and Emby below.
 - **Add to Radarr/Sonarr…** for one untracked title folder of the last storage-audit (`act --do=add-title`; the
   page sends the folder's id, never a path). The confirm page is `--preview` (only reads): the arr's root folder that
@@ -2147,8 +2152,9 @@ write. The owner approved it on 2026-12-29, for exactly this:
 - **Who starts it:** the owner's press on To fix, or `legacy-relabel --apply --understood`. Never a schedule, Run now, a webhook
   or page script (`JS_POSTS`). Without `--apply` it is a dry run.
 - **Which files:** only a sure group that a rank or list in the tier data knows. Never `LEGACYREPLACE`, never a Read only library.
-- **Two lists.** Files that stay as safe as now, and files that can be replaced afterwards: their new score is lower than now and
-  under the profile's until score. The second list has its own press, a red confirm with the total size, and nothing ticked.
+- **Two lists.** Files whose score doesn't drop, and files whose new score is lower than now, also when it still reaches the
+  profile's until score. The second list has its own press, a red confirm that says how many fall under the until score (those
+  can be replaced afterwards) and their size, and nothing ticked.
   The new score is the app's own answer (`GET /parse` with the new name). No answer means unknown, and that file can't be ticked.
 - **Caps:** at most 200 files and one library a press (`LEGACY_RELABEL_MAX`, in the service and in arrtool). The first press in a
   library takes one title. The next confirm asks the owner to have checked that title in the media server.
@@ -2167,7 +2173,7 @@ write. The owner approved it on 2026-12-29, for exactly this:
 
 | Button | Where | POST | What runs (fixed argv) |
 |---|---|---|---|
-| Give the real group… | To fix → **Legacy files with a known group**, and **Legacy files that can be replaced after a fix** | `/fix/legacy-group` `id=` | `legacy-relabel --page --library=LIB --list=safe\|replace --files=ID,…` (dry run), then `… --apply --understood`, with `--checked` after a library's first title |
+| Give the real group… | To fix → **Legacy files with a known group**, and **Legacy files that score lower after a fix** | `/fix/legacy-group` `id=` | `legacy-relabel --page --library=LIB --list=safe\|lower --files=ID,…` (dry run), then `… --apply --understood`, with `--checked` after a library's first title |
 | Give the ticked their real group… | each section's bar (its ticked rows, of one library) | `/fix/legacy-group` `id=` (several) | the same |
 | Finish it… | the row a cut-off run leaves | `/fix/legacy-group` `id=` | `legacy-relabel --page --finish` (dry run), then `… --apply --understood` |
 

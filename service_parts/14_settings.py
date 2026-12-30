@@ -2510,8 +2510,8 @@ def render_viewer(v, auth):
         return "".join(out)
     if v.get("token"):
         used = str(v.get("token_used") or "")[:10]
-        tok = (f"<span class=ok>set</span> <span class=mut>(made {_e(str(v.get('token_created') or '')[:10])}, "
-               f"{'last used ' + _e(used) if used else 'no use seen yet'})</span> " +
+        tok = (f"<span class=ok>set</span> <span class=mut>(<span class=nw>made {_e(str(v.get('token_created') or '')[:10])},</span> "
+               f"<span class=nw>{'last used ' + _e(used) if used else 'no use seen yet'})</span></span> " +
                post_form(VIEWER_POST, {"action": "token-rotate"}, "Rotate…", aria="Rotate the viewer token…") +
                post_form(VIEWER_POST, {"action": "token-remove"}, "Remove…", aria="Remove the viewer token…"))
     else:

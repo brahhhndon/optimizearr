@@ -2327,6 +2327,7 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
         else "info"
     m = re.match(r"\s*<h2>(.*?)</h2>", body, re.S)
     head = m.group(1) if m else _e(title)
+    head = f"<span>{head}</span>" if "<" in head else head      # the bar is a flex row: a name in its own tag got gaps around it
     rest = _DLG_H2_RX.sub("", body, count=1)
     alerts = _DLG_ALERTS_RX.match(rest)
     alerts, rest = (alerts.group(0), rest[alerts.end():]) if alerts else ("", rest)
@@ -2569,9 +2570,9 @@ def render_remuxlabel_confirm(p):
 
 def render_legacygroup_confirm(p):
     """Give the real group…: every file the dry run would change (title, name now and after, group, score before and
-    after, size), what is left out and why, and the tick boxes. Red for files that can be replaced afterwards. Only the To
+    after, size), what is left out and why, and the tick boxes. Red for files that score lower afterwards. Only the To
     fix row ids and the listed files go back. arrtool reads each file again"""
-    risk, fin = p.get("list") == "replace", p.get("list") == "finish"
+    risk, fin = p.get("list") == "lower", p.get("list") == "finish"
     back, keep = gate_keeps(p, "/fix?area=" + ("legacy-risk" if risk else "legacy-group"))
     rows = p.get("rows") or []
     n, titles = len(rows), len({x.get("title") for x in rows})
@@ -2591,10 +2592,16 @@ def render_legacygroup_confirm(p):
     rtr = "".join(f"<li><b>{_e(x.get('title') or x.get('name') or x.get('file'))}</b>{left_count(c)}: {_e(x.get('why'))}</li>"
                   for x, c in left_groups(p.get("refused")))
     first = p.get("first") or {}
+    under = [x for x in rows if arrtool.legacy_replaceable(x)]
+    lose = "".join((
+        f"<p class=err><b>{'This file scores' if n == 1 else 'These files score'} lower afterwards.</b> ",
+        f"{'It falls' if n == 1 else 'All of them fall' if len(under) == n else f'{len(under):,} of them ' + ('falls' if len(under) == 1 else 'fall')} "
+        "under the score where upgrades stop, so a new copy can replace "
+        f"{'it' if len(under) == 1 else 'them'}: {_e(saved_words(sum(_int(x.get('size')) for x in under) / 1e9))} that may be downloaded again.</p>"
+        if under else f"{'It stays' if n == 1 else 'All of them stay'} at or over the score where upgrades stop.</p>"))
     body = ((f"<h2>Give {plural(n, 'file')} in {_e(p.get('library'))} {'its' if n == 1 else 'their'} real group?</h2>" if n else
              "<h2>Nothing here can be changed now</h2>")
-            + (f"<p class=err><b>{'This file' if n == 1 else 'These files'} can be replaced afterwards.</b> The new score is lower than now and under the "
-               f"score where upgrades stop. That is {_e(saved_words(size / 1e9))} that may be downloaded again.</p>" if risk and n else "")
+            + (lose if risk and n else "")
             + ("<p>Each title is changed in one step: first the group, then the name. If anything is off after that, the title gets "
                "its old group and name back and the run stops.</p>" if n else "")
             + (f"<p><b>The first press in this library does one title only.</b> Look at {_e(rows[0].get('title'))} in your media server "
@@ -3427,6 +3434,25 @@ def rename_losses(old, new):
     return out
 
 
+# the three lines of both rename confirms (one title and Rename selected…), what can go wrong (the Naming fix's batch says
+# it too) and the tick box of a rename of many files
+RENAME_DOES = "Radarr/Sonarr renames these files on disk to its naming format."
+RENAME_KEEPS = "The files' contents, their folders and every other file."
+RENAME_UNDO = "none by button. Rename the files back in Radarr/Sonarr."
+RENAME_RISK = ("<b>What can go wrong:</b> a media server may treat a renamed file as new, and lose its watched mark or date "
+               "added.")
+RENAME_CHECK = "I read the new names: no button puts the old ones back"
+
+
+def rename_risk_html(unchecked=()):
+    """1.3.0 (X11-1): what can go wrong with a rename, and which libraries have no renamed title the owner checked in the
+    media server yet (the Naming fix's pilot, step 3)"""
+    libs = sorted(unchecked or ())
+    return (f"<p>{RENAME_RISK} <a href='/media?server=plex'>Media servers → Plex</a> finds those.</p>" + (
+        f"<p>You haven't checked a renamed title of {_e(', '.join(libs))} in your media server yet. <a href='/naming'>Naming "
+        "fix</a>, step 3, renames one title for you to check first.</p>" if libs else ""))
+
+
 def rename_warn_html(files, naming_todo=None):
     """a rename confirm's amber lines above its tick: the library's naming format not set yet (the Naming fix's step
     2), and each new name that loses the release group or the codec the old one had. Words only: what is sent is
@@ -3729,7 +3755,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>Rename {plural(len(files), 'file')} of {what}?</h2><p class=rnote>The new names come from "
             "Radarr/Sonarr's own rename preview (its naming format). Only these files change.</p>"
-            + rename_warn_html(files, naming_todo) +
+            + rename_warn_html(files, naming_todo) + rename_risk_html([f.get("instance")] if p.get("unchecked") else ()) +
             "<table><tr><th>now</th><th>after</th></tr>" + "".join(
                 f"<tr><td class='mut rnow'>{_e(x.get('old'))}</td><td>{_e(x.get('new'))}</td></tr>" for x in files)
             + "</table>" + kept, does=f"<b>{lib or 'Radarr/Sonarr'}</b> renames these files on disk to its naming format.", keeps=RENAME_KEEPS,

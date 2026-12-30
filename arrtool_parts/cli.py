@@ -346,8 +346,8 @@ def cli_parser():
     sp = p("legacy-relabel", help="give files the real group legacy-groups found, and the name that goes with it: one library, "
                                   "title by title (dry run unless --apply --understood)")
     sp.add_argument("--library", help="the library (required, unless --undo)")
-    sp.add_argument("--list", choices=("safe", "replace"), default="safe",
-                    help="safe: files that stay as safe as now; replace: files that can be replaced afterwards")
+    sp.add_argument("--list", choices=("safe", "lower"), default="safe",
+                    help="safe: files whose score doesn't drop; lower: files that score lower afterwards")
     sp.add_argument("--files", metavar="IDS", help="only these files (Radarr/Sonarr's file ids, comma-separated, at most "
                                                    f"{LEGACY_RELABEL_MAX}); required with --list=replace --apply")
     sp.add_argument("--finish", action="store_true", help="only finish, or put back, what a run that was cut off left halfway")

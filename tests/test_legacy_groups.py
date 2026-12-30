@@ -324,7 +324,7 @@ FMT = "{Movie Title} ({Release Year}) [{Quality Full}][{MediaInfo VideoCodec}]{-
 
 class Live(RV.Base):
     """Radarr as the write sees it: a rename preview and a rename that follow each file's stored group, scores by group,
-    and every write through the client's own gate. Two titles, both sure: Vialle (safe) and NAN0 (can be replaced)"""
+    and every write through the client's own gate. Two titles, both sure: Vialle (safe) and NAN0 (scores lower)"""
 
     def setUp(self):
         super().setUp()
@@ -432,16 +432,19 @@ class Live(RV.Base):
 
 
 class Relabel(Live):
-    def test_the_lists_say_which_file_can_be_replaced_afterwards(self):
+    def test_the_lists_say_which_file_scores_lower_afterwards(self):
         r = self.report()
         self.assertEqual([(r[i]["list"], r[i]["score"], r[i]["after"], r[i]["until"]) for i in (71, 72)],
-                         [("safe", 1500, 1700, 2000), ("replace", 1500, 1200, 2000)])
+                         [("safe", 1500, 1700, 2000), ("lower", 1500, 1200, 2000)])
 
-    def test_a_lower_score_that_still_reaches_until_is_safe(self):
+    def test_every_lower_score_is_on_the_list_of_its_own(self):
         f = dict(legacy_file(), customFormatScore=2500)
         with mock.patch.dict(SCORES, {"Rezzo": 2100}):
-            self.assertEqual(T.legacy_scores(self.radarr, {"id": 1}, f, "Rezzo", 2000)["list"], "safe")
-            self.assertEqual(T.legacy_scores(self.radarr, {"id": 1}, f, "Rezzo", 2200)["list"], "replace")
+            for until, gone in ((2000, False), (2100, False), (2200, True)):       # also when it still reaches the until score
+                s = T.legacy_scores(self.radarr, {"id": 1}, f, "Rezzo", until)
+                self.assertEqual((s["list"], T.legacy_replaceable(s)), ("lower", gone), until)
+            s = T.legacy_scores(self.radarr, {"id": 1}, dict(f, customFormatScore=2100), "Rezzo", 2200)
+            self.assertEqual((s["list"], T.legacy_replaceable(s)), ("safe", False))
 
     def test_no_score_is_unknown_and_never_offered(self):
         self.no_parse = True
@@ -476,7 +479,7 @@ class Relabel(Live):
 
     def test_the_tick_the_list_and_the_ids_are_needed(self):
         self.stop("--understood", apply=True, files="71")
-        self.stop("name the files", apply=True, understood=True, list="replace")
+        self.stop("name the files", apply=True, understood=True, list="lower")
         self.stop("--files is 1 to 200", apply=True, understood=True, files=",".join(str(i) for i in range(1, 202)))
         self.stop("--files is 1 to 200", apply=True, understood=True, files="71;72")
         self.stop("is protected (Read only)", library="radarr-archive", apply=True, understood=True, files="71")
@@ -505,6 +508,16 @@ class Relabel(Live):
                            ({"standardMovieFormat": "{Movie Title}"}, "doesn't end in the release group")):
             with mock.patch.dict(self.radarr.naming, bad):
                 self.stop(words, apply=True, understood=True, files="71")
+
+    def test_a_drop_that_still_reaches_until_is_refused_on_the_normal_list(self):
+        """found safe, but the file's score went up since: the press refuses it there, and its own list takes it"""
+        with mock.patch.dict(self.scores, {"LEGACY265": 2500}), mock.patch.dict(SCORES, {"Vialle": 2100}):
+            d = self.go()[1]
+            self.assertEqual((d["rows"], self.sent), ([], []))
+            self.assertIn("its score would drop", d["refused"][0]["why"])
+            self.scores["Vialle"] = 2100
+            d = self.go(list="lower")[1]
+        self.assertEqual([(r["result"], r["until"]) for r in d["rows"]], [("done", 2000)])
 
     def test_a_file_that_changed_since_the_look_is_left_alone(self):
         for k, v in (("size", 1), ("releaseGroup", "Other"), ("relativePath", "x-LEGACY265.mkv")):
@@ -622,7 +635,7 @@ class Relabel(Live):
         self.cut()
         self.assertIn("was cut off", self.relabel()[1]["summary"][-1])            # a dry run only says it
         self.assertEqual(self.file()["relativePath"], NOW_NAME)
-        d = self.go(files="72", list="replace")[1]
+        d = self.go(files="72", list="lower")[1]
         self.assertIn("it is finished now", d["summary"][0])
         self.assertEqual((self.file()["relativePath"], self.file(72)["releaseGroup"]), (SAFE_NAME, "NAN0"))
         self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
@@ -630,7 +643,7 @@ class Relabel(Live):
     def test_a_run_that_was_cut_off_is_put_back_when_it_cannot_be_finished(self):
         self.cut()
         self.odd_name = True
-        self.assertIn("put back as it was", self.go(files="72", list="replace")[1]["summary"][0])
+        self.assertIn("put back as it was", self.go(files="72", list="lower")[1]["summary"][0])
         self.as_it_was()
         self.assertEqual(self.file(72)["releaseGroup"], "NAN0")
 
@@ -638,7 +651,7 @@ class Relabel(Live):
         self.cut()
         self.sent.clear()
         self.radarr.command_list = [{"name": "MoviesSearch", "status": "started"}]
-        self.stop("nothing new was started", apply=True, understood=True, files="72", list="replace")
+        self.stop("nothing new was started", apply=True, understood=True, files="72", list="lower")
 
     # ---- undo
     def undo(self, d, **kw):

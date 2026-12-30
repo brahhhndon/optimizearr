@@ -407,15 +407,22 @@ def legacy_score_after(cli, it, f, group):
 
 
 def legacy_scores(cli, it, f, group, until):
-    """{"score", "after", "until", "list"} of one file: "safe" (the new score isn't lower, or still reaches the profile's
-    until score), "replace" (it can be replaced afterwards) or "unknown" (a score is missing: never offered)"""
+    """{"score", "after", "until", "list"} of one file: "safe" (the new score isn't lower), "lower" (it is, also when it
+    still reaches the profile's until score; under that, the file can be replaced afterwards) or "unknown" (a score is
+    missing: never offered)"""
     have = f.get("customFormatScore")
     have = have if isinstance(have, int) and not isinstance(have, bool) else None
     after, why = legacy_score_after(cli, it, f, group)
     if have is None or after is None or until is None:
         return {"score": have, "after": after, "until": until, "list": "unknown",
                 "why": why or ("Radarr/Sonarr gave no score for the file" if have is None else "its profile wasn't read")}
-    return {"score": have, "after": after, "until": until, "list": "safe" if after >= have or after >= until else "replace"}
+    return {"score": have, "after": after, "until": until, "list": "safe" if after >= have else "lower"}
+
+
+def legacy_replaceable(row):
+    """can this file be replaced once it has its real group? Its new score is lower, and under the profile's until score"""
+    s, a, u = (row.get(k) for k in ("score", "after", "until"))
+    return all(isinstance(v, int) and not isinstance(v, bool) for v in (s, a, u)) and a < min(s, u)
 
 
 def legacy_until(cli):
@@ -575,7 +582,7 @@ def _legacy_finish(cli, app, journal, n, it, rows, renamed=False):
             return "the file doesn't have its new name and label"
         v = f.get("customFormatScore")
         if not isinstance(v, int) or isinstance(v, bool) or v < r["after"] and not (
-                r["list"] == "safe" and (v >= r["score"] or v >= r["until"])):
+                r["list"] == "safe" and v >= r["score"]):
             return f"its score is {v} now, lower than the {r['after']} the app said before"
     return ""
 
@@ -751,8 +758,8 @@ def legacy_relabel_rows(model, n, cli, app, want, kind):
         if s["list"]:
             news[i] = s
         if s["list"] != kind:
-            no(s.get("why") or ("it can be replaced afterwards: it is on the other list now" if s["list"] == "replace" else
-                                "it stays as safe as now: it is on the other list now" if s["list"] else "its title couldn't be read"))
+            no(s.get("why") or ("its score would drop: it is on the other list now" if s["list"] == "lower" else
+                                "its score doesn't drop any more: it is on the other list now" if s["list"] else "its title couldn't be read"))
             continue
         rows.append({"file": i, "size": f["size"], "name": r["name"], "rel": rel, "new_rel": legacy_new_name(rel, raw.strip(), r["to"]),
                      "from_raw": raw, "to": r["to"], "clue": r["clue"], "title": r["title"], "mark": _legacy_mark(model, f), **s})
@@ -784,8 +791,8 @@ def cmd_legacy_relabel(model, args):
         ids = list(dict.fromkeys(int(x) for x in ids.split(","))) if LEGACY_RELABEL_IDS_RX.match(ids) else []
         if not 0 < len(ids) <= LEGACY_RELABEL_MAX:
             die(f"legacy-relabel: --files is 1 to {LEGACY_RELABEL_MAX} file ids, comma-separated; nothing was changed")
-    elif args.apply and kind == "replace":
-        die("legacy-relabel: name the files that can be replaced afterwards with --files; nothing was changed")
+    elif args.apply and kind == "lower":
+        die("legacy-relabel: name the files that score lower afterwards with --files; nothing was changed")
     pilots = last_report(model, LEGACY_RELABEL_PILOT)
     first = pilots.get(n) if isinstance(pilots.get(n), dict) else None
     if args.apply and first and not getattr(args, "checked", False):
@@ -840,7 +847,7 @@ def cmd_legacy_relabel(model, args):
                 stopped = f"{it.get('title')}: {words}. " + ("It has its old label and name again" if res == "back" else
                                                             "Not put back: " + "; ".join(f"{a} ({b})" for a, b in bad))
         rows_out += [{"file": r["file"], "title": r["title"], "name": r["name"], "new": _legacy_base(r["new_rel"]), "from": r["from_raw"],
-                      "to": r["to"], "clue": r["clue"], "size": r["size"], "score": r["score"], "after": r["after"], "result": res}
+                      "to": r["to"], "clue": r["clue"], "size": r["size"], "score": r["score"], "after": r["after"], "until": r["until"], "result": res}
                      for r in rows if res != "skipped"]
     count = sum(len(rows) for _it, rows in titles)
     summary = said + ([f"{done} of {count} file(s) have their real group and name now"] if args.apply else

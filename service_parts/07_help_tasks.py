@@ -2039,9 +2039,11 @@ def _tied_name(key):
     return ALERT_NOUN.get(key) or alert_fix(key)[0]
 
 
-def _also_failing(tied, jobs=None):
+def _also_failing(tied, jobs=None, many=False):
     """the checks that failed because an app is down, said under its row (their own rows are left out). Every key
-    folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself"""
+    folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself. many: the row is for
+    several apps (apps_down_row)"""
+    it, once = ("them", "Once they answer") if many else ("it", "Once it answers")
     names = sorted({_tied_name(p["key"]) for p in tied if p["key"] not in ("fleet problems", APP_DOWN_ALERT)})
     if not names:
         return ""
@@ -2055,14 +2057,46 @@ def _also_failing(tied, jobs=None):
     late = [p["key"] for p in later if p["key"] not in back]
     if back:
         own = (("Check apps again runs the config check and Check for edits again. " if n else "") +
-               f"Once it answers, {'these run' if len(back) > 1 else 'this runs'} again by "
+               f"{once}, {'these run' if len(back) > 1 else 'this runs'} again by "
                f"{'themselves' if len(back) > 1 else 'itself'}: {', '.join(sorted(_tied_name(k) for k in back))}. ")
-        return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
+        return (f"<span class='fixline mut vnames'>Failed because of {it} too: {name_chips(names)}</span>"
                 f"<span class='fixline mut'>{_e((own + (again_words(late, jobs or {}, True) if late else '')).strip())}</span>")
-    return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
+    return (f"<span class='fixline mut vnames'>Failed because of {it} too: {name_chips(names)}</span>"
             "<span class='fixline mut'>" + ("Check apps again runs them again." if not later else
                                             ("Check apps again runs the config check and Check for edits again. " if n else "")
                                             + _e(again_words([p["key"] for p in later], jobs or {}, n > 0))) + "</span>")
+
+
+APPS_DOWN_OPEN = 2          # apps that can't be read whose words show open in their one row; more are one press away
+BROKEN_WHOLE = 3            # Broken now rows Status shows whole; the others are named in a fold (X1-3, the owner's yes)
+
+
+def apps_down_row(down, jobs):
+    """1.3.0 (X1-3): the apps that can't be read as one Broken now row's text. down: [(name, its error as html, the
+    problems tied to it)]. One app: its own words, as before. Several: their names, what each said with its fix and its
+    exact error in one fold, and what failed because of them, once"""
+    if len(down) == 1:
+        return down[0][1] + _also_failing(down[0][2], jobs)
+    return (f"<b>{len(down)} apps can't be read</b>: {_e(', '.join(n for n, _h, _t in down))}"
+            "<span class=fixline>If they went away together, look first at what they share: the server, the network or a "
+            f"proxy.</span><details class=appsaid{' open' if len(down) <= APPS_DOWN_OPEN else ''}><summary>What each one said, and "
+            "where to fix it</summary>" + "".join(f"<div>{h}</div>" for _n, h, _t in down) + "</details>"
+            + _also_failing([p for _n, _h, t in down for p in t], jobs, True))
+
+
+def broken_rows_html(red):
+    """1.3.0 (X1-3): Status' Broken now rows: the first BROKEN_WHOLE whole, the others by name in one fold, whole inside it
+    with their buttons and exact errors. The number beside Broken now still counts every one"""
+    rest = red[BROKEN_WHOLE:]
+    if not rest:
+        return "".join(red)
+    names = []
+    for r in rest:
+        # the apps' one row by its apps too, never only how many
+        m = re.search(r"<b>(\d+ apps can't be read</b>: [^<]*|.*?</b>)", r, re.S)
+        names.append(re.sub(r"<[^>]*>", "", m.group(1)).strip().rstrip(":") if m else "one more")
+    return "".join(red[:BROKEN_WHOLE]) + (f"<li class='bad brest'><details id=broken-rest><summary><b>{len(rest)} more broken now</b>: "
+                                          f"{' · '.join(names)}</summary><ol class=todo>{''.join(rest)}</ol></details></li>")
 
 
 def was_down_row(lib, keys, jobs):
@@ -2337,6 +2371,7 @@ def status_lists(st):
     # one app down is one row: the Apps check, the config check and Check for edits that failed because of it go
     # under it, with one Check again for all three
     errs = fl.get("connect_errors") or {}
+    down = []           # 1.3.0 (X1-3): every app that can't be read, libraries first, is one row (apps_down_row)
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
         err = errs.get(lib) or ""
@@ -2348,11 +2383,10 @@ def status_lists(st):
         used.update(f"job:{p['key'][len('job failed: '):]}" for p in tied if p["key"].startswith("job failed: "))
         if any(p["key"] == "verify failed" for p in tied):
             used.add("job:verify")
-        also = _also_failing(tied, jobs)
         # the plain words lead in bold ("radarr isn't answering"), the fix and the exact error after them
         detail = error_html(error_words(err, lib=lib), strong=True) if err else (
             f"<b>{_e(lib)} isn't answering</b><span class=fixline>{unreachable_links([lib])}</span>")
-        broken.append(row("bad", detail + also, recheck_form()))
+        down.append((lib, detail, tied))
     if any(p["key"] == APP_DOWN_ALERT for p in problems):
         used.update(f"job:{n}" for n, j in jobs.items() if down_mark(j, back=False))
     for c in list(fl.get("clients_down") or [])[:10]:
@@ -2371,9 +2405,10 @@ def status_lists(st):
         ew = ew if err else ew._replace(detail="")
         if ew.kind not in ERROR_WORDS:
             ew = ew._replace(head=f"{name} isn't answering", tail=": " + said_mid(ew.said) if err else "")
-        broken.append(row("bad", error_html(ew._replace(head=ew.head.replace("It ", f"{name} ", 1) if
-                                                         ew.head.startswith("It ") else ew.head), strong=True) +
-                          _also_failing(tied, jobs), recheck_form()))
+        down.append((name, error_html(ew._replace(head=ew.head.replace("It ", f"{name} ", 1) if ew.head.startswith("It ")
+                                                  else ew.head), strong=True), tied))
+    if down:
+        broken.append(row("bad", apps_down_row(down, jobs), recheck_form()))
     ap = st.get("apply_failed")
     if not ap and st.get("apply_checked"):
         used.add("apply from the page failed")      # an older version's row for a check that failed (H-03)
@@ -2941,7 +2976,7 @@ def needs_you_html(st, hide=False):
     if st.get("press_cut"):
         items.append(press_cut_html(st["press_cut"]))
     if red:
-        items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
+        items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + broken_rows_html(red))
     if amber:
         # the amber rows (a stop that worked) keep their own buttons here; counted with the problems in the verdict
         items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
@@ -4802,7 +4837,7 @@ def render(st, libs=None):
                 and gone_ else
                 # no cause here: Broken now says each one's (a refused key is not an app that is down)
                 f"{_e(', '.join(str(x) for x in down[:3]))} can't be read: "
-                f"{'its row is' if len(down) == 1 else 'their rows are'} under Broken now. "
+                f"{'its row is' if len(down) == 1 else 'their row is'} under Broken now. "
                 if nxt[0] == "every library reachable" and down else
                 f"next, <a href='{_e(SETUP_STEP_PAGE.get(nxt[0], '/setup'))}'>"
                 f"{_e(SETUP_STEPS.get(nxt[0], (nxt[0],))[0])} →</a> ")

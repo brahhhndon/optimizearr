@@ -736,9 +736,9 @@ def demo_legacy_groups(sd):
                      "name": f"{title} ({year}) [Bluray-1080p][x265]-LEGACY265.mkv", "to": to, "clue": ("grab", "scene", "import")[k % 3],
                      "known": True, "score": 5600, "after": after, "until": 4100, "list": kind}, **kw)
     ids = sorted(MOVIE)[:7]
-    rows = [row(k, m, "QxR", 4150, "safe") for k, m in enumerate(ids[:3])] + \
+    rows = [row(k, m, "QxR", 5700, "safe") for k, m in enumerate(ids[:3])] + \
         [row(3, ids[3], "Tigole", None, "unknown", why="Radarr gave no score")] + \
-        [row(k, m, "Vialle", 2900, "replace") for k, m in enumerate(ids[4:])]
+        [row(k, m, "Vialle", 2900 if k > 4 else 4300, "lower") for k, m in enumerate(ids[4:])]
     seen = dict({str(r["file"]): ["m", "sure"] for r in rows}, **{str(90000 + k): ["m", "none"] for k in range(12)})
     wj(os.path.join(sd, "legacy-groups.json"), {"at": at(0, 3), "instances": {"radarr": {
         "app": "radarr", "at": at(0, 3), "files": 40, "todo": 21, "not_read": 0, "done": False, "stopped": "time", "rows": rows,
