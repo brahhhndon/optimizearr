@@ -64,7 +64,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `fix-resolution-label` | Files labeled 2160p whose video is smaller | Writes quality labels | To fix → 4K HDR: Set to 1080p… |
 | `relabel-replace` | Legacy-labeled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Files far smaller than usual: Let the upgrade search replace… |
 | `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
-| `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
+| `label-files small`, `high-bitrate`, `no-group` or `title-piece` | Legacy group labels for old files, one kind a run (the older names `relabel-lo`, `relabel-hq`, `label-imports` and `label-fragments` still work) | Writes group labels | Command line only |
 | `relabel-files` | One library's files whose stored group isn't the one in their name | Writes group labels | To fix → Relabel… |
 | `legacy-groups` | The real release group of files with a legacy label or none | Reads | Tasks and logs: Real groups of legacy files |
 | `legacy-relabel` | Gives those files their real group and name | Changes files' group and name (`--apply`) | To fix → Legacy files with a known group |
@@ -110,6 +110,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 
 The status page runs eleven more, which print one JSON line for it; run by hand they do the same.
 These eleven are page-only: the page calls each one itself, and you never need one to set anything up.
+`python3 arrtool.py --help` lists them last, apart from the others.
 - `title-info`, `wanted`, `discover`, `detect-apps`, `profile-usage`, `posters` and `lookup-worker` only read, for a
   page or card.
 - `test-key` and `test-client` make one read to check a key or a login.

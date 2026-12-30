@@ -32,8 +32,13 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
                                (--set-format: "primary"/"rename" instances unless --only / --all-instances;
                                a protected instance with "rename": true accepts ONLY naming + rename writes)
   repair-names [--apply]       fallback: give mis-scored files a scene name the parser scores correctly
-  relabel-lo [--apply]         legacy x264 under lo_gbh GB/h, and x264 the arr scores Large x264 by size but under
-                               lo_gbh GB/h -> LEGACY264LO (Standard titles only)
+  label-files small|high-bitrate|no-group|title-piece [--apply]
+                               a legacy group label for old files, one kind a run (Standard titles for the first two):
+                               small: LEGACY264 files under lo_gbh GB/h, and x264 the arr scores Large x264 by size but
+                               under it -> LEGACY264LO; high-bitrate: x264 at/above hq_gbh GB/h, at any size ->
+                               LEGACY264HQ, scored like a Large x264 file; no-group: files with no release group ->
+                               LEGACY264 / LEGACY265; title-piece: episodes whose "group" is a piece of their title.
+                               (relabel-lo, relabel-hq, label-imports and label-fragments still work)
   repair-imports [--days N] [--apply]  imports that lost their group: set it from the history, rename (the sweep does
                                this itself for new imports every batch)
   repair-quality [--apply] [--undo JOURNAL]  files held as Remux-1080p/2160p that are encodes (Radarr trusted the
@@ -49,10 +54,6 @@ Write commands (all dry-run unless --apply; every write is journaled; protected 
   relabel-groups [--apply]     group_relabel (e.g. "E" -> "Wrath"); refused where it would change any score
   relabel-files --library L --stored S --found F [--page] [--apply --understood] [--max N]
                                the page's Relabel…: files stored as S but named …-F (a known group) get F
-  relabel-hq [--apply]         x264 at/above hq_gbh GB/h, at any size -> LEGACY264HQ, scored like a
-                               Large x264 file: no x264 replaces it, Tier 6 x265 and up still do (Standard titles)
-  label-imports [--apply]      files with no release group -> LEGACY264 / LEGACY265
-  label-fragments [--apply]    x265 episodes whose "group" is an episode-title fragment -> LEGACY265
   sweep [--apply]              guarded upgrade searches over four lanes (x264, low x265, cutoff unmet, missing)
                                and three fix lanes, off until given searches a day (language, hdr, badfile)
   overlay-pin [--apply]        resolve overlay titles to tvdbIds and write them into overlay.json

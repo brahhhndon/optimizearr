@@ -3011,7 +3011,7 @@ named per file in the confirm, the journal and the undo):
 - `small`: To fix → **Files far smaller than usual** (`area=size`, group-audit's `size_outliers`), a `LEGACY265` file under 0.4 ×
   the usual GB/h of `LEGACY265` files like it at that resolution and codec (at least 5; its own show's, or titles of the
   same kind: docs/commands.md, `group-audit`): group-audit's own rule, which since 1.0.6 gives `LEGACY265` a band of its own (the other legacy labels stay out; small x264 is
-  `relabel-lo`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
+  `label-files small`'s). Its rows have a cap of their own (300 a library), after the real groups' rows, which keep their
   cap of 300 as before. A legacy-labeled row there gets only this button, never the red **Replace file…** the
   real groups' rows have.
 
@@ -3197,18 +3197,19 @@ rule at the top of this file.
 - **Labels** (`labels-YYYYmmdd-HHMMSS.jsonl`): `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record
   read just before with only `releaseGroup` changed (`write_label`), and only while the stored group is still what
   the run expected.
-  - `relabel-lo`: `LEGACY264` → `LEGACY264LO` (small x264 files), and a named group's x264 1080p non-Remux file
+  - `label-files small` (older name `relabel-lo`): `LEGACY264` → `LEGACY264LO` (small x264 files), and a named group's x264 1080p non-Remux file
     the arr itself scores `Large x264 (other group)` (sized between `large264` min and max) but under `lo_gbh`
-    GB/h for its runtime → `LEGACY264LO` (not a low-quality group, not a legacy label). `relabel-hq`: an x264 1080p
+    GB/h for its runtime → `LEGACY264LO` (not a low-quality group, not a legacy label).
+    `label-files high-bitrate` (older name `relabel-hq`): an x264 1080p
     non-Remux file at or above `hq_gbh` GB/h, at any size, not a low-quality group → `LEGACY264HQ`.
-  - The range of both was widened in 1.1.0, with the owner's approval (backlog 22B): before, `relabel-hq` took only
-    files under the Large x264 size and `relabel-lo` only `LEGACY264` files. Nothing else changed: each still needs
+  - The range of both was widened in 1.1.0, with the owner's approval (backlog 22B): before, `high-bitrate` took only
+    files under the Large x264 size and `small` only `LEGACY264` files. Nothing else changed: each still needs
     `features.hq_label` / `features.lo_label`, skips protected libraries and non-Standard profiles, prints a dry run
     without `--apply`, journals every write and is undone by `undo-labels`. `audit` counts both sets first.
-  - Cap (the owner's call, 1.1.0): `relabel-lo` labels at most **50** of the Large-sized starved files a run in each
+  - Cap (the owner's call, 1.1.0): `label-files small` labels at most **50** of the Large-sized starved files a run in each
     library (`lo_label_cap` in the library's config, 1 to 500; the default is `lo_label_cap` in data/tiers.json).
     It is enforced in arrtool: the files past the cap are counted, never labeled, and the dry run and the run say
-    "up to N more wait" past the cap. `LEGACY264` files and `relabel-hq` have no cap, as before.
+    "up to N more wait" past the cap. `LEGACY264` files and `label-files high-bitrate` have no cap, as before.
   - `relabel-replace` (`replace-label-…jsonl`): a legacy-labeled file whose first audio track isn't a wanted language
     (one is in the file), with no wanted language, or a starved `LEGACY265` file → `LEGACYREPLACE`; the page's **Let the upgrade search replace…** (see "Give files a low score
     from To fix" above for the gate, cap, journal and undo).
@@ -3219,7 +3220,8 @@ rule at the top of this file.
   - `relabel-groups`: the instance's `group_relabel` map (e.g. `E` → `Wrath`), refused where any format would score
     the file differently. The one write a rename-only protected library takes (`Client._rename_write`: the body
     compared field by field, the new group one of its `group_relabel` names).
-  - `label-imports`: a group-less file → `LEGACY264` / `LEGACY265`; `label-fragments` (Sonarr): a "group" that is a
+  - `label-files no-group` (older name `label-imports`): a group-less file → `LEGACY264` / `LEGACY265`;
+    `label-files title-piece` (older name `label-fragments`, Sonarr): a "group" that is a
     piece of the episode title → `LEGACY26x`, or cleared on a ladder library.
   - Undo: `undo-labels JOURNAL --apply`.
 - **overlay-pin** (`--apply`): writes `config/overlay.json` (`write_json_atomic`), adding only the TVDB / TMDB id

@@ -7570,8 +7570,8 @@ def gloss_id(term):
 GLOSSARY_IDS = {gloss_id(t) for t, _ in GLOSSARY}
 
 
-# 8.3: the labels Optimizearr itself gives a file with no usable release group (arrtool label-imports,
-# label-fragments, relabel-hq, relabel-lo). Shown with a neutral "legacy import" tag that links its Help entry
+# 8.3: the labels Optimizearr itself gives a file with no usable release group (arrtool label-files).
+# Shown with a neutral "legacy import" tag that links its Help entry
 LEGACY_GROUPS = ("LEGACY264", "LEGACY265", "LEGACY264HQ", "LEGACY264LO", "LEGACYREPLACE")
 LEGACY_RX = re.compile(r"(?<![A-Za-z0-9])LEGACY(?:26[45](?:HQ|LO)?|REPLACE)(?![A-Za-z0-9])", re.I)
 
