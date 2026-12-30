@@ -349,8 +349,8 @@ the page picks up an edit within a minute, with no restart):
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
 - `extra_searches_per_day` (1.3.0; 0 to 20, not set = 20, 0 = none): searches a day on top of the daily numbers of `cutoff`
-  and `missing`, for both together. They go out only when no other lane has a title that may be searched now and the two
-  lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
+  and `missing`, for both together. They go out only when no other lane has a title left, also none that waits for
+  its lane's next day, and the two lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
   limit, and 0 stays off. `max_searches_per_day`, `max_searches_per_hour`, quiet hours, the indexers' limits, every pause and
   hold, Skip and Read only count for them as for any search. **Extra searches a day** on Settings → Schedule sets it and
   says how many were used; so does Upgrade search. They never use up the next day's own numbers.

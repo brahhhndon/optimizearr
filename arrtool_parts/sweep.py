@@ -5321,8 +5321,8 @@ def _cmd_sweep(model, args):
             ready = [r for r in todo if r["lane"] not in spent]
             parked = [r for r in todo if r["lane"] in spent]
             extra, free = False, extra_per_day(sw) - extra_used(state)[0]
-            if not ready and free > 0 and not tries:    # M6-4: nothing else may be searched now
-                more = extra_lanes(sw)
+            more = extra_lanes(sw)                      # M6-4: only when no title of another kind is left, also none that waits
+            if not ready and free > 0 and not tries and all(r["lane"] in more for r in todo):       # for its kind's next day
                 ready = [r for r in todo if r["lane"] in more and too_dear.get(target_key(r), 1) <= free]
                 extra = bool(ready)
                 if extra:

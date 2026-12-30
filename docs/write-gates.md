@@ -521,7 +521,7 @@ everywhere.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
   1.3.0: also `sweep.extra_searches_per_day`, a whole number from 0 (none) to 20 (the default; `EXTRA_SEARCHES`): searches for
-  the cutoff and missing lanes together once their shipped daily numbers are used up and nothing else may be searched. They
+  the cutoff and missing lanes together once their shipped daily numbers are used up and no title of another lane is left. They
   are ordinary searches: every cap, pause, guard and refusal below holds for them.
   And `sweep.max_gb_per_week`, a whole number from 0 to 100,000 (blank or 0: no limit, the default): it only makes the search wait.
   1.2.9: also `sweep.root_free_margin_gb`, a whole number from 10 (the default) to 50,000. A lower one is for the config

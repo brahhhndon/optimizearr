@@ -146,7 +146,10 @@ class Run(SB._Sweep):
         self.assertNotRegex(self.out, r"extra\]|extra searches")
 
     def test_one_with_its_own_number_gets_none(self):
-        self.assertEqual(self.kinds(self.go(20, self.BOTH, lanes={"cutoff": 3})), {"cutoff": 3, "missing": 22})
+        self.assertEqual(self.kinds(self.go(20, self.BOTH, lanes={"cutoff": 3})), {"cutoff": 3, "missing": 2})
+        for f in (self.st_path, os.path.join(self.model.state_dir, "sweep-meta.json")):
+            os.remove(f)
+        self.assertEqual(self.kinds(self.go(20, dict(self.BOTH, cutoff=range(100, 102)), lanes={"cutoff": 3})), {"cutoff": 2, "missing": 22})
 
     def test_a_kind_that_is_off_stays_off(self):
         self.assertEqual(self.kinds(self.go(20, self.BOTH, lanes={"cutoff": 0})), {"missing": 22})
@@ -160,6 +163,12 @@ class Run(SB._Sweep):
         before = self.kinds([x for x in sent if x[0] < last])
         self.assertEqual((before["missing"], before["cutoff"], self.kinds(sent)["x264"]), (2, 2, 40))
         self.assertEqual(sum(self.kinds(sent).values()), 64)
+
+    def test_none_while_another_kind_waits_for_its_next_day(self):
+        """a kind that used up its daily number still has titles left"""
+        n = self.kinds(self.go(20, dict(self.BOTH, cf_score=range(300, 340)), lanes={"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2}))
+        self.assertEqual(n, {"cf_score": 5, "cutoff": 2, "missing": 2})
+        self.assertNotIn(", extra]", self.out)
 
     def test_the_searches_a_day_and_an_hour_hold(self):
         self.assertEqual(len(self.go(20, self.BOTH, max_searches_per_day=7)), 7)

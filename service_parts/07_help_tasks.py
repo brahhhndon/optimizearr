@@ -4100,7 +4100,7 @@ def sweep_extra_words(x):
     if not kinds:
         return "No kind may get extra searches: each has a daily number of your own, or is off." + (f" {was}." if used else "")
     return (f"{was}, of up to {n}. They go to {_e(and_words([sweep_lane_words(k) for k in kinds]))}, only when no other kind has a "
-            "title to search now and their own daily number is used up.")
+            "title left and their own daily number is used up.")
 
 
 def sweep_finish_words(sw):
