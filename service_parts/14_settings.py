@@ -83,11 +83,11 @@ def render_ignored_downloads(v):
 # gate passes through), while each job keeps its own setting. On is a plain save (it only stops things); off turns
 # every writer that is on back on, so it is a red danger confirm with a tick box the save checks.
 REPORT_ONLY_UNDERSTOOD = "I understand every writer that is on sends changes again"
-REPORT_ONLY_HOLD = "changes held: Report only is on (Settings → General)"
-REPORT_ONLY_REFUSAL = ("Report only is on (Settings → General): buttons that change things are off, so nothing was "
+REPORT_ONLY_HOLD = "changes held: all changes are paused (Settings → General)"
+REPORT_ONLY_REFUSAL = ("All changes are paused (Settings → General): buttons that change things are off, so nothing was "
                        "sent. Turn writers back on there first.")
 REPORT_ONLY_FN = lambda: False   # noqa: E731  the running Service's report_only_on(): every page's banner
-REPORT_ONLY_BANNER = ("<section class='warn robanner' id=report-only-on role=status><p><b>Report only is on:</b> no "
+REPORT_ONLY_BANNER = ("<section class='warn robanner' id=report-only-on role=status><p><b>All changes are paused:</b> no "
                       "writer sends anything. Jobs run as reports, and buttons that change things are refused. Each "
                       "job keeps its own setting. <a href='/settings?tab=general#report-only'>Settings → General</a>"
                       "</p></section>")
@@ -125,22 +125,22 @@ def report_only_mutation(f, cfg):
 def report_only_confirm_text(want, until=""):
     """Turn report only on's plain confirm, and Turn writers back on's danger one"""
     if want == "on":
-        return ("<h2>Turn report only on?</h2>" + confirm_lines(
+        return ("<h2>Pause all changes?</h2>" + confirm_lines(
             does="No writer sends anything: scheduled jobs that change things run as reports, the upgrade search "
                  "waits, and every button that would change an app, a torrent or a file is refused. A banner says "
                  "so on every page.",
             keeps=(f"The reminder on {_e(day_label(until))} is one notice: it never turns a writer back on. " if until else "")
                   + "Each job's own setting, and every other setting. Torrents mover-pause or space-pause stopped "
-                  "stay stopped until report only is off again.",
+                  "stay stopped until you turn writers back on.",
             undo="Turn writers back on here (a red confirm).",
             detail="Saved in Optimizearr's own settings. The old file is kept under Settings → General → Config "
                    "backups (<code>state/config-backups</code>)."))
     return ("<h2>Turn writers back on?</h2><p>Every writer that is on starts sending again at its next run: the "
             "upgrade search, queue cleaning's removals, the torrent jobs and buttons, and the page's buttons that "
             "change things.</p>" + confirm_lines(
-                does="Report only goes off. Nothing is sent by this save itself. Each job sends at its own next run.",
-                keeps="Each job's own setting, as it was before report only.",
-                undo="Turn report only on again here at any time (a plain save).",
+                does="The pause ends. Nothing is sent by this save itself. Each job sends at its own next run.",
+                keeps="Each job's own setting, as it was before the pause.",
+                undo="Pause all changes again here at any time (a plain save).",
                 detail="The old settings are kept under Settings → General → Config backups "
                        "(<code>state/config-backups</code>)."))
 
@@ -149,7 +149,7 @@ def render_report_only_switch(v, auth):
     """Settings → General: the Report only switch, its state and the one button (off is a danger confirm)"""
     on = v.get("report_only") is True
     btn = ("" if not auth else post_form(CONFIG_POST, {"section": "report_only", "enabled": "off" if on else "on"},
-                                         "Turn writers back on…" if on else "Turn report only on…",
+                                         "Turn writers back on…" if on else "Pause all changes…",
                                          WRITER_ON_BTN if on else "small"))
     # C19 (1.0.8): the switch that pauses every writer, first on General: its state in the heading, in words and a
     # pill (never color alone), the button full size
@@ -162,18 +162,19 @@ def render_report_only_switch(v, auth):
     if auth:
         form = (f"<form class=inline method=post action='{_e(CONFIG_POST)}'><input type=hidden name=section value=report_only>"
                 f"<input type=hidden name=enabled value=on>{ask}<button class=small>"
-                f"{'Save the reminder…' if on else 'Turn report only on…'}</button></form>")
+                f"{'Save the reminder…' if on else 'Pause all changes…'}</button></form>")
         btn = f"{btn} {form}" if on else form
-    return (f"<section id=report-only class='rocard{' roon' if on else ''}'><h2>Report only {state}</h2>"
-            "<div class=ropara>Report only is <b>" + ("on" if on else "off") + "</b>: "
+    return (f"<section id=report-only class='rocard{' roon' if on else ''}'><h2>Pause all changes {state}</h2>"
+            "<div class=ropara>The pause is <b>" + ("on" if on else "off") + "</b>: "
             + ("no writer sends anything. Jobs that change things run as reports, and buttons that change things "
                "are refused." if on else "writers that are on send as usual.")
             # review 3 (B10): no "?" beside the link to its meaning (on a phone it sat alone at a line's start); what
             # it held is said in plain lines
-            + " " + gloss_link("What report only means", "report-only") + "</div>"
-            + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>"
-            + "<p class='mut ronote'>Each job keeps its own setting, so turning report only off brings back exactly "
-              "what was on.</p>"
+            + " " + gloss_link("What the pause does", "pause-all-changes") + "</div>"
+            + "<p class='mut ronote'>A pause for every writer at once, for troubleshooting. The config file and the logs call it "
+              "report only.</p>"
+            + "<p class='mut ronote'>Each job keeps its own setting, so ending the pause brings back exactly what "
+              "was on.</p>"
             + "<p class='mut ronote'>A reminder is one notice on the day you pick. It never turns a writer back on.</p>"
             + writer_jobs_line(v.get("writer_jobs"), on)
             + (f"<div class=acts>{btn}</div>" if btn else "") + "</section>")
@@ -185,7 +186,7 @@ def writer_jobs_line(jobs, held):
     if jobs is None:
         return ""
     links = ", ".join(f"<a href='{schedule_href(n)}'>{_e(w)}</a>" for n, w in jobs)
-    return ("<p class=ronote>" + (("<b>Held now, on again when report only goes off:</b> " if held else
+    return ("<p class=ronote>" + (("<b>Held now, on again when the pause ends:</b> " if held else
                                    "<b>On now, without a press:</b> ") + links if links else
                                   "<b>On now:</b> no job that changes things on its own.") + "</p>")
 
@@ -4243,8 +4244,8 @@ def render_lists_backups(rows, staged=False, diff=None):
     if not rows:
         return ""
     off = "<button disabled title='Off while Changes holds a staged change to these lists'>Roll back…</button>"
-    out = ["<section id=lists-backups><h3>Copies of the Keep, Efficient and style lists</h3><p class=mut>Each Apply that changes "
-           "these lists keeps the old ones here. Roll back… stages the difference on <a href='/changes'>Changes</a>. Nothing is "
+    out = ["<section id=lists-backups><h3>Copies of the style lists</h3><p class=mut>Each Apply that changes "
+           "which titles are in Keep, Efficient or a style of yours keeps the old lists here. Roll back… stages the difference on <a href='/changes'>Changes</a>. Nothing is "
            "put back before you run the plan and Apply.</p><table><tr><th>copy</th><th>taken</th><th>size</th>"
            "<th><span class=sr>Actions</span></th></tr>"]
     name = (diff or {}).get("name")
@@ -4590,7 +4591,7 @@ def saved_at_words(at, now=None):
 
 CARD_ONLY_WORDS = "Saves this card only"
 # C24 (1.0.8): the gray lines every 4K row of Settings → Libraries repeated, said once over the table instead
-FOURK_ROW_NOTES = (WIZ_4K_NO_MANAGED, "Per-title copies (Keep, Efficient): none on a 4K library.")
+FOURK_ROW_NOTES = (WIZ_4K_NO_MANAGED, "Styles (Keep, Efficient): none on a 4K library.")
 SCHED_OFF_NAMES = 4                 # jobs a Schedule group's summary names as off before "and N more" (C18)
 WIDTH_SET_WORDS = "Page width set, for this browser only. Nothing else on the General card changed."
 # the saves whose answer names the one card that went in (the card forms of a tab with several Save buttons)
@@ -4692,7 +4693,7 @@ def locked_form_name(got, tab=""):
     return {"schedule": "the schedule", "notify": "When and how", "general": "General", "connection": "Connection",
             "storage_folders": "Folders", "mover_pause": "Mover pause", "space_pause": "Space pause",
             "category_moves": "Category moves", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
-            "report_only": "Report only", "ignored_downloads": "Ignored downloads",
+            "report_only": "Pause all changes", "ignored_downloads": "Ignored downloads",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
             "ro_exceptions": "Read only libraries' exceptions", "library_language": "Your language",
             "sweep_on": "the upgrade search", "job_on": "Turn on and run now", "notify_add": "Add a target",
@@ -5206,7 +5207,7 @@ def _render_config_tab(tab, v, auth):
             out.append(help_list([],
                            # 5.14: what saves at once and what waits for Apply, said here only
                            [LIBRARIES_SAVE_WORDS,
-                            "Per-title copies: a title staged as Keep is never upgraded away from the copy you "
+                            "Styles: a title staged as Keep is never upgraded away from the copy you "
                             "have. One staged as Efficient prefers a smaller copy until it reaches Tier 7's score. A better-ranked "
                             "file stays, however big. Ticking one "
                             "gives the library's title rows its Stage button. The plan makes the copy of the profile "

@@ -109,7 +109,7 @@ class ReportOnlyPages(VR.Base):
         ck = self.set_password()
         tab = self.req("GET", "/settings?tab=general", self.html(ck))[1].decode()
         self.assertIn("id=report-only", tab)
-        self.assertIn("Turn report only on…", tab)
+        self.assertIn("Pause all changes…", tab)
         on = {"section": "report_only", "enabled": "on"}
         page = self.req("POST", S.CONFIG_POST, self.html(ck), on)[1].decode()
         self.assertNotIn("class='dlg dlg-bad'", page)                       # on is plain
@@ -141,7 +141,7 @@ class ReportOnlyPages(VR.Base):
         for p in (S.QUEUE_BULK_POST, S.APPLY_POST):
             code, body, _ = self.req("POST", p, self.html(ck), {"confirmed": "1"})
             self.assertEqual(code, 409, p)
-            self.assertIn("Report only is on", body.decode(), p)
+            self.assertIn("All changes are paused", body.decode(), p)
 
     def test_full_width_cookie(self):
         self.go()

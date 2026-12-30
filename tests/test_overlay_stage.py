@@ -60,7 +60,7 @@ class Choices(Base):
         self.assertNotIn("Stage as", S.render_search(rep, ov))
         with self.assertRaises(ValueError) as cm:
             svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "item": "42"})
-        self.assertIn("Keep/Efficient can be staged only for", str(cm.exception))
+        self.assertIn("a style can be staged only for", str(cm.exception))
         self.assertEqual(svc.pending_files(), {})
         # a protected library never gets one, even when its features list the variant
         self.assertNotIn("radarr-4k", self.svc.overlay_choices())
@@ -142,7 +142,7 @@ class StageDiffDiscard(Base):
         cs = self.svc.changes_status()
         self.assertEqual(cs["describe"], ["sonarr: Bluey <Kids> (2018) to Keep (overlay.json)"])
         html = S.render_changes(cs, self.svc.change_choices())
-        self.assertIn("<h3>Keep / Efficient lists</h3>", html)
+        self.assertIn("<h3>Style lists</h3>", html)
         self.assertIn("Bluey &lt;Kids&gt;", html)
         self.assertNotIn("Bluey <Kids>", html)
         # staging it again as Efficient replaces the edit, and the entries already there are kept
@@ -234,7 +234,7 @@ class DeletedTitles(Base):
         self.assertEqual(self.pending_overlay(), self.old)
         self.assertEqual(sorted(self.svc.pending_files()), ["overlay.json"])
         self.assertEqual(self.svc.changes_status()["describe"], [
-            "sonarr: take 2 titles it doesn't have any more off its Keep / Efficient lists: Gone <Show> (1990), Gone Too (overlay.json)"])
+            "sonarr: take 2 titles it doesn't have any more off its style lists: Gone <Show> (1990), Gone Too (overlay.json)"])
         self.assertIn("A title taken off a list only leaves that list.", S.render_changes(self.svc.changes_status(), self.svc.change_choices()))
         self.assertNotIn("/changes/unlist", self.held())                       # staged: no second button
         with self.assertRaises(ValueError):
@@ -246,7 +246,7 @@ class DeletedTitles(Base):
     def test_many_titles_and_what_is_only_missing(self):
         """1.2.8 (L5-7): the staged line names eight; a title the app doesn't list any more isn't called deleted"""
         e = {"kind": "unlist", "instance": "sonarr", "entries": [{"title": f"T{i}", "id": i} for i in range(300)]}
-        self.assertEqual(S.describe_edit(e), "sonarr: take 300 titles it doesn't have any more off its Keep / Efficient lists: "
+        self.assertEqual(S.describe_edit(e), "sonarr: take 300 titles it doesn't have any more off its style lists: "
                          "T0, T1, T2, T3, T4, T5, T6, T7 and 292 more (overlay.json)")
         self.assertIn("<summary>2 listed titles aren't in this library any more</summary>", self.held().replace("&#x27;", "'"))
         self.assertNotIn("deleted from this library", self.held())

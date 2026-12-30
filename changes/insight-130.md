@@ -22,4 +22,4 @@
 
 **Settings**
 
-- **Report only can remind you.** Pick a day and you get one notice if it is still on. It never turns a writer back on.
+- **Pause all changes can remind you.** Pick a day and you get one notice if it is still on. It never turns a writer back on.

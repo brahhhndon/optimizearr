@@ -353,11 +353,11 @@ class TitlePagePlainAndFits(unittest.TestCase):
         self.assertLess(css.index(".toolbar .tb form.tba>button{color:var(--hi);border:1px solid var(--btnb)"),
                         css.index(".toolbar .tb form.tba.tbquiet>button{"))
         # the verdict says "Score 5,600 (target 3,700)": the goal line doesn't repeat the score target
-        self.assertNotIn("score target 3,700", h[h.index("class=pills"):h.index("Files")])
+        self.assertNotIn("until score 3,700", h[h.index("class=pills"):h.index("Files")])
 
     def test_a_missing_title_wants_its_quality(self):
         res = self.movie(files=[], files_total=0)
-        self.assertTrue(S.title_goal_words(res).startswith("wants Bluray-1080p · score target 3,700"))
+        self.assertTrue(S.title_goal_words(res).startswith("wants Bluray-1080p · until score 3,700"))
 
     def test_files_table_folds_audio_and_keeps_group_apart(self):
         h = S.title_files_table(self.movie(), self.movie()["files"], "/title?lib=radarr&id=7", {"radarr": {}})

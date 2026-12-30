@@ -356,7 +356,7 @@ class ListsRollback(VR.Base):
 
     def test_listed_with_a_diff(self):
         page = self.req("GET", "/settings?tab=general", self.html(self.ck))[1].decode()
-        self.assertIn("Copies of the Keep, Efficient and style lists", page)
+        self.assertIn("Copies of the style lists", page)
         self.assertIn(LISTS, page)
         self.assertIn(f"action='{S.LISTS_ROLLBACK_POST}'", page)
         page = self.req("GET", f"/settings?tab=general&diff={LISTS}", self.html(self.ck))[1].decode()

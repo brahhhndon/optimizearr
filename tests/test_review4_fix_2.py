@@ -142,7 +142,7 @@ class SmallItems(unittest.TestCase):
     def test_about_tick_label_is_one_item(self):
         # one grid item beside the tick box (11-phone-round26.css puts each child on its own row)
         self.assertIn("type=checkbox name=titles> <span>Include library titles <span title='overlay.json'>(and your "
-                      "Keep / Efficient lists)</span></span></label>", S.support_bundle_html(True))
+                      "style lists: Keep, Efficient)</span></span></label>", S.support_bundle_html(True))
 
     def test_section_pills_one_row_when_sticky(self):
         self.assertIn("@media (min-width:64em) and (min-height:31.3125em){div.sidx{flex-wrap:nowrap;overflow-x:auto;"

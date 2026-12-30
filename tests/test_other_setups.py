@@ -405,7 +405,7 @@ class SlotNames(unittest.TestCase):
                 continue
             m = re.match(r"(just above|just below|level with) (.+?)(: its releases don't replace it)?\Z", words)
             if not m:
-                self.assertTrue(words.startswith("at the cutoff"), words)
+                self.assertTrue(words.startswith("at the upgrade until score"), words)
                 continue
             lv = by[m.group(2)]
             if m.group(1) == "just above":

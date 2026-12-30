@@ -1381,7 +1381,7 @@ def _ladder_copy_words(r, v):
         x = col.get(r["cf"])
         if isinstance(x, int):
             out.append(f"<li><b>{_e(c)}</b>: " + ("same score" if x == own else _e(fmt_n(x)) + (
-                " (no points: a file that copy keeps isn't replaced by this rank)" if x == 0 and isinstance(own, int)
+                " (no points: a file that style keeps isn't replaced by this rank)" if x == 0 and isinstance(own, int)
                 and own > 0 else "")) + "</li>")
     return f"<div class=lcp><b class=lph>In other styles</b><ul>{''.join(out)}</ul></div>" if out else ""
 

@@ -437,7 +437,7 @@ class Page(SC.Page):
         code, body, _ = self.req("POST", S.RECOMMEND_POST, self.html(ck), {
             "op": "apply", "picks": "apps:mm-propers", "confirmed": "1"})
         self.assertEqual(code, 409)
-        self.assertIn("Report only", body.decode())
+        self.assertIn("All changes are paused", body.decode())
         self.assertFalse(any("--do=mm-propers" in a for a in self.ran), self.ran)
         code, body, _ = self.req("POST", S.APPS_BULK_POST, self.html(ck), {"confirmed": "1"})
         self.assertEqual(code, 409)

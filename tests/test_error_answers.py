@@ -39,7 +39,7 @@ class Base(LC.Base):
             self.assertEqual(status, code)
         self.assertTrue(h["Content-Type"].startswith("text/plain"), h["Content-Type"])
         self.assertEqual(body == b"", method == "HEAD")
-        for w in (b"<", T.VERSION.encode(), WRITER.encode(), b"token (", b"Report only"):
+        for w in (b"<", T.VERSION.encode(), WRITER.encode(), b"token (", b"Report only", b"changes are paused"):
             self.assertNotIn(w, body)
 
     def ask(self, method, path, headers, form):

@@ -20,7 +20,7 @@ DIALOG = {"confirm_dialog": True, "fetch_metadata_gate": "enforce"}
 
 class Page(unittest.TestCase):
     def test_each_status(self):
-        for code, loc, head in ((303, "/login", "Your login has ended"), (409, None, "Report only is on"),
+        for code, loc, head in ((303, "/login", "Your login has ended"), (409, None, "All changes are paused"),
                                 (503, None, "Safe mode is on"), (429, None, "Too many presses"),
                                 (403, None, "This press was refused"), (400, None, "Not done")):
             got, html = S.framed_away_html(code, loc, "/fix")
@@ -90,7 +90,7 @@ class Served(OX.Base):
         ck = self.set_password()
         with mock.patch.object(type(self.svc), "report_only_on", lambda s: True):
             page = self.framed(*self.act(dict(FRAME, **ck)), 409)
-            self.assertIn("Report only is on", page)
+            self.assertIn("All changes are paused", page)
             code, body, hd = self.act(dict(PRESS, **ck))
             self.assertEqual((code, hd["X-Frame-Options"]), (409, "DENY"))
 

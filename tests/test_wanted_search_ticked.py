@@ -57,7 +57,7 @@ class Boxes(unittest.TestCase):
 
     def test_off_without_a_login_and_with_report_only(self):
         with mock.patch.object(S, "REPORT_ONLY_FN", lambda: True):
-            self.assertIn("disabled title='Report only is on", self.html("radarr", [movie(1)]))
+            self.assertIn("disabled title='All changes are paused", self.html("radarr", [movie(1)]))
         S.PAGE_AUTH_FN = lambda: None
         self.assertRegex(self.html("radarr", [movie(1)]), "disabled title='[^']+'>Search the ticked…")
 

@@ -32,10 +32,11 @@ class GeneralCards(unittest.TestCase):
     def test_report_only_help_sits_in_its_line(self):
         h = S.render_report_only_switch({"report_only": False}, True)
         self.assertNotRegex(h, r"<p>[^<]*(<b>[^<]*</b>[^<]*)?<details")
-        self.assertIn("<div class=ropara>Report only is <b>off</b>", h)
+        self.assertIn("<div class=ropara>The pause is <b>off</b>", h)
         # review 3 (B10): its meaning is the link beside it, never a "?" too; the help is plain lines under it
         self.assertNotIn("details class=", h)
-        self.assertIn("<p class='mut ronote'>A pause for every writer at once, for troubleshooting.</p>", h)
+        self.assertIn("<p class='mut ronote'>A pause for every writer at once, for troubleshooting. The config file and the logs call it "
+                      "report only.</p>", h)
 
 
 
@@ -48,7 +49,7 @@ class ReportOnlyFirst(unittest.TestCase):
         S.REPORT_ONLY_FN = lambda: True
         word, said, _ = S.sweep_reason_words("waiting", "mover: mover is running")
         self.assertEqual(word, "paused")
-        self.assertIn("Report only is on", said)
+        self.assertIn("All changes are paused", said)
         self.assertEqual(S.sweep_reason_words("off", "")[0], "off")
 
 

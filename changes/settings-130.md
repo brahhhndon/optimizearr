@@ -8,7 +8,7 @@
   Custom only when a value differs, with how many.
 - **See what you changed.** Settings → General → Config backups starts with the number of settings that differ from their
   defaults. Show lists each one, now and by default. Addresses, keys and libraries are left out.
-- **What acts on its own, in one place.** The Report only card lists the jobs that change things without a press, each a link to
+- **What acts on its own, in one place.** The Pause all changes card lists the jobs that change things without a press, each a link to
   its row on Schedule.
 - **Jobs that belong together are one entry on Schedule.** The date snapshot sits with the date fix it is for, and the two
   tagging jobs are together. Each keeps its own tick and time.

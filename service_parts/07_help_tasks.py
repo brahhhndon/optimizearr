@@ -17,7 +17,7 @@ HELP_PAGE_WORDS = {
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
     "/ladder": "One library's ranks, best first: move a rank, type its score, set where upgrades stop. Its tabs: each "
                "rank's release groups, your own ranks and formats, What if, Explain a release, other guides.",
-    "/styles/about": "The lists a title can be on (Standard, Keep, Efficient, Lossless and your own styles), what each "
+    "/styles/about": "The styles a title can have (Standard, Keep, Efficient, Lossless and your own), what each "
                      "does, its titles, and the upgrade search's guards.",
     "/profiles": "Each library's quality profiles: scores, sizes, delay and release profiles.",
     "/media": "Plex, Jellyfin and Emby: the libraries they hold and whether they match Radarr and Sonarr.",
@@ -84,8 +84,8 @@ def known_groups():
 WHATIF_GROUP_RX = re.compile(r"^[A-Za-z0-9._+-]{1,40}\Z")
 WHATIF_INTRO = ("<p class=mut>Pick a release group and a rank to see which files would score up or down, before "
                 "staging anything.</p>"
-                "<p class=mut>To see a library's whole ladder with your legacy labels, your own ranks and the cutoff, "
-                "and to move ranks: <a href='/ladder'>Ladder →</a></p>")
+                "<p class=mut>To see a library's whole ladder with your legacy labels, your own ranks and the upgrade "
+                "until score, and to move ranks: <a href='/ladder'>Ladder →</a></p>")
 
 
 def whatif_options(tiers, cur="", now="", by_lib=None):
@@ -140,7 +140,7 @@ ONE_LIBRARY_MOVE_NOTE = ("To move the group in one library only, pick it in the 
 OWN_ARR_NOTE = ("A library here is one whole Radarr or Sonarr. A studio such as Disney can have its own ranks only "
                 "when it is its own Radarr (its own entry in your config). Disney titles inside a Radarr you share "
                 "with other titles use that Radarr's formats, so they can't rank a group differently. Give them "
-                "their own Radarr, or use a per-title copy (Keep, Efficient) instead.")
+                "their own Radarr, or use a style (Keep, Efficient) instead.")
 
 
 def whatif_lib_select(libs, lib="", name="lib", here=""):
@@ -1643,7 +1643,7 @@ def job_write_state(n, cfg):
         return None, ""
     try:
         if arrtool.report_only_conf_on(cfg):
-            return False, "Report only is on"
+            return False, "all changes are paused"
     except (TypeError, ValueError, AttributeError):
         pass
     jobs = ((cfg.get("service") or {}).get("jobs") or {}) if isinstance(cfg.get("service"), dict) else {}
@@ -3212,7 +3212,7 @@ def status_tiles(st):
     elif sweep_report_only_now(sw):
         # Report only first: a check that isn't set up or a failed config check comes after writers are back on
         word, plain, _d = sweep_reason_words(state, sw.get("reason"))
-        tile("/search#sweep", "Upgrade search", word, "Report only is on", "warn", plain)
+        tile("/search#sweep", "Upgrade search", word, "All changes are paused", "warn", plain)
     elif sw.get("blocked"):
         # one state (sweep_now): the tile, its line under the tiles, Tasks and Upgrade search say the same
         sn = sweep_now(st)
@@ -3609,7 +3609,7 @@ _SWEEP_PAUSE_REASONS = {
     "nightly verify": "Paused while the nightly config check runs.",
     "a plan is being applied from the page": "Paused while a plan is applied from the page.",
     "a restore or rename runs from the page": "Paused while a restore or rename runs from the page.",
-    "Report only is on (Settings → General)": "Paused: Report only is on (Settings → General). It starts again when "
+    "Report only is on (Settings → General)": "All changes are paused (Settings → General). It starts again when "
                                               "writers are turned back on there."}
 SWEEP_REPORT_ONLY = "Report only is on (Settings → General)"
 
@@ -4599,7 +4599,7 @@ def render_safety(guards, sw):
             g.get("detail") or "").startswith("static connection"))) + f"</td><td>{guard_pill('n/a')}</td>"
             "<td class=mut>never here</td><td>needs Unraid: can't run here</td><td></td></tr>")
     if sweep_report_only_now(sw):
-        rows += ("<tr><td colspan=5 class=warn>upgrade search paused: Report only is on (Settings → General)</td></tr>")
+        rows += ("<tr><td colspan=5 class=warn>upgrade search paused: all changes are paused (Settings → General)</td></tr>")
     elif sw.get("waiting_on"):
         # 1.1.2 live review (library-3, mobile-2): a check the search waits on that has no row above (the indexer
         # check, Radarr/Sonarr health, …) is a row of its own, its reason whole; one with a row says so in it
@@ -4780,7 +4780,7 @@ def guard_gaps_card(gaps, report_only=False, first=""):
     if report_only:
         title = ("Not set up: the " + " and ".join(named) + (" checks" if len(named) > 1 else " check") if named
                  else (cf[:1].upper() + cf[1:]) if cf else "A safety check can't be read")
-        body.append("<p>The upgrade search is paused first by Report only (Settings → General). Once writers are "
+        body.append("<p>The upgrade search is paused first by Pause all changes (Settings → General). Once writers are "
                     "back on, it waits for this too:</p>")
     for g in gaps:
         name = str(g.get("guard") or "")

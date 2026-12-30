@@ -242,7 +242,7 @@ class Checks(unittest.TestCase):
         self.assertEqual(sorted(f), ["new:decisions.require_x264_text", "new:sweep.lanes.fix", "new:sweep.repair_quality",
                                      "new:sweep.skip_file_only", "new:variants"])
         self.assertTrue(all(x["severity"] == "new" for x in f.values()))
-        self.assertEqual(f["new:variants"]["what"], "Per-title Keep and Efficient copies in radarr")
+        self.assertEqual(f["new:variants"]["what"], "The Keep and Efficient styles in radarr")
         self.assertEqual(f["new:variants"]["link"], "/settings?tab=libraries#lib-radarr")
         c2 = copy.deepcopy(c)
         c2["instances"]["sonarr"] = {"app": "sonarr", "mode": "tiered"}

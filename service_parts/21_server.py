@@ -402,7 +402,7 @@ FEATURE_WORDS = {"language_guards": "language guards (foreign dubs blocked)",
                                 "release so your files keep their score and releases rank by size)"}
 
 
-def lossless_line(n, profs=(), why="the config's Lossless variant"):
+def lossless_line(n, profs=(), why="the config's Lossless style"):
     """the sentence that says a Lossless variant moves titles to a copy of their profile"""
     prof = ", ".join(p for p in profs or () if isinstance(p, str))
     # no placeholder inside the quotes when no profile is ticked
@@ -426,7 +426,7 @@ def managed_features_words(n, inst, feats, profs=None, when="with Managed"):
     vs = [v for v in feats.get("variants") or [] if isinstance(v, str)] if isinstance(feats.get("variants"), list) \
         else []
     if "Lossless" in vs:
-        out.append(lossless_line(n, profs, "the Lossless variant, added " + when))
+        out.append(lossless_line(n, profs, "the Lossless style, added " + when))
     ke = [v for v in vs if v in ("Keep", "Efficient")]
     if ke:
         out.append(f"{n}: {' and '.join(ke)} copies of the profile are made only when a title you list moves into "

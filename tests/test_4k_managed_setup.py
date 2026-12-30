@@ -55,7 +55,7 @@ class FourK(unittest.TestCase):
         w = " ".join(S.managed_features_words("radarr-plain", c["instances"]["radarr-plain"],
                                               S.managed_feats(c, "radarr-plain")))
         self.assertIn("radarr-plain: titles with lossless audio move to a 'HD-1080p · Lossless' copy of the profile "
-                      "(the Lossless variant, added with Managed; the plan names them).", w)
+                      "(the Lossless style, added with Managed; the plan names them).", w)
         w = " ".join(S.managed_features_words("sonarr", c["instances"]["sonarr"], c["instances"]["sonarr"]["features"]))
         self.assertIn("Keep and Efficient copies of the profile are made only when a title you list", w)
 
@@ -143,7 +143,7 @@ class LosslessTick(unittest.TestCase):
         self.assertIsNone(err)
         self.assertNotIn("variants", new["instances"]["radarr"]["features"])
         self.assertEqual(new["instances"]["sonarr"]["features"]["variants"], ["Keep", "Efficient"])
-        self.assertIn("radarr: titles with lossless audio stay in their profile (no Lossless copy).",
+        self.assertIn("radarr: titles with lossless audio stay in their profile (no Lossless style).",
                       S.wizard_words(d, cfg))
         # a re-run starts unticked, and ticking puts it back on the Radarr libraries
         d2 = S.wizard_draft_from_config(new)

@@ -955,7 +955,7 @@ def nav_foot_rows(foot):
     if "report_only" in foot:
         on = bool(foot["report_only"])
         rows.append({"h": "/settings?tab=general#report-only", "d": "warn" if on else "",
-                     "t": f"Report only: {'on' if on else 'off'}", "ron": on})
+                     "t": f"Pause all changes: {'on' if on else 'off'}", "ron": on})
     dl = foot.get("disk")
     if isinstance(dl, dict) and isinstance(dl.get("free"), (int, float)):
         days = dl.get("days")
@@ -2235,7 +2235,7 @@ PAGE_GLOSS = {
                ("your own rank", "your-own-rank"), ("stage", "stage")),
     "Other guides": (("rank", "release-group-rank"), ("low quality", "low-quality")),
     "Profiles": (("custom format and score", "custom-format-and-score"), ("cutoff", "cutoff"),
-                 ("variants", "variants")),
+                 ("styles", "styles")),
     "Leaving Soon": (("grace period", "grace-period"), ("Keep this copy and Hold out", "keep-this-copy-and-hold-out")),
     "Storage": (("quarantine", "quarantine"), ("x265 and x264", "x265-and-x264"), ("ladder", "ladder"),
                 ("upgrade until score", "min-score"), ("Keep and Efficient", "keep-this-copy-and-efficient")),
@@ -2259,7 +2259,7 @@ PAGE_GLOSS = {
     "Plex": (("Radarr and Sonarr", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
     "Jellyfin / Emby": (("Radarr and Sonarr", "arr"), ("Leaving Soon", "leaving-soon"), ("grab and import", "grab-and-import")),
     "Settings": (("connection", "connection"), ("Read only and Managed", "read-only-and-managed"),
-                 ("safety checks", "safety-checks"), ("report only", "report-only"), ("decision", "decision")),
+                 ("safety checks", "safety-checks"), ("pause all changes", "pause-all-changes"), ("decision", "decision")),
     "Find": (("monitored", "monitored"), ("Read only and Managed", "read-only-and-managed")),
     "Title": (("buttons", "buttons"), ("monitored", "monitored"), ("Interactive Search", "interactive-search"),
               ("grab and import", "grab-and-import"), ("skip in upgrade search", "skip-in-upgrade-search"),
@@ -2316,9 +2316,9 @@ JUMP_WORDS = {
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",
     "/ladder?tab=groups": "ranks tiers release groups move block ban avoid a group suggested ranks in use",
     "/ladder?tab=own": "own rank custom formats legacy labels prefer legacy files",
-    "/styles/about": "preferences prefer taste keep efficient lossless style lists guards",
+    "/styles/about": "preferences prefer taste per-title copies variants keep efficient lossless style lists guards",
     "/styles": "titles by style keep efficient",
-    "/profiles": "quality profiles cutoff score delay release", "/templates": "templates custom formats",
+    "/profiles": "quality profiles upgrade until score cutoff score delay release", "/templates": "templates custom formats",
     "/profiles/lidarr": "music lidarr", "/media?server=plex": "plex", "/media?server=jellyfin": "jellyfin",
     "/media?server=emby": "emby", "/leaving-soon": "delete collection grace",
     "/setup": "steps checklist", "/wizard": "first run guided", "/setup/recommended": "recommended settings",
@@ -2334,8 +2334,8 @@ JUMP_SETTINGS = (
      "pace cap limit daily batch quiet hours"),
     ("Hold files with HDR or lossless sound", schedule_url("sweep").split("#")[0] + "#hold-files",
      "keep protect dolby vision dv atmos truehd dts-hd flac audio replace better quality cutoff unmet"),
-    ("Report only", "/settings?tab=general#report-only",
-     "dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
+    ("Pause all changes", "/settings?tab=general#report-only",
+     "report only dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
     ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),
     ("Mover check", "/settings?tab=general#guard-mover", "mover guard unraid"),
     ("Cache check", "/settings?tab=general#guard-cache", "cache pool guard"),

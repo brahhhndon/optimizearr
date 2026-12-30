@@ -3173,7 +3173,7 @@ def big_fleet_findings(sd):
     # V17: a Read only library's profile whose cutoff score its formats can never reach: Apps offers the one-setting
     # fix (Set it to what the formats reach…), as arrtool's fleet check words it
     insts["radarr-docs"]["findings"].append(T.finding(
-        "warn", "cutoff-score", "profile 'HD-1080p': cutoff score 9000 is above the 6200 its formats can reach "
+        "warn", "cutoff-score", "profile 'HD-1080p': upgrade until score 9000 is above the 6200 its formats can reach "
         "together, so it never stops upgrading", "Lower Upgrade Until Custom Format Score: Settings → Profiles",
         ref={"profile": 4, "cutoff": 9000, "max": 6200}))
     q_ = ((insts["radarr-docs"].get("profiles") or {}).get("quality") or [])

@@ -52,9 +52,9 @@ class ReportOnlyNamedFirst(unittest.TestCase):
         return m.group(1), m.group(2)
 
     def test_status_tile(self):
-        self.assertEqual(self.tile(self.SW), ("paused", "Report only is on"))
+        self.assertEqual(self.tile(self.SW), ("paused", "All changes are paused"))
         self.assertEqual(self.tile(dict(self.SW, state="error", blocked="VERIFY FAILED: x")),
-                         ("paused", "Report only is on"))
+                         ("paused", "All changes are paused"))
         S.REPORT_ONLY_FN = lambda: False
         word, sub = self.tile(self.SW)
         self.assertEqual(word, "waiting")
@@ -68,7 +68,7 @@ class ReportOnlyNamedFirst(unittest.TestCase):
     def test_tasks_row(self):
         h = S.render_sweep_task({"sweep": dict(self.SW, reason="")})
         self.assertIn(">paused</b>", h)
-        self.assertIn("Report only is on", h)
+        self.assertIn("All changes are paused", h)
         self.assertIn("<td>when writers are back on</td>", h)
         self.assertNotIn("once that check is set up", h)
 
@@ -80,11 +80,11 @@ class ReportOnlyNamedFirst(unittest.TestCase):
 
     def test_safety_table_and_setup_card(self):
         h = S.render_safety([], dict(self.SW, waiting_on="mover", waiting_since=None))
-        self.assertIn("upgrade search paused: Report only is on", h)
+        self.assertIn("upgrade search paused: all changes are paused", h)
         self.assertNotIn("upgrade search waiting on", h)
         c = S.guard_gaps_card([{"guard": "mover"}], report_only=True)
         self.assertIn("<h2>Not set up: the mover check</h2>", c)
-        self.assertLess(c.index("paused first by Report only"), c.index("<ol"))
+        self.assertLess(c.index("paused first by Pause all changes"), c.index("<ol"))
         self.assertIn("The upgrade search is waiting for the mover check", S.guard_gaps_card([{"guard": "mover"}]))
 
 

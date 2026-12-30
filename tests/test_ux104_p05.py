@@ -282,9 +282,9 @@ class LibraryConfirms(unittest.TestCase):
         c = demo_cfg()
         words = S.variants_left_words({"section": "general", "mode_radarr": "addon", "mode_sonarr": "protect"}, c)
         self.assertEqual(len(words), 2, words)
-        self.assertIn("radarr: its per-title copies (Keep, Lossless, Efficient) aren't built once it isn't Managed", words[0])
+        self.assertIn("radarr: its styles (Keep, Lossless, Efficient) aren't built once it isn't Managed", words[0])
         self.assertIn("stay in Radarr as they are", words[0])
-        self.assertIn("sonarr: its per-title copies (Keep, Efficient)", words[1])
+        self.assertIn("sonarr: its styles (Keep, Efficient)", words[1])
         lad = c["instances"]["radarr"]["ladder"]
         self.assertEqual(S.variants_left_words({"mode_radarr": f"tiered:{lad}"}, c), [])
 
@@ -298,7 +298,7 @@ class LibraryConfirmsServed(VR.Base):
             variants=["Keep"]), "test")
         form = {"section": "general", "tab": "libraries", "mode_radarr": "protect", "mode_sonarr": "tiered:tv"}
         page = self.req("POST", S.CONFIG_POST, self.html(ck), form)[1].decode()
-        self.assertIn("radarr: its per-title copies (Keep) aren&#x27;t built once it isn&#x27;t Managed", page)
+        self.assertIn("radarr: its styles (Keep) aren&#x27;t built once it isn&#x27;t Managed", page)
 
     def test_remove_confirm_says_the_formats_stay(self):
         self.go()

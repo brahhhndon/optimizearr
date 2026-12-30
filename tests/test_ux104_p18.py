@@ -127,8 +127,8 @@ class PlanNotes(unittest.TestCase):
             "not deleted (decisions.delete_unmanaged_formats is off): 1 format(s) the tool doesn't use: 'Old One'",
             "kept (keep_formats): 'Mine'", "Read only: no changes planned", "!! something odd"])
         self.assertEqual([k for k, _ in items], ["held", "held", "info", "warn"])
-        self.assertTrue(items[0][1].startswith("Moves out of Keep or Efficient are held back: 2 titles on its Keep / "
-                                               "Efficient lists were not found in the library (deleted or renamed): "
+        self.assertTrue(items[0][1].startswith("Moves out of Keep or Efficient are held back: 2 titles on its style "
+                                               "lists were not found in the library (deleted or renamed): "
                                                "A Film (1999), B Film (1965)."))
         self.assertIn("1 format this tool doesn't use was left in place, because deleting unused formats is off: "
                       "Old One.", items[1][1])
@@ -147,7 +147,7 @@ class PlanNotes(unittest.TestCase):
         self.assertIn("<h3>Held back until you fix it</h3>", top)
         self.assertIn("<b>radarr</b>: Moves out of Keep or Efficient are held back:</span><span class=ln>2 titles",
                       top)                                  # what, why: a line each
-        self.assertIn("<b>To fix it:</b> correct your Keep / Efficient lists", top)                 # what to do
+        self.assertIn("<b>To fix it:</b> correct your style lists", top)                 # what to do
         self.assertIn("<a href='#plan'>run plan again</a>", top)
         fold = top[top.index("<summary>Where the lists are, and the command line</summary>"):]
         self.assertIn("href='/system/about'", fold)                # where the lists are kept, folded

@@ -124,8 +124,8 @@ class Served(VR.Base):
         ck = self.set_password()
         tab = self.req("GET", "/settings?tab=general", self.html(ck))[1].decode()
         self.assertLess(tab.index("id=report-only"), tab.index("id=general-card"))
-        self.assertIn("<h2>Report only <span class='pill p-ok'>off: writers send as usual</span></h2>", tab)
-        self.assertIn("href='/help#report-only'", tab)
+        self.assertIn("<h2>Pause all changes <span class='pill p-ok'>off: writers send as usual</span></h2>", tab)
+        self.assertIn("href='/help#pause-all-changes'", tab)
 
     def test_b31_leaving_soon_switch_from_its_steps(self):
         self.go()

@@ -20,7 +20,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 | You might ask | The answer |
 |:---|:---|
 | **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
-| **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
+| **A way to stop everything?** | **Pause all changes** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
 | **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
@@ -167,7 +167,7 @@ back and asks first), or "No undo" and why.
 | A restore | **Restore…** the pre-restore backup it took first |
 | A Settings save, an import | **Settings → General → Config backups → Roll back…** (each save keeps the old file; a redacted **Diff** first) |
 | A rank move (applied) | **Settings → General → Config backups → Rank moves copies → Roll back…** puts back the `rank-moves.json` copy an Apply kept (a red confirm lists each group whose rank changes), then plan and Apply so the arrs get the old scores; or **Ladder → Groups → Ranks in use → Stage: this version's rank** (or stage the old rank), then Apply |
-| A title put on a list (Keep, Efficient, a style), applied | Stage its old list again, or **Settings → General → Config backups → Copies of the Keep, Efficient and style lists → Roll back…** (stages every title that differs), then plan and Apply |
+| A title given a style (Keep, Efficient, one of yours), applied | Stage its old style again, or **Settings → General → Config backups → Copies of the style lists → Roll back…** (stages every title that differs), then plan and Apply |
 | A staged change not applied yet | **Unstage**, or **Discard staged changes…** |
 | A plex-addedat, media-addedat or Leaving Soon run | **Undo this run…** (Media servers, Leaving Soon, or the Activity log for each run): a dry run on a red confirm page, then each item read again before it is put back |
 | An Apps fix button (disable an indexer, set a priority, a setting) | **Apps → Changed from this page → Undo…** (7 days) writes the old value back |
@@ -213,8 +213,8 @@ again instead).
   before you need it.
 - **Config backups:** every config save from the page keeps the previous file in `state/config-backups/`, with a
   one-line note of what the save changed (area names and a count, never a value; an Apply that puts a staged config
-  live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back. The copies of the Keep, Efficient
-  and style lists that Apply keeps are listed there too (1.3.0), each with a **Diff** and a **Roll back…** that stages the
+  live keeps one too, "Before an Apply: ..."). `secrets.json` is never rolled back. The copies of the style lists
+  (Keep, Efficient and your own) that Apply keeps are listed there too (1.3.0), each with a **Diff** and a **Roll back…** that stages the
   difference on Changes: nothing is put back before you run the plan and Apply.
 
 ## The state database

@@ -135,7 +135,7 @@ class Rows(unittest.TestCase):
         after["instances"]["shows"]["features"]["variants"] = []
         got = S.libraries_saved_words(before, after)
         self.assertEqual(got, ["films: profiles to score: HD, Any, language guards off, address: http://box:7000",
-                               "shows: per-title copies: none"])
+                               "shows: styles: none"])
         after["instances"]["same"]["mode"] = "tiered"
         self.assertIn("same: now Managed", S.libraries_saved_words(before, after))
         self.assertEqual(S.libraries_saved_words(before, before), [])
@@ -162,10 +162,10 @@ class Rows(unittest.TestCase):
         # the base carries scores but isn't ticked: its unscored copy is left out of the plan, and the row says so
         v = view()
         v["modes"]["films"]["score_profiles"] = ["Any"]
-        self.assertIn("HD · Keep is in use (per-title copies: Keep) but has no format scores yet",
+        self.assertIn("HD · Keep is in use (styles: Keep) but has no format scores yet",
                       row(S.render_config_tab("libraries", v, True), "films"))
         # the Lossless copy is named on the row (it has no tick box here)
-        self.assertIn("Lossless copy: on (set in the setup wizard", r)
+        self.assertIn("Lossless style: on (set in the setup wizard", r)
 
     def test_5_15_round_trip_unchanged(self):
         cfg = {"connection": {"method": "local"}, "ladders": {"standard": {}},

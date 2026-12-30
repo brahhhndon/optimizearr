@@ -189,7 +189,7 @@ class ReportOnly(unittest.TestCase):
     def test_no_question_mark_beside_its_link(self):
         for on in (False, True):
             h = S.render_report_only_switch({"report_only": on}, True)
-            self.assertIn("What report only means", h)
+            self.assertIn("What the pause does", h)
             self.assertNotIn("<details", h)
             self.assertEqual(h.count("class='mut ronote'"), 3)          # 1.3.0 (I5-6): the third is the reminder's
             self.assertIn("A reminder is one notice on the day you pick. It never turns a writer back on.", h)

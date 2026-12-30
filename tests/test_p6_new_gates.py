@@ -127,7 +127,7 @@ class Cutoff(Base):
         n = len(self.tv.sent)
         with self.assertRaises(T.Abort) as cm:                             # Managed: the plan sets it
             self.run_act(do="cutoff-score", instance="tv", target="2")
-        self.assertIn("the plan sets its cutoff scores", str(cm.exception))
+        self.assertIn("the plan sets its upgrade until scores", str(cm.exception))
         self.assertEqual(len(self.tv.sent), n)
         self.rad.records["/qualityprofile/2"]["upgradeAllowed"] = False
         with self.assertRaises(T.Abort):

@@ -216,7 +216,7 @@ The page has a sidebar like Radarr's. From the top:
 - **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends. On a wide screen it stays open when the whole menu
   fits the window (1.3.0).
 - **Ranks and profiles**: Ladder (your ranks and scores, with What if, Explain and the other guides), Styles (what
-  each list does with a title) and Profiles.
+  each style does with a title) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
 - **System**: Setup (your first-run checklist), Apps (health of every arr), Indexers, Tasks and logs, Activity log.
 - **Settings**: keys, login, libraries, schedule, notifications, integrations, rules, general, import settings.
@@ -253,7 +253,7 @@ A few things work the same on every page:
 - A long page has a row of pills under its tabs that jumps to each section (with its count), and **Top ↑**; on a
   wide screen it stays under the toolbar while you scroll: To fix's tabs, Settings → General and Notifications,
   Help and Apps.
-- The sidebar's foot (a wide screen) says the upgrade search's state, whether Report only is on (amber when it is)
+- The sidebar's foot (a wide screen) says the upgrade search's state, whether all changes are paused (amber when it is)
   and the free disk space, each a link to its page. Where the foot isn't shown, the header says *Upgrade search:
   held* while the search is held (a phone: an amber dot and *held*).
 
@@ -538,7 +538,7 @@ Dictionarry differences, and titles that never find anything.
     red: monitoring turns on the arr's own searching, RSS and the upgrade search for each title, and it says how many
     may download. Unmonitor, Monitor, Skip and Stop skipping need the tick box *I checked the list: unmonitor these 3
     titles*; without it nothing is sent. Search, subtitles, Rescan and Refresh in Plex delete nothing and have
-    no tick box. While Report only is on, only **Skip the ticked for 30 days…** works, as the row's
+    no tick box. While all changes are paused, only **Skip the ticked for 30 days…** works, as the row's
     own Skip does (both only hide rows here); the others are refused. Dubbed and Foreign-language have
     **Let the upgrade search replace the ticked…** (the row button's red confirm, at most 50 files a press, off
     until you turn it on).
@@ -708,7 +708,7 @@ Dictionarry differences, and titles that never find anything.
   **Stage selected: Keep this copy** only. Titles watch history suggests for Efficient are shown too, as a heads-up,
   not counted. Titles in Keep (profile, list or staged) are left out, and each library lists at most 300. The same
   warning is an amber line on the title page (beside its Stage buttons, with **Stage Keep instead**), under a staged
-  Efficient row of Changes' Keep / Efficient lists (with **Stage Keep instead**, which replaces the staged Efficient),
+  Efficient row of Changes' Style lists (with **Stage Keep instead**, which replaces the staged Efficient),
   and in the result of **Stage: Efficient**. Staging is never refused, and nothing is staged by itself. The plan
   names such titles it moves into Efficient in a note (EFFICIENT WOULD REFUSE ITS OWN FILE).
 - **Held by the upgrade search's guards** (Suggestions, 1.1.1): the targets the last upgrade-search plan held
@@ -732,7 +732,7 @@ Dictionarry differences, and titles that never find anything.
   a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
   you change it: the Settings field (the row's **Settings** button goes there), or *in the config file only* with its
   key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, never the ones Setup wrote, a
-  Read only library's variants) is shown but not counted. The rows are
+  Read only library's styles) is shown but not counted. The rows are
   worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
   profiles and the apps its connections name) come from the last **Config check** or `doctor`
   (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
@@ -864,7 +864,7 @@ Settings' Save buttons are off, with links to review or discard them.
 
    **Held back until you fix it** comes next when the plan holds something back: which library, what (moves out of
    Keep or Efficient) and why (a title on the lists that the library no longer has, named), then what to do (correct
-   the Keep / Efficient lists, then run plan again). A title with a TMDB or TVDB id that its library doesn't have any
+   the style lists, then run plan again). A title with a TMDB or TVDB id that its library doesn't have any
    more was probably deleted: **Take these N off the lists** (1.2.8) stages that, and the lists change at Apply. The
    button isn't there when the library has far fewer titles with a file than the last audit saw. After you rebuilt Radarr or
    Sonarr, wait until all titles are back. An entry without an id
@@ -1261,12 +1261,12 @@ back to the page it was opened from and its library (with a **disk use →** lin
   With more than 12 seasons the finished ones fold under **N seasons done**. While the profile's upgrades are off, a
   file just reads *has a file*. When no score is known, *at target* means the quality alone, and the map says so.
 - A show with one season keeps a ring. The ring, the map and their words count an episode at its target only when its quality is at the cutoff and its score
-  reaches the target score (when no file's score is known, at the quality cutoff alone). An episode below its target
+  reaches the profile's upgrade until score (when no file's score is known, at the quality cutoff alone). An episode below its target
   that the upgrade search works on by itself (a Managed
   library, upgrades on, monitored, not skipped) reads *not at target yet* in gray; amber is kept for the rows only a
   press moves on (a skipped season, a Read only library). A skipped title or season has a small **Stop skipping**
   beside its pill. A movie with no file leads with *No file on disk*.
-- The title's profile and variant, its files (codec once, size, group, audio and subtitles in words, the first three
+- The title's profile and style, its files (codec once, size, group, audio and subtitles in words, the first three
   then *+N more*, **score now**, with Explain one click away), recent history (**score then**: the score Radarr or Sonarr wrote
   down at the time, with today's under it when it differs; a rename or delete
   has no score or Explain, shows the file name with its path on hover, and the old file an upgrade replaced reads
@@ -1357,11 +1357,11 @@ back to the page it was opened from and its library (with a **disk use →** lin
   legacy files over low ranks**.
 - **Old addresses:** the Ranks page (`/tiers`) is now the Ladder, Preferences (`/preferences`) is Styles, and Organize
   (`/tiers/organize`) is the Ladder. Bookmarks still land in the right place.
-- **Styles** (`/styles/about`): what each list does, one Managed library at a time: Standard, Keep, Efficient, Lossless
+- **Styles** (`/styles/about`): what each style does, one Managed library at a time: Standard, Keep, Efficient, Lossless
   and your own styles, where each stops upgrading and how many titles are in it. It also shows where the library's
   upgrades stop, its best ranks, **the upgrade search's guards** (on or off, with the config key) and the libraries that
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
-  list and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
+  style and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
   and says how many.
   - Since 1.3.0 a style you choose keeps its day and, if you type one beside the button, your reason. Both show under where the
     choice comes from. A choice from before has no day.
@@ -1426,7 +1426,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   profiles it scores, the config's value (or the default) and what is staged, with a form that stages new ones. See
   [profiles.md](profiles.md#score-thresholds-thresholds).
   - **What Optimizearr manages here** (each Managed library, folded): what the next Apply sets and puts back after a
-    hand edit (its formats and their scores in the profiles it scores and their per-title copies, the until score,
+    hand edit (its formats and their scores in the profiles it scores and the copies made for their styles, the until score,
     upgrade step, minimum score and Upgrades Allowed there, its quality and media management rules, profile settings
     you set here, file names only when you rename), and that everything else is yours to change in the arr.
   - **Room for your own formats** (each Managed library; it only reads): how many points your own formats may add
@@ -1580,7 +1580,7 @@ button at all.
   report that doesn't say whether it is on keeps Prowlarr's own severity); an indexer that is turned off is never
   "failing"; the same indexer-tags cause (the same apps without a tag) is one row with numbered steps and the indexers
   folded. An indexer an app has lacked for a day or more says since when, and where to look in Prowlarr, in place of
-  **Sync now…** (1.1.3). A cutoff score out of reach on a profile no monitored title uses is a note, and a delay profile
+  **Sync now…** (1.1.3). An upgrade until score out of reach on a profile no monitored title uses is a note, and a delay profile
   that prefers a kind no client handles says how long releases wait: with no delay set it is a note, in no Same fix
   group and not on Recommended setup. Reject Blocklisted Torrent Hashes off on indexers from Prowlarr has **Turn it on in
   Prowlarr…** (1.1.10), alone or for several libraries; once it is on there the row says there is nothing to do. Where the
@@ -1654,7 +1654,7 @@ button at all.
   counted on another page: Apps check, Library audit, …*, *3 not run yet*. Each job's name carries a badge for
   what it does now: amber
   **Changes things** for a writer that writes when it runs, outlined **Reports only for now** (why on hover and
-  under More: *its writing switch is off*, *Report only is on*, *not set up yet*) for a writer that only reports now,
+  under More: *its writing switch is off*, *all changes are paused*, *not set up yet*) for a writer that only reports now,
   gray **Only reads** for the rest. Every
   job with its result as a pill (**OK**, a gray **done** when what it found is already counted on To fix, Apps or
   Indexers, to which it links, a blue **Findings** for what no other number counts (amber is kept for what needs you: **needs setup** and **held**) linking to
@@ -1784,7 +1784,7 @@ The jobs in detail:
   once nothing is staged (only once a check has passed before: during the first setup it would only fail); that
   is the real check, and the upgrade search's wait clears only when it passes. Finishing the setup wizard queues the
   config check after its first look and plan; the wizard's done page says it is checking, then whether it passed. A
-  pass lets an upgrade search that is on start by its own rules (Report only, its safety checks); a failure of that
+  pass lets an upgrade search that is on start by its own rules (Pause all changes, its safety checks); a failure of that
   first check, before any check has passed, is said there and on Setup, not pushed. An Apply
   that passed runs Edits in Radarr or Sonarr and the audit again. Reports cover every library, so the whole report is
   re-run, not one library. The row that was fixed says **Fixed just now: checking again…** (and keeps its buttons
@@ -1833,13 +1833,14 @@ the message links **Config backups**, and a confirm page's Cancel goes back to t
 locks a form, "Off: …" is written beside its button (a locked **Remove…** opens its fold) and the banner names each
 locked form (the Libraries tab's types form as "Library types", and the Add and Remove forms by name).
 
-- **Report only** (General): one switch that holds every writer at once, for troubleshooting. While it is on, a
+- **Pause all changes** (General; called Report only before 1.3.0): one switch that holds every writer at once, for
+  troubleshooting. The config file and the logs still call it report only (`report_only`). While it is on, a
   banner shows on every page, jobs run as reports, the upgrade search stays paused, and every button that changes
-  something is refused ("Report only is on"), except Skip: a row's **Skip in upgrade search** (and Stop skipping)
+  something is refused ("All changes are paused"), except Skip: a row's **Skip in upgrade search** (and Stop skipping)
   and To fix's **Skip the ticked for 30 days…** still work, because they only hide rows here and never write to an
   app; each job keeps its own setting. Turning it on is a plain save; turning
   writers back on is a red confirm with a tick box.
-  - **Remind me on** (optional, 1.3.0): a day on which one notice says that Report only is still on. The banner shows that day.
+  - **Remind me on** (optional, 1.3.0): a day on which one notice says that all changes are still paused. The banner shows that day.
     The notice never turns a writer back on: that stays the red confirm. Without a day nothing changes.
 - **Page width** (General): **Full width** lets long tables use a wide screen. It is a cookie for this browser only,
   a field of the General card (its one **Save general…** sets it; nothing goes into the config). The header's
@@ -1910,7 +1911,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     lists it"), with a line linking Leaving Soon's libraries on Settings → Rules: take it out there first (a save that
     tries is refused, said once: a library can't be both Read only and in Leaving Soon's libraries),
   - a **score_profiles** picker with a tick box for each quality profile the last Apps check read, with how many
-    formats it scores (*54 formats scored*). A per-title copy (*1080p · Keep*) sits under the profile it is a copy
+    formats it scores (*54 formats scored*). A copy made for a style (*1080p · Keep*) sits under the profile it is a copy
     of, marked *copy made for Keep*. A copy of a ticked profile is scored with it, so it needs no tick.
     An amber line asks you to tick a copy only when the library uses it, it has no format scores yet, and its own
     profile isn't ticked although that profile carries scores. A profile that isn't ticked but already carries scores
@@ -1919,12 +1920,12 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     library Managed* (what is ticked is kept). A library the Apps check hasn't read has a text field and *Not read
     yet: see Apps*,
   - a **language guards** tick box for Managed libraries, with one line under it on what it does,
-  - **Per-title copies: Keep, Efficient** tick boxes for a Managed library with a ladder that isn't 4K
+  - **Styles: Keep, Efficient** tick boxes for a Managed library with a ladder that isn't 4K
     (`features.variants`; saved with the row, used at the next plan). Ticking one gives the library's title rows
     their Stage button. A Read only, 4K, anime or language-guards-only library says why it has none (every 4K
-    library says "none on a 4K library", whatever its type). When the Lossless copy is on (the setup wizard's What you want
+    library says "none on a 4K library", whatever its type). When the Lossless style is on (the setup wizard's What you want
     step sets it), the row says so. A type change
-    away from Managed keeps the tick boxes saved, and the Save… confirm says so for each library that has copies:
+    away from Managed keeps the tick boxes saved, and the Save… confirm says so for each library that has styles on:
     they aren't built while it isn't Managed, and their profiles (and any title on one) stay in the arr.
 
   **Remove…** on a library takes it out of Optimizearr's config only. For a library that isn't Read only its confirm
@@ -2095,7 +2096,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   many settings differ from their defaults, with **Show** for each one now and by default (read only; addresses, keys, folders,
   notification targets and libraries have no default, so they are left out), then the newest five backups, the rest
   under **Older** (below them the rank moves copies and, from 1.3.0, the copies of the
-  Keep, Efficient and style lists, whose **Roll back…** stages the difference on Changes): each
+  style lists, whose **Roll back…** stages the difference on Changes): each
   backup's time and size and what replaced it, which leads the row with the file name small under it (the save's areas
   and count, "Before a save: Schedule, 2 changes", or "Before an Apply: ..." for the copy an Apply keeps when it puts
   a staged config live, kept in `state/config-backup-notes.json` and written once the new file is in place; older
@@ -2237,9 +2238,9 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 without a tick box (1.3.0), like Remove… on Settings → Libraries. It is for an unreachable library marked
 `"archived": true` (or named `_archive…`), which takes it out of Optimizearr's own config
 (the arr is not touched; while another setting still names the library, that setting is shown, linked, in place of
-the button) with **Put it back…** as its undo while nothing else in the config changed. A cutoff score
+the button) with **Put it back…** as its undo while nothing else in the config changed. An upgrade until score
 above what a profile's formats can reach has no button on a Managed library: the row says why and links to Changes to
-apply. On a Read only library, or an add-on library whose thresholds don't set the cutoff, **Set it to what the
+apply. On a Read only library, or an add-on library whose thresholds don't set that score, **Set it to what the
 formats reach…** sets that one number (Upgrade Until Custom Format Score) to the most the profile's formats can reach
 together; **Changed from this page** has its Undo. **Point Prowlarr's proxy here…** (Indexers → Prowlarr indexer
 health and the Apps Cloudflare card) changes only the Host of a FlareSolverr proxy in Prowlarr that points somewhere

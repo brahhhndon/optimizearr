@@ -331,7 +331,7 @@ class Round26Check(unittest.TestCase):
                                              for n in ("radarr", "sonarr")}}
         h = S.render_simulate(sim)
         self.assertIn("<details class=planlib><summary>Why unknown?</summary>", h)
-        self.assertIn("<caption>Below their profile&#x27;s target score</caption>", h)
+        self.assertIn("<caption>Below their profile&#x27;s upgrade until score</caption>", h)
         self.assertEqual(h.count("below their profile"), 0)
         self.assertEqual(S.lane_label("x264"), "x264 files that would upgrade to x265")
 

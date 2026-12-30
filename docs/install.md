@@ -281,7 +281,7 @@ The full example is `sonarr-cartoons` in `config/examples/extra-libraries.json`:
 | `"rename": true` on a Read only (`"mode": "protect"`) library | Rename-only library (e.g. 4K): formats, profiles and scores stay Read only; the tool may set its naming format and send rescan/rename commands, nothing else. Also puts a library in the default `rename-apply --set-format` scope. Rename every title with `rename-apply --every-title --only NAME --apply` |
 | `"naming": {"radarr_movie": "…"}` (or `sonarr_episode` / `sonarr_daily` / `sonarr_anime`) | Overrides the shared naming format for one library, e.g. adding `{[MediaInfo VideoDynamicRangeType]}` for 4K |
 | `"score_profiles": ["Profile name"]` | Scores a profile that carries no format scores yet (a fresh instance). A profile that already carries scores is scored without being listed; on a Managed library a 4K one is left alone unless listed. It scores that profile's Keep, Efficient and Lossless copies too. The plan turns Upgrades Allowed on for the profile and its Efficient and Lossless copies, and leaves Keep copies off. `plan` says so when no profile would use the formats |
-| `features.variants`: `["Lossless", "Keep", "Efficient"]` | The per-title copies of each scored profile (`1080p · Keep` and so on, made when a title first moves into one). **Keep** turns upgrades off; **Efficient** settles for a compact x265 (until score 2200); **Lossless** (Radarr) moves a movie whose file is x264 with a lossless audio track. Keep and Efficient move only titles you name in `overlay.json` (Sonarr by `tvdbId`, Radarr by `tmdbId`, from 1.1.1) or stage on the page; the example config lists them for Sonarr, and Radarr adds them by hand or on Settings → Libraries. See [profiles.md](profiles.md#keep-efficient-and-lossless-per-title-copies) |
+| `features.variants`: `["Lossless", "Keep", "Efficient"]` | The styles a title can have, each a copy of a scored profile (`1080p · Keep` and so on, made when a title first moves into one). **Keep** turns upgrades off; **Efficient** settles for a compact x265 (until score 2200); **Lossless** (Radarr) moves a movie whose file is x264 with a lossless audio track. Keep and Efficient move only titles you name in `overlay.json` (Sonarr by `tvdbId`, Radarr by `tmdbId`, from 1.1.1) or stage on the page; the example config lists them for Sonarr, and Radarr adds them by hand or on Settings → Libraries. See [profiles.md](profiles.md#keep-efficient-and-lossless-styles) |
 | `"score_overrides": {"tigole": 2900}` | Changes one score on this library only; the keys are the score keys in [tiers.md](tiers.md) |
 | `"set_spec_values": {"<format>": {"<condition>": "<value>"}}` | Sets one condition's value on a format you made by hand |
 | `features.file_marker: false` (default on) | Keeps 1.0.9's re-scored x264 tiers but builds no `File on disk` marker and no size rules: the plan's way out if the round-2 check of the marker refuses. Without it, a file you own and a release from the same group can't be told apart, so big unknown x264 releases are not lowered and listed Bluray releases get no sweet-spot bonus. See [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109) |
@@ -375,14 +375,14 @@ pause, and neither knows of the other.
 ### Back from last week's folder
 
 1. Stop the container, put the whole old `/config` folder back, and start it. Don't mix files of two copies.
-2. Turn on **Report only** (**Settings → General**) while you look around, so no job writes.
+2. Turn on **Pause all changes** (**Settings → General**) while you look around, so no job writes.
 3. What you chose since that copy is gone: titles marked Keep, skips, hidden rows, settings, and the Undo of anything done
    since. Mark those titles again.
 4. Look at the **Leaving Soon** list before you press Delete: a title you kept since that copy may be on it.
 5. Look in your torrent client for torrents that are stopped: if a mover or space pause stopped them after that copy was made,
    Optimizearr doesn't know of it. Start those yourself.
 6. Run a plan and read it. It shows where Radarr and Sonarr differ from the old settings: change the settings that are no longer
-   right and plan again. Then turn **Report only** off and press **Apply…**.
+   right and plan again. Then **Turn writers back on** there and press **Apply…**.
 
 ### A rebuilt Radarr or Sonarr
 

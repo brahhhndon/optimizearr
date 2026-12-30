@@ -160,15 +160,15 @@ class RowsAndColumns(unittest.TestCase):
                       "attr(data-why) \")\"}}", CSS)
 
     def test_b8_tasks_pill_is_short_and_says_why_in_more(self):
-        j = {"writes": False, "writes_off": "Report only is on"}
+        j = {"writes": False, "writes_off": "all changes are paused"}
         b = S.job_badge_html("queue-clean", j)
         self.assertIn(">Reports only for now</span>", b)            # review 5 (A2)
-        self.assertIn("title='Reports only for now: Report only is on.'", b)
-        self.assertIn("data-why='Report only is on'", b)
+        self.assertIn("title='Reports only for now: all changes are paused.'", b)
+        self.assertIn("data-why='all changes are paused'", b)
         jlog = "<div class=jlog><a href='/system/logs?job=queue-clean'>log</a></div>"
         h = S.task_name_html("queue-clean", jlog, j)
-        self.assertIn("<details class=jmore><summary>More</summary><div class=mut>Reports only for now: Report only is "
-                      "on."
+        self.assertIn("<details class=jmore><summary>More</summary><div class=mut>Reports only for now: all changes are "
+                      "paused."
                       "</div><div class=mut>", h)
         # a writer that changes things, and a job that only ever reads, say nothing more
         self.assertNotIn("Reports only for now", S.task_name_html("queue-clean", jlog, {"writes": True}))
