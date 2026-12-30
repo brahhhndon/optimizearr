@@ -162,6 +162,9 @@ CHOICE_TICK = "I understand: anyone on my network can read this page without a p
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     _locked = ""            # this request's _lock()
+    _readable = False       # this GET was let in: a login, or a page that needs none
+    _admin_ok = False       # this POST came with the owner's login (or needs none)
+    _login_was = None       # this request's _login_role(), as a tuple of one: asked once, so a wrong token costs once
     _home = False           # this request is a home reader's: no login, let in to look by _role
     _owner = False          # this GET comes with the owner's own login (never "No login on this network"): _get sets it
     server_version = "optimizearr"
@@ -353,7 +356,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 back = theme_back(pu.path, "", code == 200)
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
-                                   bool(getattr(self.service, "report_only_on", lambda: False)()), back)
+                                   bool(getattr(self.service, "report_only_on", lambda: False)()) and self._let_in(), back)
             if getattr(self, "_viewer", False):
                 # a read-only viewer gets no form that writes; a home reader's note offers the login
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
@@ -634,11 +637,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         out.append(f"<p class=mut>Or set {_e(TOKEN_ENV)} on the container and restart it: that is a login too.</p>"
                    "</section>")
         html_ = page("Choose a login", "".join(out), bare=True, script=False)
-        # in safe mode every page's red banner gives the config's path and what is wrong in it: not to a locked page
-        html_ = re.sub(r"<section class=bad id=safe-mode .*?</section>",
-                       "<section class=warn><p>Safe mode: the settings file can't be read. Once you have chosen, the "
-                       "page says how to put the last working one back.</p></section>", html_, flags=re.S)
-        return self._send(code, html_, "text/html; charset=utf-8")
+        return self._send(code, self._short_safe_mode(html_, "chosen"), "text/html; charset=utf-8")
+
+    @staticmethod
+    def _short_safe_mode(html_, done):
+        """a page shown before the login, in safe mode: one line instead of the red banner every other page has (what
+        is wrong in the config is for the owner). done: what its reader does first ("chosen", "logged in")"""
+        return re.sub(r"<section class=bad id=safe-mode .*?</section>",
+                      "<section class=warn><p>Safe mode: the settings file can't be read. Once you have "
+                      f"{done}, the page says how to put the last working one back.</p></section>", html_, flags=re.S)
 
     def _setup_code_check(self, given):
         """the one-time setup code from the container's log, so nobody else on the network can claim the page before its
@@ -747,7 +754,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._home = role is None and self.service.home_look() is True and not self._home_no()
         return "viewer" if self._home else role
 
+    def _let_in(self):
+        """whether this request may be answered with a page of the app: it was let in already, or it brought a login.
+        Asked by an error answer, which may come before the login check. Any doubt is a no"""
+        if self._readable or self._admin_ok:
+            return True
+        try:
+            return self._login_role() is not None
+        except Exception:                # noqa: BLE001  an answer that can't tell is words only
+            return False
+
     def _login_role(self):
+        """_login_role_read, asked once for each request"""
+        if self._login_was is None:
+            self._login_was = (self._login_role_read(),)
+        return self._login_was[0]
+
+    def _login_role_read(self):
         """"admin" (the owner's login: No login on this network, the token, the session cookie, ForwardAuth), "viewer"
         (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
         svc = self.service
@@ -993,7 +1016,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lost = lost_password_html(self.service.setup_code_path(), self.service.secrets_path)
         nxt = login_next(nxt)
         hidden = (f"<input type=hidden name=next value='{_e(nxt)}'>" if nxt and nxt != "/" else "")
-        return self._send(code or (401 if error else 200), page("Log in", "<section class=login>"
+        return self._send(code or (401 if error else 200), self._short_safe_mode(page("Log in", "<section class=login>"
                           "<h1><img class=logo-head src='/logo.svg' alt='Optimizearr' width=220></h1>" +
                           (f"<p class=bad id=msg role=alert>{_e(error)}</p>" if error else "") +
                           (f"<p class=ok>{_e(note)}</p>" if note else "") +
@@ -1004,7 +1027,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                           "<input type=password id=login-pw name=token autocomplete=current-password autofocus>"
                           "<button class=pri>Log in</button></form>"
                           f"<details class=lost{' open' if lost_open else ''}><summary>Lost your password?</summary>"
-                          f"{lost}</details></section>", bare=True),
+                          f"{lost}</details></section>", bare=True), "logged in"),
                           "text/html; charset=utf-8", extra={"Retry-After": "5"} if code == 429 else None)
 
     def _host_ok(self):
@@ -2662,9 +2685,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _error_page(self, code, text, ctype):
         """a plain-text refusal or failure, for a browser: the page frame, the message and a way back (an API caller,
-        a webhook or a widget keeps the plain text). A 404 says which page was probably meant (not_found_hint)."""
+        a webhook or a widget keeps the plain text, and so does a visitor who isn't logged in: _let_in). A 404 says
+        which page was probably meant (not_found_hint)."""
         path = urllib.parse.urlparse(self.path).path
-        if "text/html" not in (self.headers.get("Accept") or "") or path.startswith(("/api/", "/webhook", "/hook")):
+        if "text/html" not in (self.headers.get("Accept") or "") or path.startswith(("/api/", "/webhook", "/hook")) or \
+                not self._let_in():
             return text, ctype
         back = self._referer_back("/")
         head = "Not found" if code == 404 else "Not done"
@@ -2727,7 +2752,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(403, "cross-origin request refused: open this page at its own address and press the "
                                        "button there\n")
             return self._login_choice_post()
-        if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
+        unknown = path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
                         NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST,
@@ -2735,7 +2760,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
                         PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
-                SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
+                SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS
+        if unknown and self._let_in():         # without a login: the same answer as a button that exists
             return self._send(404, "not found")
         if self._script_gate(path):
             return None
@@ -2807,6 +2833,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if role != "admin":
             return self._need_login()
         self._admin_ok = True
+        if unknown:
+            return self._send(404, "not found")
         if getattr(self.service, "safe_mode", None) and path not in SAFE_MODE_POSTS:
             # only logging in and out, the first password, Roll back… and Discard while the config is refused
             return self._refused_page(503, SAFE_MODE_REFUSAL, back="/settings?tab=general#config-backups")

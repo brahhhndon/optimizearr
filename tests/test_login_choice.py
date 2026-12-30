@@ -485,7 +485,7 @@ class Kept(Base):
                         self.assertEqual((c, h["Location"]), (303, "/login?next=/queue"))
                         self.assertEqual(self.req("GET", "/api/status", hdr)[0], 401)
                         self.assertEqual(self.req("POST", "/jobs/run", dict(self.origin, **hdr), {"job": "audit"})[0], 401)
-                        self.assertEqual(self.req("POST", CHOICE, dict(self.origin, **hdr), OPEN)[0], 404)
+                        self.assertEqual(self.req("POST", CHOICE, dict(self.origin, **hdr), OPEN)[0], 401)
                         self.assertEqual(self.req("GET", "/login", hdr)[0], 200)
                         self.assertEqual(self.req("GET", "/ui/js/x/app.mjs", hdr)[0], 404)
 

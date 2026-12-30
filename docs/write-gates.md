@@ -3330,6 +3330,9 @@ rule at the top of this file.
   The one exception is `GET /version` (1.3.0, the owner's request): it is answered above the lock and without a login,
   with only `{"version": …}` (`arrtool.VERSION`), and only for a request `Handler._direct` accepts. Every other request
   for it gets exactly what an unknown address gets. Never put anything else in it, and never give it a health slot.
+- **Error answers without a login are plain (1.3.0)**: words only, never the page frame, and a button that doesn't exist
+  answers as one that does (`Handler._let_in`; any doubt is a no). The login page and the
+  choice page say nothing of the settings. Never answer with `page()` before the login is checked, but for those two.
 - **No login on this network (1.1.5)**: `POST /settings/login-choice`, exactly `code`, `choice=open` and `understood=1`,
   each once. Same-origin form only, never script (not in `JS_POSTS`), never a bearer token.
   - Changes one entry in `secrets.json` (`login: {"choice": "open", "at": …}`). No app, no config.
