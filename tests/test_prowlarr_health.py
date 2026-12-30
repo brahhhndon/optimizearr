@@ -39,7 +39,8 @@ INDEXERS = [pix(1, "Good", "https://good.example/"), pix(2, "Slowpoke", "https:/
 STATS = [stat(1, "Good"), stat(2, "Slowpoke", avg=4500), stat(3, "Nothing", grabs=0, rss=40),
          stat(4, "Broken", q=50, rss=50, fq=15, frss=10), stat(6, "Off", avg=9000, grabs=0),
          stat(7, "EZTV", avg=800)]
-STATUS = [{"indexerId": 5, "initialFailure": iso(NOW - 3 * 3600), "disabledTill": iso(NOW + 1800)},
+# till tomorrow: the module is read at the start of a suite that takes longer than half an hour
+STATUS = [{"indexerId": 5, "initialFailure": iso(NOW - 3 * 3600), "disabledTill": iso(NOW + 86400)},
           {"indexerId": 1, "disabledTill": iso(NOW - 600)}]
 CF = {"backoff": [{"host": "eztv.wf", "minutes_left": 7.5}], "bypassed": [{"host": "uindex.org", "hours_left": 5.5}],
       "failing": []}

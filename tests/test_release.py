@@ -10,7 +10,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -25,8 +27,14 @@ TOOL = 'import os\nVERSION = "1.2.0"\nPARTS = ("one",\n         "two")\nPARTS_SH
 RULES = 'X = 1\nRESULTS_CHANGED_IN = "1.1.0"\nRESULTS_ASKED_IN = "%s"\n'
 LOG = "# Changelog\n\nHow versions work.\n\n## Version 1.1.0 (2026-01-02)\n\n- Old.\n"
 LINE = R.APPLY_LINES["needed"]
-TODAY = datetime.date.today().isoformat()
+TODAY = "2026-03-04"            # the day the tool is given: a suite that runs past midnight has two
 DONE = "".join(f"{v} | {name} | 2026-01-02 | fine\n" for v in ("1.2.0", "1.2.1") for name in R.CHECKS)
+
+
+class Day(datetime.date):
+    @classmethod
+    def today(cls):
+        return cls.fromisoformat(TODAY)
 
 
 class Tree(unittest.TestCase):
@@ -35,6 +43,9 @@ class Tree(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
+        p = mock.patch.object(R, "datetime", types.SimpleNamespace(date=Day))
+        p.start()
+        self.addCleanup(p.stop)
         self.put("arrtool.py", TOOL % ("0" * 64))
         self.put("arrtool_parts/one.py", "A = 1\n")
         self.put("arrtool_parts/two.py", "B = 2\n")
