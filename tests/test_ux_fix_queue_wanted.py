@@ -274,14 +274,14 @@ class Queue(unittest.TestCase):
                                                             qrow(3, "fake", act=True)],
                      "normal": [], "delayed": [], "grab_loops": []}, **kw)
 
-    def test_jump_bar_and_only_what_needs_you_opens(self):
-        # QW7, PH-05
+    def test_the_buttons_filter_and_every_group_is_open(self):
+        # QW7, PH-05; 1.3.0: one list, so nothing in it is folded
         h = S.render_queue(self.rep(), "report only", "cmd", libs=LIBS)
         self.assertIn("<div class=qjump role=navigation", h)
-        self.assertIn("href='/queue?open=needs_you#q-needs_you' class='hot'>Needs you <b>1</b>", h)
+        self.assertIn("href='/queue?show=needs' class='hot'>Needs you <b>1</b>", h)
         self.assertIn("id='q-needs_you'><details open>", h)
         self.assertIn("id='q-fake'><details open>", h)               # a download that would go: open
-        self.assertIn("id='q-stalled'><details>", h)                 # the rest: heading and count
+        self.assertIn("id='q-stalled'><details open>", h)
 
     def test_notices_are_one_box(self):
         # QW9

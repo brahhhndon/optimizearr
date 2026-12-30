@@ -1,7 +1,7 @@
 """1.3.0, lane queue: true reasons for a torrent that stays, clean names, no false regrets, torrents given up on after
 give_up_days, and the ones queue cleaning left behind. Offline, on the adversarial
 tests' fake Radarr and Sonarr. Run: python3 -m unittest tests.test_130_queue"""
-import datetime, io, json, os, re, sys, types, unittest
+import datetime, io, json, os, re, shutil, sys, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +44,7 @@ class TrueReasons(LB.Folders):
         with mock.patch.object(T, "_map_proven", lambda *a: True):
             self.file("incomplete/Quiet.Film.!qB", "x")
             self.assertNotIn("readable", self.why())
+            os.unlink(os.path.join(self.t, "incomplete/Quiet.Film.!qB"))
             self.assertEqual(self.why(state="checkingDL"), T.EMPTY_WORDS)
 
     def test_other_callers_keep_their_words(self):
@@ -107,7 +108,7 @@ class Ends(F.QueueClean):
             e = T.queue_ends(r, cfg, {"c": failed})
             self.assertEqual((e["client"], e["block"], e["search"]), want, (kept, failed))
             self.assertNotIn("not_blocklisted", r)                           # the row itself isn't touched
-        self.assertIsNone(T.queue_ends(dict(base, category="unpacking"), cfg, {}))
+        self.assertIsNone(T.queue_ends(dict(base, category="slow_client"), cfg, {}))
 
 
 class Regrets(F.QueueClean):
@@ -115,20 +116,21 @@ class Regrets(F.QueueClean):
     A = "Quiet.Pines.S01.1080p.BluRay.EAC3.5.1.x265-GRP"
 
     def ask(self, release, score, final, final_score, **kw):
-        row = dict({"at": "2026-12-20T10:00:00", "instance": "radarr", "movieId": 1, "title": "M", "category": "stalled",
+        row = dict({"at": "2026-12-20T10:00:00", "instance": "sonarr", "seriesId": 1, "title": "M", "category": "stalled",
                     "release": release, "score": score, "downloadId": "AA"}, **kw)
-        self.radarr.history = [{"eventType": "downloadFolderImported", "date": "2026-12-22T10:00:00Z", "movieId": 1, "downloadId": "BB",
+        self.sonarr.history = [{"eventType": "downloadFolderImported", "date": "2026-12-22T10:00:00Z", "seriesId": 1, "downloadId": "BB",
+                                "episode": {"seasonNumber": 1, "episodeNumber": 1},
                                 "sourceTitle": final, "data": {"customFormatScore": str(final_score)}}]
         with mock.patch.object(T, "queue_clean_removals", lambda *a, **k: [row]):
             self.run_cmd(T.cmd_removal_regret)
         with open(T.state_path(self.model, "removal-regret.json")) as fh:
             self.rep = json.load(fh)
-        got = self.rep["instances"]["radarr"]["rows"][0]
+        got = self.rep["instances"]["sonarr"]["rows"][0]
         return got["regret"], got.get("same")
 
     def test_the_same_release(self):
         same, real = (False, True), (True, None)
-        s = T.Builder(self.model, "radarr").build()["scores"]
+        s = T.Builder(self.model, "sonarr").build()["scores"]
         sound, pack = s["Audio surround"], s["Season pack (prefer)"]
         self.assertTrue(sound > 0 and pack > 0)
         quiet = self.A.replace("EAC3.5.1.", "")
@@ -271,7 +273,7 @@ class GiveUp(SR.WholeRuns):
     def test_it_moved_right_before(self):
         self.assertFalse(self.days(2.9))
         cfg, r = T.queue_clean_settings(self.model), None
-        self.go(4, kbps=0)
+        self.go(12, kbps=0)
         self.assertTrue(self.gone)
         r = dict(self.rows[0])
         ctx = {"private_indexers": {}, "queue_owners": {}}
@@ -315,6 +317,7 @@ class Left(SR.WholeRuns):
         self.radarr.download_clients = [{"name": "c", "implementation": "QBittorrent", "enable": True, "removeFailedDownloads": True, "fields": [
             {"name": "host", "value": "qb"}, {"name": "port", "value": 8080}, {"name": "movieCategory", "value": "movies"}]}]
         self.radarr.queue = []
+        self.radarr.safe_actions, self.radarr.retry_waits, self.radarr.journal = False, [], None      # as a real Client has them
         self.hist = [{"id": 9, "eventType": "grabbed", "downloadId": H1.upper(), "movieId": 1, "date": "2025-12-16T00:00:00Z"},
                      {"id": 10, "eventType": "downloadIgnored", "downloadId": H1.upper(), "movieId": 1, "date": "2025-12-17T00:00:00Z"}]
         self.title, self.owners = {"id": 1, "title": "Quiet Film", "monitored": True, "qualityProfileId": 1}, {}
@@ -378,7 +381,7 @@ class Left(SR.WholeRuns):
             if self.radarr.queue == [] and getattr(self.radarr, "_gated", None):
                 self.radarr.answer = self.gate
         self.rep = T.read_json_quiet(T.state_path(self.model, "queue-clean.json"))
-        return next((x.get("left") for x in self.rep["qb_only"] if x.get("hash") == H1), None)
+        return next((x.get("left") for x in self.rep.get("qb_only") or [] if x.get("hash") == H1), None)
 
     def rows(self, path):
         d, out = T.state_path(self.model, "journals"), []
@@ -433,7 +436,7 @@ class Left(SR.WholeRuns):
         self.assertEqual(self.sent, [])
 
     def fresh(self):
-        T.shutil.rmtree(T.state_path(self.model, "journals"), True)
+        shutil.rmtree(T.state_path(self.model, "journals"), True)
         T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"), {})
         self.sent.clear()
 
@@ -692,7 +695,9 @@ class OneList(unittest.TestCase):
     def test_next_with_removals_off_or_paused(self):
         act = self.row(1, act=True, ends={"client": True, "block": True, "search": True})
         self.assertEqual(self.next(act, "report only"), "Would be removed at the next check. Blocklisted and searched again. Removals are off")
-        self.assertEqual(self.next(act, "removals paused: the last config check failed")[-21:], ". Removals are paused")
+        paused = "removals paused: the last config check failed"
+        for r in (act, dict(act, act=False, waiting="strike 1/3"), dict(act, act=False, held="95% done", give_up_at="2027-01-01T17:00:00")):
+            self.assertEqual(self.next(r, paused), S.REMOVALS_PAUSED)
         self.assertEqual(self.next(dict(act, act=False, held="quiet hours (23:00-07:00)")), "Stays for now: quiet hours (23:00-07:00)")
 
     def test_next_of_one_that_stays_in_its_client(self):
@@ -703,6 +708,12 @@ class OneList(unittest.TestCase):
         u = self.row(1, "failed_import", act=True, protocol="usenet", client="SABnzbd", qb=None, ends={"client": False, "block": False, "search": False})
         self.assertEqual(self.next(u), "Leaves Radarr's queue about 17:14. Its files stay in SABnzbd. Not blocklisted, not searched again")
 
+    def test_removed_from_the_queue_but_still_in_its_client(self):
+        r = self.row(1, removed=True, keep_in_client="its tracker is private")
+        for ends in ({}, {"ends": {"client": False, "block": False, "search": False}}):
+            self.assertIn(" but stays in qBittorrent: its tracker is private", self.next(dict(r, **ends)))
+        self.assertNotIn("stays", self.next(self.row(1, removed=True)))
+
     def test_next_over_the_limit(self):
         r = self.row(1, held="96% done, at or over your 90% limit", give_up_at="2027-01-01T17:00:00")
         self.assertEqual(self.next(r), "Removed about Jan 1 if nothing comes in: 96% done, over your 90% limit")
@@ -711,7 +722,7 @@ class OneList(unittest.TestCase):
     def test_the_rest(self):
         for cat, kw, want in (("needs_you", {}, "Waits for you"), ("unpacking", {}, "Stays while it unpacks"), ("slow", {}, "Stays: removing this kind is off"),
                               ("will_resolve", {}, "Radarr imports it once the title is known"), (None, {}, "Nothing to do"),
-                              ("stalled", {"report_only": True}, "Stays: queue cleaning only reports in a Read only library")):
+                              ("stalled", {"report_only": True}, "Stays in a Read only library: queue cleaning only reports here")):
             self.assertEqual(self.next(self.row(1, cat, **kw)), want)
         self.assertEqual(self.next(self.row(1, None), new=True), "Looked at in the next check, about 17:14")
         left = {"client": "qBittorrent", "took_off": {"instance": "radarr"}}
@@ -737,10 +748,10 @@ class OneList(unittest.TestCase):
         page = lambda q=None: S.render_queue(S.clean_report("queue", self.report()), None, "cmd", libs={}, q=q, sched=(None, 0.5))  # noqa: E731
         h = page()
         for i in range(1, 10):
-            self.assertEqual(len(re.findall(rf"<tr id='[^']*'[^>]*><td>(?:(?!</tr>).)*?Film[ .](?:<wbr>)?{i}\b|<tr><td>Film\.<wbr>{i}\.", h, re.S)), 1, i)
+            self.assertEqual(len(re.findall(rf"<tr\b(?:(?!</tr>).)*?Film[ .](?:<wbr>)?{i}\b", h, re.S)), 1, i)
         chips = dict(re.findall(r">([A-Z][a-z ]+) <b>(\d+)</b></a>", h.split("aria-label='Show'")[1].split("</div>")[0]))
         self.assertEqual(chips, {"All": "9", "Needs you": "1", "Stuck": "2", "Left behind": "1", "Downloading": "3", "Just added": "2"})
-        order = [h.index(f"id='{x}'") for x in ("q-needs_you", "q-stalled", "q-slow", "q-qb_only", "q-unpacking", "q-normal", "q-idle", "q-new", "q-delayed")]
+        order = [h.index(f"id='{x}'") for x in ("q-needs_you", "q-stalled", "q-slow", "q-qb_only", "q-normal", "q-idle", "q-unpacking", "q-new", "q-delayed")]
         self.assertEqual(order, sorted(order))
         seen = 0
         for g, n in (("needs", 1), ("stuck", 2), ("left", 1), ("downloading", 3), ("new", 2)):
@@ -772,7 +783,7 @@ class OneList(unittest.TestCase):
         with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
             for sid in ("normal", "idle", "new"):
                 h = S.render_queue(self.report(), None, "cmd", libs=libs, note="It is done.", q={"open": sid}, sched=(None, 0.5))
-                part = h.split(f"id='q-{sid}'", 1)[1].split("</section>", 1)[0]
+                part = h.split(f"id='q-{sid}'", 1)[1].split("</table>", 1)[0]
                 self.assertIn("It is done.", part, sid)
                 self.assertEqual(h.count("It is done."), 1, sid)
                 self.assertIn(f"open={sid}", part)

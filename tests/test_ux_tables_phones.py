@@ -45,9 +45,9 @@ class Queue(Authed):
     def test_report_only_tables_line_up_their_first_columns(self):
         h = S.render_queue(self.rep(qb_only=[{"name": "Quiet Pines", "category": "radarr"}]), "report only", "cmd",
                            libs=LIBS)
-        # live review core-11: one column, the name and a quiet "category radarr · what the client says" line under it
+        # live review core-11: the name and a quiet "category radarr" line under it; 1.3.0: Now and Next beside it
         part = h.split("id='q-qb_only'", 1)[1]
-        self.assertNotIn("<colgroup", part.split("</table>", 1)[0])
+        self.assertEqual(part.split("</table>", 1)[0].count("<th"), 3)
         self.assertIn("Quiet Pines<div class='mut qwhere'>category radarr</div>", part)
 
     def test_release_name_is_one_line_with_the_whole_name_on_hover(self):

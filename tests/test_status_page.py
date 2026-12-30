@@ -1460,8 +1460,9 @@ class QueueRows(unittest.TestCase):
         h = S.render_queue(qrep(qb_only=[{"name": "Quiet.Pines.2020", "category": "bravo", "state": "metaDL"}]),
                            "report only", "cmd", libs=LIBS)
         part = h.split("id='q-qb_only'", 1)[1].split("</table>", 1)[0]
-        self.assertIn("<div class='mut qwhere'>category bravo · fetching its metadata</div>", part)
-        self.assertEqual(part.count("<th"), 1)
+        self.assertIn("<div class='mut qwhere'>category bravo</div>", part)
+        self.assertIn("Fetching its metadata", part)
+        self.assertEqual(part.count("<th"), 3)
 
 
 class ToFixRows(unittest.TestCase):

@@ -5573,12 +5573,14 @@ def queue_season_rows(xs, libs, on, at=None, paused=False, most=0):
         kept = ""                             # nothing leaves the queue there, so nothing "stays" either
     elif usenet and kind == "wait":
         kept = "Their files stay in the download client"
-    xs = [dict(x, title=queue_title_cell(x["r"], libs, episode_name(x["r"]))) for x in xs]
+    reason = keeps[0].partition(": ")[2] if once else ""        # said once, on the season's own row
+    xs = [dict(x, title=queue_title_cell(x["r"], libs, episode_name(x["r"])), kept=x["kept"].replace(f": {reason}", "", 1) if reason else x["kept"])
+          for x in xs]
     protos = "".join(proto_pill(p) for p in dict.fromkeys(x["r"].get("protocol") for x in xs))
     rid = row_id("qs", lib, item, sn, r.get("category"), kind)
     return (f"<tr id='{rid}' class='grp qgrp'><td>{title_link(f'{queue_name(r)} S{sn:02d}', lib, item, libs)}"
             f"<div class=mut>{plural(n, what)}{_e(span)}</div></td><td class=qlib>{_e(lib)}<div>{protos}</div></td>"
-            f"<td data-stk>{why}</td><td data-label=State data-stk colspan=2{' class=bad' if kind == 'error' else ''}>"
+            f"<td data-stk>{why}</td><td data-label=Next data-stk colspan=2{' class=bad' if kind == 'error' else ''}>"
             f"{queue_state_html('; '.join(s for s in (words, kept) if s), lead, xs[0]['mark'])}</td></tr>"
             + season_fold([queue_row_html(x, True) for x in xs], 5, what,
                           "Remove… is on each one" if all("Remove" in x["acts"] for x in xs) else ""))

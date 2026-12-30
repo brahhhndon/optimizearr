@@ -931,12 +931,13 @@ GIVE_UP_GAP_HOURS = 6           # two looks further apart than this say nothing 
 GIVEN_UP_LIMIT = 101            # never_above_percent for a torrent given up on: every unfinished one is below it
 
 
-def give_up_idle(cfg, strikes, key, t, rs, run_at, unknown, not_seen):
+def give_up_idle(cfg, strikes, key, t, rs, run_at, unknown, not_seen, away=()):
     """1.3.0 (the owner's yes of 2026-12-29): the days a torrent at or over never_above_percent got no new byte, or None: not
     counted. Its own anchor in the strikes: the fewest bytes left so far, and when. Any new byte moves it, however few
     (min_progress_reset_pct compares two checks, so slow progress would look like none). It starts at the first check
     that sees the torrent there, never in the past. No time counts while nobody could tell (unknown: the strikes are
-    frozen; not_seen, as theirs) or between two checks over GIVE_UP_GAP_HOURS apart"""
+    frozen; not_seen, as theirs) or between two checks over GIVE_UP_GAP_HOURS apart. away: the keys strikes_unseen took that
+    time out of already"""
     pct = download_percent(t, rs[0])
     if not cfg.get("give_up_days") or not cfg.get("never_above_percent") or t is None or pct is None or \
             not cfg["never_above_percent"] <= pct < 100:
@@ -947,7 +948,7 @@ def give_up_idle(cfg, strikes, key, t, rs, run_at, unknown, not_seen):
         return None
     if not isinstance(s, dict) or not (_qb_num(s.get("first")) and _qb_num(s.get("seen")) and _qb_num(s.get("left"))) or left < s["left"]:
         s = strikes[key] = {"first": run_at, "seen": run_at, "left": left}
-    elif run_at - s["seen"] > GIVE_UP_GAP_HOURS * 3600:
+    elif key not in away and run_at - s["seen"] > GIVE_UP_GAP_HOURS * 3600:
         strike_away(s, run_at)
         s["seen"] = run_at
     if unknown:
@@ -1521,7 +1522,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         # 1.2.3: strikes about a speed or about peers count only in a run that shows its client reaches someone
         quiet = "" if freeze else client_quiet(snap, tid(t)) if t is not None else arr_quiet(rs, by_dl)
         gkey = f"{n}:{dl}:give_up"
-        idle_days = give_up_idle(cfg, strikes, gkey, t, rs, run_at, freeze or quiet, not_seen) if proto == "torrent" else None
+        idle_days = give_up_idle(cfg, strikes, gkey, t, rs, run_at, freeze or quiet, not_seen, away) if proto == "torrent" else None
         if not broken and cat in (None, "slow") and str(r.get("status") or "").lower() == "downloading":
             cat, detail, counts, still = slow_rule(cfg, strikes, f"{n}:{dl}", rs, run_at, eta=detail if cat else "",
                                                    gap=slow_gap(cfg, every), paused=bool(freeze or quiet or capped))
@@ -1644,7 +1645,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             pct = download_percent(t, r)
             over = pct is not None and pct >= cfg["never_above_percent"]
             if over and cat == "stalled" and enabled and idle_days is not None:
-                if idle_days >= cfg["give_up_days"]:
+                if held:
+                    pass                             # something else holds it already: that is what its row says
+                elif idle_days >= cfg["give_up_days"]:
                     over = False                     # the owner's give_up_days: goes like any other stalled one
                     extra["gave_up"] = {"days": cfg["give_up_days"], "left": strikes[gkey]["left"]}
                 else:
@@ -1717,6 +1720,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             row["qb"] = torrent_facts(snap, told)
         # keep in the client: private torrents, unknown privacy, and below the indexer's seed target
         if proto == "torrent":
+            if row.get("held"):
+                row.pop("gave_up", None)              # held by another rule: nothing is given up on
             clean = {"limit": GIVEN_UP_LIMIT if row.get("gave_up") else cfg.get("never_above_percent") or 0}
             why = torrent_keep_reason(row["indexer"], t, snap, ctx, seed, n, dc_name=row["client"], clean=clean)
             pct = download_percent(t, r)

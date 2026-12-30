@@ -484,6 +484,18 @@ class ProvenByData(NeverGotAByte):
                                              name="Half", save_path="/data/movies", download_path="/data/incomplete",
                                              content_path="/data/incomplete/Half"), **kw)
 
+    def test_a_folder_that_is_not_here_keeps_it(self):
+        self.add()
+        shutil.rmtree(os.path.join(self.t, "incomplete"))
+        self.stays()
+
+    def test_stalled_at_zero_with_no_file_goes(self):
+        self.add()
+        self.assertEqual(self.ask(), ("", "empty"))
+        self.prefs = {"temp_path_enabled": False, "temp_path": "/data/incomplete"}
+        self.add(at="movies", download_path="")                              # its save folder has no proof here
+        self.stays()
+
     def test_a_finished_torrent_proves_only_its_own_folder(self):
         """here: what proves nothing"""
         self.add()

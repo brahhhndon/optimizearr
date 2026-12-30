@@ -171,25 +171,29 @@ def queue_next_words(r, ctx):
     if cat == "client_error":
         return f"Stays until you fix it in {client}"
     if r.get("report_only") or cat == "will_resolve" or cat == "early":
-        return "Stays: queue cleaning only reports in a Read only library" if r.get("report_only") else \
+        return "Stays in a Read only library: queue cleaning only reports here" if r.get("report_only") else \
             f"{arr} imports it once the title is known" if cat == "will_resolve" else "Stays: check the release yourself"
     if cat == "unpacking":
         return "Stays while it unpacks"
     hold = ctx.get("hold")
     paused = str(hold or "").startswith("removals paused")
-    off = "" if hold is None else ". Removals are paused" if paused else ". Removals are off"
+    off = "" if hold is None else ". Removals are off"
     give = local_dt(r.get("give_up_at"))
     if r.get("stays") and (r.get("act") or r.get("waiting") or r.get("held")):
         return f"Stays in the queue until it finishes: its torrent has to stay in {client} ({queue_stays_words(r, sets)})"
+    if paused and give and r.get("held"):
+        return REMOVALS_PAUSED
     if give and r.get("held"):
         pct = str(r["held"]).split(",")[0]
         lim = f"{sets['never_above_percent']:g}%" if isinstance(sets.get("never_above_percent"), (int, float)) else "own"
         return (f"{'Removed' if hold is None else 'Would be removed'} {queue_about(give, ctx['now'])} if nothing comes in: "
                 f"{pct}, over your {lim} limit{off}")
     if r.get("held"):
-        return f"Stays for now: {str(r['held'])[:300]}"
+        return f"Stays for now: {re.sub(r'^ignored: ', 'ignored by ', str(r['held'])[:300])}"
     if not r.get("act") and not r.get("waiting"):
         return "Stays: removing this kind is off"
+    if paused:
+        return REMOVALS_PAUSED                       # 1.1.6 (S2-2): nothing is promised then, no time either
     if r.get("idle_need"):
         when = f"after {plural(_int(r['idle_need']), 'day')} without activity"
     else:
@@ -199,7 +203,7 @@ def queue_next_words(r, ctx):
     lead = ("Removed" if hold is None else "Would be removed") if gone else \
         ("Leaves" if hold is None else "Would leave") + f" {arr}'s queue"
     n, need = _int(r.get("strikes")), _int(r.get("strikes_need"))
-    count = f". Strike {n} of {need}" if need and n < need else ""
+    count = f". Strike {n} of {need}" if need and n < need and not r.get("act") else ""
     return (f"{lead} {when}" + (QUEUE_IF.get(cat, " if nothing changes") if r.get("waiting") else "")
             + _queue_after(ends, r, client, gone, sets) + count + off)
 
@@ -207,7 +211,7 @@ def queue_next_words(r, ctx):
 def _queue_after(ends, r, client, gone=None, sets=None):
     """what a removal does besides, as the end of its sentence"""
     if gone is None:
-        gone = ends["client"] if ends else True
+        gone = ends["client"] if ends else not r.get("keep_in_client")
     usenet = r.get("protocol") == "usenet"
     stay = "" if gone else f". Its files stay in {client}" if usenet else f" but stays in {client}" + (
         f": {queue_stays_words(r, sets)}" if queue_stays_words(r, sets) else "")
