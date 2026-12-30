@@ -553,8 +553,9 @@ class TheJob(WA.Base):
         self.assertEqual((rep["uhd_unplayed"]["titles"], rep["uhd_unplayed"]["kept"]["new"]), ([], 1))     # no date: a doubt
         next(f for f in self.uhd.files if f["movieId"] == 2)["dateAdded"] = utc(1000)
         rc2, out, rep = self.audit()
-        self.assertEqual([(t["title"], t["lib"], t["hd"], t["last"]) for t in rep["uhd_unplayed"]["titles"]],
-                         [("Fast Five", "radarr-4k", "radarr", utc(900)[:10])])
+        # the fake play is 900 days before this test, not before the module was loaded: midnight UTC can lie between them
+        self.assertEqual([(t["title"], t["lib"], t["hd"]) for t in rep["uhd_unplayed"]["titles"]], [("Fast Five", "radarr-4k", "radarr")])
+        self.assertIn(rep["uhd_unplayed"]["titles"][0]["last"], (utc(900)[:10], utc(900 - (time.time() - NOW) / DAY)[:10]))
         self.assertIn("4K COPIES NOBODY PLAYED: 1 title(s)", out)
         self.assertEqual((rc, rc2), (1, 1))
         self.assertEqual(self.uhd.writes + self.radarr.writes, [])
