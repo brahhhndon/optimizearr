@@ -2457,7 +2457,10 @@ def render_undo_confirm(p):
         danger=True, check=UNDO_UNDERSTOOD, inputs=inputs,
         does="Each item below goes back to how it was before that run.",
         keeps="Everything that run did not touch, and anything that changed since the run.",
-        undo=(f"none by button. The undo adds its own entry to the Activity log; Set to 1080p… on "
+        undo=("none by button. The undo adds its own entry to the Activity log and renames the files back. Give the real group… on "
+              "<a href='/fix?area=legacy-group'>To fix → Legacy files with a known group</a> does it again after the next look."
+              if LEGACYGROUP_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              f"none by button. The undo adds its own entry to the Activity log; Set to 1080p… on "
               f"<a href='/fix?area=hdr'>To fix → 4K HDR</a> sets a label again (at most {RESLABEL_MAX} files a press)."
               if RESLABEL_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo adds its own entry to the Activity log; Let the upgrade search replace… "
@@ -2563,8 +2566,8 @@ def render_legacygroup_confirm(p):
         does="Radarr/Sonarr stores the real release group, then renames these files so the name says it too.",
         keeps="The files' contents. Nothing is searched, moved to another folder or deleted. Subtitles that Radarr/Sonarr knows are "
               "renamed with the file. Others beside it keep their name, and this tool can't see them.",
-        undo="<code>legacy-relabel --undo JOURNAL</code> puts the old group and name back, title by title. A file replaced since is "
-             "left alone. The journal is on the <a href='/activity'>Activity log</a>.",
+        undo="<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a>: it lists each file that is still as this "
+             "left it, asks, and puts the old group and name back, title by title.",
         detail="<code>python3 arrtool.py legacy-relabel --undo JOURNAL --apply --understood</code> (the journal is "
                "<code>journals/legacy-group-….jsonl</code>, named in the result)")
 

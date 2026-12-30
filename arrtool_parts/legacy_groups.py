@@ -354,6 +354,7 @@ def cmd_legacy_groups(model, args):
 # only releaseGroup changed, then RenameFiles for the same files (Client.legacy_group refuses anything else meanwhile).
 LEGACY_RELABEL_MAX = 200                  # files a press, one library
 LEGACY_RELABEL_MINUTES = 15               # no new title is started after this long
+LEGACY_UNDO_MINUTES = 10                  # the same for an undo: the page gives an undo 15 minutes in all
 LEGACY_RELABEL_WAIT_S = 60                # how long a title waits for the app's own searches and renames, and the upgrade search
 LEGACY_RELABEL_UNDERSTOOD = "I read the list: give these files the real release group and rename them"
 LEGACY_RELABEL_CHECKED = "I looked at the title that was done first in my media server, and it is fine"
@@ -952,7 +953,7 @@ def legacy_relabel_undo(model, args):
         titles, left = legacy_undo_titles(model, clients, rows)
     journal = LegacyJournal(state_path(model, "journals", f"{LEGACY_RELABEL_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     k, done, more, stopped, out = 0, 0, 0, "", []
-    end = time.monotonic() + 60 * LEGACY_RELABEL_MINUTES
+    end = time.monotonic() + 60 * LEGACY_UNDO_MINUTES
     for n, it, files in titles:
         if k and k + len(files) > LEGACY_RELABEL_MAX or stopped or args.apply and time.monotonic() >= end:
             more += len(files)
@@ -974,7 +975,7 @@ def legacy_relabel_undo(model, args):
     summary += [f"{more} more: undo this run again for them"] if more else []
     summary += [f"stopped: {stopped}"] if stopped else []
     if page:
-        print(json.dumps({"ok": not stopped, "rows": out, "more": more, "summary": summary}))
+        print(json.dumps({"ok": not stopped, "rows": out, "more": 0, "summary": summary}))      # what waits is said in the summary
     else:
         for x in out:
             print(f"  {x['title'][:40]:40} {x['from']} -> {x['to']}")

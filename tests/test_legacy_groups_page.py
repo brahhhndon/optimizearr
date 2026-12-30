@@ -161,6 +161,33 @@ class Page(D.HttpBase):
         self.post(ck, ("id", it["id"]), ("confirmed", "1"), ("understood", "1"))
         self.assertEqual(self.argv(1), ["legacy-relabel", "--page", "--finish", "--apply", "--understood"])
 
+    def test_undo_this_run(self):
+        name = "legacy-group-20261214-101010.jsonl"
+        self.assertEqual(S.undo_spec(name)["argv"], ["legacy-relabel", "--undo"])
+        for bad in ("legacy-group-undo-20261214-101010.jsonl", "../" + name, name + "\n", "legacy-group-20261214.jsonl"):
+            self.assertIsNone(S.undo_spec(bad), bad)
+        self.assertEqual(S.journal_undo(name, "J"), ["legacy-relabel", "--undo", "J"])
+        self.assertIsNone(S.journal_undo("legacy-group-undo-20261214-101010.jsonl", "J"))
+        self.start()
+        ck = self.login()
+        os.makedirs(os.path.join(self.svc.state_dir, "journals"), exist_ok=True)
+        with open(os.path.join(self.svc.state_dir, "journals", name), "w") as fh:
+            fh.write("{}\n")
+        rows = [{"title": "Made Up", "change": "radarr: Made Up [x265]-Vialle.mkv", "from": "Vialle", "to": "LEGACY265"}]
+
+        def run(args, timeout):
+            self.ran.append(args)
+            return subprocess.CompletedProcess(args, 0, json.dumps({"ok": True, "rows": rows, "more": 0, "summary": ["1 file(s)"]}), "")
+        self.svc.act_runner = run
+        body = self.req("POST", S.UNDO_POST, self.html(ck), {"journal": name})[1].decode()
+        self.assertIn("Vialle → LEGACY265", body)
+        self.assertIn("renames the files back", body)
+        self.assertNotIn("--apply", self.ran[0])
+        self.req("POST", S.UNDO_POST, self.html(ck), {"journal": name, "confirmed": "1"})
+        self.assertEqual(len(self.ran), 1)                                 # no tick, no undo
+        self.req("POST", S.UNDO_POST, self.html(ck), {"journal": name, "confirmed": "1", "understood": "1"})
+        self.assertEqual(self.argv(1)[:2] + self.argv(1)[3:], ["legacy-relabel", "--undo", "--page", "--apply", "--understood"])
+
     def test_only_a_press_ever_sends_it(self):
         self.assertNotIn("legacy-relabel", json.dumps(S.JOB_ARGS))
         self.assertNotIn(S.LEGACYGROUP_POST, S.JS_POSTS)

@@ -13689,7 +13689,7 @@ class Service(PushRetry):
         self.log("service").write(f"{now:%m-%d %H:%M} page command {said}: {'ok' if res.get('ok') else 'failed'}\n")
         msg = "Give the real group: " + ". ".join(str(x) for x in res.get("summary") or ["done"]) + "."
         if LEGACYGROUP_JOURNAL_RX.match(str(res.get("journal") or "")):
-            msg += f" Its record is {res['journal']} on the Activity log."
+            msg += " Undo: Undo this run… on Activity log → Undo."
         return {"ok": bool(res.get("ok")), "message": msg[:900]}
 
     def reslabel_rows(self):

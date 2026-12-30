@@ -1527,6 +1527,10 @@ def undo_spec(name):
         # old release group back, exactly as the journal holds it
         return {"label": "the release groups", "argv": ["relabel-real", "--undo"],
                 "job": "relabel-real", "back": "/activity?kind=undo"}
+    if LEGACYGROUP_JOURNAL_RX.match(name):
+        # Give the real group… (1.3.0): each file still as that run left it gets its old group and its old name back
+        return {"label": "the release groups and names", "argv": ["legacy-relabel", "--undo"],
+                "job": "legacy-relabel", "back": "/activity?kind=undo"}
     return None
 
 

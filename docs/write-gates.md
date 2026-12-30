@@ -2137,8 +2137,10 @@ write. The owner approved it on 2026-12-29, for exactly this:
   library, the list and the file from the report the service read itself (`Service.legacy_group_rows`). The confirm carries the
   files it lists (`file=`), and the press sends only those. Both tick boxes are checked by the service and by arrtool.
 - **Time:** no new title starts after 15 minutes (`LEGACY_RELABEL_MINUTES`). What is left waits for the next press.
-- **Undo:** `legacy-relabel --undo JOURNAL`, then `--apply --understood`: the old group and the old name, title by title, under
-  the same checks. A file that was replaced or changed since is left alone.
+- **Undo:** **Undo this run…** on Activity log → Undo (`undo_spec`: only `legacy-group-YYYYmmdd-HHMMSS.jsonl`, never an undo's
+  journal), or `legacy-relabel --undo JOURNAL`, then `--apply --understood`: the old group and the old name, title by title, under
+  the same checks. A file that was replaced or changed since is left alone. At most 200 files a press, and no new title starts
+  after 10 minutes. `undo-labels` refuses this journal: the label alone would leave the name behind.
 
 ### Fix a Remux label from To fix (the page's "Fix the label…")
 
