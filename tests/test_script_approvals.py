@@ -31,6 +31,9 @@ class WhatScriptMaySend(unittest.TestCase):
         self.assertEqual(sorted(r[0] for r in rows), sorted(S.JS_POSTS))
         for path, what, reaches, approved in rows:
             self.assertTrue(what.strip(), path)
+            if path == "/fix/ignore-bulk":          # this one row: its Undo has no yes on record, and the row says so
+                self.assertIn("; the Undo of a Hide selected: date not recorded", approved)
+                approved = approved.replace("; the Undo of a Hide selected: date not recorded", "")
             self.assertRegex(approved, r"\A20\d\d-\d\d-\d\d(, 20\d\d-\d\d-\d\d)*"
                              r"(; [A-Z][^|;]*: 20\d\d-\d\d-\d\d)?\Z", path)
             self.assertEqual(reaches == "**Radarr or Sonarr**", path in S.JS_APP_WRITES, path)

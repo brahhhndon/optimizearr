@@ -2,8 +2,8 @@
 
 A tool that writes to Radarr, Sonarr, your torrent client and your media server can do a lot of damage in one bad night. So
 Optimizearr starts Read only: nothing writes on a schedule until you turn that job on, and nothing else writes until
-you press a button. A button that changes something shows a confirm page first, saying what it will do and how to
-undo it (the one-click commands for one title, such as a search, are the exception). Every write is journaled before
+you press a button. A button that changes something in your apps shows a confirm page first, saying what it will do and
+how to undo it (the [one-click commands](#how-a-write-is-gated), such as a search, are the exception). Every write is journaled before
 it is sent, and the **Activity log** lists them all in words. Most changes can be undone from the page; this page lists which can't, and why.
 
 This is the user's guide. The full list of writes, each with its gate in code, is
@@ -95,8 +95,10 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   plan that is out of date, backs up first, reads every change back and fails unless a fresh plan comes back empty.
 - **One fixed shape per write.** Each write the tool can send (a monitor flag, a tag, one torrent's share limits) is
   an exact call checked in code; anything else is refused.
-- **Confirm pages.** Every button that changes something shows a confirm page first, except the one-click commands
-  for one title: search, refresh, grab one release you picked, search subtitles, resume SABnzbd or NZBGet, and Skip.
+- **Confirm pages.** Every button that changes something in your apps shows a confirm page first, except the one-click
+  commands: search, refresh, grab one release you picked or one that waits in the queue, search subtitles, test an indexer
+  again (**Retest**, **Retest all**), and resume SABnzbd or NZBGet. Hide, Skip, Leaving Soon's Keep and staging a change
+  are one click too: they change only Optimizearr's own notes.
   The confirm page is amber when the change can be undone, red with a tick box when it deletes or can't be undone. A
   rename is amber (no file goes); many files at once have the tick box too, as no button puts the old names back. It
   says what will change and its undo, or says "none" plainly. To fix's blue bulk confirm has a tick box too (below).

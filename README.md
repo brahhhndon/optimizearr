@@ -345,7 +345,7 @@ night on the maintainer's own Unraid server. What keeps that honest:
   Deluge, rTorrent and qBittorrent. The Jellyfin and Emby date fix was tried once on a real server of each. NZBGet and
   Lidarr have only met made-up answers.
 - **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
-  confirm page, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
+  confirm page or that it is one click, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
 - **Mutation tests** break each safety check on purpose and make sure a test catches it: 84 mutation-&#8288;kill tests
   fail if one guard line is removed or loosened.
 - **Fail closed:** when something can't be read or checked, it does nothing and says why.

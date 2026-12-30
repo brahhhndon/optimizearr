@@ -14,7 +14,7 @@
 
 It covers most of what Recyclarr or Profilarr, Huntarr and Cleanuparr or Decluttarr do for Radarr and Sonarr, and part of qbit_manage and Maintainerr. Import settings reads their files.
 
-Nothing changes until you press a button or apply a plan you have read: every library starts Read only, and every write has a confirm page and a journal.
+Nothing changes until you press a button or apply a plan you have read: every library starts Read only, and every write is journaled. A button that changes or removes something in your apps asks first. A search, a download you pick, a refresh, an indexer test and resuming a paused download client start at once.
 
 First start: open the WebUI (port 8484) and set its password with the one-time setup code from the container's log. Keep the page on your LAN: don't publish it, its webhooks or port 8191 through a tunnel.
 
