@@ -138,7 +138,7 @@ class Job(RV.Base):
     def test_one_titles_rows_by_season(self):
         at = lambda d: (T.utcnow() - T.datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")          # noqa: E731
         rows = [dict(row("10-12", id=20, season=sn), instance="sonarr", at=at(d)) for sn, d in ((1, 30), (1, 20), (2, 10))]
-        self.results(*rows, dict(rows[0], id=201), dict(rows[0], instance="other"), dict(rows[0], at=at(500)))
+        self.results(*rows, dict(rows[0], id=201), dict(rows[0], instance="other"), dict(rows[0], season=3, at=at(500)))
         files = [{"seasonNumber": 1, "dateAdded": at(90)}, {"seasonNumber": 1, "dateAdded": at(5)}, {"seasonNumber": 2, "dateAdded": at(5)},
                  {"seasonNumber": 3, "dateAdded": None}]
         got = T.title_looked(self.model.state_dir, "sonarr", 20, "sonarr", files)
