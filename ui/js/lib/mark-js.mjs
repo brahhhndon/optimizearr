@@ -11,7 +11,7 @@ if (typeof document !== "undefined") {
   // the server sent them
   const nav = document.querySelector('nav[aria-label="Main"]');
   const lib = nav?.querySelector(".links details.g0");
-  if (nav && lib instanceof HTMLDetailsElement && !lib.open && matchMedia("(min-width:1024px)").matches) {
+  if (nav && lib instanceof HTMLDetailsElement && !lib.open && matchMedia("(min-width:64em)").matches) {
     lib.open = true;
     lib.open = nav.scrollHeight <= nav.clientHeight;
   }

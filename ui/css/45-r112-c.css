@@ -25,7 +25,7 @@ section:not(:has(input.bsel:checked)) form.bulk.stick:not(:has(button.whole)){po
    rows under it never move on the first tick. "Select all N" sits at the right of the buttons' line */
 html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar :is(button:not(.whole),span.caps,span.cap){display:revert;visibility:hidden}
 section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar>span.mut:first-of-type{display:revert;visibility:hidden}
-@media (min-width:761px){
+@media (min-width:47.5625em){
   /* every sticky bar (Titles by style's too): its hidden buttons keep their room, so the rows under it never move */
   html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick :is(button:not(.whole),span.caps,span.cap){
     display:revert;visibility:hidden}
@@ -43,7 +43,7 @@ section.fold:not(:has(input.bsel:checked)) form.bulk.stick.bmbar>span.mut:first-
 
 /* R22-01, R10-3, R18-03: on a phone the ticked bar is one line, "N selected · Hide 30 days · More actions"; the
    other buttons, the staging note and the caps line are behind More actions. Never taller than 96 px closed */
-@media (max-width:760px){
+@media (max-width:47.5em){
   form.bulk.bmbar{flex-wrap:wrap;align-items:center;gap:6px 8px}
   form.bulk.bmbar span.tksel,form.bulk.bmbar span.bxl{display:none}
   form.bulk.bmbar>span.qk-sel,form.bulk.bmbar>span.tkn{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;

@@ -66,7 +66,7 @@ class ConfirmChrome(unittest.TestCase):
         self.assertIn("They were never applied.", t)
 
     def test_phone_footer_stacks(self):
-        self.assertIn("@media (max-width:760px){.dlg-f{flex-direction:column;align-items:stretch}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){.dlg-f{flex-direction:column;align-items:stretch}", S.CSS)
         self.assertIn(".dlg-f>a.btn:first-child{order:3}", S.CSS)
 
 

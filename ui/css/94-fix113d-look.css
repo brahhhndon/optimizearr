@@ -9,23 +9,23 @@ table.fixt tbody.grp>tr:first-child>td{border-top:1px solid var(--line)}
 .acts>span.gsee{display:inline-flex}
 /* LOOK-15: a strike's count keeps its limit on its line; its time breaks only before how long ago */
 table.strikes td.num,table.strikes td.num .mut:not(.small){white-space:nowrap}
-@media (min-width:1200px){table.strikes td.stt{white-space:nowrap}}
+@media (min-width:75em){table.strikes td.stt{white-space:nowrap}}
 /* a confirm's alert that ends in a paragraph has the same space under it as over it; on a small window a heading of
    the confirm's table wraps before the table is wider than the card */
 .dlg-b>.banner>p:last-child{margin-bottom:0}
-@media (min-width:761px) and (max-width:1000px){.dlg-b table th{white-space:normal}.dlg-b table td,.dlg-b table td :is(b,.mut,.nw){overflow-wrap:anywhere}.dlg-b table td .nw{white-space:normal}
+@media (min-width:47.5625em) and (max-width:62.5em){.dlg-b table th{white-space:normal}.dlg-b table td,.dlg-b table td :is(b,.mut,.nw){overflow-wrap:anywhere}.dlg-b table td .nw{white-space:normal}
 .dlg-b table td:last-child b{overflow-wrap:normal}}
 /* a To fix band whose text ends in More has the same space under it as over it */
 table.fixt tr.grp div.bgtx>.fxp:last-child{margin-bottom:0}
 /* Queue: a row with one button (Unblock…) sits as low as the rows with three, level with its text */
-@media (min-width:761px){table:has(>colgroup.qcols) td.act.fx .acts:not(:has(>span.rmenu)){margin-top:0}}
+@media (min-width:47.5625em){table:has(>colgroup.qcols) td.act.fx .acts:not(:has(>span.rmenu)){margin-top:0}}
 /* library chips with and without a count: the names on one line */
 div.chips[role=navigation]>a.chip{display:inline-flex;align-items:center}
 /* a finding card's Explain both starts where the card's other lines start */
 p.fexpl>a.fexp:first-child{margin-left:0}
 /* a table row's button is level with the row's first line: a button is 8 to 12 px higher than a line of text, so its
    cell starts that much closer to the row's line (checked by layout_check's level rule) */
-@media (min-width:761px){table:not(.lgrid) td:is(:has(>.v>:is(.acts,.ovb,.stacts)>:is(form,button,a.btn,.gsee,.rmenu):first-child),
+@media (min-width:47.5625em){table:not(.lgrid) td:is(:has(>.v>:is(.acts,.ovb,.stacts)>:is(form,button,a.btn,.gsee,.rmenu):first-child),
 :has(>.acts>:is(form,button,a.btn,.gsee,.rmenu):first-child),
 :last-child:has(>.v>:is(form.inline,a.btn):first-child),:last-child:has(>:is(form.inline,a.btn):first-child)){padding-block:3px}
 table.fixt td.act.fx .acts>.rmenu{margin-block:-6px}table.uneeds div.uacts{margin-top:2px}
@@ -33,20 +33,20 @@ table.fixt td.act.fx .acts>.rmenu{margin-block:-6px}table.uneeds div.uacts{margi
 table.fmttab td.act.fx .acts>form{align-self:flex-start}
 /* Undo an apply: every backup's columns in the same places */
 .bkgrp>table{table-layout:fixed;width:100%}.bkgrp th:first-child{width:46%}.bkgrp th:last-child{width:22%}}
-@media (min-width:761px) and (max-width:1200px){table.hogs td.act button{height:auto;min-height:28px;padding-block:3px}table.hogs td.act .ovb{margin-top:-3px}}
+@media (min-width:47.5625em) and (max-width:75em){table.hogs td.act button{height:auto;min-height:28px;padding-block:3px}table.hogs td.act .ovb{margin-top:-3px}}
 /* Titles in a grab loop: Interactive Search keeps its words whole and inside it */
-@media (min-width:761px) and (max-width:1279px){#q-grab-loops td.act.fx button{height:auto;min-height:28px;padding-block:4px;
+@media (min-width:47.5625em) and (max-width:79.9375em){#q-grab-loops td.act.fx button{height:auto;min-height:28px;padding-block:4px;
 flex-direction:column;align-items:flex-start;white-space:nowrap;overflow-wrap:normal}#q-grab-loops td.act.fx{overflow-wrap:normal}
 table:has(>colgroup.qcols) td.act.fx{padding-bottom:8px}}
-@media (min-width:761px){#q-grab-loops td.act.fx .acts>.mut:first-child{padding-top:5px}}
+@media (min-width:47.5625em){#q-grab-loops td.act.fx .acts>.mut:first-child{padding-top:5px}}
 /* Recommended setup: the note beside a row's tick box is level with it; the intro keeps a block's space */
 table.rect td>label.tick,table.rect td>label.tick+.warn{vertical-align:middle}
 #recf+section{margin-top:14px}
 /* Status, Latest imports on a small window: the title gets the room, the ranks end where the score ends */
-@media (min-width:761px) and (max-width:1000px){#recent table.cards td:first-child{min-width:130px}
+@media (min-width:47.5625em) and (max-width:62.5em){#recent table.cards td:first-child{min-width:130px}
 #recent table.cards td.num{white-space:normal}#recent table.cards td.num>.v>.ok{white-space:nowrap}#recent table.cards td.num .tmove{justify-content:flex-end}
 section.hist table.cards td:nth-child(4){width:185px}}
-@media (max-width:760px){
+@media (max-width:47.5em){
 /* Status on a phone: the next step's button and Read the plan start at the card's text edge */
 section.needs.hero p.nextstep>b+a{margin-left:0}
 ol.todo li>span.tda>a.btn:first-child:not(.pri,.del,.amber,.danger,.ib,.q){margin-left:-5px}
@@ -60,6 +60,6 @@ div.qf.kinds{grid-template-columns:repeat(3,auto)}div.qf.kinds>a{flex-wrap:nowra
 /** 1.1.10: with the browser's text at 200% three kinds don't fit side by side on a phone: two (em here is that text) */
 @media (max-width:15em){div.qf.kinds{grid-template-columns:repeat(2,minmax(0,1fr))}div.qf.kinds>a{flex-wrap:wrap}}
 /* a movie's Files on a desktop: the release group is one word, so its column is as wide as it (never "Tigol / e") */
-@media (min-width:761px){table.tfiles td.tgrp{overflow-wrap:break-word}}
+@media (min-width:47.5625em){table.tfiles td.tgrp{overflow-wrap:break-word}}
 /* R4-3 (1.1.6): a torrent confirm's Result keeps room for its reason; a long release name breaks instead */
-@media (min-width:761px){.dlg-b .tresult td:first-child{overflow-wrap:anywhere;min-width:11em}.dlg-b .tresult td:last-child{min-width:12em}}
+@media (min-width:47.5625em){.dlg-b .tresult td:first-child{overflow-wrap:anywhere;min-width:11em}.dlg-b .tresult td:last-child{min-width:12em}}

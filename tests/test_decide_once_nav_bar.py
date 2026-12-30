@@ -105,8 +105,8 @@ class TestNavBar(unittest.TestCase):
     def test_css(self):
         css = S.CSS
         self.assertIn("nav .pbar{display:none}", css)
-        self.assertIn("@media (max-width:767px){", css)
-        self.assertIn("@media (min-width:768px) and (max-width:1023px){", css)
+        self.assertIn("@media (max-width:47.9375em){", css)
+        self.assertIn("@media (min-width:48em) and (max-width:63.9375em){", css)
         self.assertIn("nav:has(input.mtog:focus-visible) .pbar label.pmore{outline:2px solid var(--sidefocus)", css)
         for icon in ("status", "fix", "queue", "changes", "more"):
             self.assertIn(f"nav .pbar .pi-{icon}{{--ic:url(/ui/{icon}.svg)}}", css)

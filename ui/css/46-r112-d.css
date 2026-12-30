@@ -42,7 +42,7 @@ div.foldt>label.morel[hidden]{display:none}
 
 /** R10-9: the Imports table between a phone and a wide screen: the title and its release name keep a readable
     width, When stays on one line and the size bar is shorter */
-@media (min-width:761px) and (max-width:1279px){
+@media (min-width:47.5625em) and (max-width:79.9375em){
   #titles td:first-child{min-width:18em}
   #titles td:nth-child(2){white-space:nowrap}
   #titles .sbar{width:60px}

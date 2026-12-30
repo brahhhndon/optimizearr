@@ -307,7 +307,7 @@ class Markup(unittest.TestCase):
 
     def test_phone_padding_after_the_card_rules(self):
         card = S.CSS.index("section:not(.dlg):not(.empty)>h2:first-child{margin:-14px -18px 12px")
-        phone = S.CSS.index("@media (max-width:760px){section{padding:12px}section:not(.dlg):not(.empty)>"
+        phone = S.CSS.index("@media (max-width:47.5em){section{padding:12px}section:not(.dlg):not(.empty)>"
                             "h2:first-child,section.fold>details>summary{")
         self.assertGreater(phone, card)
 

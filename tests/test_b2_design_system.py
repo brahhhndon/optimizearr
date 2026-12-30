@@ -162,7 +162,7 @@ class ReadMore(unittest.TestCase):
         # ticked. With script (1.1.0 review A2) it sticks only while ticked on every width
         self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 2)
         self.assertIn("html.js section.fold:not(:has(input.bsel:checked)) form.bulk.stick{position:static;", S.CSS)
-        self.assertIn("@media (max-width:760px){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
+        self.assertIn("@media (max-width:47.5em){section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
                       S.CSS)
 
     def test_a_long_shared_advice_box_carries_it(self):

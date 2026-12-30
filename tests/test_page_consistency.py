@@ -21,7 +21,7 @@ SRC = _testenv.service_source()
 
 class Look(unittest.TestCase):
     def test_keys_names_and_state_never_break(self):
-        wide = media(CSS, "min-width:761px")
+        wide = media(CSS, "min-width:47.5625em")
         self.assertIn("table.keyst .kmore code,table.keyst td.kaddr code{white-space:nowrap}", wide)
         self.assertEqual(S.KEY_STATE["saved"][1], "saved")
         when = (datetime.datetime.now() - datetime.timedelta(days=41)).isoformat()
@@ -29,7 +29,7 @@ class Look(unittest.TestCase):
         self.assertIn(">41 days ago</time>", S.when_text(when))
 
     def test_phone_anchor_lands_below_the_sticky_bar(self):
-        self.assertIn("html{scroll-padding-top:64px}", media(CSS, "max-width:760px"))
+        self.assertIn("html{scroll-padding-top:64px}", media(CSS, "max-width:47.5em"))
         self.assertNotIn("html{scroll-padding-top:12px}", CSS)
 
     def test_queue_actions_have_a_column_wide_enough(self):
@@ -79,12 +79,12 @@ class TitleToolbar(unittest.TestCase):
         self.assertIn("unmonitor", S.UI_ICONS)
 
     def test_narrow_phone_keeps_the_toolbar_words(self):
-        narrow = media(CSS, "max-width:400px")
+        narrow = media(CSS, "max-width:25em")
         self.assertNotIn("font-size:0", narrow)
         self.assertIn(".toolbar .tb a,.toolbar .tb form.tba>button{font-size:11px", narrow)
 
     def test_phone_forms_stack_label_over_field(self):
-        phone = media(CSS, "max-width:760px")
+        phone = media(CSS, "max-width:47.5em")
         self.assertIn("form:not(.inline):not(.find):not(.filters){--lw:-16px}", phone)
         self.assertIn("{grid-template-columns:minmax(0,1fr);row-gap:4px}", phone)
 

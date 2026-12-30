@@ -127,13 +127,13 @@ class TrendsPicker(unittest.TestCase):
 class HeadButtons(unittest.TestCase):
     """B4"""
     def test_icon_and_label_centered(self):
-        self.assertIn("@media (min-width:761px){.toolbar .tb form.tba>button,.toolbar .tb form.tba>button:has(.wt),"
+        self.assertIn("@media (min-width:47.5625em){.toolbar .tb form.tba>button,.toolbar .tb form.tba>button:has(.wt),"
                       ".toolbar .tb a.tbact{\njustify-content:center;padding-top:0;padding-bottom:0}", CSS)
 
 
 class RowsAndColumns(unittest.TestCase):
     def test_b5_first_line(self):
-        self.assertIn("@media (min-width:761px){table.cards td.act.fx{vertical-align:top}", CSS)
+        self.assertIn("@media (min-width:47.5625em){table.cards td.act.fx{vertical-align:top}", CSS)
         self.assertIn("table.lsin div.tw>input.bsel{align-self:flex-start;margin-top:2px}", CSS)
 
     def test_b6_episodes(self):
@@ -150,13 +150,13 @@ class RowsAndColumns(unittest.TestCase):
     def test_b7_audio_and_queue(self):
         self.assertIn("table.tfiles td[data-label=Audio] div.v>div.mut::before{content:\" · \"}", CSS)
         self.assertIn("grid-template-columns:minmax(0,1.7fr)\nminmax(0,.8fr) minmax(0,2.6fr) minmax(0,1.1fr)", CSS)
-        self.assertIn("@media (min-width:1280px){col.qc-dl{width:17%}col.qc-st{width:13em}}", CSS)
+        self.assertIn("@media (min-width:80em){col.qc-dl{width:17%}col.qc-st{width:13em}}", CSS)
 
     def test_b8_timeline_leaving_soon_tasks(self):
         self.assertIn("ol.chain span.cwhen{display:inline-block;min-width:7em}", CSS)
         self.assertIn("table.lsout{width:100%}", CSS)
         self.assertIn("table.tasks:not(.toff) th:nth-child(1){width:32%}", CSS)
-        self.assertIn("@media (max-width:760px){table.tasks span.jbadge[data-why]::after{content:\" (\" "
+        self.assertIn("@media (max-width:47.5em){table.tasks span.jbadge[data-why]::after{content:\" (\" "
                       "attr(data-why) \")\"}}", CSS)
 
     def test_b8_tasks_pill_is_short_and_says_why_in_more(self):
@@ -177,7 +177,7 @@ class RowsAndColumns(unittest.TestCase):
     def test_b9_templates(self):
         self.assertIn("table.tfmt td form.ctl>button.stg{height:auto;min-height:32px;padding:6px 14px;font-size:14px;"
                       "line-height:1.3}", CSS)
-        self.assertIn("@media (min-width:761px){table.tfmt tr>:nth-child(2){padding-right:28px}}", CSS)
+        self.assertIn("@media (min-width:47.5625em){table.tfmt tr>:nth-child(2){padding-right:28px}}", CSS)
 
 
 if __name__ == "__main__":

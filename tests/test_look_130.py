@@ -9,7 +9,7 @@ import _testenv  # noqa: F401,E402
 import service as S  # noqa: E402
 from _csscheck import _rules, _strip_comments, css_has_rule, specificity  # noqa: E402
 
-PHONE = "(max-width:760px)"
+PHONE = "(max-width:47.5em)"
 CSS = _strip_comments(S.CSS)
 
 
@@ -33,6 +33,32 @@ def media_block(prelude):
     return "\n".join(out)
 
 
+class LargeText(unittest.TestCase):
+    """X12-2: a browser with larger text switches to the narrower layout earlier, as it does when zoomed in"""
+
+    def test_no_condition_counts_in_px(self):
+        conds = re.findall(r"@(?:media|container)[^{]*", CSS)
+        self.assertGreater(len(conds), 400)
+        self.assertEqual([c for c in conds if re.search(r"\dpx", c)], [])
+        # em in a container's condition would follow that container's own font
+        self.assertEqual([c for c in conds if c.startswith("@container") and re.search(r"\d(?<!r)em", c)], [])
+
+    def test_the_script_switches_with_the_stylesheet(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "js")
+        seen = 0
+        for d, _dirs, files in os.walk(root):
+            for f in (x for x in files if x.endswith(".mjs") and "vendor" not in d):
+                with open(os.path.join(d, f), encoding="utf-8") as fh:
+                    for q in re.findall(r"matchMedia\(\"([^\"]*)\"", fh.read()):
+                        seen += 1
+                        self.assertNotRegex(q, r"\dpx", f)
+        self.assertGreaterEqual(seen, 2)
+
+    def test_the_phones_menu_grows_with_its_words(self):
+        self.assertEqual(value("nav .pbar", "height", "(max-width:47.9375em)"), "calc(4rem + env(safe-area-inset-bottom,0px))")
+        self.assertNotIn("calc(64px + env(", CSS)
+
+
 class Phones(unittest.TestCase):
     def test_a_menu_with_its_button_takes_the_width(self):
         self.assertEqual(value("div.pline>form.inline>select", "max-width", PHONE), "100%")
@@ -52,7 +78,7 @@ class Phones(unittest.TestCase):
         self.assertEqual(value("table.cards tr:has(input.bsel)", "padding-left", PHONE), "8px")
 
     def test_the_header_leaves_out_the_gear(self):
-        self.assertEqual(value("header.top .hl a[href^='/settings']", "display", "(max-width:767px)"), "none")
+        self.assertEqual(value("header.top .hl a[href^='/settings']", "display", "(max-width:47.9375em)"), "none")
         self.assertIn("/settings", S.nav_html("/", 0).split("<div class=links>", 1)[1])         # still in the menu
 
     def test_indexers_folded_rows_stay_folded(self):
@@ -63,7 +89,7 @@ class Phones(unittest.TestCase):
         self.assertIn(":has(tr:target)", rules[1])
 
     def test_what_is_staged_goes_on_in_the_next_line(self):
-        self.assertEqual(value("table.lsin td.act:has(.lsstaged) a", "white-space", "(min-width:761px)"), "normal")
+        self.assertEqual(value("table.lsin td.act:has(.lsstaged) a", "white-space", "(min-width:47.5625em)"), "normal")
 
 
 class Contrast(unittest.TestCase):
@@ -111,7 +137,7 @@ class Contrast(unittest.TestCase):
             self.assertGreaterEqual((a + .05) / (b + .05), 3)
 
     def test_the_mark_on_more_is_solid(self):
-        self.assertEqual(value("nav .pbar label.pmore>.n", "background", "(max-width:1023px)"), "var(--c)")
+        self.assertEqual(value("nav .pbar label.pmore>.n", "background", "(max-width:63.9375em)"), "var(--c)")
 
 
 class Paper(unittest.TestCase):
@@ -171,15 +197,15 @@ class Sizes(unittest.TestCase):
 
     def test_above_the_first_card(self):
         self.assertEqual(value(".content p.pans:not(.zz):not(.zz)", "max-width"), "75ch")
-        self.assertEqual(value("table.usum", "background", "(min-width:761px)"), "var(--surf)")
+        self.assertEqual(value("table.usum", "background", "(min-width:47.5625em)"), "var(--surf)")
 
 
 class Lists(unittest.TestCase):
     def test_storages_headings_stay(self):
         sel = "main table.hogs:has(>tbody>tr:nth-child(16))>tbody>tr:first-child:has(>th)>th"
-        self.assertEqual(value("div.bx:has(>table.hogs>tbody>tr:nth-child(16))", "overflow", "(min-width:1100px) and (min-height:601px)"),
+        self.assertEqual(value("div.bx:has(>table.hogs>tbody>tr:nth-child(16))", "overflow", "(min-width:68.75em) and (min-height:37.5625em)"),
                          "visible")
-        self.assertEqual(value(sel, "position", "(min-width:1100px) and (min-height:601px)"), "sticky")
+        self.assertEqual(value(sel, "position", "(min-width:68.75em) and (min-height:37.5625em)"), "sticky")
 
     def test_the_update_card_has_a_heading_under_the_pages(self):
         h = S.after_update_html({"plan": True, "version": "9.9.9", "old": 0})

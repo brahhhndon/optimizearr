@@ -77,8 +77,8 @@ class Queue(Authed):
     def test_state_pills_wrap_and_mid_width_rows_are_a_grid(self):
         # QW1, LY2, LY3
         # a state pill stays on one line beside the phone; on a phone card it wraps
-        self.assertIn("@media (max-width:760px){table:has(>colgroup.qcols) td .pill{white-space:normal", S.CSS)
-        self.assertIn("@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols){display:block}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){table:has(>colgroup.qcols) td .pill{white-space:normal", S.CSS)
+        self.assertIn("@media (min-width:47.5625em) and (max-width:79.9375em){table:has(>colgroup.qcols){display:block}", S.CSS)
         self.assertIn("table:has(>colgroup.qcols) td.act.fx{grid-column:1/-1", S.CSS)
 
 
@@ -108,7 +108,7 @@ class Controls(unittest.TestCase):
 
 class Phone(unittest.TestCase):
     def phone(self):
-        return "".join(re.findall(r"@media \(max-width:760px\)\{(.*?)\}\}", S.CSS, re.S))
+        return "".join(re.findall(r"@media \(max-width:47.5em\)\{(.*?)\}\}", S.CSS, re.S))
 
     def test_tap_targets_and_fields(self):
         # PH-14, PH-17, PH-18, LY16
@@ -189,7 +189,7 @@ class Pages(unittest.TestCase):
         self.assertIn("ul.arealinks{grid-auto-columns:minmax(0,1fr)}", S.CSS)
         self.assertIn("ul.arealinks>li,ul.arealinks a{white-space:normal}", S.CSS)   # a long area name wraps at 1100
         self.assertIn("table.libs input[name^=url_]{width:100%", S.CSS)
-        self.assertIn("@media (min-width:1100px){table:has(form.keyform) td.act{min-width:440px}}", S.CSS)
+        self.assertIn("@media (min-width:68.75em){table:has(form.keyform) td.act{min-width:440px}}", S.CSS)
 
     def test_help_has_a_letter_index(self):
         # LY40

@@ -126,13 +126,13 @@ class Stylesheet(unittest.TestCase):
         self.assertIn(":is(button,a.btn).q:not([disabled]){background:var(--btn);border-color:var(--btnb);", S.CSS)
 
     def test_phone_targets(self):
-        m = re.search(r"@media \(max-width:760px\)\{table\.cards td\.pk label\.pick\{[^@]*", PART)
+        m = re.search(r"@media \(max-width:47.5em\)\{table\.cards td\.pk label\.pick\{[^@]*", PART)
         self.assertTrue(m)
         for sel in ("label.pick{min-width:44px;min-height:44px", "div.pager :is(a,span.off,span.pn){min-width:40px", ".q:not(.ib){min-height:40px}"):
             self.assertIn(sel, m.group(0))
 
     def test_phone_status_card_left_aligned(self):
-        self.assertIn("@media (max-width:760px){section.needs.hero{text-align:left}", S.CSS)
+        self.assertIn("@media (max-width:47.5em){section.needs.hero{text-align:left}", S.CSS)
 
 
 class TasksTileKeepsTheCount(unittest.TestCase):

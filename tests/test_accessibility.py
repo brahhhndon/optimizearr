@@ -38,7 +38,7 @@ class Names(unittest.TestCase):
         h = S.cardify("<table class=tfiles><tr><th>file</th><th>codec</th></tr><tr><td>a</td><td>x265</td></tr></table>")
         self.assertIn("class='cards tfiles'", h)
         self.assertIn("data-label='Codec'", h)
-        self.assertIn("table.tfiles tr{display:grid", media(S.CSS, "(min-width:761px) and (max-width:1279px)"))
+        self.assertIn("table.tfiles tr{display:grid", media(S.CSS, "(min-width:47.5625em) and (max-width:79.9375em)"))
 
     def test_leaving_soon_rules_are_one_wrapping_pill_each(self):
         h = S.ls_rule_cell({"rule": "per season: watched_more_than_days, tag_schedules: kids", "reason": "r"})
@@ -95,7 +95,7 @@ class Queue(unittest.TestCase):
         self.assertIn("Force import…", menu)
 
     def test_wide_columns_fit_two_buttons_more_and_explain(self):
-        wide = media(S.CSS, "min-width:1280px")
+        wide = media(S.CSS, "min-width:80em")
         self.assertIn("col.qc-act{width:300px}", wide)
         self.assertIn("div.rel wbr{display:none}", wide)     # one line with an ellipsis there
 
@@ -146,7 +146,7 @@ class Contrast(unittest.TestCase):
         self.assertIn("input::placeholder,textarea::placeholder{color:var(--mut);opacity:1}", S.CSS)
 
     def test_phone_and_tablet_tap_targets(self):
-        self.assertIn("(pointer:coarse) and (min-width:761px)", S.CSS)
+        self.assertIn("(pointer:coarse) and (min-width:47.5625em)", S.CSS)
         self.assertIn(".rmp :is(.btn,button){height:44px!important}", S.CSS)
 
 
@@ -154,7 +154,7 @@ class Robust(unittest.TestCase):
     def test_space_hogs_leaves_out_gb_per_hour_below_the_sidebar_width(self):
         # at 768 px
         self.assertIn("table.hogs tr>:nth-child(6):not([colspan]){display:none}",
-                      media(S.CSS, "(min-width:761px) and (max-width:1023px)"))
+                      media(S.CSS, "(min-width:47.5625em) and (max-width:63.9375em)"))
 
 
 if __name__ == "__main__":

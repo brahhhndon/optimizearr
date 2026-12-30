@@ -41,7 +41,7 @@ class Css(unittest.TestCase):
 
     def test_menu_toggle_reachable_by_keyboard_on_a_phone(self):
         # the sidebar folds into the Menu below 1024 px (phones and tablets)
-        phone = BASE.split("@media (max-width:1023px){body{padding-left:0}", 1)[1]
+        phone = BASE.split("@media (max-width:63.9375em){body{padding-left:0}", 1)[1]
         self.assertIn("nav input.mtog{display:block;position:absolute;opacity:0", phone)
         self.assertIn("nav input.mtog:focus-visible+label.mbtn{outline:2px solid var(--sidefocus)", BASE)
 

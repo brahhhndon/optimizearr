@@ -142,7 +142,7 @@ class Unit(unittest.TestCase):
         self.assertNotRegex(S.CSS, r"button\.thm\{[^}]*display:none")
         self.assertIn("header.top .hl form.thm>button.thm{display:flex;width:40px;height:40px;", S.CSS)
         css = _testenv.read(os.path.join(ROOT, "ui", "css", "20-header-theme.css"))
-        phone = re.findall(r"@media \(max-width:760px\)\{(.*)\}", css)
+        phone = re.findall(r"@media \(max-width:47.5em\)\{(.*)\}", css)
         self.assertTrue(phone)
         for rule in phone:
             self.assertNotIn("display:none", rule)

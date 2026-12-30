@@ -55,7 +55,7 @@ class Css(unittest.TestCase):
     def test_phone_fade_has_a_still_fallback(self):
         # a still fade on every phone strip; the moving one only when motion is welcome (reduced motion stops it)
         self.assertIn("transparent calc(100% - 16px)", CSS)
-        self.assertIn("@media (max-width:760px) and (prefers-reduced-motion:no-preference)", CSS)
+        self.assertIn("@media (max-width:47.5em) and (prefers-reduced-motion:no-preference)", CSS)
         self.assertIn("animation:oa-edge2 auto linear both;animation-timeline:scroll(self inline)", CSS)
 
     def test_phone_items(self):

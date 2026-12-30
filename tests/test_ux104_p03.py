@@ -301,10 +301,10 @@ class CssWinner(unittest.TestCase):
         self.assertEqual(specificity("form.addtarget:has(option[value=discord]:checked) label.f-token"), (0, 4, 3))
 
     def test_later_rule_wins_a_tie_and_important_beats_specificity(self):
-        css = "a.x{color:red}a.y{color:blue}#i a{color:green !important}@media (max-width:760px){a.x{color:pink}}"
+        css = "a.x{color:red}a.y{color:blue}#i a{color:green !important}@media (max-width:47.5em){a.x{color:pink}}"
         self.assertEqual(css_winner("a.x", "a.y", "color", css=css), "a.y")
         self.assertEqual(css_winner("a.x", "#i a", "color", css=css), "#i a")
-        self.assertEqual(css_winner("a.y", "a.x", "color", css=css, media="(max-width:760px)"), "a.x")
+        self.assertEqual(css_winner("a.y", "a.x", "color", css=css, media="(max-width:47.5em)"), "a.x")
         self.assertIsNone(css_winner("a.x", "a.z", "color", css=css))
 
     def test_worked_example_on_the_page_css(self):

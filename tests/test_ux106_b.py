@@ -15,7 +15,7 @@ import test_ink_arc as INK  # noqa: E402
 from test_layout_responsive import media  # noqa: E402
 
 CSS = S.CSS
-PHONE = media(CSS, "max-width:760px")
+PHONE = media(CSS, "max-width:47.5em")
 
 
 class Owner1FlashClose(unittest.TestCase):

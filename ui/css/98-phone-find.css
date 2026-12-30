@@ -2,7 +2,7 @@
     on a phone and scrolls away with the page. Help leaves the header there, and since 1.3.0 the gear
     (at 360 px the box said "Jum…"; Settings is in the More sheet); the theme switch stays (decided 2026-12-18) */
 nav .mtools{display:none}
-@media (max-width:767px){
+@media (max-width:47.9375em){
 nav .mtools{display:block}
 nav .links .mtools a{min-height:44px;font-weight:600}
 nav .mtools a.mfind::before{--ic:url(/ui/search.svg)}nav .mtools a.mhelp::before{--ic:url(/ui/help.svg)}

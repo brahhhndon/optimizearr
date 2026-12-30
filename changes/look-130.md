@@ -12,3 +12,4 @@
 - **Pages print.** Black on white, without the menu and the tools. An empty tick box prints empty.
 - **Windows' high contrast** shows the icons, the bars, and the page or tab you are on.
 - **Storage's headings stay in view** on a long list, and Leaving Soon's "apply on Changes before" date is no longer cut off.
+- **Large browser text gets the narrower layout,** as zooming in does, so tables and buttons no longer run off the side.

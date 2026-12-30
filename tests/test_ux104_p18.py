@@ -218,9 +218,9 @@ class Bands(unittest.TestCase):
     """2.15"""
 
     def test_group_band_spans_the_row_on_a_wide_screen(self):
-        self.assertIn("@media (min-width:761px){table.cards tr.tsub th{display:table-cell}}", S.CSS)
+        self.assertIn("@media (min-width:47.5625em){table.cards tr.tsub th{display:table-cell}}", S.CSS)
         self.assertLess(S.CSS.index("table.cards tr.tsub th{display:block}"),
-                        S.CSS.index("@media (min-width:761px){table.cards tr.tsub th{display:table-cell}}"))
+                        S.CSS.index("@media (min-width:47.5625em){table.cards tr.tsub th{display:table-cell}}"))
 
 
 def scored_lib(**kw):

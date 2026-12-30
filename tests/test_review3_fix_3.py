@@ -95,7 +95,7 @@ class ThemeShots(unittest.TestCase):
 
 class TileGrid(unittest.TestCase):
     def test_status_tiles_one_grid(self):
-        self.assertIn("@media (min-width:1100px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}", CSS)
+        self.assertIn("@media (min-width:68.75em){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}", CSS)
         self.assertIn(".tiles>a.tile:last-child:nth-child(4n+1){grid-column:1/-1}", CSS)
         self.assertIn(".tiles>a.tile:nth-last-child(2):nth-child(4n+1),.tiles>a.tile:last-child:nth-child(4n+2),"
                       ".tiles>a.tile:last-child:nth-child(4n+3){grid-column:span 2}", CSS)

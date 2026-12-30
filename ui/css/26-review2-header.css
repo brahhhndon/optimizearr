@@ -2,11 +2,11 @@
     Every rule here works with script off too, unless it names an element only script makes (qk-*). */
 /** 5: Status tiles on a wide screen wrap like words: at most four a row, and a last row of fewer tiles shares the
     whole width (4 + 3, never a hole at the right). A phone keeps its two columns */
-@media (min-width:761px){.tiles{display:flex;flex-wrap:wrap}
+@media (min-width:47.5625em){.tiles{display:flex;flex-wrap:wrap}
 .tiles>a.tile{flex:1 1 max(190px,calc((100% - 42px) / 4));min-width:0}}
 /** 10: the phone's running dot says what runs by color and shape: the upgrade search a green circle, a job a blue
     triangle (pulsing, as the pill's dot does). Its words stay its name for a screen reader (aria-label) and hover */
-@media (max-width:760px){header.top a.pill.runpill.rp-search{--c:var(--sok)}
+@media (max-width:47.5em){header.top a.pill.runpill.rp-search{--c:var(--sok)}
 header.top a.pill.runpill.rp-job{--c:var(--ssky)}
 header.top a.pill.runpill.rp-search::before{width:12px;height:12px;border-radius:50%}
 header.top a.pill.runpill.rp-job::before{width:12px;height:13px;border-radius:0;clip-path:polygon(15% 0,100% 50%,15% 100%)}
@@ -55,6 +55,6 @@ font-size:13px;font-weight:400;color:var(--mut)}
 #jobs table.tasks+:is(details.trest,details.toffs),#jobs p.tneeds+:is(details.trest,details.toffs){margin-top:18px;
 padding-top:14px;border-top:1px solid var(--line)}
 #jobs details.trest+details.toffs{margin-top:8px}
-@media (min-width:761px){#jobs :is(details.trest,details.toffs)>summary{padding-left:27px}}
+@media (min-width:47.5625em){#jobs :is(details.trest,details.toffs)>summary{padding-left:27px}}
 #jobs div.jtally~details.hmore>summary{padding-left:0}
-@media (max-width:760px){table.cards.tasks div.jfoot>details.jmore{display:none}}
+@media (max-width:47.5em){table.cards.tasks div.jfoot>details.jmore{display:none}}

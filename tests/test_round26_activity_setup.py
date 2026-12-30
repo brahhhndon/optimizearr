@@ -508,7 +508,7 @@ class Round26Check(unittest.TestCase):
         i = css.index("div.qf.kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))")
         # inside a phone rule, and after the shared bar's sideways scroller so it wins
         self.assertGreater(i, css.index("div.qf,div.qf.sortp{flex-wrap:nowrap;overflow-x:auto"))
-        self.assertIn("@media (max-width:760px){", css[css.rindex("\n", 0, i):i])
+        self.assertIn("@media (max-width:47.5em){", css[css.rindex("\n", 0, i):i])
 
     def test_a12_title_link_wraps_as_text(self):
         self.assertIn("main:has(div.qf.kinds) table.cards td a.tl{display:inline;padding:0;margin:0}", S.CSS)

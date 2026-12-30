@@ -10,7 +10,7 @@ tr.wgx>td{padding:2px 8px 8px}details.wgm>summary{cursor:pointer;color:var(--tex
 details.wgm>ul.wgt{margin:6px 0 0;padding:0;list-style:none}
 ul.wgt>li.wsub{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:6px 0 6px 28px;border-top:1px solid var(--line)}
 ul.wgt .wgc.act .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-@media (max-width:760px){ul.wgt>li.wsub{grid-template-columns:minmax(0,1fr);padding-left:12px}ul.wgt .wgc.act .acts{justify-content:flex-start}}
+@media (max-width:47.5em){ul.wgt>li.wsub{grid-template-columns:minmax(0,1fr);padding-left:12px}ul.wgt .wgc.act .acts{justify-content:flex-start}}
 div.hub.wtabs .cw{margin-left:4px;color:var(--mut);font-size:12px}div.hub.wtabs .c.cmut{color:var(--mut)}
 .qf .c.cmut{font-weight:400;color:var(--mut)}
 /* R2 S09-02: a stale row reads as older by muted words and a bar at its start, never by opacity (a faded row failed

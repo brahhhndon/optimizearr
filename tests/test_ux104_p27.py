@@ -336,7 +336,7 @@ class Layout(unittest.TestCase):
         w = [d["width"][0] for sels, d, _o in _rules(S.CSS) if "input.pace" in sels]
         self.assertEqual(w, ["11em"])          # 1.0.5: room for the gray "no limit (default)"
         # on a phone the pace fields keep one width (the cards' number-field cap and auto width don't win)
-        m = "(max-width:760px)"
+        m = "(max-width:47.5em)"
         self.assertEqual(css_winner("table.cards td.when label input.pace",
                                     "table.cards td.when label :is(input[type=time],input[type=number],select)",
                                     "width", media=m), "table.cards td.when label input.pace")

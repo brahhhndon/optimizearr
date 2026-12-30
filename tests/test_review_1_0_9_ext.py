@@ -142,7 +142,7 @@ class StickyBar(unittest.TestCase):
         self.assertNotIn("section.fold:has(input.bsel:checked){overflow:visible}", S.CSS)       # not only ticked
         self.assertIn("div.bx{overflow-x:auto;max-width:100%}", S.CSS)
         # nothing scrolls the bar sideways any more: a long label wraps on a phone (the layout check found one)
-        self.assertIn("@media (max-width:760px){form.bulk.stick button{white-space:normal;max-width:100%;", S.CSS)
+        self.assertIn("@media (max-width:47.5em){form.bulk.stick button{white-space:normal;max-width:100%;", S.CSS)
         self.assertIn(":not(div.bx table)>tbody>tr:first-child:has(>th)>th{", S.CSS)          # no sticky th in one
 
     def test_on_a_phone_it_sticks_only_while_ticked(self):
@@ -150,7 +150,7 @@ class StickyBar(unittest.TestCase):
         # a wide window's bar sticks ticked or not
         for rule in ("section:not(:has(input.bsel:checked)) form.bulk.stick{position:static}",
                      "section:not(:has(input.bsel:checked)) form.bulk.stick>span.caps{display:none}"):
-            self.assertEqual(css_context(rule), ["@media (max-width:760px)"], rule)
+            self.assertEqual(css_context(rule), ["@media (max-width:47.5em)"], rule)
         self.assertEqual(css_context("form.bulk.stick{position:sticky;bottom:0;"), [])
         # the one other: with script, unticked, on every width (1.1.0 review A2); script off keeps the rules above
         self.assertEqual(S.CSS.count("form.bulk.stick{position:static"), 2)

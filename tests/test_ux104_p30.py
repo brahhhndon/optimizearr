@@ -247,7 +247,7 @@ class RulesCards(unittest.TestCase):
                ":not([type=hidden]),>select,>textarea)")
         self.assertTrue(css_has_rule(sel, "grid-template-columns"))
         self.assertTrue(css_has_rule(sel + ">:is(.mut,.fhelp)", "grid-column"))
-        self.assertTrue(css_has_rule(sel, "grid-template-columns", media="(max-width:760px)"))
+        self.assertTrue(css_has_rule(sel, "grid-template-columns", media="(max-width:47.5em)"))
 
     def test_the_big_demo_rules_page(self):
         st, page = get(DEMOS["big"].port, "/settings?tab=rules")

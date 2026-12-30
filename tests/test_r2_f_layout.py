@@ -31,8 +31,8 @@ class LegacyLabelsBreakpoint(unittest.TestCase):
         self.c = css("47-r112-e.css")
 
     def test_cards_start_at_900_px_of_its_own_card(self):
-        self.assertIn("@container rkwide (max-width:900px){", self.c)
-        self.assertNotIn("@container (max-width:900px)", self.c)
+        self.assertIn("@container rkwide (max-width:56.25rem){", self.c)
+        self.assertNotIn("@container (max-width:56.25rem)", self.c)
 
     def test_every_card_cell_uses_one_track(self):
         # 09-ladder-profiles gives the label column 14em (section.legacy table td:first-child): the card resets it
@@ -116,7 +116,7 @@ class WideTables(unittest.TestCase):
             self.assertIn(f"@container {name} (max-width:{width}px){{", self.c)
 
     def test_profile_names_never_break_mid_word_in_the_cards(self):
-        block = self.c.split("@container pfq (max-width:900px){", 1)[1].split("\n}\n", 1)[0]
+        block = self.c.split("@container pfq (max-width:56.25rem){", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("overflow-wrap:normal", block)
         self.assertNotIn("break-all", self.c)
 
@@ -124,7 +124,7 @@ class WideTables(unittest.TestCase):
         self.assertIn("section#q-regret table :is(td.lib,td .mut.small){overflow-wrap:anywhere}", self.c)
 
     def test_matrix_shows_the_phone_cards_where_the_grid_cannot_fit(self):
-        block = self.c.split("@container mx (max-width:990px){", 1)[1].split("\n}\n", 1)[0]
+        block = self.c.split("@container mx (max-width:61.875rem){", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("section#matrix div.mxphone{display:block}", block)
 
 
@@ -142,19 +142,19 @@ class Alignments(unittest.TestCase):
 
     def test_tasks_actions_column_gives_room_to_result(self):
         c = css("56-r2-f.css")
-        self.assertIn("@media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) th:nth-child(6)"
+        self.assertIn("@media (min-width:47.5625em) and (max-width:79.9375em){table.tasks:not(.toff) th:nth-child(6)"
                       "{width:100px}}", c)
         self.assertIn("table.tasks div.jlog>span.rdots{white-space:nowrap}", c)
 
     def test_status_old_row_button_ends_at_the_edge(self):
-        self.assertIn("@media (min-width:1024px){ol.todo>li.old>.tda{justify-content:flex-end}}", css("56-r2-f.css"))
+        self.assertIn("@media (min-width:64em){ol.todo>li.old>.tda{justify-content:flex-end}}", css("56-r2-f.css"))
 
     def test_to_fix_checked_time_on_one_line(self):
         self.assertIn("section>details>summary>.fxsum>span.mut{white-space:nowrap}", css("56-r2-f.css"))
 
     def test_only_the_brand_bar_sticks_under_1024(self):
         c = css("56-r2-f.css")
-        self.assertIn("@media (min-width:761px) and (max-width:1023px){.toolbar{position:relative;top:auto}}", c)
+        self.assertIn("@media (min-width:47.5625em) and (max-width:63.9375em){.toolbar{position:relative;top:auto}}", c)
         self.assertNotIn("form.bulk", re.sub(r"/\*\*.*?\*/", "", c, flags=re.S))
 
     def test_new_file_has_no_color_literal(self):

@@ -7,4 +7,4 @@ span.lbar>span{flex:none;min-width:2px;width:calc(var(--w,0)*1%)}
 .lbars i.sq{display:inline-block;width:9px;height:9px;margin:0 5px 0 0;border-radius:2px}
 span.lparts{display:flex;flex-wrap:wrap;gap:2px 18px;font-size:13px}
 /** Setup's step 2 (1.2.0): a library's name and app beside the middle of its key field and button, not above it */
-@media (min-width:761px){table.wlibs tr:has(td.wkey button) td:not(:has(input)){padding-top:14px}}
+@media (min-width:47.5625em){table.wlibs tr:has(td.wkey button) td:not(:has(input)){padding-top:14px}}

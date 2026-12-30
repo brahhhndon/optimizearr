@@ -196,7 +196,7 @@ section.empty>h2:first-child{margin:0 0 8px;padding:0;border:0}
 section.empty p{max-width:640px;margin:8px auto}section.empty form{margin-top:12px}
 details.cmd>summary{font-size:13px}details.cmd>summary code{color:var(--hi)}
 abbr[title]{text-decoration:underline dotted;cursor:help}
-.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:20%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:760px){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:761px){table.tasks th:nth-child(3){width:12%}table.tasks th:nth-child(4){width:76px}table.tasks th:nth-child(5){width:12%}table.tasks th:nth-child(6){width:150px}table.tasks .when,table.tasks .pill{white-space:normal}}@media (min-width:761px) and (max-width:1279px){table.tasks:not(.toff) :is(th,td):nth-child(4){width:0;padding:0;border:0;overflow:hidden;visibility:hidden;font-size:0}table.tasks:not(.toff) th:nth-child(1){width:26%}}
+.ftab table{table-layout:fixed;width:100%}.ftab col.c-sev{width:84px}.ftab col.c-chk{width:20%}.ftab col.c-fix{width:26%}.ftab .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}.ftab .acts>a.opn{flex-basis:100%;font-size:13px}ul.syncnote>li::marker{color:var(--warn)}ul.syncnote>li.mut::marker{color:var(--mut)}section#unreachable>h3:first-child{font-size:16px;margin:0 0 4px;color:var(--bad)}section#unreachable>h4{margin:10px 0 4px}section#unreachable .errp a{color:var(--link);text-decoration:none}section#unreachable .errp a:hover{text-decoration:underline}section.about table.facts th{vertical-align:top;white-space:nowrap}section.about details.hmore>ul.cksum{padding-left:40px}@media (max-width:47.5em){section.about table.facts tr{display:block;padding:6px 0;border-bottom:1px solid var(--line)}section.about table.facts :is(th,td){display:block;border:0;padding:0 10px}section.about table.facts th{white-space:normal}}@media (min-width:47.5625em){table.tasks th:nth-child(3){width:12%}table.tasks th:nth-child(4){width:76px}table.tasks th:nth-child(5){width:12%}table.tasks th:nth-child(6){width:150px}table.tasks .when,table.tasks .pill{white-space:normal}}@media (min-width:47.5625em) and (max-width:79.9375em){table.tasks:not(.toff) :is(th,td):nth-child(4){width:0;padding:0;border:0;overflow:hidden;visibility:hidden;font-size:0}table.tasks:not(.toff) th:nth-child(1){width:26%}}
 .banner{padding:10px 12px;border-radius:6px;margin:8px 0}.banner.bad{background:color-mix(in srgb,var(--bad) 13%,transparent);border:1px solid var(--bad);color:var(--hi)}label.tick{display:inline-flex;gap:6px;align-items:center;margin-right:10px}
 .ftab td{overflow-wrap:anywhere}table.tfiles td:first-child{overflow-wrap:anywhere;min-width:10em}dl.gloss dt{font-weight:600;margin-top:12px;color:var(--hi)}
 dl.gloss dd{margin:2px 0 0 0;color:var(--text)}dl.gloss dd .mut{display:block}
@@ -209,7 +209,7 @@ form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>la
 form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>button{margin:8px 0 0 calc(var(--lw,220px) + 16px)}
 form:not(.inline):not(.find):not(.filters)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){font-weight:600;color:var(--hi)}
 form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>:is(.mut,.fhelp){font-weight:400}
-@media (min-width:761px){form:not(.inline):not(.find):not(.filters)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){text-align:right}
+@media (min-width:47.5625em){form:not(.inline):not(.find):not(.filters)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){text-align:right}
 form>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea)>:is(.mut,.fhelp,input,select,textarea){text-align:left}}
 form.frow{display:grid;grid-template-columns:170px minmax(0,1fr) 90px;align-items:center;gap:6px 16px;padding:12px 0;
 border-top:1px solid var(--line)}form.frow:first-of-type{border-top:0}form.frow>b{font-weight:600;color:var(--hi)}
@@ -226,7 +226,7 @@ color:var(--onfill);font-weight:600}form:not(.inline):not(.find):not(.filters):n
 {background:var(--prih);border-color:var(--prih)}form.frow>button.pri{background:var(--pri);border-color:var(--accent);color:var(--onfill)}
 section.empty button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--hi)}
 div.offbtn button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--mut)}
-section.empty pre,section.empty code.cmd,section.empty details>div,section.empty details>p{text-align:left}@media (max-width:760px){div.offbtn{display:flex;flex-direction:column;align-items:flex-start;gap:4px}}
+section.empty pre,section.empty code.cmd,section.empty details>div,section.empty details>p{text-align:left}@media (max-width:47.5em){div.offbtn{display:flex;flex-direction:column;align-items:flex-start;gap:4px}}
 /* the per-page help box: an info alert, folded to one line ("About this page") until opened */
 .intro{background:color-mix(in srgb,var(--sky) 7%,var(--surf));border:1px solid color-mix(in srgb,var(--sky) 22%,transparent);border-left:4px solid var(--info);
 border-radius:4px;padding:0 16px;margin:0 0 18px;font-size:13px}
@@ -256,7 +256,7 @@ ul.steps,ol.steps{margin:4px 0;padding-left:20px}.stepsall{margin:0 0 10px}p.kin
 margin-right:6px;background:var(--surf2);color:var(--text);vertical-align:1px;line-height:1.1}
 td .t{font-weight:600;color:var(--hi)}td .path{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut);
 overflow-wrap:anywhere}
-@media (max-width:760px){form:not(.inline)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){grid-template-columns:1fr}form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>label:has(>input[type=checkbox]),
+@media (max-width:47.5em){form:not(.inline)>label:has(>input:not([type=checkbox]):not([type=radio]):not([type=hidden]),>select,>textarea){grid-template-columns:1fr}form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>label:has(>input[type=checkbox]),
 form:not(.inline):not(.find):not(.filters):has(>label>select,>label>textarea,>label>input:not([type=checkbox]):not([type=radio]):not([type=hidden]))>button{margin-left:0}form.frow{grid-template-columns:1fr}form.frow .hint{grid-column:1}
 td.act.fx,table:has(td.act.fx) th.act{width:auto}.howto{grid-template-columns:1fr}}
 /* toolbar actions: a POST button that looks like the toolbar's links (icon over a word) */
@@ -271,7 +271,7 @@ font-size:12px;font-weight:400;line-height:1.2}
    that never pushes its icon up */
 .toolbar .tb a,.toolbar .tb form.tba>button{justify-content:flex-start;padding-top:9px}
 .toolbar .tb form.tba>button .wt{display:block;font-size:10px;line-height:1.1}
-@media (max-width:760px){.toolbar .tb a,.toolbar .tb form.tba>button{padding-top:5px}.toolbar .tb form.tba>button .wt{font-size:9px}}
+@media (max-width:47.5em){.toolbar .tb a,.toolbar .tb form.tba>button{padding-top:5px}.toolbar .tb form.tba>button .wt{font-size:9px}}
 /* sidebar badges in color, and the header's running pill with a thin moving bar under the header */
 nav .n.info{background:var(--sky)}nav .n.warn{background:var(--amber)}nav .n.bad{background:var(--bad)}
 header.top a.runpill{margin-left:auto}header.top a.runpill+.hl{margin-left:4px}
@@ -334,7 +334,7 @@ td:last-child button.ib{padding:0;margin:2px 2px 2px 0}
 /* monitored: a filled bookmark, unmonitored an outline one */
 i.mon{display:inline-block;width:14px;height:14px;margin-right:5px;vertical-align:-2px;background:var(--hi);
 -webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}i.mon.off{background:var(--mut)}
-@media (max-width:760px){.toolbar .tb form.tba>button{min-width:50px;height:48px;font-size:10px}
+@media (max-width:47.5em){.toolbar .tb form.tba>button{min-width:50px;height:48px;font-size:10px}
 .toolbar .tb form.tba>button::before{width:18px;height:18px;margin-bottom:3px}header.top{position:relative}
 header.top a.runpill{margin-left:0}table.cards td.num{text-align:left}.dlg{margin:16px auto}}
 /* UI and extras: skip link, Title Case headings, wrapping toolbar, phone sort pills, posters, contrast */
@@ -355,11 +355,11 @@ section.hero>.pst{grid-row:1/span 8;width:120px;height:180px}section.hero>.pst.p
 section.hero>.pst.ph:empty::before{width:44px;height:44px}section.hero>:not(.pst){grid-column:2;margin:0}
 .np{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.np b{font-weight:600}
 details.eps>summary{margin:6px 0}table.eps td,section.seasons .ssn-b td{padding:5px 8px}tr.eps-miss td:first-child{border-left:3px solid var(--warn)}
-@media (max-width:760px){div.sortp{display:flex}.toolbar .tb{margin-left:0;width:100%}
+@media (max-width:47.5em){div.sortp{display:flex}.toolbar .tb{margin-left:0;width:100%}
 section.hero{grid-template-columns:80px minmax(0,1fr)}section.hero>.pst{width:80px;height:120px}}
 /* design pass: hub tabs, the Status grid, the season accordion, Wanted's sub-tabs, profile compare */
 div.hub{display:flex;flex-wrap:wrap;gap:2px;margin:0 0 18px;border-bottom:1px solid var(--line2)}
-@media (max-width:700px){div.hub[aria-label='Settings pages'] a{white-space:nowrap;padding:9px 12px}}
+@media (max-width:43.75em){div.hub[aria-label='Settings pages'] a{white-space:nowrap;padding:9px 12px}}
 div.hub a{padding:9px 16px;color:var(--mut);border-bottom:3px solid transparent;margin-bottom:-1px;font-size:14px}
 div.hub a:hover{color:var(--hi);text-decoration:none;background:var(--wash)}
 div.hub a[aria-current=page]{color:var(--hi);border-bottom-color:var(--accent)}
@@ -387,13 +387,13 @@ form.frow .ctl>label.fl .ex{font-size:12px}form.frow .ctl:has(>label.fl){align-i
 footer{clear:both}p.endnote,div.endnote{margin:14px 0 18px}
 ICONCSS
 /* below 1024 px (phones and tablets) the sidebar folds into the Menu button and the content gets the full width */
-@media (max-width:1023px){body{padding-left:0}nav{position:sticky;z-index:6;bottom:auto;width:auto;height:auto;
+@media (max-width:63.9375em){body{padding-left:0}nav{position:sticky;z-index:6;bottom:auto;width:auto;height:auto;
 overflow:visible;display:flex;flex-wrap:wrap;align-items:center;padding:0;box-shadow:none}
 nav a.brand{position:static;flex:1;height:52px;padding:0 14px}nav img.brand{width:28px;height:28px}
 nav input.mtog{display:block;position:absolute;opacity:0;width:1px;height:1px;margin:0;right:24px;top:20px}nav label.mbtn{display:block;padding:7px 14px;margin-right:10px;border:1px solid var(--sideline2);background:transparent;
 border-radius:4px;color:var(--sidehi);cursor:pointer;font-size:13px}nav .links{display:none;flex-basis:100%;
 border-top:1px solid var(--sideline);max-height:70vh;overflow-y:auto}nav input.mtog:checked~.links{display:block}}
-@media (max-width:760px){header.top{position:static;height:auto;padding:0 14px 10px;box-shadow:0 1px 0 var(--sh2)}
+@media (max-width:47.5em){header.top{position:static;height:auto;padding:0 14px 10px;box-shadow:0 1px 0 var(--sh2)}
 header.top{flex-wrap:wrap;gap:6px 10px}header.top form.find{flex:1 1 160px}header.top form.find input{width:100%}header.top .hl{margin-left:auto}header.top .hl a{width:40px;height:40px}header.top .hl a::before{width:18px;height:18px}
 .toolbar{position:relative;top:auto;padding:0 10px 0 14px;min-height:48px}.toolbar .tb a{min-width:50px;height:48px;font-size:10px}
 .toolbar .tb a::before{width:18px;height:18px;margin-bottom:3px}.toolbar .tb i{margin:10px 4px}
@@ -453,7 +453,7 @@ input.rmr:focus-visible+label.rmb{outline:2px solid var(--link);outline-offset:2
 input.rmr:checked+label.rmb{border-color:var(--link)}
 section:has(input.rmr:checked){overflow:visible}
 body:has(span.rmenu:focus-within) span.rmenu:not(:focus-within)>input.rmr:checked~span.rmp{display:none}
-span.rmp{display:none;white-space:normal}@media (max-width:760px){span.rmenu{position:static}td.act .acts,.acts{position:relative}input.rmr:checked~span.rmp{left:0;right:0;width:auto;min-width:0;max-width:none}}
+span.rmp{display:none;white-space:normal}@media (max-width:47.5em){span.rmenu{position:static}td.act .acts,.acts{position:relative}input.rmr:checked~span.rmp{left:0;right:0;width:auto;min-width:0;max-width:none}}
 input.rmr:checked~span.rmp{display:flex;flex-direction:column;position:absolute;z-index:30;top:100%;right:0;
 margin-top:4px;width:max-content;min-width:220px;max-width:min(92vw,420px);max-height:min(70vh,520px);overflow:auto;
 background:var(--panel2);border:1px solid var(--line2);border-radius:4px;padding:6px;text-align:left;
@@ -467,7 +467,7 @@ div.mrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}div.mrow>spa
 div.mrow form.inline{margin:0}div.mrow form.inline button{width:auto;margin:0}
 label.rmc{align-self:flex-end;margin-top:6px;font-size:12px;color:var(--link);cursor:pointer;padding:4px 6px}
 label.rmc:hover{text-decoration:underline}
-td.act.fx>.acts{flex-wrap:wrap;align-items:center}@media (min-width:761px){td.act.fx>.acts{flex-wrap:nowrap;justify-content:flex-end}td.act.fx{white-space:nowrap}}
+td.act.fx>.acts{flex-wrap:wrap;align-items:center}@media (min-width:47.5625em){td.act.fx>.acts{flex-wrap:nowrap;justify-content:flex-end}td.act.fx{white-space:nowrap}}
 section:has(details.hide[open]){overflow:visible}
 button.del,a.btn.del{color:var(--bad);border-color:var(--bad)}button.del:hover,a.btn.del:hover{border-color:var(--bad)}
 details:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary{list-style:none}
@@ -502,7 +502,7 @@ div.foldt:not(:has(tr:target))>label.morel{display:inline-block;margin:8px 0 2px
 border-radius:4px;background:var(--btn);color:var(--hi);font-size:13px;cursor:pointer}
 div.foldt>label.morel:hover{background:var(--btnh)}div.foldt>input.moret:focus-visible~label.morel{outline:2px solid var(--link)}
 div.foldt:has(>input.moret:checked) .mo,div.foldt:not(:has(>input.moret:checked)) .le{display:none}
-@media (max-width:760px){section.fold>details>summary{margin:-12px -12px 10px;padding:10px 12px 8px}
+@media (max-width:47.5em){section.fold>details>summary{margin:-12px -12px 10px;padding:10px 12px 8px}
 section.fold>details:not([open])>summary{margin-bottom:-12px}section.fold>details>summary h2{font-size:16px}}
 tr:has(td)>th{border-bottom:0;border-top:1px solid var(--line);width:200px}tr:first-child:has(td)>th{border-top:0}
 td.lib,th.lib,.when{white-space:nowrap}
@@ -513,7 +513,7 @@ td.lib,th.lib,.when{white-space:nowrap}
 /* Settings → Integrations cards and the Find libraries panel */
 h3.igrp{margin:18px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}details.icard{border:1px solid var(--line);border-radius:6px;background:var(--panel);margin:0 0 8px;padding:0 14px}details.icard>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:12px 0}details.icard>summary::-webkit-details-marker{display:none}details.icard .iname{font-size:16px;font-weight:600;color:var(--hi)}details.icard .pill{margin-left:0}details.icard .iact{margin-left:auto;font-size:13px;padding:4px 12px;border-radius:4px;border:1px solid var(--btnb);background:var(--btn);color:var(--hi);white-space:nowrap}details.icard>summary:hover .iact{background:var(--btnh);border-color:var(--btnhb)}details.icard[open] .iact{visibility:hidden}details.icard .iwhat,details.icard .ifound{flex-basis:100%;padding-left:20px;font-size:14px;color:var(--text)}details.icard .ifound a.btn{margin-left:8px;font-size:13px;padding:4px 12px}details.icard>form{padding:4px 0 12px;border-top:1px solid var(--line)}details.icard>.fhelp{margin:0 0 12px}.findpanel{border:1px solid var(--line);border-left:4px solid var(--pri);border-radius:6px;background:var(--panel);padding:12px 16px;margin:12px 0 16px}.findpanel h3{margin:0 0 4px;font-size:16px}details.hfold{margin:10px 0}details.hfold>summary{cursor:pointer;font-weight:600;color:var(--hi);padding:6px 0}details.hfold[open]>summary{margin-bottom:6px}.findpanel p.help{margin:0 0 10px}.findpanel .warn{margin:8px 0 0}.sugg{color:var(--pri);font-size:13px;white-space:nowrap}.recnote{border-left:3px solid var(--pri);padding:2px 0 2px 8px;margin:6px 0;color:var(--text)}.recnote>b{color:var(--hi);font-weight:600}details.icard>p,details.icard>ul{margin:0 0 8px;padding-left:20px}details.icard>.pline{padding:4px 0 12px 20px}table.lslibs input[type=number]{width:6.5em}table.lslibs input:not([type]){width:11em;max-width:100%}table.lslibs td{vertical-align:top}
 .p-usenet,.q-web{background:var(--sky);border-color:var(--sky)}.q-bluray{background:var(--ok);border-color:var(--ok)}
-@media (max-width:760px){table.cards td{width:auto!important;white-space:normal!important}table.cards td{overflow-wrap:break-word}main{overflow-wrap:break-word}main :is(.path,code,td .mut.hp){overflow-wrap:anywhere}th{word-break:keep-all;overflow-wrap:normal}table:not(.cards) td:first-child{min-width:14ch}
+@media (max-width:47.5em){table.cards td{width:auto!important;white-space:normal!important}table.cards td{overflow-wrap:break-word}main{overflow-wrap:break-word}main :is(.path,code,td .mut.hp){overflow-wrap:anywhere}th{word-break:keep-all;overflow-wrap:normal}table:not(.cards) td:first-child{min-width:14ch}
 table.cards td:first-child :is(.mut,.means,.path,p,div:not(.tw):not(.v),span:not(.t):not(.pill)){font-weight:400}
 /* a card's first cell is bold on a phone for its title only: a What to do band and a list stay normal weight */
 table.cards tr.grp td,table.cards :is(td:first-child,td.pk+td,td.sel+td) :is(li,ul,ol){font-weight:400}
@@ -552,14 +552,14 @@ table.hogs td:first-child .hpfull{white-space:normal;overflow-wrap:anywhere;marg
 table.hogs th:first-child,table.hogs td:first-child{width:34%}
 /* the Queue's groups share their column widths, so Library, Why and State line up from group to group; the
    actions have a column of their own wide enough for two buttons, More and Explain */
-@media (min-width:1280px){table:has(>colgroup.qcols),table:has(>colgroup.qcols3){table-layout:fixed}
+@media (min-width:80em){table:has(>colgroup.qcols),table:has(>colgroup.qcols3){table-layout:fixed}
 col.qc-dl{width:21%}col.qc-lib{width:10%}col.qc-st{width:13%}col.qc-act{width:290px}
 table:has(>colgroup.qcols) td:is(:nth-child(2),:nth-child(3),:nth-child(4)),table:has(>colgroup.qcols3) td:nth-child(2){overflow-wrap:anywhere;white-space:normal}
 table:has(>colgroup.qcols) div.rel,table:has(>colgroup.qcols3) div.rel{white-space:nowrap;overflow:hidden;
 text-overflow:ellipsis}}
 /* between a phone and a wide screen a queue row is a grid: download, library, why and state side by side, the
    buttons on a line of their own under them (five columns don't fit next to the sidebar) */
-@media (min-width:761px) and (max-width:1279px){table:has(>colgroup.qcols){display:block}
+@media (min-width:47.5625em) and (max-width:79.9375em){table:has(>colgroup.qcols){display:block}
 table:has(>colgroup.qcols) colgroup{display:none}table:has(>colgroup.qcols)>tbody{display:contents}
 table:has(>colgroup.qcols) tr{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,2fr) minmax(0,1.3fr);
 column-gap:8px;border-top:1px solid var(--line)}table:has(>colgroup.qcols) tr>:is(td,th){display:block;border:0;
@@ -578,7 +578,7 @@ td .fhelp{color:var(--mut);font-size:13px}
 section.strip.notices{border-left:4px solid var(--info)}
 /* Integrations: two cards a row on a wide screen */
 /* a narrow screen: icon buttons show their word beside the icon */
-@media (max-width:760px){button.ib,a.ib{width:auto;padding:0 8px;gap:5px}button.ib::after,a.ib::after{content:attr(data-l);
+@media (max-width:47.5em){button.ib,a.ib{width:auto;padding:0 8px;gap:5px}button.ib::after,a.ib::after{content:attr(data-l);
 font-size:12px}body>footer{margin:8px 10px 0}table.hogs{table-layout:auto}}
 /* a touch screen shows no hover title: an icon button keeps its word beside the icon at every width (a tablet too) */
 @media (hover:none){button.ib,a.ib{width:auto;padding:0 8px;gap:5px}button.ib::after,a.ib::after{content:attr(data-l);
@@ -611,7 +611,7 @@ section.robanner{margin:0 0 14px;padding:10px 14px}section.robanner p{margin:0}
 body.wide .content,body.wide>footer{max-width:none}
 .content:has(>.hub[aria-label='Settings pages']) form .saverow{display:flex;flex-wrap:wrap;justify-content:flex-end;
 align-items:center;gap:8px}
-@media (max-width:760px){.content:has(>.hub[aria-label='Settings pages']) form .saverow{position:static;
+@media (max-width:47.5em){.content:has(>.hub[aria-label='Settings pages']) form .saverow{position:static;
 justify-content:flex-start}}
 p.qcnotitle{margin:6px 0 10px}
 table.strikes td.mono,table.strikes .mono{font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);

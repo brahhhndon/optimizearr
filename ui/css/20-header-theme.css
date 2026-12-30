@@ -11,4 +11,4 @@ header.top .hl form.thm>button.thm{--ic:url(/ui/theme-settings.svg)}
 header.top .hl form.thm>button.thm[data-now=dark]{--ic:url(/ui/theme-dark.svg)}
 header.top .hl form.thm>button.thm[data-now=light]{--ic:url(/ui/theme-light.svg)}
 header.top .hl form.thm>button.thm[data-now=auto]{--ic:url(/ui/theme-auto.svg)}
-@media (max-width:760px){header.top .hl form.thm>button.thm::before{width:18px;height:18px}}
+@media (max-width:47.5em){header.top .hl form.thm>button.thm::before{width:18px;height:18px}}

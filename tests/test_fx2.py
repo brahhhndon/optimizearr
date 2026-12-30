@@ -190,7 +190,7 @@ class ProxyNamedOnce(unittest.TestCase):
 
     def test_buttons_stay_in_the_card(self):
         self.assertIn("table:has(td.ixact) th{white-space:normal}", S.CSS)
-        self.assertIn("@media (min-width:761px) and (max-width:1199px){td.ixact{white-space:normal;width:auto}"
+        self.assertIn("@media (min-width:47.5625em) and (max-width:74.9375em){td.ixact{white-space:normal;width:auto}"
                       "td.ixact div.acts{flex-wrap:wrap}}", S.CSS)
 
 

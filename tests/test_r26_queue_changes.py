@@ -269,7 +269,7 @@ class Round26Check(unittest.TestCase):
         self.assertNotIn("class=pri", h)
         self.assertIn("div.offbtn button[disabled]{background:var(--btn);border-color:var(--btnb);color:var(--mut)}",
                       S.CSS)
-        self.assertIn("@media (max-width:760px){div.offbtn{display:flex;flex-direction:column", S.CSS)
+        self.assertIn("@media (max-width:47.5em){div.offbtn{display:flex;flex-direction:column", S.CSS)
 
     def test_qc2_why_has_room_and_the_size_is_said_once(self):
         css = S.CSS

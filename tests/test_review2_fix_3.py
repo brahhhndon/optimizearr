@@ -71,7 +71,7 @@ class TasksTile(unittest.TestCase):
         self.assertTrue(line.startswith("6 reports on: "), line)
 
     def test_tiles_fill_their_last_row(self):
-        self.assertIn("@media (min-width:761px){.tiles{display:flex;flex-wrap:wrap}", CSS)
+        self.assertIn("@media (min-width:47.5625em){.tiles{display:flex;flex-wrap:wrap}", CSS)
         self.assertIn(".tiles>a.tile{flex:1 1 max(190px,calc((100% - 42px) / 4));min-width:0}", CSS)
         self.assertIn("26-review2-header.css", S.css_files())
 
