@@ -6,7 +6,7 @@ ALERT_FIX = {
     "disk running out": ("Disk running out", "/storage", "Storage"),
     DISK_LOW_ALERT: ("Disk nearly full", "/storage", "Storage"),
     DISK_STEADY_ALERT: ("Disk kept steady by your clean-ups", "/trends", "Trends"),
-    REPORT_ONLY_ALERT: ("Report only is still on", "/settings?tab=general#report-only", "Settings → General"),
+    REPORT_ONLY_ALERT: ("All changes are still paused", "/settings?tab=general#report-only", "Settings → General"),
     "queue clean safety stop": ("Queue cleaning stopped itself", "/queue", "Queue"),
     "mover pause: torrents still stopped": ("Torrents still stopped after the mover", "/queue", "Queue"),
     "space pause: torrents still stopped": ("Torrents still stopped after space ran low", "/queue", "Queue"),
@@ -68,7 +68,8 @@ ALERT_DO = {
     "disk running out": "Free some space, or let the upgrade search shrink files (Storage).",
     DISK_LOW_ALERT: "Free some space, or let the upgrade search shrink files (Storage).",
     DISK_STEADY_ALERT: "Nothing to do while you keep cleaning up.",
-    REPORT_ONLY_ALERT: "Turn writers back on there when you are ready, or pick another day.",
+    REPORT_ONLY_ALERT: "Nothing is changed, sent or deleted in your apps while the pause is on. Turn writers back on there when "
+                       "you are ready, or pick another day.",
     "service error": "If this repeats, it is a bug: the container log has the details.",
     "apply from the page failed": "Run plan again on Changes, then Apply.",
     "page restore or rename failed": "The Activity log has the details.",
@@ -7347,7 +7348,10 @@ GLOSSARY = (
      "its next run, or once the check passes. Nothing is wrong unless it stays held for days."),
     ("Report only", "A job that lists what it would do and changes nothing. It changes things only after you tick "
      "its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry "
-     "run."),
+     "run. To stop every job and button at once, see Pause all changes."),
+    ("Pause all changes", "One switch on Settings → General that stops every writer at once. While it is on, nothing is "
+     "changed, sent or deleted in your apps: jobs run as reports, and buttons that change things are refused, except "
+     "Skip in upgrade search. Each job keeps its own setting. The config file and the logs call it report only."),
     ("Buttons (… asks first)", "A button whose name ends in … shows what it will do on the next page (a preview) "
      "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They "
      "delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page "
@@ -7390,11 +7394,12 @@ GLOSSARY = (
      "codec, a language). Each one adds points to a profile's score. Radarr/Sonarr grabs and upgrades to the release with "
      "the higher score."),
     ("Cutoff", "The quality at which Radarr/Sonarr stops upgrading a title for its quality. Below it, the title is on "
-     "Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it."),
+     "Radarr/Sonarr's Cutoff unmet list. That list looks at the quality only: a file with a low score isn't on it. The score "
+     "where upgrades stop has a name of its own: Upgrade until score."),
     # review 6 (F1-14): the quality cutoff only; Organize's count is the score cutoff, said there by name
     ("Below your quality", "What Trends calls Radarr/Sonarr's Cutoff unmet: titles whose file is still below the quality "
      "cutoff the profile wants. Radarr/Sonarr keeps looking for an upgrade to them. The Ladder counts something else: "
-     "files below a score cutoff."),
+     "files below their upgrade until score."),
     ("Min score, Upgrade until score, Min upgrade step", "A quality profile's three score settings, in Radarr/Sonarr: "
      "Minimum Custom Format Score (a release scoring less is never grabbed), Upgrade Until Custom Format Score (Radarr/Sonarr "
      "stops upgrading once a file scores this much) and Minimum Custom Format Score Increment (an upgrade must beat "
@@ -7443,18 +7448,20 @@ GLOSSARY = (
      "cleaning and Leaving Soon rules."),
     ("Plan and Apply", "A plan lists every change this tool would make in Radarr/Sonarr. Nothing is changed until you "
      "press Apply on it (Changes to apply). A backup is taken first."),
-    ("Keep this copy and Efficient (per-title exceptions)", "Keep this copy: never replace the file you have. "
+    ("Keep this copy and Efficient (two styles)", "Keep this copy: never replace the file you have. "
      "Efficient: prefer a smaller file for this title. They live in the overlay file, one list per library, or in "
-     "the profile you set in Radarr or Sonarr (on Radarr from 1.1.1, when the library's per-title copies list them). "
+     "the profile you set in Radarr or Sonarr (on Radarr from 1.1.1, when the library's styles list them). "
      "The list only adds: a title Radarr or Sonarr already holds in Keep or Efficient stays there when the list "
      "doesn't name it. To move one back, set its profile in Radarr or Sonarr, or list it under `Standard` in the "
      "overlay file. A movie named in Keep or Efficient goes there even when its file would take it to Lossless."),
-    ("Overlay", "This tool's list of per-title exceptions (Keep this copy, Efficient). Staged changes are added to it. "
-     "Radarr and Sonarr never see it directly."),
-    ("Variants (Standard, Efficient, Lossless, Keep)", "Copies of each quality profile with different taste: Efficient "
-     "prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, the Keep profile never replaces what you have."),
+    ("Overlay", "The file (overlay.json) with your list of titles for each style, such as Keep and Efficient. Staged "
+     "changes are added to it. Radarr and Sonarr never see it directly."),
+    ("Styles (Standard, Efficient, Lossless, Keep)", "What you pick for a title: how its files are chosen. Standard is "
+     "the library's own ladder. In Radarr and Sonarr each other style is a copy of the quality profile. Efficient "
+     "prefers smaller files, Lossless keeps big audio tracks until a top x265 rank turns up, and Keep never replaces "
+     "what you have. You can add styles of your own."),
     ("Lossless audio", "TrueHD, DTS-HD MA and FLAC tracks: the studio's audio, bit for bit, and large. The Lossless "
-     "variant keeps them. The default ranks prefer smaller files."),
+     "style keeps them. The default ranks prefer smaller files."),
     ("TRaSH Guides", "A popular community set of custom formats and scores. TRaSH compare (Ladder → Other guides) compares its lists with "
      "this tool's. Nothing is copied from the network."),
     ("Skip in upgrade search", "Rest one title in the upgrade search for 7, 30 or 90 days or for good. "
@@ -7552,7 +7559,7 @@ GLOSSARY = (
     ("Zone", "One of the Ladder's four parts: Kept, Replaced when better shows up, Only when nothing else is on offer, "
      "and Never grabbed. A rank's score, the stop line and the minimum score decide which one it is in."),
     ("Organize", "The old Organize page, part of the Ladder since 1.1.2: one library's whole ladder by score "
-     "(this tool's ranks, your legacy labels, your own ranks and the cutoff), with the files on each. Each move is "
+     "(this tool's ranks, your legacy labels, your own ranks and the upgrade until score), with the files on each. Each move is "
      "staged on Changes."),
     ("Hardlink", "A second name for the same file on disk, so the same bytes are not stored twice. When Radarr/Sonarr "
      "imports a finished download it hardlinks it into your library, so a torrent keeps seeding while the library copy "

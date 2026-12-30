@@ -1005,8 +1005,8 @@ class Service(PushRetry):
         if (arrtool.read_json_quiet(p) or {}).get("until") == day:
             return
         arrtool.write_json_atomic(p, {"until": day})
-        self.alert(REPORT_ONLY_ALERT, f"Report only is still on, and you asked to be reminded on {day_label(day)}. No writer sends "
-                   "anything until you turn it off. Nothing was turned on.", level="low")
+        self.alert(REPORT_ONLY_ALERT, f"All changes are still paused, and you asked to be reminded on {day_label(day)}. No writer sends "
+                   "anything until you turn writers back on. Nothing was turned on.", level="low")
 
     def not_upgrade_hold(self):
         """why queue cleaning keeps its "not an upgrade" removals this run, or None: the general reason, for every
@@ -1159,7 +1159,7 @@ class Service(PushRetry):
                       " on the \"Tag dead and unlinked torrents\" job"))
         out = [f"{sentence(' and '.join(do))} (Settings → Schedule)."] if do else []
         if self.report_only_on():
-            out.append("Turn Report only off (Settings → General).")
+            out.append("Turn writers back on (Settings → General → Pause all changes).")
         if getattr(self, "config_error", None):
             out.append("Fix the config file first: changes are paused while it has an error.")
         if not arrtool.qbit_writes_conf(self.cfg or {})["any"]:
@@ -4348,8 +4348,8 @@ class Service(PushRetry):
         ov = self.overlay_choices() if ov is None else ov
         n, v = edit.get("instance"), edit.get("variant")
         if n not in ov:
-            raise ValueError(f"library: Keep/Efficient can be staged only for {', '.join(ov) or 'no library'} "
-                             "(not Read only, and it has that variant)")
+            raise ValueError(f"library: a style can be staged only for {', '.join(ov) or 'no library'} "
+                             "(not Read only, and it has that style)")
         # 1.1.1: a style of the library's own, or Standard (back to its own ladder: the plan moves the title out of
         # Keep, Efficient or a style it sits in; an overlay list only adds, so this is the one way out on the page)
         if v not in ov[n] and v != "Standard":
@@ -4397,7 +4397,7 @@ class Service(PushRetry):
             if not m or len(m) > 120 or any(ord(c) < 32 for c in m) or m.startswith("_"):
                 raise ValueError("profile: the base profile's name (up to 120 characters)")
             if arrtool.variant_of(m):
-                raise ValueError(f"profile: name the base profile ('{arrtool.base_of(m)}'); its variants follow it")
+                raise ValueError(f"profile: name the base profile ('{arrtool.base_of(m)}'); its copies follow it")
             if isinstance(val, dict) and "language" in val and \
                     ((ic.get("features") or {}) if isinstance(ic.get("features") or {}, dict) else {}).get(
                         "profile_language_any"):
@@ -7099,7 +7099,7 @@ class Service(PushRetry):
         """what Roll back… of this copy would stage -> (its diff, the edits, [why each other title is left out]). Each
         title is checked as one staged by hand is (_overlay_edit): its id comes from the last audit or the live lists"""
         if self.lists_staged():
-            raise ValueError("a change to the Keep, Efficient or style lists is staged on Changes: apply or discard it "
+            raise ValueError("a change to the style lists is staged on Changes: apply or discard it "
                              "first. Nothing was staged.")
         rows = self.lists_backup_diff(name)
         try:
@@ -15611,7 +15611,7 @@ class Service(PushRetry):
         then the plan → Apply makes it permanent. -> the words added to the button's message"""
         n = f.get("instance", "")
         if "Keep" not in (self.safe_overlay_choices().get(n) or []):
-            return f". Keep can't be staged for {n} (its features have no Keep variant): the hold stays until you " \
+            return f". Keep can't be staged for {n} (its Keep style isn't on): the hold stays until you " \
                    "add the title to overlay.json yourself"
         try:
             self.stage({"kind": "overlay", "instance": n, "variant": "Keep", "item": f.get("item"),

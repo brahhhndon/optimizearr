@@ -27,13 +27,13 @@ class NavFootHtml(unittest.TestCase):
 
     def test_report_only_on_is_marked_amber_with_a_word(self):
         on, off = S.nav_foot({"report_only": True}), S.nav_foot({"report_only": False})
-        self.assertIn("Report only: on", on)
+        self.assertIn("Pause all changes: on", on)
         self.assertIn("class=ron", on)
         self.assertIn("dot warn", on)
-        self.assertIn("Report only: off", off)
+        self.assertIn("Pause all changes: off", off)
         self.assertNotIn("ron", off)
         self.assertNotIn("dot warn", off)
-        self.assertIn("Report only: off", S.nav_foot({"report_only": None}))               # not a switch that is on
+        self.assertIn("Pause all changes: off", S.nav_foot({"report_only": None}))               # not a switch that is on
 
     def test_disk_row_forecast_only_when_soon(self):
         h = S.nav_foot({"disk": {"lib": "a", "free": 5e12, "days": None}})

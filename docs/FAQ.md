@@ -393,7 +393,7 @@ server, not in `data/tiers.json`.
 files and recent grabs would score, then stage the move there. It goes live only through **Run plan → Apply** on **Changes to
 apply**.
 
-The Keep, Efficient and Lossless variants change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real
+The Keep, Efficient and Lossless styles change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real
 regex bug is fixed as CONTRIBUTING.md, "Fixing a tier or regex", says.
 
 ### Can I add a format of my own?
@@ -413,7 +413,7 @@ lift a release over the next rank. Taking one out of the config never deletes it
 
 ### What is `trash_scores`?
 
-These are named score sets: `default`, plus one per profile variant (`lossless`, `keep`, `efficient`). Tools that read TRaSH JSON can pick a set by name. The Recyclarr snippet writes explicit scores, so it doesn't depend on that.
+These are named score sets: `default`, plus one per style (`lossless`, `keep`, `efficient`). Tools that read TRaSH JSON can pick a set by name. The Recyclarr snippet writes explicit scores, so it doesn't depend on that.
 
 ### HolyArrs?
 
@@ -477,7 +477,7 @@ Optimizearr then keeps the two apart and in step:
   series pair links to Sonarr, where a series is deleted.
 - The upgrade search and the queue cleaner treat each instance as its own library, with its own safety checks and caps.
 
-Keep, Efficient and Lossless are per-title policies for the one file a library keeps, not extra copies.
+Keep, Efficient and Lossless are styles, a choice per title for the one file a library keeps, not extra copies.
 
 ### Anime?
 
@@ -542,7 +542,7 @@ Set `decisions.season_pack_release_types` to `[3, 4]` so multi-season packs get 
 
 ### My TV/player can't pass through TrueHD or DTS-HD.
 
-That's a playback question. The policy still values lossless audio for the future, and the server transcodes in the meantime. If you never want lossless audio, don't enable the Lossless variant.
+That's a playback question. The policy still values lossless audio for the future, and the server transcodes in the meantime. If you never want lossless audio, don't turn on the Lossless style.
 
 ## Help
 

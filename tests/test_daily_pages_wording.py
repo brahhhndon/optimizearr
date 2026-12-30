@@ -305,7 +305,7 @@ class JargonExplained(unittest.TestCase):
                 self.assertIn(g, S.GLOSSARY_IDS, (pg, g))
         self.assertIn("keep-this-copy-and-efficient", [g for _w, g in S.PAGE_GLOSS["Storage"]])
         cells = S.apply_lib_cells({"changes": 3, "summary": {"updated": 3}}, {"lanes": {"cf_score": {"files": 142}}})
-        self.assertIn("142 files below their profile's target score", cells[3])
+        self.assertIn("142 files below their profile's upgrade until score", cells[3])
         self.assertNotIn("upgrade-until", " ".join(str(c) for c in cells))
         self.assertNotIn("upgrade-until", S.SIM_LANE_WORDS["cf_score"])
 

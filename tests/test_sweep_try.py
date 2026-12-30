@@ -223,7 +223,7 @@ class Page(D.HttpBase):
         with mock.patch.object(self.svc, "report_only_on", lambda: True):
             for form in ((), f):
                 self.assertEqual(self.post(form)[0], 409)
-            with self.assertRaisesRegex(ValueError, "Report only"):
+            with self.assertRaisesRegex(ValueError, "All changes are paused"):
                 S.sweep_try_start(self.svc, self.at, ["radarr:1:"])
         self.assertEqual(self.spawned, [])
 

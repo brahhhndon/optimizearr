@@ -20,8 +20,8 @@ REVIEW_MANY_TITLES = 10              # a profile no score_profiles entry covers 
 REVIEW_MANY_SHARE = 0.05             # ... and this share of the library
 REVIEW_VARIANTS = ("Keep", "Efficient", "Lossless")
 # what a variant is, in one line (the findings' words)
-REVIEW_VARIANT_WORDS = {"Keep": "a per-title copy with upgrades off (the file you have stays)",
-                        "Efficient": "a per-title copy that stops at a compact x265 encode (smaller files)",
+REVIEW_VARIANT_WORDS = {"Keep": "a style with upgrades off (the file you have stays)",
+                        "Efficient": "a style that stops at a compact x265 encode (smaller files)",
                         "Lossless": "a copy that keeps big files with lossless audio (x265 Tiers 5-8 score 0)"}
 # keys an older version read and this one doesn't: {(section, key): what to use instead}
 REVIEW_OLD_KEYS = {("decisions", "survivor_pack_fix"): "listing a format in the library's drop_release_type_specs is "
@@ -81,7 +81,7 @@ def _rv_copy_place(n, i, vs):
     Efficient on a Managed library that isn't 4K, and for nothing else (1.1.3, FIX-3 and FIX-6)"""
     if i.get("mode") == "tiered" and not is_4k_conf(n, i) and isinstance(i.get("features", {}), dict) and \
             not [v for v in vs if v not in ("Keep", "Efficient")]:
-        return f"Settings → Libraries → {n} (Per-title copies), or instances.{n}.features.variants", _rv_lib_link(n)
+        return f"Settings → Libraries → {n} (Styles), or instances.{n}.features.variants", _rv_lib_link(n)
     return _rv_file_where(f"instances.{n}.features.variants"), None
 
 
@@ -145,10 +145,10 @@ def review_variants(ctx):
             out.append(review_finding(
                 f"variant-unlisted:{n}:{v}", "look",
                 f"{n}: {_rv_and(repr(x) for x in ps)} {'is a' if len(ps) == 1 else 'are'} {v} cop"
-                f"{'y' if len(ps) == 1 else 'ies'}, but {v} isn't in this library's variants",
+                f"{'y' if len(ps) == 1 else 'ies'}, but {v} isn't one of this library's styles",
                 f"The plan scores a {v} copy as {v} by its name, but with {v} not listed it never moves a title into "
                 f"or out of it, the page doesn't offer {v} for this library's titles, and overlay.json's {v} list "
-                f"for it is skipped. If you use it, add {v} to the variants. If not, nothing breaks.",
+                f"for it is skipped. If you use it, add {v} to the styles. If not, nothing breaks.",
                 where, key=f"instances.{n}.features.variants", link=link, library=n))
         # per-title choices in overlay.json for a variant the library doesn't list: the plan skips every one
         ovv = (ov.get(n) or {}).get("variants") if isinstance(ov.get(n), dict) else None
@@ -157,10 +157,10 @@ def review_variants(ctx):
                 where, link = _rv_copy_place(n, i, [v])
                 out.append(review_finding(
                     f"overlay-variant-unlisted:{n}:{v}", "problem",
-                    f"{n}: overlay.json lists {_rv_n(len(rows), 'title')} under {v}, which this library's variants "
-                    "leave out",
+                    f"{n}: overlay.json lists {_rv_n(len(rows), 'title')} under {v}, which isn't one of this "
+                    "library's styles",
                     f"The plan skips every one of them, so they stay in whatever profile Radarr/Sonarr has them in: "
-                    f"your {v} choices for these titles are not used. Add {v} to the variants (then plan and Apply), "
+                    f"your {v} choices for these titles are not used. Add {v} to the styles (then plan and Apply), "
                     "or take the list out of overlay.json.",
                     where, key=f"instances.{n}.features.variants", link=link, library=n))
         # a listed variant with no copy in the arr yet: said, not a problem (the plan makes one when a title moves in)
@@ -187,7 +187,7 @@ def review_protect_variants(ctx):
         feats = i.get("features") if isinstance(i.get("features"), dict) else {}
         if i.get("mode") == "protect" and _rv_list(feats.get("variants")):
             out.append(review_finding(
-                f"protect-variants:{n}", "look", f"{n} is Read only but lists variants",
+                f"protect-variants:{n}", "look", f"{n} is Read only but lists styles",
                 "This tool writes no profile to a Read only library, so features.variants does nothing there. "
                 "Leave it if you plan to make the library Managed. Otherwise it can go.",
                 _rv_file_where(f"instances.{n}.features.variants"), key=f"instances.{n}.features.variants",
@@ -436,11 +436,12 @@ def _rv_opt_variants(ctx):
         return []
     offer = ("Keep",) if len(small) == len(libs) else ("Keep", "Efficient")
     f = review_finding(
-        "new:variants", "new", f"Per-title {' and '.join(offer)} copies" + (f" in {libs[0]}" if len(libs) == 1 else ""),
+        "new:variants", "new", f"The {' and '.join(offer)} style{'s' if len(offer) > 1 else ''}" +
+        (f" in {libs[0]}" if len(libs) == 1 else ""),
         " ".join(f"{v}: {REVIEW_VARIANT_WORDS[v]}." for v in offer) + (
             f" Only Keep makes sense in {', '.join(small)} (Smallest files)." if small and len(offer) > 1 else "") + " Listed in a library's "
-        "variants, the page offers them on each of its titles, and the plan moves only the titles you pick.",
-        "Settings → Libraries (each library's Per-title copies)", key="instances.<library>.features.variants",
+        "styles, the page offers them on each of its titles, and the plan moves only the titles you pick.",
+        "Settings → Libraries (each library's Styles)", key="instances.<library>.features.variants",
         link=_rv_lib_link(libs[0]) if len(libs) == 1 else "/settings?tab=libraries",
         library=libs[0] if len(libs) == 1 else None)
     if len(libs) > 1:

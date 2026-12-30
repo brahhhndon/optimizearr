@@ -145,8 +145,8 @@ def _apply_blocked_words(m):
 
 # apply's "this plan was made with a different …": which part, in the page's words
 PLAN_PART_WORDS = {"tool": "Optimizearr was updated", "rank data": "the rank data changed",
-                   "config": "the settings changed", "overlay": "the Keep / Efficient lists changed",
-                   "config or overlay": "the settings or the Keep / Efficient lists changed"}
+                   "config": "the settings changed", "overlay": "the style lists changed",
+                   "config or overlay": "the settings or the style lists changed"}
 
 
 # the last line apply printed, by what it says, in words (first match wins; the line itself stays in the fold under
@@ -271,7 +271,7 @@ def earlier_apply_fold(lines):
 
 
 # the files an Apply copies into place, in the page's words
-PROMOTED_WORDS = {"instances.json": "your settings file", "overlay.json": "your Keep / Efficient lists",
+PROMOTED_WORDS = {"instances.json": "your settings file", "overlay.json": "your style lists",
                   arrtool.RANK_MOVES_FILE: "your rank moves"}
 
 
@@ -1462,11 +1462,11 @@ def plan_note_items(notes):
             if gone:
                 k = _int(gone.group(1))
                 names, cut = repr_names(gone.group(2))
-                why = (f"{plural(k, 'title')} on its Keep / Efficient lists {'was' if k == 1 else 'were'} not found "
+                why = (f"{plural(k, 'title')} on its style lists {'was' if k == 1 else 'were'} not found "
                        f"in the library (deleted or renamed): "
                        + (", ".join(names) + (" ..." if cut else "") if names is not None else gone.group(2).strip()))
             elif "no (or an empty)" in m.group(2):            # a plan written before 1.1.1 stopped saying this
-                why = "this library has no Keep / Efficient list (or an empty one) for a profile that holds titles"
+                why = "this library has no list (or an empty one) for a style whose profile holds titles"
             else:
                 why = m.group(2).strip()
             why = re.sub(r"\s*\.\.\.\Z", " and more", why)     # arrtool's cut list ("A, B ...") as words
@@ -1620,7 +1620,7 @@ def held_moves_html(pd):
     if not rows:
         return ""
     return ("<div class=heldmoves id=held><h3>Held back until you fix it</h3><ul class=heldlist>"
-            + "".join(rows) + "</ul><p><b>To fix it:</b> correct your Keep / Efficient lists (take out a title that "
+            + "".join(rows) + "</ul><p><b>To fix it:</b> correct your style lists (take out a title that "
             "was deleted, or correct one that was renamed), then <a href='#plan'>run plan again</a>. "
             "<a href='/help#" + gloss_id("Keep this copy and Efficient") + "'>What Keep and Efficient do</a></p>"
             "<details class=hfold><summary>Where the lists are, and the command line</summary><p class=mut>The "
@@ -1744,7 +1744,7 @@ def render_plan_summary(pd, words=False):
     return "".join(out)
 
 
-SIM_LANE_WORDS = {"x264": "x264 files that would upgrade to x265", "cf_score": "below their profile's target score",
+SIM_LANE_WORDS = {"x264": "x264 files that would upgrade to x265", "cf_score": "below their profile's upgrade until score",
                   "cutoff": "below the quality cutoff", "missing": "missing files"}
 
 
@@ -2058,7 +2058,7 @@ def apply_lib_cells(lib, est):
     x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
     c = lanes.get("cf_score") if isinstance(lanes.get("cf_score"), dict) else {}
     up = ", ".join([f"{_int(x.get('files')):,} x264 files → x265"] * bool(_int(x.get("files")))
-                   + [f"{_int(c.get('files')):,} files below their profile's target score"] * bool(_int(c.get("files"))))
+                   + [f"{_int(c.get('files')):,} files below their profile's upgrade until score"] * bool(_int(c.get("files"))))
     return ", ".join(fm), pr, ", ".join(ot), up, search_space_words([est])
 
 
@@ -3904,12 +3904,12 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                    f"<code>/config/pending/</code>: <code>{_e(', '.join(cs['files']))}</code></p></details>")
         od = cs.get("overlay_diff") or []
         if od:
-            out.append("<h3>Keep / Efficient lists</h3><table><tr><th>title</th><th>library</th>"
+            out.append("<h3>Style lists</h3><table><tr><th>title</th><th>library</th>"
                        "<th>now</th><th>staged</th></tr>" + "".join(
                            f"<tr><td>{_e(r['title'])}{' (' + _e(r['year']) + ')' if r.get('year') else ''}</td>"
                            f"<td>{_e(r['instance'])}</td><td>{_e(r['from'] or 'no list')}</td>"
                            f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" + changes_effrefuse_tr(r) for r in od) +
-                       "</table><p class=mut>The plan moves these titles to the matching profile variant. "
+                       "</table><p class=mut>The plan moves these titles to their style's copy of the profile. "
                        + ("A title taken off a list only leaves that list. " if any(e.get("kind") == "unlist" for e in cs["edits"]) else "")
                        + "Nothing "
                        "changes until you press Apply… under <a href='#summary'>What Apply changes</a>. Unstage a line "

@@ -91,7 +91,7 @@ class A1IndexersOneNumber(unittest.TestCase):
 
 class A2WritersNeverOnlyReads(unittest.TestCase):
     def test_badge(self):
-        for why in ("its writing switch is off", "Report only is on", "not set up yet"):
+        for why in ("its writing switch is off", "all changes are paused", "not set up yet"):
             b = S.job_badge_html("queue-clean", {"writes": False, "writes_off": why})
             self.assertNotIn("Only reads", b)
             self.assertIn(">Reports only for now</span>", b)

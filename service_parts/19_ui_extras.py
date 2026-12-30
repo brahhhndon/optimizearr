@@ -501,7 +501,7 @@ CHECK_WORDS = {
     "unmapped-folders": "Folders no title owns", "cf-duplicate": "Duplicate custom format",
     "cf-size-zero": "Custom format that never matches", "completed-handling": "Completed download handling off",
     "redownload": "Failed downloads not replaced", "import-list-sync": "Import list removes titles",
-    "indexer-blocklist": "Blocklisted torrents come back", "cutoff-score": "Cutoff score out of reach",
+    "indexer-blocklist": "Blocklisted torrents come back", "cutoff-score": "Upgrade until score is out of reach",
     "delay-profile": "Delay profile without a client", "release-profile": "Release profile rejects good names",
     "availability": "Grabs before release", "unused-tag": "Unused tag", "stuck-task": "Scheduled task stuck",
     "backup-age": "Old or missing backups", "file-loss": "Files deleted as missing", "health": "Health not read",
@@ -1927,7 +1927,7 @@ def wanted_tick(app, lib, r, libs, season=False):
 def wanted_tick_bar(back):
     """the bar under a list with tick boxes"""
     spec = FIX_BULK_ACTS["search"]
-    why = NOPASS_TIP_ONE if not PAGE_AUTH_FN() else "Report only is on: nothing is searched" if REPORT_ONLY_FN() else ""
+    why = NOPASS_TIP_ONE if not PAGE_AUTH_FN() else "All changes are paused: nothing is searched" if REPORT_ONLY_FN() else ""
     return bulk_bar(WANTED_TICK_FORM, FIX_BULK_ACT_POST, back, [
         f"<button class=bfirst disabled title='{_e(why)}'>{_e(spec['button'])}</button> " if why else
         f"<button class=bfirst name=kind value=search title='Lists them and asks first (at most {spec['max']} a press)'>{_e(spec['button'])}"
@@ -3077,7 +3077,7 @@ def framed_confirm_html(body):
 # there in the whole tab. {status: (heading, what to do)}; "Nothing was done." is said for every one of them
 FRAMED_AWAY_WORDS = {
     "login": ("Your login has ended", "Log in again in the whole tab, then press the button again."),
-    409: ("Report only is on", "Buttons that change things are off (Settings → General)."),
+    409: ("All changes are paused", "Buttons that change things are off (Settings → General)."),
     503: ("Safe mode is on", "The settings file can't be read, so buttons that change things are off."),
     429: ("Too many presses", "Wait a minute, then press the button again."),
     403: ("This press was refused", "Reload the page, then press the button again."),
@@ -3216,7 +3216,7 @@ def template_targets(profiles, app, only_4k=()):
 
 
 TEMPLATE_NOTE = help_list(
-    [Html("<b>Stage</b> sets them for the base profile you pick. Its Keep / Efficient / Lossless variants follow it. "
+    [Html("<b>Stage</b> sets them for the base profile you pick. Its Keep, Efficient and Lossless copies follow it. "
           "Then plan, read and Apply on <a href='/changes'>Changes</a>, as with any profile setting."),
      Html("<b>Scores stay yours</b>: this tool's own formats and score thresholds keep deciding which release wins, "
           "so a template's format scores are listed, never staged."),

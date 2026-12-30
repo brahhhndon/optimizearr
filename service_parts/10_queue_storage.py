@@ -1115,7 +1115,7 @@ def variant_unavailable(n, want, libs, ov):
         return (f"Add \"{want}\" to {n}'s features → variants in the config file (its path is on About), then plan and "
                 f"Apply on Changes. {want} isn't turned on for {n} yet: its rows get the button then.",
                 VARIANT_SETUP_HREF, f"How to turn on {want}", f"{want} isn't turned on")
-    return (f"Tick {want} for {n} on Settings → Libraries (Per-title copies), then plan and Apply on Changes. {want} isn't "
+    return (f"Tick {want} for {n} on Settings → Libraries (Styles), then plan and Apply on Changes. {want} isn't "
             "turned on there yet: its rows get the button then.", href, f"Tick {want} on Settings",
             f"{want} isn't turned on")
 
@@ -3891,7 +3891,7 @@ def render_guides(trash, dct, ack_list=None, note="", err="", open_kind=None, vi
         when = [f"{GUIDE_NAMES[s]}'s {'low-quality and x264 tier lists' if s == 'trash' else 'release-group lists'}, checked "
                 f"{when_text(rep.get('at')) if rep.get('at') else 'never'}."
                 for s, rep in (("trash", trash), ("dict", dct if rows is not None else None)) if rep]
-        out.append(f"<p class=mut>{' '.join(when)} Report only: stage a change here, then plan and apply it on the Changes "
+        out.append(f"<p class=mut>{' '.join(when)} This page changes nothing itself: stage a change here, then plan and apply it on the Changes "
                    "page. <b>Open What if</b> shows what a move does to your files first." +
                    (" <b>I disagree on purpose</b> stages the row so it stops being listed here and on To fix." if trash
                     else "") + "</p>")

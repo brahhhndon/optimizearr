@@ -157,7 +157,7 @@ class Links(unittest.TestCase):
     def test_the_search_box(self):
         for q in ("stop upgrading", "upgrades stop", "until", "cutoff", "upgrade until"):
             self.assertIn("/ladder?th=1#lband", [u for _t, u in S.jump_match(q)][:3], q)
-        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Report only")
+        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Pause all changes")
 
 
 class Facts(unittest.TestCase):

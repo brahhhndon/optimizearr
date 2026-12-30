@@ -42,7 +42,7 @@ class RanksCopiesAgreeWithTheLadder(C.ServiceBase):
         h = read(S._ladder_scores({"library": "radarr", "scores": d}))
         self.assertIn("Efficient", [th.text for th in h.all("th")])
         off = read(S.render_preferences(dict(svc.preferences_view("radarr"), ladder=d))).all(id="lists")[0].all("summary")
-        off = [s.text for s in off if "copies off in" in s.text]
+        off = [s.text for s in off if "Styles off in" in s.text]
         self.assertTrue(off)
         self.assertNotIn("Efficient", off[0])
 

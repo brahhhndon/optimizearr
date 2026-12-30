@@ -101,7 +101,7 @@ class ManagedHere(CH.Base):
         t = text(h)
         self.assertIn("What Optimizearr manages here", t)
         self.assertIn("Its custom formats (the ranks, blocks and bonuses it builds) and their scores in", t)
-        self.assertIn("per-title copies (Keep, Efficient", t)
+        self.assertIn("the copies made for their styles (Keep, Efficient", t)
         self.assertIn("the upgrade until score, the minimum upgrade step, the minimum score, and Upgrades Allowed", t)
         self.assertIn("File names, only when you rename on the Naming fix page.", t)
         self.assertIn("Everything else is yours to change in Sonarr", t)

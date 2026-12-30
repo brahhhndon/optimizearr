@@ -5029,7 +5029,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         return self._send(200, render_confirm(
                             "Confirm", report_only_confirm_text(f.get("enabled"), f.get("until") or ""), CONFIG_POST,
                             self._ctok(CONFIG_POST, {k: v for k, v in f.items() if k != "understood"}),
-                            "Turn writers back on" if off else "Turn report only on", back, danger=off,
+                            "Turn writers back on" if off else "Pause all changes", back, danger=off,
                             check=REPORT_ONLY_UNDERSTOOD if off else None), "text/html; charset=utf-8")
                     if ro_adding:
                         return self._send(200, render_confirm(

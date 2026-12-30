@@ -7,7 +7,7 @@ LIBRARIES_SAVE_WORDS = ("Save… changes nothing in Radarr or Sonarr. Read only 
                         "the other writers stop using the library at their next run, and its formats stay as they "
                         "are. Every other type (Managed, Managed (4K), Managed (anime), Language guards only) is "
                         "staged on Changes and takes effect when you plan and Apply there. Profiles, language guards "
-                        "and per-title copies are saved at once and used at the next plan. After Save, the message at "
+                        "and styles are saved at once and used at the next plan. After Save, the message at "
                         "the top says what changed for each library.")
 # live review (system-17): the one line over the libraries table (LIBRARIES_SAVE_WORDS and the rest fold under it)
 LIBRARIES_SAVE_LEAD = ("How saving works: Read only saves at once. Every other type is staged on Changes and takes "
@@ -114,7 +114,7 @@ def libraries_profiles_cell(n, m, live):
             # ticked (it already carries scores) leaves its copy out
             if v in used and nm not in cur_sp and not p.get("scored") and not p.get("uhd") and not ro and copy_of not in cur_sp and \
                     any(q.get("scored") for q in live if q["name"] == copy_of):
-                warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (per-title copies: {_e(v)}) but has no "
+                warn = (f"<span class='fhelp warnline'>{_e(nm)} is in use (styles: {_e(v)}) but has no "
                         "format scores yet and isn't ticked: tick it so the next plan scores it.</span>")
             return (f"<div class=vcopy title='{_e(f'a copy of {copy_of}, scored with it')}'>{lbl} "
                     f"<span class=mut>{_e(COPY_WORDS.get(v, 'copy'))}</span>{warn}{nh}</div>")
@@ -204,7 +204,7 @@ def libraries_saved_words(before, after):
             said.append("language guards " + ("on" if lg else "off"))
         v, v0 = _wiz_variants(feats(x)), _wiz_variants(feats(y))
         if v != v0:
-            said.append("per-title copies: " + (", ".join(v) if v else "none"))
+            said.append("styles: " + (", ".join(v) if v else "none"))
         for k in ("url", "discovery_url"):
             if (x.get(k) or "") != (y.get(k) or ""):
                 said.append(f"address: {x.get(k)}" if x.get(k) else "address: the one found")
@@ -339,9 +339,9 @@ def variants_left_words(f, cfg):
         if not want or want[0] == "tiered" or not have:
             continue
         app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
-        out.append(f"{n}: its per-title copies ({', '.join(have)}) aren't built once it isn't Managed. The "
-                   f"setting stays saved, and the copies' quality profiles (and any title on one) stay in {app} as they "
-                   "are. The copies are used again if it turns Managed.")
+        out.append(f"{n}: its styles ({', '.join(have)}) aren't built once it isn't Managed. The "
+                   f"setting stays saved, and the quality profiles made for them (and any title on one) stay in {app} as they "
+                   "are. The styles are used again if it turns Managed.")
     return out
 
 
@@ -985,16 +985,16 @@ def config_mutation(f, cfg):
             if f.get(f"vkshown~{n}") == "1" and not vwhy:
                 got = [str(f.get(f"vk~{n}~{k}") or "") for k in range(len(VARIANT_BOXES))]
                 if any(x and x not in VARIANT_BOXES for x in got):
-                    raise ValueError(f"{n}: per-title copies are Keep and Efficient")
+                    raise ValueError(f"{n}: styles are Keep and Efficient")
                 vks[n] = [v for v in VARIANT_BOXES if v in got]
             if f.get(f"llshown~{n}") == "1":
                 # the wizard's Lossless tick box, for a managed non-4K library
                 if i.get("mode") != "tiered":
-                    raise ValueError(f"{n}: the Lossless copy is set for a managed library only")
+                    raise ValueError(f"{n}: the Lossless style is set for a managed library only")
                 if i.get("features") is not None and not isinstance(i.get("features"), dict):
                     raise ValueError(f"{n}: its features block is changed in the file only")
                 if f.get(f"ll~{n}") == "on" and library_is_4k(n, i):
-                    raise ValueError(f"{n}: a 4K library gets no Lossless copy")
+                    raise ValueError(f"{n}: a 4K library gets no Lossless style")
                 lls[n] = f.get(f"ll~{n}") == "on"
             if f.get(f"lgshown~{n}") == "1":
                 if not lg_settable(i):
@@ -6246,7 +6246,7 @@ def cutoff_unused_note(f, matrix):
     """1.1.3 (APPS-7): a report from before the check counted a profile's titles: a cutoff-score warning on a profile
     that no monitored title uses (the matrix: all of them are on another one) is a note, as the check now says it"""
     ref = f.get("ref") if isinstance(f.get("ref"), dict) else {}
-    m = re.match(r"profile '(.+)': cutoff score \d+ is above ", str(f.get("msg") or "")) \
+    m = re.match(r"profile '(.+)': (?:upgrade until|cutoff) score \d+ is above ", str(f.get("msg") or "")) \
         if f.get("check") == "cutoff-score" and "titles" not in ref and f.get("sev") == "warn" else None
     # the share is rounded: 100% of more than 100 titles could leave one out
     if not m or not isinstance(matrix, dict) or matrix.get("profile_share") != 100 or not matrix.get("profile") or \

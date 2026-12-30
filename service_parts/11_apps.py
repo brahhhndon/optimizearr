@@ -505,7 +505,7 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
                 f["note"] = "Nothing to do now. Lower it before you give titles this profile."
                 f["means"] = "A title given this profile would keep upgrading forever: no release reaches that score."
             elif lib.get("mode") in ("tiered", "ladder"):
-                f["note"] = ("Not a button: Changes can't stage one profile's cutoff score. In this library it comes "
+                f["note"] = ("Not a button: Changes can't stage one profile's upgrade until score. In this library it comes "
                              "from the rank thresholds, which the next plan sets.")
                 f["link"] = ("/changes", "Plan it on Changes")
             elif f["acts"]:
@@ -517,7 +517,7 @@ def fleet_rows(kind, n, rows, ui, app, libs=None, read_only=False, recent=()):
                              "Until Custom Format Score.")
             else:
                 f["note"] = (f"Not a button: this library's type ({mode_words(lib.get('mode'), lib.get('ladder'), lib.get('pack'))}) "
-                             "doesn't manage cutoff scores here. Change it in Radarr/Sonarr.")
+                             "doesn't manage the upgrade until score here. Change it in Radarr/Sonarr.")
         out.append(f)
     return out
 
@@ -643,9 +643,9 @@ def fix_parts(f, p):
                 return f"Put {name}'s old Host back in Prowlarr?", "Put the old host back"
             return f"Point Prowlarr's proxy {name} at this container's Cloudflare cache?", "Point it here"
         if undo:
-            return f"Put {lib}'s {name} cutoff score back to {_e(rows[0].get('after'))}?", "Put it back"
-        return (f"Set {lib}'s {name} cutoff score to the {_e(rows[0].get('after'))} its formats can reach?",
-                "Set the cutoff score")
+            return f"Put {lib}'s {name} upgrade until score back to {_e(rows[0].get('after'))}?", "Put it back"
+        return (f"Set {lib}'s {name} upgrade until score to the {_e(rows[0].get('after'))} its formats can reach?",
+                "Set upgrade until score")
     if not spec or not rows:
         return _e(p.get("title") or do), FIX_CONFIRM_LABEL.get(do, "Confirm")
     after = rows[0].get("after")
@@ -2394,6 +2394,7 @@ def why_words(text):
     t = _WHY_LANE_RX.sub(lambda m: f"the “{sweep_lane_words(m.group(1))}” search", t)
     t = re.sub(r"\bthe sweep\b", "the upgrade search", t)
     t = re.sub(r"\bsweep target\b", "upgrade search target", t)
+    t = re.sub(r"\bis a (Keep|Efficient|Lossless) variant\b", r"is the copy for the \1 style", t)
     return t.strip(), keys
 
 

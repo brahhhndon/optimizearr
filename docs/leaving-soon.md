@@ -113,7 +113,7 @@ A title is picked when **a rule matches**:
 
 and **no exclusion holds**:
 
-- it is in Keep this copy (the overlay's `Keep` variant list, or a Keep profile)
+- it is in Keep this copy (the overlay's `Keep` list, or a Keep profile)
 - the library is Read only (`mode: protect`): such a library can't be listed at all
 - it is not monitored, or has no file, or isn't in the media server's library
 - it was added, or its first file came, less than `min_age_days` ago

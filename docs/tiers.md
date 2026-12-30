@@ -47,7 +47,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 | `megusta` | x265 MeGusta | 650 | MeGusta | any | - |
 | `fallback` | x265 fallback | 650 | UTR | any | - |
 
-`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient variant raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200). It refuses AI upscales and extra-language dual audio in full (-10000): at 2200 their usual -2000 and -3000 left a release above the -1000 minimum, so the arr took one when nothing better was on offer. A UTR re-post that names its encoder QxR's way ("(1080p Bluray x265 ... Tigole) [UTR]") scores as that encoder's tier; any other UTR title ("... Tigole-UTR", a REUP) is `fallback`.
+`fallback` and `megusta` (no tier number) score 650/650, and `compact`/`compact2` score 600. The Efficient style raises both compact tiers (`compact`, `compact2`) and MeGusta to 2200 and stops there (cutoff 2200). It refuses AI upscales and extra-language dual audio in full (-10000): at 2200 their usual -2000 and -3000 left a release above the -1000 minimum, so the arr took one when nothing better was on offer. A UTR re-post that names its encoder QxR's way ("(1080p Bluray x265 ... Tigole) [UTR]") scores as that encoder's tier; any other UTR title ("... Tigole-UTR", a REUP) is `fallback`.
 
 ## x264 tiers
 
@@ -250,14 +250,14 @@ that library's ladder in words: which rank's releases replace a file with that l
 **Rank it like** picks the place, and the score is worked out from that library's own ladder (its score overrides
 included):
 
-- **never replaced**: the cutoff (3700 from 1.1.1; 4100 for movies from 1.2.10: a movie label placed here before is still at 3700, so place it again). The arr stops upgrading a file there. A label already over the
-  cutoff (`LEGACY265`, 5600) isn't lowered to it.
+- **never replaced**: the upgrade until score (3700 from 1.1.1; 4100 for movies from 1.2.10: a movie label placed here before is still at 3700, so place it again). The arr stops upgrading a file there. A label already over the
+  score (`LEGACY265`, 5600) isn't lowered to it.
 - **just above a rank**: 100 (the upgrade step) under the rank above it, so that rank's releases don't replace the
-  file and the rank above's do (over the cutoff, from QxR up, the file is never replaced either way; the place still
-  says which ranks it outranks. Where the rank itself is under the cutoff and the place
+  file and the rank above's do (over the upgrade until score, from QxR up, the file is never replaced either way; the place still
+  says which ranks it outranks. Where the rank itself is under the upgrade until score and the place
   would reach it, the place is one point under the score where upgrades stop, whatever score you set: just above QxR
   is 4099 for movies by default. Sartre replaces a plain file there. A file with any bonus (service, edition, repack,
-  lossless sound) reaches the cutoff and is kept). On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+  lossless sound) reaches the upgrade until score and is kept). On the default ladder: above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
   3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, Tier 8 1600. The three x264 tiers are 50 apart, less than
   the upgrade step, so the places among them score under the tier they are about. The list names those by where they
   land: 1700 is *level with x264 Tier 3*, 1650 *just below x264 Tier 3*, and a release of it doesn't replace the file.
@@ -269,7 +269,7 @@ included):
 its low score is the point of the label, and the preset leaves it alone.
 
 Ranks less than 100 apart (MeGusta and fallback at 650, Tier 8 at 600) count as one step: no release of one replaces
-a file of the other. A place never lands inside another rank's band; from 1.1.1 one over the cutoff (above QxR or
+a file of the other. A place never lands inside another rank's band; from 1.1.1 one over the upgrade until score (above QxR or
 higher) keeps its own score, so a label placed there still outranks the ranks under it. Pick one library
 or all Managed libraries; Read only and Language guards only libraries keep their own scores and aren't listed.
 
@@ -299,14 +299,14 @@ library's whole ladder by score, worked out offline by the same builder the plan
 - this tool's ranks (x265, x264, Large x264), each with a link to its groups on the Ladder's Groups tab
 - your legacy labels (LEGACY264, LEGACY265, LEGACYREPLACE …), at the score this library gives them
 - your own ranks (below)
-- the cutoff: a dashed line where Radarr/Sonarr stops upgrading, one line per cutoff when profiles differ
+- the stop line: a dashed line where Radarr/Sonarr stops upgrading, one line per upgrade until score when profiles differ
 
 Each row counts the files on it, from the last audit. With changes staged on Changes, each row also shows the count
 once they are applied (`4 → 6`), and a row that would come or go says so.
 
-The cutoff comes from the last Apps check: each scored profile's "Upgrade until score" in Radarr/Sonarr. Profiles
-with the same cutoff share one line. When the arr's number differs from what the next Apply sets, the line says
-both. Before the first Apps check it shows your config's cutoff and says so.
+The stop line comes from the last Apps check: each scored profile's "Upgrade until score" in Radarr/Sonarr. Profiles
+with the same score share one line. When the arr's number differs from what the next Apply sets, the line says
+both. Before the first Apps check it shows your config's score and says so.
 
 A legacy label's **▲**, **▼** and **Move** stage the same score override as **Rank it like** (above); your own
 rank's stage its new score. Each press is staged on Changes at once, with no
@@ -712,7 +712,7 @@ Run plan and Apply. Only that library's formats change: its QxR format lists Edg
 does; every other library keeps the shipped rank. Scores don't move, so the ladder's promises (a Large x264 file
 stays under Tier 6, a block stays a block) hold as before. To lift every group of a rank in one library instead, set
 that rank's score with a Score override on Changes. A Disney *profile* inside one Radarr can't have its own ranks:
-the formats belong to the Radarr, so give it its own Radarr or use a per-title variant.
+the formats belong to the Radarr, so give it its own Radarr or use a style.
 
 The file then has schema 2, with the library's moves under `libraries`:
 

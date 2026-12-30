@@ -31,7 +31,7 @@
 
 - **The viewer token shows the day it was last used.** Only the day is kept, not who used it or for what. A new token starts
   without one.
-- **Copies of the Keep, Efficient and style lists are under Config backups.** Diff shows each title whose list differs. Roll back…
+- **Copies of the style lists are under Config backups.** Diff shows each title whose list differs. Roll back…
   stages those titles on Changes, and nothing is put back before the plan and Apply.
 
 **Everywhere**

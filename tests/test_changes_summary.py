@@ -92,7 +92,7 @@ class Words(unittest.TestCase):
     def test_library_row(self):
         c = S.apply_lib_cells(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])
         self.assertEqual(c, ("7 new, 3 renamed, 30 updated", "Upgrades Allowed turns on for 1080p",
-                             "", "2,053 x264 files → x265, 410 files below their profile's target score",
+                             "", "2,053 x264 files → x265, 410 files below their profile's upgrade until score",
                              # 1.1.3 (CHG-4): both ways, not only the saving
                              "about 5.7 TB smaller in all: about 5.9 TB smaller from x264 files, about 189 GB larger "
                              "from better releases for the others"))

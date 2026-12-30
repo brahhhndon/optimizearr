@@ -47,7 +47,7 @@ KIND_PICK_IF = {
 KIND_CAVEATS = {
     "tiered": ["Managed adds its own formats beside yours. Where one of yours does the same job (TRaSH's or Recyclarr's "
                "tier formats, for one), the plan sets yours to 0 in the profiles it scores and names each one. Nothing "
-               "of yours is renamed or rewritten. It also sets the profiles' minimum and cutoff scores.",
+               "of yours is renamed or rewritten. It also sets the profiles' minimum score and upgrade until score.",
                "If Recyclarr, Configarr or Notifiarr scores these profiles too, turn its scores off for them (its formats "
                "may stay) and Recyclarr's reset_unmatched_scores, or each sync undoes these."],
     "addon": ["Your own formats and scores stay. Coming from Managed, the plan sets this tool's scores to 0 and gives "
@@ -766,7 +766,7 @@ def wizard_word_items(draft, cfg, noted=False):
                 elif k.startswith("vkshown~"):
                     n = k.split("~", 1)[1]
                     vs = [v2 for k2, v2 in sorted(f.items()) if k2.startswith(f"vk~{n}~")]
-                    add("lib", f"{n}: Keep this copy is offered (per-title copies: {', '.join(vs)}). A title moves "
+                    add("lib", f"{n}: Keep this copy is offered (styles: {', '.join(vs)}). A title moves "
                                "only when you stage it.")
                 elif k.startswith("files_"):
                     n = k[6:]
@@ -775,7 +775,7 @@ def wizard_word_items(draft, cfg, noted=False):
                     add("lib", f"{n}: Smallest files. " + " ".join(small_files_what(app)))
                 elif k.startswith("llshown~") and not f.get(f"ll~{k.split('~', 1)[1]}"):
                     add("lib", f"{k.split('~', 1)[1]}: titles with lossless audio stay in their profile (no "
-                               "Lossless copy).")
+                               "Lossless style).")
                 elif k.startswith("spshown~"):
                     n = k.split("~", 1)[1]
                     names = [v2 for k2, v2 in sorted(f.items()) if k2.startswith(f"spk~{n}~")]
@@ -1965,7 +1965,7 @@ WIZ_PRESETS = (
         "movies, so a QxR movie can still be replaced by its Bluray, Sartre, SEV or Prof. A file there or above is never "
         "replaced.",
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
-        "Lossless copy).",
+        "Lossless style).",
         "Language guards on: a title's own language first, dubbed releases refused.")),
     ("smallest", "Smallest files", (
         "The smallest x265 encodes win, not the best ones: x265 Tier 8 compact first (then MeGusta for TV). Picture quality "
@@ -1973,10 +1973,10 @@ WIZ_PRESETS = (
         "It goes by release group, not by the size of the file: now and then the new file is bigger.",
         "A good, bigger file you have now can be replaced by a small one, and only the app's Recycle Bin can bring it back.",
         "You pick which Managed libraries get it below. The others keep Best encoders, still small.",
-        "No Lossless copies: big files with lossless audio are replaced too. Language guards on.")),
+        "No Lossless style: big files with lossless audio are replaced too. Language guards on.")),
     ("keep", "Keep big x264 / lossless", (
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up: lower "
-        "x265 ranks never replace it (their Lossless copy).",
+        "x265 ranks never replace it (their Lossless style).",
         "Other x264 files, big ones too, are still replaced by x265 QxR or better, unless you press Keep this copy on "
         "the title: it is offered on every Managed library, and a title you keep is never replaced.",
         "New grabs still follow the ladder (x265 first, until x265 QxR). Language guards on.")),
@@ -1994,7 +1994,7 @@ WIZ_PRESET_SAID = {
     "keep": "Big movie files with lossless sound stay until one of the best small ones turns up.",
     "originals": "Films and shows in their own language first. Dubbed copies are refused."}
 WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays until one of " + lossless_top_words()
-                  + " turns up (its Lossless copy). Any other x264 file is replaced by x265 QxR or better unless you "
+                  + " turns up (its Lossless style). Any other x264 file is replaced by x265 QxR or better unless you "
                   "keep it: Keep this copy is offered on every Managed library for any title you want to keep as it is.")
 
 
@@ -3271,7 +3271,7 @@ def wizard_verify_section(st, state):
     sw = st.get("sweep") or {}
     sched = f"<a class=nw href='{schedule_href('sweep')}'>Settings → Schedule</a>"
     if sweep_report_only_now(sw):
-        then = "the upgrade search waits while Report only is on (Settings → General)."
+        then = "the upgrade search waits while all changes are paused (Settings → General)."
     elif sw.get("enabled"):
         then = "the upgrade search starts once it passes (it still waits for its safety checks)."
     else:
@@ -3283,7 +3283,7 @@ def wizard_verify_section(st, state):
                 f"the plan, reading only; {then}</p></section>", True)
     if v.get("rc") == 0:
         if sweep_report_only_now(sw):
-            nxt = "The upgrade search waits while Report only is on (Settings → General)."
+            nxt = "The upgrade search waits while all changes are paused (Settings → General)."
         elif sw.get("enabled"):
             nxt = ("The upgrade search starts by itself, as soon as its safety checks allow: "
                    "<a href='/search#sweep'>Search</a> shows it.")
@@ -4290,7 +4290,7 @@ def support_bundle_html(on):
               "share it.")],
         lead="A .zip for an issue report:") + f"<form method=post action='{BUNDLE_POST}' data-download><label><input "
             "type=checkbox name=titles> <span>Include library titles <span title='overlay.json'>(and your "
-            "Keep / Efficient lists)</span></span></label> <button>Download "
+            "style lists: Keep, Efficient)</span></span></label> <button>Download "
             "support bundle</button></form><p class=mut>Then " + ext_link(ISSUES_URL, "open an issue on GitHub") + " and attach it.</p></section>")
 
 

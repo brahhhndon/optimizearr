@@ -73,7 +73,7 @@ class JumpIndex(unittest.TestCase):
             if "report-only" in u:
                 self.assertEqual(got[0], u, q)
         h = S.render_find("stop everything", [], [], titles=([], 0), pages_=S.jump_match("stop everything"))
-        self.assertLess(h.index("Report only"), h.index("Looking for a title?"))
+        self.assertLess(h.index("Pause all changes"), h.index("Looking for a title?"))
         self.assertIn("<h2>Why not</h2>", S.render_find("paper lantern", [], [], titles=([], 0), pages_=[]))
 
     def test_the_phones_sheet_has_find_first(self):
@@ -128,7 +128,7 @@ class JumpIndex(unittest.TestCase):
         self.assertEqual(S.jump_match("grace period"), [("Settings › Leaving Soon rules · Grace period (days)",
                                                          "/settings?tab=rules&open=leaving_soon#leaving_soon-grace_days")])
         self.assertEqual(S.jump_match("quarantine")[0][0], "Settings › Quarantine")          # by its own name: as it was
-        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Report only")               # a setting comes last
+        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Pause all changes")               # a setting comes last
         for q in ("keep seeding", "days", "timeout", "stop"):
             got = [h for _t, h in S.jump_match(q, 50)]
             self.assertEqual(len(got), len(set(got)), q)                                     # no place twice

@@ -270,12 +270,12 @@ class SidebarFoot(unittest.TestCase):
         h = S.nav_foot({"sweep": "running", "report_only": True, "disk": {"lib": "a", "free": 2e12, "days": 20}})
         self.assertIn("<a href='/search#sweep'><i class='dot ok' aria-hidden=true></i>Upgrade search: running</a>", h)
         self.assertIn("<a href='/settings?tab=general#report-only' class=ron><i class='dot warn' aria-hidden=true></i>"
-                      "Report only: on</a>", h)
+                      "Pause all changes: on</a>", h)
         self.assertIn("<a href='/trends'><i class='dot warn' aria-hidden=true></i>Disk: 2\xa0TB free, about 3 weeks "
                       "left</a>", h)
         quiet = S.nav_foot({"sweep": "off", "report_only": False, "disk": {"free": 9e12, "days": None}})
         self.assertIn("<i class='dot ' aria-hidden=true></i>Upgrade search: off", quiet)
-        self.assertIn("Report only: off</a>", quiet)
+        self.assertIn("Pause all changes: off</a>", quiet)
         self.assertIn("Disk: 9\xa0TB free</a>", quiet)
         self.assertEqual(S.nav_foot(None), "")
         self.assertEqual(S.nav_foot({}), "")

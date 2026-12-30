@@ -1287,7 +1287,7 @@ CONFIG_REF_WHERE = {
     "quality_repair": ("the quality label fix's Read only libraries (Settings → Libraries → Read only libraries)",
                        RO_EXCEPTIONS_URL),
     "leaving_soon": ("Leaving Soon's libraries (Settings → Rules)", "/settings?tab=rules&open=leaving_soon#ls-libraries"),
-    "watch_audit": ("watch-audit's Keep / Efficient rules (watch_audit.variant_rules in the config file)",
+    "watch_audit": ("watch-audit's rules for the Keep and Efficient styles (watch_audit.variant_rules in the config file)",
                     schedule_url("watch-audit")),
     "bazarr": ("the libraries Bazarr serves (Settings → Integrations)", "/settings?tab=integrations&open=bazarr#int-bazarr"),
     "sub_audit": ("sub-audit's libraries (sub_audit in the config file)",
@@ -2679,7 +2679,7 @@ def writers_turned_on(old, new):
     # 1.0.7: Report only on before, off after: every writer that is on sends again
     if arrtool.report_only_conf_on(old if isinstance(old, dict) else {}) and \
             not arrtool.report_only_conf_on(new if isinstance(new, dict) else {}):
-        out.append(("report_only", "Report only off",
+        out.append(("report_only", "Pause all changes off",
                     "turns every writer that is on back on: jobs change things again and the page's buttons send"))
     # 1.1.1: the upgrade search's guards are on unless set to false; on -> off lets it replace what they hold
     for gk, (lbl, does) in SWEEP_GUARD_OFF_WORDS.items():
@@ -3343,7 +3343,7 @@ def sweep_try_button(svc, label):
     if not svc.auth_on():
         return f"<button class=small disabled title='{_e(NOPASS_TIP)}'>{_e(label)}</button>"
     if svc.report_only_on():
-        return f"<button class=small disabled title='Report only is on: nothing is searched'>{_e(label)}</button>"
+        return f"<button class=small disabled title='All changes are paused: nothing is searched'>{_e(label)}</button>"
     return post_form(SWEEP_TRY_POST, {}, label, "small")
 
 
@@ -4004,15 +4004,15 @@ def variants_settable(n, i):
     # 1.F20: a 4K library first, whatever its mode: Managed (4K) never gets copies either, so "for a Managed library
     # only" would promise what switching can't give
     if i.get("is_4k") if "is_4k" in i else library_is_4k(n, i):
-        return "Per-title copies (Keep, Efficient): none on a 4K library."
+        return "Styles (Keep, Efficient): none on a 4K library."
     if i.get("mode") == "protect":
-        return "Per-title copies (Keep, Efficient): for a Managed library only."
+        return "Styles (Keep, Efficient): for a Managed library only."
     if i.get("mode") == "addon":
-        return "Per-title copies (Keep, Efficient): none here. This type builds no copy of a profile."
+        return "Styles (Keep, Efficient): none here. This type builds no copy of a profile."
     if i.get("mode") != "tiered":
-        return "Per-title copies (Keep, Efficient): set in the config file for this type."
+        return "Styles (Keep, Efficient): set in the config file for this type."
     if not i.get("features_ok", isinstance(i.get("features", {}), dict)):
-        return "Per-title copies: its features block is changed in the file only."
+        return "Styles: its features block is changed in the file only."
     return ""
 
 
@@ -4050,12 +4050,12 @@ def variant_boxes(n, m):
                     f"{' checked' if v in have else ''}> {_e(v)}</label> " for k, v in enumerate(VARIANT_BOXES))
     # 5.15: Lossless has no tick box here (the setup wizard's What you want step sets it); said when it is on, so its copy in
     # the profiles list has a choice it belongs to
-    ll = ("<span class='mut fhelp'>Lossless copy: on (set in the setup wizard's What you want step).</span>"
+    ll = ("<span class='mut fhelp'>Lossless style: on (set in the setup wizard's What you want step).</span>"
           if "Lossless" in have else "")
     # 1.1.2 (backlog 45): which titles sit in each copy, and moving them, is on Titles by style
     which = (f" <a class=nw href='{_e(page_url(STYLES_PATH, lib=n))}'>Which titles are in each</a>"
              if have else "")
-    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Per-title copies:</span> {boxes}{ll}{which}</div>"
+    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Styles:</span> {boxes}{ll}{which}</div>"
             + small_files_select(n, m))
 
 

@@ -409,7 +409,7 @@ class Http(D.HttpBase):
                 self.svc.act_times.clear()
                 self.svc.act_at.clear()
                 code, body, _ = self.req("POST", "/act", ck, dict(base, do=do, **extra))
-                self.assertNotIn("Report only is on", body.decode(), do)
+                self.assertNotIn("All changes are paused", body.decode(), do)
                 self.assertNotEqual(code, 409, do)
                 self.assertEqual(len(self.ran), 1, (do, code, body[:300]))     # sent to arrtool, as ever
                 self.assertIn(f"--do={do}", self.ran[0])
@@ -419,7 +419,7 @@ class Http(D.HttpBase):
             with self.subTest(do=do):
                 code, body, _ = self.req("POST", "/act", ck, dict(base, do=do))
                 self.assertEqual(code, 409, do)
-                self.assertIn("Report only is on", body.decode())
+                self.assertIn("All changes are paused", body.decode())
         self.assertEqual(self.ran, [])
         # 1.1.1: Hold again only puts the upgrade search's guards back; Allow an upgrade… is refused
         self.assertEqual(S.ACT_REPORT_ONLY_OK, ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold"))
@@ -451,8 +451,8 @@ class Http(D.HttpBase):
                 for extra in ([], [("confirmed", "1"), ("understood", "1"), ("cmd", "search|radarr|1||||")]):
                     code, body, _ = self.post(ck, [("kind", kind)] + ids + extra)
                     self.assertEqual(code, 409, kind)
-                    self.assertIn("Report only is on", body.decode())
-                with self.assertRaisesRegex(ValueError, "Report only is on"):
+                    self.assertIn("All changes are paused", body.decode())
+                with self.assertRaisesRegex(ValueError, "All changes are paused"):
                     self.svc.fix_bulk_send(kind, ["search:radarr:1"], ["search|radarr|1||||"], "/fix",
                                            understood=True)
         self.assertEqual(self.ran, [])

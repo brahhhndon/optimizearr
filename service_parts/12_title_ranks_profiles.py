@@ -427,8 +427,8 @@ def title_ladder_gauge(res):
 
 def title_goal_words(res):
     """the hero's goal in full, the quality target and the score target named apart (R2, S10-06/S10-12, as the
-    ladders say them): "upgrade until <quality> · score target N (this file: M)", or for a series
-    "… · score target N · a of b episodes there"; just the quality when the score isn't known"""
+    ladders say them): "upgrade until <quality> · until score N (this file: M)", or for a series
+    "… · until score N · a of b episodes there"; just the quality when the score isn't known"""
     q = f"upgrade until {res['cutoff']}"
     # live review (library-17): a title with no file has nothing to upgrade: it wants the quality
     if res.get("app") != "sonarr" and not any(isinstance(f, dict) for f in res.get("files") or []):
@@ -443,10 +443,10 @@ def title_goal_words(res):
         if eps and not _eps_scored(res):
             return q                       # no score to hold against it: the map says so (PIC-2)
         at, n, _miss, aired = title_ep_counts(res)
-        return f"{q} · score target {cut:,}" + (f" · {at} of {n} {aired}episodes there" if eps else "")
+        return f"{q} · until score {cut:,}" + (f" · {at} of {n} {aired}episodes there" if eps else "")
     scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
               and _score_int(f.get("score")) is not None]
-    return f"{q} · score target {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
+    return f"{q} · until score {cut:,}" + (f" (this file: {max(scores):,})" if scores else "")
 
 
 IMPORT_EVENTS = ("downloadFolderImported", "movieFolderImported", "seriesFolderImported")
@@ -491,7 +491,7 @@ def title_not_out(res):
 TITLE_STATES = {"not_out": "Not out yet", "missing": "Missing", "at_target": "At its target",
                 "below": "Below its target", "unreachable": "Target can't be reached",
                 "held": "Held by the upgrade search",
-                "needs_you": "Needs you", "no_target": "No target score", "unknown": "Not known"}
+                "needs_you": "Needs you", "no_target": "No upgrade until score", "unknown": "Not known"}
 
 
 RO_NO_SEARCH = "Its library is Read only, so this tool does not search here."
@@ -952,7 +952,7 @@ def title_state_tail(st, lib="", queue=None):
     """what the owner does next, after the verdict's sentences (hero and Why card). queue: the title's queue rows
     (title_context's): "N downloads stuck" instead of "Nothing to do." """
     if st["key"] == "unreachable":
-        return ("<b class=warn>Needs you:</b> lower its target score (upgrade until) on <a href='"
+        return ("<b class=warn>Needs you:</b> lower its upgrade until score on <a href='"
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else ""))
                 + "'>Profiles</a>, or give a rank a higher score.")
     if st["needs"]:
@@ -1473,7 +1473,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         # "upgrade until … · 96 of 744 episodes there"
         goal = title_goal_words(res)
         if any("(target " in str(w) for w in st.get("words") or []):
-            goal = goal.split(" · score target")[0]        # library-17: the verdict already said score and target
+            goal = goal.split(" · until score")[0]        # library-17: the verdict already said score and target
         facts.append(goal)
     if res.get("upgrades") is False and not not_out:
         facts.append("upgrades off")
@@ -2052,9 +2052,9 @@ def ladder_other_variants(d, others, notes):
     rows = [r for r in d.get("rows") or [] if isinstance(r, dict)]
     # ranks-3: a copy one of the library's scored profiles is by name ("1080p · Lossless") has its own column above
     # (tier_ladder's own), so these are the copies neither Per-title copies nor any profile here uses
-    out = [f"<details class=hfold><summary>Per-title copies off in {_e(d.get('library') or 'this library')}: "
-           f"{_e(', '.join(others))}</summary><p class=mut>Per-title copies has these off in this library, and no "
-           "profile it scores is one of them. Turn one on under Per-title copies on "
+    out = [f"<details class=hfold><summary>Styles off in {_e(d.get('library') or 'this library')}: "
+           f"{_e(', '.join(others))}</summary><p class=mut>These styles are off in this library, and no "
+           "profile it scores is a copy for one of them. Turn one on under Styles on "
            "<a class=nw href='/settings?tab=libraries'>Settings → Libraries</a>.</p><ul class=mut>"]
     for v in others:
         diff = [r for r in rows if (r.get("scores") or {}).get(v) != (r.get("scores") or {}).get("Standard")]
@@ -2366,8 +2366,8 @@ def threshold_stage_form(lb, flash=""):
     # block only reads; the one form that stages them is the Ladder's, in its card When upgrades stop (the same
     # /changes/profile route, back to the Ladder)
     return (f"<div id='lib-{_e(n)}-th' class=pfth><h3>Score thresholds</h3>{flash}"
-            "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. An "
-            "Efficient copy keeps its own until score, a style its own until, and a Keep copy never upgrades.</p>"
+            "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. Each "
+            "style keeps its own: Efficient and your own styles have an upgrade until score of their own, and Keep never upgrades.</p>"
             "<table class=pft><tr><th>Setting</th><th>Radarr/Sonarr now</th><th class=num>Your config</th>"
             "<th>Staged</th></tr>" + "".join(rows) + "</table>"
             f"<p class=pthl><a href='{_e(threshold_ladder_href(n))}'>Change them on the Ladder →</a> "
@@ -3013,7 +3013,7 @@ def managed_here_html(lb):
     where = (("profile “" + ps[0] + "”") if len(ps) == 1 else
              "profiles " + ", ".join(f"“{p}”" for p in ps[:-1]) + f" and “{ps[-1]}”") if ps else         "the quality profiles you name to score (none named yet)"
     items = [f"Its custom formats (the ranks, blocks and bonuses it builds) and their scores in {where}"
-             + (f", and in their per-title copies ({', '.join(m['copies'])})" if m.get("copies") else "") + ".",
+             + (f", and in the copies made for their styles ({', '.join(m['copies'])})" if m.get("copies") else "") + ".",
              "In those profiles: the upgrade until score, the minimum upgrade step, the minimum score, and Upgrades "
              "Allowed (turned on, unless you keep it off on this page. A Keep copy's stays off)."]
     if m.get("qualities"):

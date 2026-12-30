@@ -306,9 +306,9 @@ class OrderAndWords(unittest.TestCase):
         self.assertIn("Upgrades stop at", text(page("/ladder")))
         self.assertNotIn("upgrade candidate", page("/ladder"))
         self.assertIn("Below your quality: files still below the quality cutoff (Cutoff unmet in Radarr and Sonarr). "
-                      "The Ladder counts something else: files below a score cutoff.", text(page("/trends")))
+                      "The Ladder counts something else: files below their upgrade until score.", text(page("/trends")))
         self.assertIn("titles whose file is still below the quality cutoff the profile wants. Radarr/Sonarr keeps looking "
-                      "for an upgrade to them. The Ladder counts something else: files below a score cutoff.",
+                      "for an upgrade to them. The Ladder counts something else: files below their upgrade until score.",
                       text(page("/help")))
         self.assertNotIn("quality (and score) the profile wants", page("/help"))
 

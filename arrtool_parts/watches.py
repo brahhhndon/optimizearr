@@ -1610,7 +1610,7 @@ def lint_instance(model, n, app, cli, now_ts=None, missed=None):
         pos = sum(max(0, fi.get("score") or 0) for fi in p.get("formatItems") or [])
         cut = p.get("cutoffFormatScore")
         if p.get("upgradeAllowed") and cut is not None and pos and cut > pos:
-            F.append(finding("warn", "cutoff-score", f"profile '{p['name']}': cutoff score {cut} is above the {pos} "
+            F.append(finding("warn", "cutoff-score", f"profile '{p['name']}': upgrade until score {cut} is above the {pos} "
                              "its formats can reach together, so it never stops upgrading",
                              "Lower Upgrade Until Custom Format Score: Settings → Profiles",
                              ref={"profile": p.get("id"), "cutoff": cut, "max": pos} if _plain_int(p.get("id")) and

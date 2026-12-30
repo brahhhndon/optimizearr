@@ -226,7 +226,7 @@ class Footer(C.ServiceBase):
         self.assertNotIn("qBittorrent", h)
         self.assertNotIn("open=qbit-tag", h)
         held = card(report_only={"enabled": True})
-        self.assertIn("<b>Held now, on again when report only goes off:</b> <a", held)
+        self.assertIn("<b>Held now, on again when the pause ends:</b> <a", held)
         jobs = {"sweep": {"enabled": False}, "queue-clean": {"apply": False}}
         self.assertIn("no job that changes things on its own", card(report_only={"enabled": False}))
         self.assertNotIn("On now", S.render_report_only_switch({"report_only": False}, True))         # not known

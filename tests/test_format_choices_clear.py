@@ -400,7 +400,7 @@ class ToolFingerprint(unittest.TestCase):
             "STOP: this plan was made with a different rank data (v1 -> v2). Run plan again."))
         self.assertIn("the settings changed", S.apply_words(
             "STOP: this plan was made with a different config. Run plan again."))
-        self.assertIn("the settings or the Keep / Efficient lists changed", S.apply_words(
+        self.assertIn("the settings or the style lists changed", S.apply_words(
             "STOP: this plan was made with a different config or overlay. Run plan again."))
 
 

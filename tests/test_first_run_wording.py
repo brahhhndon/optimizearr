@@ -49,7 +49,7 @@ class Words(unittest.TestCase):
             "files": 30, "mix": [], "ranked_x265": 18, "noup_files": 0,
             "lanes": {"cf_score": {"files": 12, "size_gb": 50.0, "est_saved_gb": None, "target_files": 3}}}}}
         h = S.render_simulate(sim)
-        self.assertIn("<caption>Below their profile&#x27;s target score</caption>", h)
+        self.assertIn("<caption>Below their profile&#x27;s upgrade until score</caption>", h)
         self.assertIn("<tr><td>radarr</td><td class=num>12</td><td class=num>3</td></tr>", h)
         self.assertNotIn("Est. saved is unknown", h)
 

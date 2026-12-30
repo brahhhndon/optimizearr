@@ -1188,13 +1188,13 @@ def cutoff_plan_owned(model, n):
     cfg = model.inst(n) or {}
     m = cfg.get("mode")
     if m in ("tiered", "ladder"):
-        return f"{n} is Managed: the plan sets its cutoff scores (from the rank thresholds); plan it on Changes"
+        return f"{n} is Managed: the plan sets its upgrade until scores (from the rank thresholds); plan it on Changes"
     if m == "protect":
         return ""
     pk = ((model.d.get("packs") or {}).get(cfg.get("pack")) or {}) if cfg.get("pack") else {}
     th = dict(pk.get("thresholds") or {}, **(cfg.get("thresholds") or {}))
     if "cutoffFormatScore" in th:
-        return f"the plan sets {n}'s cutoff score (thresholds.cutoffFormatScore); change it there"
+        return f"the plan sets {n}'s upgrade until score (thresholds.cutoffFormatScore); change it there"
     return ""
 
 
@@ -1294,11 +1294,11 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
         nm = f"profile {nm}"
         if undo_v is None:
             if not rec.get("upgradeAllowed"):
-                die(f"{where}: {nm} has Upgrades Allowed off, so its cutoff score is never used: nothing to change")
+                die(f"{where}: {nm} has Upgrades Allowed off, so its upgrade until score is never used: nothing to change")
             reach = profile_reach(rec)
             if reach <= 0 or before <= reach:
-                die(f"{where}: {nm}'s cutoff score {before} is within the {reach} its formats can reach: nothing to "
-                    "change")
+                die(f"{where}: {nm}'s upgrade until score {before} is within the {reach} its formats can "
+                    "reach: nothing to change")
             value = reach
     else:
         if str(rec.get("implementation") or "") != "FlareSolverr":
