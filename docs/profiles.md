@@ -281,7 +281,7 @@ The x264 size sweet spot ([tiers.md](tiers.md#how-size-and-unknown-groups-score-
   runtime; Sonarr adds up the runtime of every episode in a release, so a pack is sized per episode too. A
   Sonarr release whose runtime it can't tell yet (a new show with none listed) can be refused for that reason
   until Sonarr knows it.
-- **Optimizearr can, on files you own:** `relabel-lo` and `relabel-hq` read each file's runtime and label it by GB
+- **Optimizearr can, on files you own:** `label-files small` and `label-files high-bitrate` read each file's runtime and label it by GB
   per hour ([tiers.md](tiers.md), Legacy labels).
 
 **Minimums as a floor.** A quality's `min` rejects anything smaller for the runtime, so it is the place for a floor

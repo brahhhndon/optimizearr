@@ -1921,7 +1921,7 @@ def large264_file_checks(model, name, cli, app, lib):
         out.append((f"{label} legacy x264 file {(f.get('size') or 0) / 1024 ** 3:.1f} GiB "
                     f"'{(f.get('relativePath') or '')[-60:]}' -> Large x264 {'yes' if has else 'no'}", has == want))
     return out, (None if big else f"no file labeled LEGACY264 over {model.d['large264'][app]['min']} GiB to test the "
-                 "size guard on (label-imports labels files with no release group; run it, then verify again)")
+                 "size guard on (label-files no-group labels files with no release group; run it, then verify again)")
 
 
 def moved_group_cases(model, name, app, base, cases):

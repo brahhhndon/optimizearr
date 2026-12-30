@@ -1076,7 +1076,7 @@ def in_bluray_lift(model, app, f):
 
 
 def cmd_relabel_lo(model, args):
-    banner(model, "relabel-lo")
+    banner(model, "label-files small")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl"))
     total = 0
@@ -1156,7 +1156,7 @@ def hq_candidates(model, n, cli, app):
 
 
 def cmd_relabel_hq(model, args):
-    banner(model, "relabel-hq")
+    banner(model, "label-files high-bitrate")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl"))
     total = 0
@@ -3309,7 +3309,7 @@ def realow_undo(model, args):
 
 
 def cmd_label_imports(model, args):
-    banner(model, "label-imports")
+    banner(model, "label-files no-group")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl"))
     for n, (cli, app, ver) in clients.items():
@@ -3343,7 +3343,7 @@ def cmd_label_fragments(model, args):
     Danny Phantom "D-Stabilized" -> group "Stabilized"), which a rename then writes into the file name. Tiered
     libraries: x265 -> LEGACY265, x264 -> LEGACY264 (the score a group-less file gets). Ladder libraries (cartoons,
     no legacy formats): the group is cleared."""
-    banner(model, "label-fragments")
+    banner(model, "label-files title-piece")
     clients = connect(model, args.only)
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl"))
     for n, (cli, app, ver) in clients.items():
@@ -3390,6 +3390,22 @@ def cmd_label_fragments(model, args):
             print("     rename those titles again to clean the names: rename-apply --pilot \"<title>\" --apply")
     print(f"journal: {journal.path if args.apply else '-'}  (undo: undo-labels JOURNAL --apply)")
     return 0
+
+
+# 1.3.0 (I6-8): one command, label-files KIND, for the four label jobs: kind -> (the older name, which still works and does
+# exactly the same, what it does)
+LABEL_KINDS = {
+    "small": ("relabel-lo", "x264 files that are too small for their length get LEGACY264LO"),
+    "high-bitrate": ("relabel-hq", "x264 files of a high bitrate get LEGACY264HQ"),
+    "no-group": ("label-imports", "files that hold no release group get LEGACY264 or LEGACY265, by their codec"),
+    "title-piece": ("label-fragments", "files whose stored group is only a piece of the episode's title are corrected"),
+}
+
+
+def cmd_label_files(model, args):
+    """label-files KIND: one of the four label jobs, never more than the one named"""
+    return {"small": cmd_relabel_lo, "high-bitrate": cmd_relabel_hq, "no-group": cmd_label_imports,
+            "title-piece": cmd_label_fragments}[args.kind](model, args)
 
 
 LEGACY_RELABEL_KIND = "legacy-group"        # the kind of legacy-relabel's journals: they have an undo of their own

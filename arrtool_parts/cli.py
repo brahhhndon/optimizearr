@@ -1,5 +1,10 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
+# commands only the page runs (docs/commands.md lists the same ones): --help shows them apart, after the others
+PAGE_ONLY_COMMANDS = ("title-info", "wanted", "discover", "detect-apps", "profile-usage", "posters", "lookup-worker", "test-key",
+                      "test-client", "act", "ls-delete")
+
+
 def cli_parser():
     """arrtool's whole command line (main parses with it; the lookup worker never does: it builds its few read
     commands' arguments itself, LOOKUP_WORKER_CMDS)"""
@@ -17,7 +22,7 @@ def cli_parser():
                     help="the owner's rank moves (default: rank-moves.json beside the config)")
     ap.add_argument("--secrets", metavar="FILE",
                     help="the page's saved keys (default: secrets.json beside the config); only read, never copied")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
 
     def p(name, **kw):
         sp = sub.add_parser(name, **kw)
@@ -332,13 +337,14 @@ def cli_parser():
     sp = p("repair-names", help="sets a scene name for files whose name can't be read (dry run without --apply)")
     sp.add_argument("--apply", action="store_true"); sp.add_argument("--overwrite", action="store_true")
     for nm, words in (
-            ("relabel-lo", "gives x264 files that are too small for their length the LEGACY264LO label (dry run without --apply)"),
-            ("relabel-hq", "gives x264 files of a high bitrate the LEGACY264HQ label (dry run without --apply)"),
             ("relabel-groups", "writes the group names of group_relabel in the config to the files (dry run without --apply)"),
-            ("label-imports", "gives files that hold no release group LEGACY264 or LEGACY265, by their codec (dry run without --apply)"),
-            ("label-fragments", "corrects files whose stored group is only a piece of the episode's title (dry run without --apply)"),
             ("overlay-pin", "adds TVDB and TMDB ids to the entries of overlay.json (dry run without --apply)")):
         sp = p(nm, help=words); sp.add_argument("--apply", action="store_true")
+    sp = p("label-files", help="gives old files a legacy group label: " + "; ".join(
+        f"{k}: {words}" for k, (_, words) in LABEL_KINDS.items()) + " (dry run without --apply)")
+    sp.add_argument("kind", choices=tuple(LABEL_KINDS), help="which files, one kind a run"); sp.add_argument("--apply", action="store_true")
+    for kind, (old, _) in LABEL_KINDS.items():
+        p(old, help=f"the same as label-files {kind} (dry run without --apply)").add_argument("--apply", action="store_true")
     sp = p("legacy-groups", help="only reads: the real release group of files with a legacy label or none, from "
                                  "Radarr and Sonarr's own records")
     sp.add_argument("--minutes", type=int, default=LEGACY_GROUPS_MINUTES, help="stop after this long; the next run goes on")
@@ -349,7 +355,7 @@ def cli_parser():
     sp.add_argument("--list", choices=("safe", "lower"), default="safe",
                     help="safe: files whose score doesn't drop; lower: files that score lower afterwards")
     sp.add_argument("--files", metavar="IDS", help="only these files (Radarr/Sonarr's file ids, comma-separated, at most "
-                                                   f"{LEGACY_RELABEL_MAX}); required with --list=replace --apply")
+                                                   f"{LEGACY_RELABEL_MAX}); required with --list=lower --apply")
     sp.add_argument("--finish", action="store_true", help="only finish, or put back, what a run that was cut off left halfway")
     sp.add_argument("--undo", metavar="JOURNAL", help="put back the old group and the old name of that run's files")
     sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
@@ -433,6 +439,12 @@ def cli_parser():
     sp.add_argument("--try", dest="trial", action="append", metavar="LIBRARY:ID:SEASON",
                     help="with --apply: search only this title, once, with every limit and check (repeat it, at most 10; the page's "
                          "Try 10 titles): it never waits, and sends searches only")
+    # I6-8: --help lists the commands a person runs first, then the older names, then the ones only the page runs
+    rows, last = sub._choices_actions, []
+    for title, names in (("older names, which still work:", [old for old, _ in LABEL_KINDS.values()]),
+                         ("run by the page itself, never needed by hand:", PAGE_ONLY_COMMANDS)):
+        last += [sub._ChoicesPseudoAction(title, (), None)] + [r for r in rows if r.dest in names]
+    rows[:] = [r for r in rows if r not in last] + last
     return ap
 
 
@@ -487,7 +499,8 @@ def run_parsed(a):
         fn = {"doctor": cmd_doctor, "fleet": cmd_fleet, "plan": cmd_plan, "apply": cmd_apply, "verify": cmd_verify, "drift": cmd_drift,
               "audit": cmd_audit, "backup": cmd_backup, "queue-review": cmd_queue_review, "import-as": cmd_import_as,
               "rename-plan": cmd_rename_plan, "rename-apply": cmd_rename_apply, "repair-names": cmd_repair_names,
-              "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "label-files": cmd_label_files, "relabel-lo": cmd_relabel_lo, "relabel-hq": cmd_relabel_hq, "label-imports": cmd_label_imports, "label-fragments": cmd_label_fragments,
+              "repair-imports": cmd_repair_imports, "repair-quality": cmd_repair_quality, "fix-resolution-label": cmd_fix_resolution_label, "relabel-replace": cmd_relabel_replace, "relabel-real": cmd_relabel_real,"relabel-groups": cmd_relabel_groups, "relabel-files": cmd_relabel_files,
               "overlay-pin": cmd_overlay_pin, "undo-labels": cmd_undo_labels, "restore": cmd_restore,
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
