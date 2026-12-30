@@ -1444,6 +1444,13 @@ above, and nothing else:
 | **Skip the ticked for 30 days…** | Skip in upgrade search, 30 days (`snooze`, `snooze-series`) | 40 (the page sends at most 40 commands in 10 minutes, `ACT_BURST`) | Stop skipping on each title, or wait 30 days |
 | **Allow upgrades for the ticked…** (1.1.1) | Allow an upgrade… (`sweep-allow`) | 25 | Hold again on each title's page or Why not; a download that already started stays until removed on Queue |
 
+- **Wanted** (1.3.0, the owner's yes of 2026-12-29): Missing and Below cutoff have the same tick boxes and **Search the ticked…**, the
+  first row of the table above: 10 a press, the confirm that lists each one, a journal line for each, no Undo. The ids (`wanted:…`)
+  are looked up in the Wanted lists this service read itself; one that isn't on them, or isn't out yet, is left out. An episode whose
+  whole season is ticked too is searched once, with its season. A press fits in what is left of **Searches a day**
+  (`sweep.max_searches_per_day`): the upgrade search's own searches and the page's search commands of the last 24 hours are counted,
+  one for each command, on the confirm and again before each one. At the limit, or when they can't be counted, nothing is sent. With no
+  limit set, only the 10 a press holds. `kind` can only be `search`.
 - **What the request carries:** `kind` (one of `FIX_BULK_ACTS`) and the ticked To fix row ids (`id`, at most 200,
   each at most 400 characters). The commands come from each row's own buttons in the service's own To fix list
   (`fix_row_bulk_fs`), never from the request; a group row stands for its titles; a hidden row and a Broken now row

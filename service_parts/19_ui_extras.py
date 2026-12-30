@@ -1909,6 +1909,56 @@ def wanted_acts(app, lib, r, back, libs, future=False):
             act_form(dict(base, do="releases", label="Interactive Search"), back, "small"))
 
 
+# 1.3.0 (M7-6, the owner's yes of 2026-12-29): tick boxes on Missing and Below cutoff, and Search the ticked…: To fix's own bulk
+# search (FIX_BULK_ACT_POST, kind search): its cap of 10, its confirm that lists each one, its journal lines
+WANTED_GONE_WORDS = "it isn't on the Wanted lists read last, or isn't out yet"
+WANTED_TICK_FORM = "wsearch"
+
+
+def wanted_ticks(app, lib, r):
+    """a Wanted row's tick box ids, each with the one search command it stands for: a movie, or an episode and its season"""
+    item = _int(r.get("item"))
+    if item <= 0 or app not in ("radarr", "sonarr") or wanted_future(r):
+        return []
+    base = {"instance": lib, "item": str(item), "title": str(r.get("title") or "")[:200]}
+    if app == "radarr":
+        return [(f"wanted:{lib}:{item}:0", dict(base, do="search"))]
+    sid = f"wanted:{lib}:{item}:s{_int(r['season'])}" if isinstance(r.get("season"), int) else ""
+    out = [(sid, dict(base, do="search", season=str(_int(r["season"]))))] if sid else []
+    if _int(r.get("ep_id")) > 0:
+        out.append((f"wanted:{lib}:{item}:{_int(r['ep_id'])}", dict(base, do="episode-search", episode=str(_int(r["ep_id"])), in_season=sid)))
+    return out
+
+
+def wanted_tick_name(app, r, act):
+    """a ticked row by name, on the confirm page"""
+    name = str(r.get("title") or "?") + (f" ({_int(r['year'])})" if r.get("year") else "")
+    if app != "sonarr":
+        return name
+    if act["do"] == "search":
+        return f"{name} · season {act['season']}"
+    return name + (f" · S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}" if r.get("episode") is not None else "")
+
+
+def wanted_tick(app, lib, r, libs, season=False):
+    """the tick box of a Wanted row that has a Search button ("" for one that hasn't); season: a show's heading row of one season"""
+    got = [x for x in wanted_ticks(app, lib, r) if (x[1].get("do") == "search") == (season or app == "radarr")]
+    if not got or lib not in (libs or {}):
+        return ""
+    return (f"<label class='mut pick'><input type=checkbox form={WANTED_TICK_FORM} name=id value='{_e(got[0][0])}' class=bsel "
+            f"aria-label='Select {_e(wanted_tick_name(app, r, got[0][1])[:120])} for Search the ticked'><span class=sr>Select</span></label>")
+
+
+def wanted_tick_bar(back):
+    """the bar under a list with tick boxes"""
+    spec = FIX_BULK_ACTS["search"]
+    why = NOPASS_TIP_ONE if not PAGE_AUTH_FN() else "Report only is on: nothing is searched" if REPORT_ONLY_FN() else ""
+    return bulk_bar(WANTED_TICK_FORM, FIX_BULK_ACT_POST, back, [
+        f"<button class=bfirst disabled title='{_e(why)}'>{_e(spec['button'])}</button> " if why else
+        f"<button class=bfirst name=kind value=search title='Lists them and asks first (at most {spec['max']} a press)'>{_e(spec['button'])}"
+        "</button> "], "<span class='mut tkoff'>Tick rows first. </span>" + bulk_caps_line([("to search", spec["max"])]), lead="")
+
+
 # a Radarr calendar row's kind, in words
 RELEASE_KIND_WORDS = {"digital": "Digital release", "physical": "Physical release", "cinemas": "In cinemas",
                       "incinemas": "In cinemas", "inCinemas": "In cinemas",
@@ -1967,7 +2017,8 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
     title = str(r.get("title") or "?")
     where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
-    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where)
+    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where,
+                       lead=wanted_tick(app, lib, r, libs) if show_date and not future else "")
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
     if r.get("has_file") and not show_date:
         ref = title_href(lib, r["item"]) if _int(r.get("item")) > 0 else ""
@@ -1989,7 +2040,7 @@ def _wanted_ep_parts(lib, r, back, libs, future=False):
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
            if r.get("season") is not None and r.get("episode") is not None else "")
-    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
+    return (rid, f"<div class=ep>{'' if future else wanted_tick('sonarr', lib, r, libs)}{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
             wanted_date(r), wanted_acts("sonarr", lib, r, row_back(back, rid), libs, future))
 
 
@@ -2061,7 +2112,8 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
                        f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" + _wanted_group_state(rows) +
-                       (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
+                       (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""),
+                       lead=wanted_tick("sonarr", lib, r, libs, season=True) if len(nums) == 1 and not future else "")
     return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
             f"<div class=acts>{act}</div></td></tr>")
 
@@ -2151,7 +2203,8 @@ def _wanted_rows_html(items, back, libs, show_lib=False, date_head="air date", f
         else:
             chunks.append(_wanted_row_html(app, lib, r, back, libs, show_lib, future=future))
         i = j
-    return fold_rows((key, back, future), head, chunks, what="titles")
+    return fold_rows((key, back, future), head, chunks, what="titles") + (
+        wanted_tick_bar(back) if any(f"form={WANTED_TICK_FORM} " in c for c in chunks) else "")
 
 
 WANTED_GROUP_SHOWN = 0         # a show's episodes listed under its heading before "Show N more episodes" (R2: none)

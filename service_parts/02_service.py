@@ -19805,12 +19805,20 @@ class Service(PushRetry):
             raise ValueError(FIX_BULK_NONE)
         if len(ids) > BULK_HIDE_MAX or any(len(i) > 400 for i in ids):
             raise ValueError(f"at most {BULK_HIDE_MAX} rows at once: untick some")
-        by = {i.get("id"): i for i in self.fix_items() if isinstance(i, dict)}
+        wanted, most, room = [i.startswith("wanted:") for i in ids], spec["max"], None
+        if any(wanted):
+            # 1.3.0 (M7-6): Wanted's Search the ticked…: this service's own last Wanted reads, and the searches a day that are left
+            if kind != "search" or not all(wanted):
+                raise ValueError(STALE_FORM)
+            by, room = self.wanted_bulk_rows(ids), self.wanted_room()
+            most = spec["max"] if room is None else min(spec["max"], room)
+        else:
+            by = {i.get("id"): i for i in self.fix_items() if isinstance(i, dict)}
         cmds, left, seen, over = [], [], set(), 0
-        for rid in self.fix_group_members(ids):
+        for rid in ids if any(wanted) else self.fix_group_members(ids):
             row = by.get(rid)
             if row is None:
-                left.append(("", ROW_GONE_WORDS))
+                left.append(("", WANTED_GONE_WORDS if any(wanted) else ROW_GONE_WORDS))
                 continue
             title = str(row.get("what") or "")[:200]
             fs = fix_row_bulk_fs(row, kind)
@@ -19822,11 +19830,44 @@ class Service(PushRetry):
                 if k in seen:
                     continue                       # the same command under two rows (a group and its title): once
                 seen.add(k)
-                if (only is not None and k not in only) or len(cmds) >= spec["max"]:
+                if (only is not None and k not in only) or len(cmds) >= most:
                     over += 1
                     continue
                 cmds.append((rid, title, str(row.get("library") or "")[:100], f))
-        return {"kind": kind, "ids": ids, "cmds": cmds, "left": left[:50], "over": over}
+        return {"kind": kind, "ids": ids, "cmds": cmds, "left": left[:50], "over": over, "wanted": any(wanted), "room": room}
+
+    def wanted_bulk_rows(self, ids):
+        """1.3.0 (M7-6): the ticked Wanted rows ({id: a row with its search command}) from the lists this service read itself (the
+        pages and finds it still holds); a row that isn't out yet, or isn't on them, is left out"""
+        want, libs, out = set(ids), set(self.wanted_libs()), {}
+        with self.lock:
+            reads = [v[1] for d in (self.wanted_cache, getattr(self, "_wanted_whole_cache", None) or {}) for v in d.values()
+                     if isinstance(v[1], dict)]
+        for x in reads:
+            lib, app = x.get("instance"), x.get("app")
+            for rows in [x.get("rows")] + [(x.get(k) or {}).get("rows") for k in ("missing", "cutoff") if isinstance(x.get(k), dict)]:
+                for r in rows if isinstance(rows, list) and lib in libs else ():
+                    for rid, act in wanted_ticks(app, lib, r) if isinstance(r, dict) else ():
+                        if rid in want:
+                            out[rid] = {"id": rid, "what": wanted_tick_name(app, r, act), "library": lib, "acts": [act]}
+        for rid in [i for i in out if i.rsplit(":", 1)[1].isdigit() and out[i]["acts"][0].get("in_season") in out]:
+            del out[rid]                        # its whole season is ticked too: searched once
+        return out
+
+    def wanted_room(self):
+        """the searches a day that are left for Search the ticked… on Wanted (None: no limit is set). ValueError when none is, or when
+        the last day's searches can't be counted"""
+        cap = _int((self.cfg.get("sweep") or {}).get("max_searches_per_day"))
+        if cap <= 0:
+            return None
+        used = searches_last_day(self.state_dir, self.clock().timestamp())
+        if used is None:
+            raise ValueError("The searches of the last 24 hours can't be counted (a file in the state folder can't be read), so your "
+                             "daily limit can't be kept. Nothing was sent.")
+        if used >= cap:
+            raise ValueError(f"Your limit of {cap} {'search' if cap == 1 else 'searches'} a day is used up. Nothing was sent. Try again later, or raise "
+                             "Searches a day on Settings → Schedule.")
+        return cap - used
 
     def fix_bulk_send(self, kind, ids, only, back, understood=False):
         """the confirmed bulk press: plans again from this service's own To fix list (each row re-checked now), keeps
@@ -19843,13 +19884,16 @@ class Service(PushRetry):
                                          "Press the button again for a fresh list.")
         p = self.fix_bulk_plan(kind, ids, only=only)
         if not p["cmds"]:
-            raise ValueError("none of the commands the confirm page listed is on To fix now (fixed, hidden or gone "
+            raise ValueError(WANTED_GONE_WORDS + ". Nothing was sent." if p["wanted"] else
+                             "none of the commands the confirm page listed is on To fix now (fixed, hidden or gone "
                              "since): nothing was sent")
         spec, n = FIX_BULK_ACTS[kind], len(p["cmds"])
         self.log("service").write(f"{self.clock():%m-%d %H:%M} page bulk {kind}: {n} command(s) to send\n")
         ok, bad = [], []
         for _rid, title, _lib, f in p["cmds"]:
             try:
+                if p["wanted"]:
+                    self.wanted_room()                          # counted again before each one: the upgrade search may run too
                 res = self.act(dict(f, bulk=str(n), back=back, **({"understood": "1"} if understood else {})))
             except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
                 bad.append(f"{title}: {split_said(arrtool.redact(e))[0]}"[:200])

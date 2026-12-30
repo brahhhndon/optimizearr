@@ -3821,7 +3821,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, f"{arrtool.redact(e)}\n")
         f = {k: v for k, v in got if k not in ("id", "cmd")}
         ids = [v for k, v in got if k == "id"]
-        back = f.get("back") if f.get("back") in FIX_BACKS else "/fix"
+        back = f.get("back") if f.get("back") in FIX_BACKS or WANTED_BACK_RX.match(f.get("back") or "") else \
+            "/wanted" if any(i.startswith("wanted:") for i in ids) else "/fix"           # 1.3.0 (M7-6): Wanted's Search the ticked…
         kind = f.get("kind", "")
         if kind not in FIX_BULK_REPORT_ONLY_KINDS and svc.report_only_on():
             # Report only: every bulk kind that sends to an app is refused, the confirm page included (Skip only

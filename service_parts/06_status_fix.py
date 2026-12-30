@@ -5082,6 +5082,7 @@ def render_fix_bulk_confirm(p, back, error=None):
             + (f"<div class='banner warn' role=alert>{_e(error)}</div>" if error else "") + warn
             + f"<p>{_e(plural(n, 'command'))}{', sent one after another' if n != 1 else ''}. At most {spec['max']} a "
               "press.</p>"
+            + (f"<p>Your daily limit leaves room for {_int(p['room'])} more now.</p>" if p.get("room") is not None else "")
             + (f"<table><tr><th>Title</th><th>Library</th><th>What is sent</th></tr>{trs}</table>"
                if trs else "")
             + (f"<p class=mut>{_int(p.get('over'))} more are not in this press: press again for them after this.</p>"
