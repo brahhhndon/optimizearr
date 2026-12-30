@@ -41,3 +41,5 @@ height:32px;padding:0 14px;font-size:13px}}
 tr.grp:has(+tr.wgx)>td{background:none}
 @media (min-width:1280px){table.uneeds th.act{text-align:right}table.uneeds tr.urow>td.act{white-space:nowrap}
 table.uneeds tr.urow div.uacts{flex-flow:row nowrap;justify-content:flex-end;align-items:center}table.uneeds tr.urow div.uacts>*{align-self:center}}
+/** a tile's name fits on one line on a phone at 12 px (X6-1) */
+a.tile>span:first-child{letter-spacing:.02em}

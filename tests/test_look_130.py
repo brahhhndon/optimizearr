@@ -141,6 +141,9 @@ class Sizes(unittest.TestCase):
         self.assertEqual({k: v for k, v in got.items() if k not in self.TEXT | self.MARKS}, {})
         self.assertIn("--fs-label:12px;--fs-meta:13px;--fs-body:14px", S.CSS)
 
+    def test_a_tiles_name_is_not_spread(self):
+        self.assertEqual(value("a.tile>span:first-child", "letter-spacing"), ".02em")
+
     def test_three_weights(self):
         got = set(re.findall(r"font-weight:([^;}!]+)", CSS)) | set(re.findall(r"(?<![\w-])font:(\d{3}) ", CSS))
         self.assertEqual({x for x in got if x.isdigit()} - {"400", "500", "600", "100"}, set())
