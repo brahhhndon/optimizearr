@@ -339,7 +339,7 @@ class Drift(unittest.TestCase):
         old = {"sonarr": {"app": "sonarr", "read_to": "2026-12-01T00:00:00Z", "imports": {"1": [7, 1.0, 1800, "Rss"]}}}
         with mock.patch.object(T, "load_provenance", lambda m: old), \
                 mock.patch.object(T, "write_json_atomic", lambda *a, **k: None), \
-                mock.patch.object(T, "history_since", lambda cli, since, kinds: asked.append(since) or []):
+                mock.patch.object(T, "history_since", lambda cli, since, kinds, **kw: asked.append(since) or []):
             T.read_provenance(model, {"sonarr": (None, "sonarr", "4")}, {})
             T.read_provenance(model, {"sonarr": (None, "sonarr", "4")}, {})
         self.assertTrue(asked[0].startswith("1970"))

@@ -116,7 +116,7 @@ class FakeClient(T.Client):
         super().__init__("http://arr.invalid/api/v3", ARR_KEY, fake.app, name, protect, retry_waits=[])
         self.fake = fake
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         return self.fake.handle(method, path, json.loads(data) if data else None)
 
 

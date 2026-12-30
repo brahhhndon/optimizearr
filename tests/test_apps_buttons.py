@@ -38,7 +38,7 @@ class FakeApp(T.Client):
         self.fail_test = set(fail_test)
         self.sent = []
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         body = json.loads(data) if data else None
         if method != "GET":
             self.sent.append((method, path, body))

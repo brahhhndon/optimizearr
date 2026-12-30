@@ -33,7 +33,7 @@ class MonitorJournal(unittest.TestCase):
             super().__init__("http://arr/api/v3", "k" * 32, "sonarr", "tv", False, retry_waits=[])
             self.rec = rec
 
-        def _send(self, method, path, data):
+        def _send(self, method, path, data, drop=()):
             if method == "GET":
                 return json.loads(json.dumps(self.rec))
             self.rec = json.loads(data)

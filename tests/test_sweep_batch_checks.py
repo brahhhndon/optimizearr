@@ -436,7 +436,7 @@ class ClearedAfterTheAudit(_Sweep):
         rec = {"id": 77, "eventType": "downloadFolderImported", "date": "2026-02-01T00:00:00Z", "movieId": 5, "downloadId": "x",
                "sourceTitle": "New", "customFormatScore": 5, "data": {"fileId": "50"}}
 
-        def history(cli, since, kinds):
+        def history(cli, since, kinds, **kw):
             T.drop_unlisted(self.model, "radarr", self.ITEMS, [])      # the audit, between the search's read and its write
             self.assertEqual(self.left()[1]["radarr"], ["1", "2", "12"])
             return [rec]
@@ -733,7 +733,7 @@ class CountsSearches(_Sweep):
         sent = []
 
         class Slow(T.Client):
-            def _send(self, method, path, data):
+            def _send(self, method, path, data, drop=()):
                 sent.append((path, self.timeout, list(self.retry_waits)))
                 raise TimeoutError("timed out")
         cli = Slow("http://arr.example", "k", "radarr", "radarr", True)
@@ -753,7 +753,7 @@ class CountsSearches(_Sweep):
         sent = []
 
         class Arr(T.Client):
-            def _send(self, m, path, data):
+            def _send(self, m, path, data, drop=()):
                 sent.append((m, path))
                 if isinstance(answer, BaseException):
                     raise answer
