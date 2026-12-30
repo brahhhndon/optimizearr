@@ -196,13 +196,33 @@ class Font(unittest.TestCase):
 
     def test_a_bundled_file_is_served(self):
         with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "font.woff2")
+            p = os.path.join(d, "font-latin.woff2")
             with open(p, "wb") as fh:
                 fh.write(b"wOF2test")
             with mock.patch.object(S, "FONT_FILE", p), mock.patch.dict(S._FONT_CACHE, clear=True):
                 self.assertEqual(S.font_bytes(), b"wOF2test")
-        self.assertIn('if path == "/ui/font.woff2":', SRC)
         self.assertIn('"font/woff2"', SRC)
+
+    def test_the_two_files(self):
+        """1.3.0: the letters nearly every page needs, and the rest, fetched only for a title that has them"""
+        def codes(rule):
+            return {c for x in rule.split(",") for a, _, b in [x[2:].partition("-")] for c in range(int(a, 16), int(b or a, 16) + 1)}
+        rest, latin = codes(S.FONT_RANGES["font-rest"]), codes(S.FONT_RANGES["font-latin"])
+        self.assertEqual(list(S.FONT_RANGES), ["font-rest", "font-latin"])        # the later rule wins where both have one
+        for ch in "aZ09éüßŁőž→…–“”·↗✓▲⚠≤€":
+            self.assertIn(ord(ch), latin, ch)
+        for ch in "Ωдя":
+            self.assertIn(ord(ch), rest - latin, ch)
+        for ch in "▾▴▸✕⋯東":                              # signs and letters the font never had: nothing is fetched for them
+            self.assertNotIn(ord(ch), rest | latin, ch)
+        for path in S.FONT_PATHS:
+            self.assertTrue(S.font_bytes(path).startswith(b"wOF2"), path)
+            self.assertIn(f"url({path})", S.CSS)
+        self.assertLess(len(S.font_bytes()), 80_000)
+
+    def test_both_files_or_the_system_font(self):
+        with mock.patch.object(S, "FONT_REST_FILE", "/nowhere/x.woff2"):
+            self.assertEqual(S.font_css(), "")
 
     def test_the_image_copies_the_folder(self):
         df = _testenv.read(os.path.join(os.path.dirname(HERE), "Dockerfile"))

@@ -23,8 +23,8 @@ while the config can't be read. The page's other writes are "Stop sweep after th
 
 Standard library only, like arrtool.py.
 """
-import argparse, ast, collections, contextlib, copy, csv, datetime, errno, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
-import base64, concurrent.futures, gzip, hmac, inspect, io, itertools, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
+import argparse, ast, collections, contextlib, copy, csv, datetime, errno, gc, hashlib, html, http.server, ipaddress, json, os, pickle, re, shlex, shutil, signal, subprocess, sys
+import base64, concurrent.futures, gzip, hmac, inspect, io, itertools, posixpath, secrets, socket, stat, tempfile, threading, time, traceback, unicodedata, urllib.parse, urllib.request
 
 if __name__ == "__main__" and sys.version_info < (3, 14):    # arrtool.MIN_PYTHON; an import gets arrtool's own refusal
     print("STOP: Optimizearr can't start: it needs Python 3.14 or newer, and this is Python %d.%d.%d"

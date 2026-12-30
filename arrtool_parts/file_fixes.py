@@ -1408,13 +1408,14 @@ HISTORY_TYPES = {"radarr": {"grabbed": 1, "downloadFolderImported": 3, "download
                             "episodeFileDeleted": 5, "episodeFileRenamed": 6, "downloadIgnored": 7}}
 
 
-def history_since(cli, since, types, include=""):
+def history_since(cli, since, types, include="", drop=()):
     """/history/since, one call per event type: unfiltered, Sonarr's daily ~5,000 rename rows came back too (tens of
     thousands a week) and a 30-day read could time out into hours of retries. Both apps accept the
     type's name (checked live)."""
     out, seen = [], set()
     for t in types:
-        recs = cli.get(f"/history/since?date={urllib.parse.quote(since)}&eventType={t}{include}") or []
+        path = f"/history/since?date={urllib.parse.quote(since)}&eventType={t}{include}"
+        recs = (cli.get_slim(path, drop) if drop and hasattr(cli, "get_slim") else cli.get(path)) or []
         if isinstance(recs, dict):
             recs = recs.get("records") or []
         for r in recs:

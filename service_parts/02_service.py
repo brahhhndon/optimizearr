@@ -13134,6 +13134,20 @@ class Service(PushRetry):
         self._storage_files_used = time.monotonic()
         if got and got[0] == key:
             return got[1]
+        with self.__dict__.setdefault("_storage_files_lock", threading.Lock()):
+            got = getattr(self, "_storage_files_cache", None)
+            if got and got[0] == key:               # another tab read it while this one waited (1.3.0)
+                return got[1]
+            # nothing in a new list is garbage: the collector would walk it again and again while it grows
+            was = gc.isenabled()
+            gc.disable()
+            try:
+                return self._storage_files_read(key)
+            finally:
+                if was:
+                    gc.enable()
+
+    def _storage_files_read(self, key):
         self._storage_files_cache = None            # the old list goes before the new one is read, not after
         d = arrtool.read_storage_files(self.state_dir)
         if d:
@@ -20695,7 +20709,9 @@ class Service(PushRetry):
                         getattr(self, "next", None), sw, getattr(self, "ix_acted", None),
                         getattr(self, "queue_acted", None), getattr(self, "update_info", None),
                         getattr(self, "wanted_last", None), (getattr(self, "np_cache", None) or (None,))[0],
-                        getattr(self, "_setup_progress", None), id(self.cfg)))
+                        getattr(self, "_setup_progress", None), id(self.cfg),
+                        # what makes an open page load again (pulse_state) must make a new page too
+                        bool(getattr(self, "simulate_running", False))))
         key = hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
         if memo is not None:
             # what this request read before it had this key may be older than the key says: read again

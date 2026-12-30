@@ -54,7 +54,7 @@ def app_reads_words(reads):
 LOGIN_CHOICE_PATH = "/settings/login-choice"
 LOGIN_CHOICE_FIELDS = {"code", "choice", "understood"}
 # the only GETs a locked page answers besides /healthz and the choice page: files that are the same on every install
-LOCKED_FILES = frozenset({"/ui/font.woff2", "/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png",
+LOCKED_FILES = frozenset({*FONT_PATHS, "/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png",
                           "/apple-touch-icon.png", "/favicon.ico"})
 LOCKED_ICON_RX = re.compile(r"/ui/[a-z0-9_-]{1,40}\.svg\Z")      # the sidebar's icons (ui_icon_svg)
 # the addresses "No login on this network" counts for. A fixed list, not ipaddress.is_private (which also holds
@@ -1186,8 +1186,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             v = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("v") or [""])[0]
             return self._send(200, data, "application/json; charset=utf-8",
                               cache="public, max-age=31536000, immutable" if v == h else ICON_CACHE)
-        if path == "/ui/font.woff2":
-            font = font_bytes()
+        if path in FONT_PATHS:
+            font = font_bytes(path)
             return (self._send(200, font, "font/woff2", cache="public, max-age=2592000") if font
                     else self._send(404, "not found"))
         if path.startswith("/ui/") and path.endswith(".svg"):
@@ -1238,7 +1238,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self._viewer and "stay=1" not in (urllib.parse.urlparse(self.path).query or "") and \
                     not getattr(self.service, "safe_mode", None) and self.service.wizard_auto_open():   # safe mode: no libraries, on purpose
                 return self._send(303, "setup wizard", extra={"Location": "/wizard"})
-            st = self.service.status()
+            # 1.3.0: one look for every tab, kept at most 30 s and only while nothing it reads changed, as the early 304
+            # above allows. /api/status and every check before a write read for themselves
+            st = self.service.page_memo("status_page", self.service.status, _page_copy)
             st["now_playing"] = self.service.now_playing()
             try:
                 st["after_update"] = self.service.after_update()

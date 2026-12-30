@@ -263,7 +263,7 @@ class Locked(Base):
         self.start()
         for name in S.UI_ICONS:
             self.assertEqual(self.req("GET", f"/ui/{name}.svg")[0], 200, name)
-        for path in ("/healthz", "/healthz?live=1", S.css_href(), "/ui/font.woff2", "/favicon.svg", "/icon.svg",
+        for path in ("/healthz", "/healthz?live=1", S.css_href(), *S.FONT_PATHS, "/favicon.svg", "/icon.svg",
                      "/logo.svg", "/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             self.assertEqual(self.req("GET", path)[0], 200, path)
 

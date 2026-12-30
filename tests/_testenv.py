@@ -197,7 +197,7 @@ def offline_client(*args, **kw):
     kw.setdefault("retry_waits", [])
     cli = arrtool.Client(*args, **kw)
 
-    def _send(method, path, data):
+    def _send(method, path, data, drop=()):
         raise _NoNetwork(f"this test may not send anything, but {method} {path} reached _send")
     cli._send = _send
     return cli

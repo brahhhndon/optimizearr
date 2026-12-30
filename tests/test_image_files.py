@@ -201,7 +201,7 @@ class ImageFiles(unittest.TestCase):
 
     def test_named_runtime_files_are_in_the_image(self):
         rel = lambda p: os.path.relpath(p, S.HERE).replace(os.sep, "/")  # noqa: E731
-        want = [rel(S.SAMPLES_PATH), rel(S.IMAGE_TIERS), rel(S.FONT_FILE)]
+        want = [rel(S.SAMPLES_PATH), rel(S.IMAGE_TIERS), rel(S.FONT_FILE), rel(S.FONT_REST_FILE)]
         # the stylesheet's parts (service.load_css)
         want += [rel(os.path.join(S.CSS_DIR, n)) for n in S.css_files()]
         want += [rel(os.path.join(S.CSS_DIR, "light", n)) for n in os.listdir(os.path.join(S.CSS_DIR, "light"))]
@@ -214,7 +214,7 @@ class ImageFiles(unittest.TestCase):
         for p in want:
             self.assertTrue(in_image(p, srcs), p)
         for p in want:
-            if p != rel(S.FONT_FILE):                  # the font is optional (a reviewed commit adds it)
+            if p not in (rel(S.FONT_FILE), rel(S.FONT_REST_FILE)):                  # the font is optional (a reviewed commit adds it)
                 self.assertTrue(os.path.exists(os.path.join(ROOT, p)), p)
 
     def test_setup_snippets_render_from_the_image_files(self):

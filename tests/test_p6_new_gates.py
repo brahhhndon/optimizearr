@@ -32,7 +32,7 @@ class ProxyApp(AB.FakeApp):
     """the fake Prowlarr also answers /indexerproxy/test: a Host in self.reach passes"""
     reach = ("http://optimizearr:8191/",)
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         if method == "GET" and path == "/indexerproxy":
             return [copy.deepcopy(v) for k, v in sorted(self.records.items()) if k.startswith("/indexerproxy/")]
         if method == "POST" and path == "/indexerproxy/test":

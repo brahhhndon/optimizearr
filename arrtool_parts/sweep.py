@@ -1061,6 +1061,11 @@ def prov_lock(model, alone=False):
         fh.close()
 
 
+# what provenance_update never reads of a history record
+PROV_DROP = frozenset(("quality", "languages", "customFormats", "qualityCutoffNotMet", "droppedPath", "importedPath", "nzbInfoUrl",
+                       "downloadUrl", "guid", "indexer", "publishedDate", "size", "releaseHash", "torrentInfoHash"))
+
+
 def read_provenance(model, clients, sw, now_ts=None, always=False):
     """_read_provenance, with the file kept from the audit's cleaning meanwhile"""
     with prov_lock(model):
@@ -1090,7 +1095,7 @@ def _read_provenance(model, clients, sw, now_ts, always):
         since = utc_from_ts(max(0, since_ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
         stamp = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
-            recs = history_since(cli, since, ["grabbed", "downloadFolderImported"])
+            recs = history_since(cli, since, ["grabbed", "downloadFolderImported"], drop=PROV_DROP)
         except Exception as e:                       # noqa: BLE001  the cache (if any) still answers, stale
             print(f"  {n}: grab history not read ({redact(str(e))[:80]})"
                   + ("; the guards use what was read before" if c else
@@ -1813,7 +1818,7 @@ def sweep_targets(model, clients, sw, prov=None):
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] != "tiered":
             continue
-        items = cli.get("/movie" if app == "radarr" else "/series")
+        items = title_list(cli, app)
         ctx = sweep_context(model, n, cli, app, sw, items, prov=prov)
         unsafe = 0
         say_leaving(n, [it for it in items if it.get("monitored") and leaving_profile(ctx["lib"], ctx["profs"].get(it.get("qualityProfileId")))])

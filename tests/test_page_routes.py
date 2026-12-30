@@ -217,8 +217,10 @@ class GetRoutes(Base):
         return code, body, h
 
     def test_the_font(self):
-        code, body, h = self.get("/ui/font.woff2")
-        self.assertEqual((code, h.get("Content-Type")), (200, "font/woff2"))
+        for path in S.FONT_PATHS:
+            code, body, h = self.get(path)
+            self.assertEqual((code, h.get("Content-Type"), body), (200, "font/woff2", S.font_bytes(path)))
+        self.assertEqual(self.get("/ui/font.woff2")[0], 404)         # the old whole one: no page names it
         self.assertEqual(body[:4], b"wOF2")
 
     def test_act_wait_unknown_token(self):

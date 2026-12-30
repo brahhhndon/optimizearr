@@ -271,7 +271,14 @@ class TwoParts(NewUser):
     def test_a_radarr_that_is_down_between_the_parts_is_red(self):
         self.part_one()
         self.radarr.down = True
+        # the real waits between a job's first questions are 10 and 20 seconds: its own start script makes them short
+        start = os.path.join(self.tmp, "short_waits.py")
+        with open(start, "w", encoding="utf-8") as fh:
+            fh.write(f"import sys\nsys.path.insert(0, {S.HERE!r})\nimport arrtool\nassert len(arrtool.PROBE_WAITS) == 2\n"
+                     "arrtool.PROBE_WAITS[:] = [0.01, 0.01]\narrtool.run_script()\n")
+        self.svc.runner = S.Runner([sys.executable, start])
         self.svc.run_job("verify")
+        self.assertIn("retry 2 in 0.01s", self.log("verify"))
         # 1.2.7 (U8-2): red at once, and said once its second look ten minutes later finds it down too
         self.assertTrue(S.job_failing("verify", self.svc.jobs_now()["verify"]))
         self.assertTrue(self.svc.sweep["blocked"])

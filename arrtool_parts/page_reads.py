@@ -494,6 +494,7 @@ def title_looks(res):
                 r"not aired yet|file-only format check", str(x))][:60]}
 
 
+LISTS_AT_ONCE = 4                     # whole title lists of them: each is in memory in full while it is looked through (1.3.0)
 WHY_AT_ONCE = 8                       # reads one Why not sends ahead at once, over all apps (1.2.9)
 
 
@@ -514,6 +515,16 @@ def _why_ahead(model, found, sw, clients, pool):
             if app == "sonarr" and not model.protected(n):
                 cli.ahead(pool, "/config/naming")
     return later
+
+
+def _titles_here(cli, app, query, once=False):
+    """the titles of one library that the query names. With once (cli is a _ReadOnce) a list where nothing matches is let go here,
+    as soon as it was looked through: it is the largest thing a lookup holds, and nothing asks for it again"""
+    path = "/movie" if app == "radarr" else "/series"
+    got = match_titles(cli.get(path) or [], query)
+    if once and not got:
+        cli.forget(path)
+    return got
 
 
 def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False):
@@ -557,23 +568,19 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
     ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
-    if pool:
-        for cli, app, _ver in clients.values():
-            cli.ahead(pool, "/movie" if app == "radarr" else "/series")
+    lists = ReadAhead(LISTS_AT_ONCE) if pool else None
+    here = {n: lists.submit(_titles_here, c[0], c[1], query, True) for n, c in clients.items()} if pool else {}
     for n, it in picks or []:
         cli, app, ver = clients[n]
         found.append((n, cli, app, model.inst(n), it))
     for n, (cli, app, ver) in ([] if picks is not None else sorted(clients.items())):
         cfg = model.inst(n)
         try:
-            items = cli.get("/movie" if app == "radarr" else "/series") or []
+            mine = here[n].result() if n in here else _titles_here(cli, app, query)
         except Exception as e:
             errors.append(f"{n}: not read ({str(e)[:80]})")
             continue
-        here = match_titles(items, query)
-        found += [(n, cli, app, cfg, it) for it in here]
-        if pool and not here:
-            cli.forget("/movie" if app == "radarr" else "/series")       # a big list, and nothing asks for it again
+        found += [(n, cli, app, cfg, it) for it in mine]
     if len(found) > WHY_NOT_MAX and picks is None:
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
@@ -992,6 +999,8 @@ def _title_reads(cli, app, item_id, secs):
         return run
 
     def files():
+        if app == "radarr":                  # one read whatever the title says, so it doesn't wait for it (1.3.0)
+            return timed("files", lambda: _title_files_raw(cli, app, item_id, 0, None))()
         it = futs["title"].result()          # an id the arr doesn't have: nothing more to read
         st = it.get("statistics") if isinstance(it, dict) and isinstance(it.get("statistics"), dict) else {}
         return timed("files", lambda: _title_files_raw(cli, app, item_id, _int0(st.get("episodeFileCount")),
@@ -1149,10 +1158,15 @@ def cmd_title_info(model, args):
     if app not in ("radarr", "sonarr"):
         die(f"{n}: not a Radarr or Sonarr")
     cli.write_block = "title-info only reads"         # nothing here may write, whatever the library's mode
+
+    def poster():
+        t = time.monotonic()
+        return cache_poster(model, n, cli, args.item), round(time.monotonic() - t, 2)
+    pool = ReadAhead(1)                                # beside the rest, not after it (1.3.0)
+    pic = pool.submit(poster)
     res = title_info(model, n, cli, app, args.item, getattr(args, "why_not", False), ver)
-    t = time.monotonic()
-    res["poster"] = cache_poster(model, n, cli, args.item)
-    res["reads"] = dict(res.get("reads") or {}, connect=con, poster=round(time.monotonic() - t, 2))
+    res["poster"], took = pic.result()
+    res["reads"] = dict(res.get("reads") or {}, connect=con, poster=took)
     print(json.dumps(res), flush=True)
     return 0
 
@@ -2472,7 +2486,8 @@ def cmd_profile_usage(model, args):
             why.update({n: redact(str(e)) for n in ask or names})
         finally:
             model.discover_only = None
-    for n in names:
+
+    def look(n):
         row = {"app": None, "profiles": [], "error": None}
         try:
             if n not in disc:
@@ -2488,7 +2503,10 @@ def cmd_profile_usage(model, args):
             row["facts"] = library_facts(app, items)           # 1.2.0: the setup wizard's step 3
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             row["error"] = redact(str(e))[:160]
-        out["libraries"][n] = row
+        return row
+    pool = ReadAhead(LISTS_AT_ONCE)                      # side by side (1.3.0): each reads a whole library's list
+    rows = {n: pool.submit(look, n) for n in names}
+    out["libraries"] = {n: f.result() for n, f in rows.items()}
     print(json.dumps(out), flush=True)
     return 0
 

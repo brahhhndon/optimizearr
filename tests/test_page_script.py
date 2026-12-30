@@ -354,8 +354,8 @@ class Pages(unittest.TestCase):
         b = S.js_bundle()
         self.assertRegex(tag, r"^<script type=module src='/ui/js/[0-9a-f]{12}/app\.mjs' "
                               r"integrity='sha384-[A-Za-z0-9+/]{64}'></script>\Z")
-        want = "sha384-" + base64.b64encode(hashlib.sha384(read("ui/js/app.mjs", "rb")).digest()).decode()
-        self.assertEqual(b["sri"], want)
+        want = "sha384-" + base64.b64encode(hashlib.sha384(b["files"]["app.mjs"]).digest()).decode()
+        self.assertEqual(b["sri"], want)                 # of the one file that holds every module
 
     def test_an_ordinary_page_loads_it(self):
         h = S.page("Queue", "<section><p>x</p></section>")
@@ -417,7 +417,7 @@ class Served(OX.Base):
         self.assertEqual(code, 200)
         assert_no_script(self, body)
         self.assertEqual(h["Content-Security-Policy"], S.CSP)
-        for path in ("/api/status", "/healthz", "/ui/font.woff2", "/favicon.svg"):
+        for path in ("/api/status", "/healthz", "/ui/font-latin.woff2", "/favicon.svg"):
             self.assertEqual(self.req("GET", path, self.html())[2]["Content-Security-Policy"], S.CSP, path)
         # an error page is a page like any other: its CSP follows its head
         _, body, h = self.req("GET", "/nope", self.html())
@@ -428,7 +428,7 @@ class Served(OX.Base):
         for n in S.JS_FILES:
             code, body, h = self.req("GET", f"/ui/js/{b['hash']}/{n}")
             self.assertEqual(code, 200, n)
-            self.assertEqual(body, read(os.path.join("ui", "js", n), "rb"), n)
+            self.assertEqual(body, b["files"][n] if n == S.JS_ENTRY else read(os.path.join("ui", "js", n), "rb"), n)
             self.assertEqual(h["Content-Type"], "text/javascript; charset=utf-8")
             self.assertEqual(h["Cache-Control"], "public, max-age=31536000, immutable")
             self.assertEqual(h["X-Content-Type-Options"], "nosniff")
@@ -533,7 +533,7 @@ class UrlBase(OX.Base):
         self.assertEqual(h["Content-Security-Policy"], S.CSP_SCRIPT)
         code, data, h = self.req("GET", m.group(1))
         self.assertEqual((code, h["Content-Type"]), (200, S.JS_TYPE))
-        self.assertEqual(data, read("ui/js/app.mjs", "rb"))
+        self.assertEqual(data, S.js_bundle()["files"]["app.mjs"])
 
 
 if __name__ == "__main__":

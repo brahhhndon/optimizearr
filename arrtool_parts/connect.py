@@ -178,16 +178,19 @@ def lib_skipped(model, n, app=None):
 
 
 class ReadAhead:
-    """reads sent before their answer is needed (1.2.9), at most `most` at once. Its threads are daemons: a run that ends,
-    fails or is stopped never waits for an app that is slow to answer"""
+    """reads sent before their answer is needed (1.2.9), at most `most` at once, and with `each` at most that many for one
+    app (1.3.0). Its threads are daemons: a run that ends, fails or is stopped never waits for an app that is slow to
+    answer"""
 
-    def __init__(self, most):
+    def __init__(self, most, each=None):
         self.most, self.jobs, self.running, self.lock = most, collections.deque(), 0, threading.Lock()
+        self.each, self.busy = each or most, collections.Counter()
 
-    def submit(self, fn, *args):
+    def submit(self, fn, *args, who=None):
+        """who: the app it asks; without one only `most` counts"""
         f = concurrent.futures.Future()
         with self.lock:
-            self.jobs.append((f, fn, args))
+            self.jobs.append((f, fn, args, who))
             start = self.running < self.most
             self.running += start
         if start:
@@ -195,12 +198,18 @@ class ReadAhead:
         return f
 
     def _work(self):
+        who = None
         while True:
             with self.lock:
-                if not self.jobs:
+                self.busy[who] -= who is not None
+                # a job whose app has its share waits: a read of that app is under way, and its thread looks again after it
+                i = next((i for i, j in enumerate(self.jobs) if self.busy[j[3]] < self.each), None)
+                if i is None:
                     self.running -= 1
                     return
-                f, fn, args = self.jobs.popleft()
+                f, fn, args, who = self.jobs[i]
+                del self.jobs[i]
+                self.busy[who] += who is not None
             try:
                 f.set_result(fn(*args))
             except BaseException as e:           # noqa: BLE001  whoever needs the answer gets it
@@ -235,7 +244,7 @@ class _ReadOnce:
         """send these now, on pool's threads: get() waits for that answer"""
         for p in paths:
             if p not in self._got and p not in self._early:
-                self._early[p] = pool.submit(self._ask_early, p)
+                self._early[p] = pool.submit(self._ask_early, p, who=id(self))
 
     def _ask_early(self, path):
         """asked once, with no retry wait; after one read that got no answer, the app isn't asked ahead again"""
@@ -262,6 +271,16 @@ class _ReadOnce:
                 got = self._cli.get(path)        # a background run waits and tries again, as without the early read
             self._got[path] = got
         return self._got[path]
+
+    def get_slim(self, path, drop):
+        """Client.get_slim, sent once too. The whole answer, when it was read already, serves as well"""
+        if path in self._got or path in self._early:
+            return self.get(path)
+        key = (path, frozenset(drop))
+        if key not in self._got:
+            slim = getattr(self._cli, "get_slim", None)
+            self._got[key] = slim(path, drop) if slim else self._cli.get(path)
+        return self._got[key]
 
 
 def probe_libraries(model, only, disc, retry_waits):

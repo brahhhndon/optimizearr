@@ -99,8 +99,11 @@ filters, compares or draws may need script. Confirm, login and secret pages load
 
 **Where it lives**
 - First-party modules are in `ui/js` (`app.mjs` is the entry; the rest under `lib/`). Plain ES modules with JSDoc
-  types and `// @ts-check` on the first line. No build step today: the browser loads the files as they are. One may be
-  proposed only with a comparison on a real page (AGENTS.md, "Page script").
+  types and `// @ts-check` on the first line. No build step today. The service joins them when it starts: a page loads
+  one file, every module in a block of its own, without the comments that stand on lines of their own (`js_joined`). It
+  reads `import "./x.mjs"`, `import { a, b as c }`, and `export` before a function, a class or one `const`. Any other
+  form, or two modules that import each other, and the browser loads the files as they are (a test fails). A build step
+  may be proposed only with a comparison on a real page (AGENTS.md, "Page script").
 - service serves only the files named in `JS_FILES`, at `/ui/js/<hash>/<name>`, cached for a year. A new module
   goes in `JS_FILES` (a test checks the list matches the folder). Import other modules by relative path only
   (`./lib/net.mjs`), never a bare name.

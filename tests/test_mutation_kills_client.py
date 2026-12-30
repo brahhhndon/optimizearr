@@ -21,7 +21,7 @@ def gated(app="radarr", protect=False, gets=None, **kw):
     cli = T.Client("http://arr.invalid", "k" * 32, app, "lib", protect, retry_waits=[], **kw)
     cli.sent = []
 
-    def _send(method, path, data):
+    def _send(method, path, data, drop=()):
         if method == "GET":
             v = (gets or {}).get(path)
             if isinstance(v, Exception):

@@ -79,8 +79,9 @@ class Answer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path.startswith("/ui/js/x/"):
-            with open(os.path.join(ROOT, "ui", "js", os.path.normpath(path[len("/ui/js/x/"):])), "rb") as fh:
-                return self.send(fh.read(), "text/javascript")
+            # the one file a page loads (1.3.0), with its modules within reach of a test
+            data = S.js_bundle()["files"][path[len("/ui/js/x/"):]]
+            return self.send(data + b"\nwindow.modules = $m;\n" if path.endswith("/app.mjs") else data, "text/javascript")
         if path == "/ui/api/pulse":
             return self.send(json.dumps(PAGE.pulse), "application/json")
         if path in PAGE.api:
@@ -476,7 +477,7 @@ class Undo(Live):
 
 class LeftBehind(Live):
     """what an in-place press must not leave on the page: it would hold the page's own reload"""
-    HOLD = "import('/ui/js/x/lib/live-pulse.mjs').then((m) => m.holdReason())"
+    HOLD = "window.modules['lib/live-pulse.mjs'].holdReason()"
 
     def test_a_ticked_row_hidden_by_its_own_button_is_ticked_no_more(self):
         self.open(body=BAR + section("one", [fix_row("a1"), fix_row("a2")], True))
@@ -501,8 +502,8 @@ class LeftBehind(Live):
 class Messages(Live):
     def test_a_plain_message_holds_the_pages_own_reload_only_while_it_is_read(self):
         self.open("/changes", body="<section id=staged><h2>Staged</h2></section>")
-        self.ev("(async () => { window.T = (await import('/ui/js/x/lib/dialog-toast.mjs')).showToast; "
-                "window.H = (await import('/ui/js/x/lib/live-pulse.mjs')).holdReason; })()")
+        self.ev("window.T = window.modules['lib/dialog-toast.mjs'].showToast; "
+                "window.H = window.modules['lib/live-pulse.mjs'].holdReason; 1")
         # every real message has its close button: only one that offers something waits for it
         self.ev("T('Staged: made up.')")
         self.assertEqual(self.ev("H(true)"), "open")

@@ -3015,6 +3015,19 @@ def efficient_refuse_notes(model, name, app, moves):
             "overlay.json's Keep list), then plan again."]
 
 
+# fields of a movie or series no reader of these lists uses
+TITLE_LIST_DROP = frozenset(("images", "alternateTitles", "overview", "remotePoster", "keywords", "website", "youTubeTrailerId",
+                             "popularity", "certification", "studio"))
+
+
+def title_list(cli, app):
+    """every movie or series of a library without TITLE_LIST_DROP, for a job that only looks at them (a client without get_slim,
+    as the simulated one, gives them whole, and so does an app that is neither Radarr nor Sonarr)"""
+    p = "/movie" if app == "radarr" else "/series"
+    slim = getattr(cli, "get_slim", None) if app in ("radarr", "sonarr") else None
+    return slim(p, TITLE_LIST_DROP) if slim else cli.get(p)
+
+
 def read_live(cli, app, with_items=True):
     live = {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile"),
             "qdefs": cli.get("/qualitydefinition"), "mm": cli.get("/config/mediamanagement")}
@@ -3035,7 +3048,7 @@ def read_live(cli, app, with_items=True):
         live["releaseprofiles"] = cli.get("/releaseprofile")
         live["indexers"] = [{"id": i.get("id"), "name": i.get("name")} for i in cli.get("/indexer") or []]
     if with_items:
-        live["items"] = cli.get("/movie" if app == "radarr" else "/series")
+        live["items"] = title_list(cli, app)
     shapes = {"cfs": list, "profiles": list, "qdefs": list, "mm": dict, "delayprofiles": list, "items": list,
               "releaseprofiles": list}
     bad = sorted(k for k, t in shapes.items() if k in live and not isinstance(live[k], t))

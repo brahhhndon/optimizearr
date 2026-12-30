@@ -397,7 +397,7 @@ class MemClient(T.Client):
         self.mem = mem
         self.version = mem.version
 
-    def _send(self, method, path, data):
+    def _send(self, method, path, data, drop=()):
         body = json.loads(data) if data else None
         out = {"GET": lambda: self.mem.get(path), "POST": lambda: self.mem.post(path, body),
                "PUT": lambda: self.mem.put(path, body), "DELETE": lambda: self.mem.delete(path)}[method]()

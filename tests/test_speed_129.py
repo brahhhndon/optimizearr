@@ -81,7 +81,7 @@ class Storage(unittest.TestCase):
     LIBS = {"radarr": {"app": "radarr", "mode": "tiered"}, "sonarr": {"app": "sonarr", "mode": "tiered"}}
 
     def setUp(self):
-        self.svc = type("V", (), {})()
+        self.svc = type("V", (), {"_storage_files_read": S.Service._storage_files_read})()
         self.svc.state_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.svc.state_dir, True)
         self.write(6)
@@ -267,7 +267,7 @@ class SearchStart(unittest.TestCase):
                 "date": T.utc_from_ts(self.now - ago * self.DAY).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "data": {"customFormatScore": "100", "releaseSource": "Rss", "fileId": str(i)}}
 
-    def since(self, cli, since, kinds):
+    def since(self, cli, since, kinds, **kw):
         self.asked.append(since)
         if self.down:
             raise OSError("down")

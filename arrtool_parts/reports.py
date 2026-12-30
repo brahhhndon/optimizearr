@@ -482,11 +482,18 @@ def cmd_audit(model, args):
     for n, (cli, app, ver) in clients.items():
         rep.append(f"\n## {n} ({app} {ver}){' PROTECTED' if model.protected(n) else ''}")
         if model.protected(n):
-            rep += _audit_file_only(model, n, cli, app, fonly)        # reading only: a report
-            # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well
-            rep += audit_monitor_review(model, n, cli, app, monrev)
+            path, items, profs, got = "/movie" if app == "radarr" else "/series", None, None, {}
             try:
-                rep += [x for x in (note_library_ids(model, n, app, cli.get("/movie" if app == "radarr" else "/series")),) if x]
+                items, profs = cli.get(path) or [], cli.get("/qualityprofile") or []
+            except (RuntimeError, *NO_ANSWER_ERRORS):
+                items = None                                          # each check below reads, and says, for itself
+            # the single Monitor… / Unmonitor… act on a protected library too, so its rows are listed as well. It goes
+            # first: the files it reads are kept in got, and the file-only check takes them from there (1.3.0)
+            review = audit_monitor_review(model, n, cli, app, monrev, items, profs, got)
+            rep += _audit_file_only(model, n, cli, app, fonly, items, profs, got)        # reading only: a report
+            rep += review
+            try:
+                rep += [x for x in (note_library_ids(model, n, app, cli.get(path) if items is None else items),) if x]
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 rep.append(f"- its titles' numbers weren't read ({redact(str(e))[:100]})")
             continue
@@ -3315,11 +3322,15 @@ def explain_waits(b, R, prof, why):
     return False
 
 
+def _parse_path(title):
+    return "/parse?title=" + urllib.parse.quote(title)
+
+
 def explain_title(model, n, cli, app, title, file=True):
     """what the arr itself says about a release title (GET /parse, its own parser and scores) next to what arrtool's
     formats expect. A difference means the live formats are not what the data/config describe (run plan). file: also
     whether it would replace the file of the title the arr tied it to (explain_file)"""
-    live = cli.get("/parse?title=" + urllib.parse.quote(title)) or {}
+    live = cli.get(_parse_path(title)) or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     got = sorted(cf["name"] for cf in (live.get("customFormats") or []))
     # matched_title: the arr tied the name to a title in its library (it scores a name only for such a title)
@@ -3409,7 +3420,12 @@ def cmd_explain(model, args):
     if getattr(args, "offline", False):
         results = bench_titles(model, titles, args.only)
     else:
-        clients = connect(model, args.only)
+        clients = {n: (_ReadOnce(c[0]), *c[1:]) for n, c in connect(model, args.only).items()}
+        pool = ReadAhead(8, 1)              # the libraries side by side (1.3.0), each still asked one name at a time
+        for t in titles:
+            for n, c in clients.items():
+                if model.inst(n) is not None:
+                    c[0].ahead(pool, _parse_path(t))
         one = {} if len(titles) == 1 else {"file": False}       # many names at once: no read of each title's file
         # the library that holds the title (the arr tied the name to one of its titles) first
         results = [{"title": t, "instances": sorted(
