@@ -9058,6 +9058,14 @@ class Service(PushRetry):
             return None
         return n in st["pending_format"] and n not in st["format_set"]
 
+    def naming_unchecked(self, n):
+        """1.3.0 (X11-1): True when no title of library n was renamed and checked in the media server under its naming format
+        (the Naming fix's step 3): the rename confirms say so. False when it can't be told"""
+        try:
+            return n not in self.naming_state()["pilot_ok"]
+        except Exception:
+            return False
+
     def naming_refusal(self, kind, meta):
         st = self.naming_state()
         if st["plan"] is None:
@@ -15011,9 +15019,12 @@ class Service(PushRetry):
             done.append(((n, item, season), title, fs))
         return done, refused
 
-    def bulk_rename(self, picks):
+    def bulk_rename(self, picks, understood=False):
         """[(library, item, season, file ids, names' fingerprint)] from the confirm page: each one is the single Rename (act re-checks
-        it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. -> the message"""
+        it, rate-limits it and arrtool journals it). One refusal doesn't stop the others. understood: the confirm's tick box
+        (1.3.0: refused without it, here and by arrtool with --bulk). -> the message"""
+        if understood is not True:
+            raise ValueError(f"tick \"{RENAME_CHECK}\" first: nothing was renamed")
         ok, bad = 0, []
         for n, item, season, files, *key in picks[:BULK_RENAME_MAX]:
             title = self._rename_title(n, item, season)
@@ -15022,7 +15033,8 @@ class Service(PushRetry):
                 continue
             try:
                 res = self.act({"do": "rename", "instance": n, "item": item, "season": season, "title": title,
-                                "files": files, "key": "".join(key)})
+                                "files": files, "key": "".join(key), "understood": "1",
+                                "bulk": str(len(picks[:BULK_RENAME_MAX]))})
             except (ValueError, RuntimeError, BlockingIOError) as e:
                 bad.append(f"{title}: {arrtool.redact(e)}"[:200])
                 continue
@@ -15165,6 +15177,11 @@ class Service(PushRetry):
             raise ValueError("files: confirm the rename on its preview page first")
         if do == "rename" and not f.get("key"):
             raise ValueError("look at the new names on the confirm page first: nothing was renamed")
+        if do == "rename" and (len(f["files"].split(",")) > arrtool.RENAME_TICK_FILES or f.get("bulk")):
+            # 1.3.0 (X11-1): many files at once have a tick box; arrtool refuses them without it too (RENAME_UNTICKED)
+            if f.get("understood") != "1":
+                raise ValueError(f"tick \"{RENAME_CHECK}\" first: nothing was renamed")
+            args = args + ["--understood"]
         if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":

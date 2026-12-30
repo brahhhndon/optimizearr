@@ -2359,8 +2359,7 @@ def naming_confirm_text(kind, st, meta):
            if first else "")
     return (f"<h2>Rename up to {meta['limit']} titles?</h2><p>In <b>{_e(libs)}</b>: the next {meta['limit']} titles "
             "from the rename plan that still have files to rename. Only libraries whose pilot you checked under this "
-            "format. <a href='/naming'>Naming</a> lists the plan.</p><p><b>What can go wrong:</b> a media server may "
-            "treat a renamed file as new, and lose its watched mark or date added.</p>" + confirm_lines(
+            "format. <a href='/naming'>Naming</a> lists the plan.</p><p>" + RENAME_RISK + "</p>" + confirm_lines(
                 does=f"Radarr/Sonarr renames the files of those {meta['limit']} titles on disk to the new naming format "
                      "(the same change you checked on the pilot title).",
                 keeps="The files' contents and folders, and every title after these (press again for the next "

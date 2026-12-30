@@ -353,7 +353,9 @@ A few things work the same on every page:
   and are counted there only: with something broken, Problems counts the rest (the cards under it) and the verdict
   says *9 broken now · 11 more problems*. The sidebar's To fix badge and To fix's headline say the same two numbers
   (one count); To fix's Problems tab counts its rows, the alerts included.
-- **Broken now:** failing jobs and checks, apps that don't answer, a failed Apply, a full disk. Each row has a red
+- **Broken now:** failing jobs and checks, apps that don't answer, a failed Apply, a full disk. The first three rows are
+  whole; more are named in one fold and are whole inside it (1.3.0). Two or more apps that can't be read are one row, with
+  what each one said and its exact error in a fold. The verdict counts every row, folded or not. Each row has a red
   edge and a bold red headline; its explanation and links are in the usual colors. A report that exited
   with its own findings headline is never broken, whatever an older version stored: the first start after an update
   closes such a "job failed" alert quietly (no push). Jobs that failed the
@@ -642,7 +644,8 @@ Dictionarry differences, and titles that never find anything.
   *+N more*); a row with no Rename… (its names already carry the group and codec) says what helps instead.
   **Encodes Radarr/Sonarr holds as Remux** says in plain words that they are safe to leave, with the command in a **Command line**
   fold, *File now:* and *Grabbed as:*. **Replaced with worse, or back and forth** gives short steps with links (*See the
-  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list, and on Review one by one and the title page. Each row has a one-line verdict,
+  grabs* among them; on a card the buttons that aren't an answer are under **Other actions**): once above the list,
+  and on Review one by one and the title page. Each row has a one-line verdict,
   a *Before* / *Now* pair in two aligned columns (rank, score and the change; *Now* is the file on disk when the last
   audit scored it after the import), the scores at the grab and import in a fold, and one **Explain**, with Interactive
   Search filled. A title grabbed again and again without an import says so, here and on its title page, and says another
@@ -1152,7 +1155,8 @@ backups, where Optimizearr's own settings are kept.
   press takes. When the audit is from before the last Apply, **Check again** is the first button, and the banner
   above the list is the one place that says so. Rename… and Rename selected… warn on their confirm page when the library's naming format
   isn't set yet (Naming fix, step 2) and when a new name drops the release group or the codec (a hyphenated quality,
-  audio or year word such as WEB-DL, Blu-ray or DTS-HD is not taken for a group). Files that look
+  audio or year word such as WEB-DL, Blu-ray or DTS-HD is not taken for a group). Both pages are amber and say what
+  can go wrong; Rename selected… and more than 20 files have a tick box (1.3.0). Files that look
   broken (import-check) are on To fix.
 - **Naming fix** (Mis-scored files → Naming fix, `/naming`; logged in): **Preview the renames** (only reads; step 1
   lists the libraries it covers and the ones it leaves out, with why), **Set the format…** (a confirm page with each

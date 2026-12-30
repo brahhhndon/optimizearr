@@ -15,6 +15,7 @@ import test_titles_by_style as TBS  # noqa: E402
 import test_bulk_bar as BB  # noqa: E402
 import test_ux104_p15 as P15  # noqa: E402
 import test_viewer_rollback as VR  # noqa: E402
+import test_status_page as SP  # noqa: E402
 
 ONE_PRESS = ("prowlarr-retest", "arr-retest", "ms-refresh")
 RK = "a" * 32
@@ -109,6 +110,102 @@ class RemoveLibraryTone(VR.Base):
         self.assertRegex(page, "class='[^']*dlg-warn")
         with open(self.svc.config_path) as fh:
             self.assertIn(n, json.load(fh)["instances"])
+
+
+class RenameTick(VR.Base):
+    """X11-1: both rename confirms are amber and say what can go wrong; many files need a tick box"""
+    def setUp(self):
+        super().setUp()
+        self.go()
+        self.ck, self.n, self.ran = self.set_password(), 21, []
+
+        def run(args, limit, **kw):
+            self.ran.append(args)
+            fs = [{"file": i, "old": f"a{i}.mkv", "new": f"b{i}.mkv"} for i in range(1, self.n + 1)]
+            out = {"ok": True, "preview": {"files": fs, "held": [], "key": T.rename_key(fs)}} if "--preview" in args else \
+                {"ok": True, "message": "renaming"}
+            return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
+        self.svc.act_runner = run
+
+    def press(self, path, form):
+        self.clock.advance(seconds=200)
+        return self.req("POST", path, self.html(self.ck), form)
+
+    def applied(self):
+        return [a for a in self.ran if "--preview" not in a]
+
+    def fields(self, page):
+        return {k: html_.unescape(v) for k, v in re.findall(r"<input type=hidden name='([^']+)' value='([^']*)'", page)}
+
+    def test_one_title(self):
+        f = {"do": "rename", "instance": "radarr", "item": "7", "title": "CleanTree Film", "back": "/mismatches"}
+        page = self.press(S.ACT_POST, f)[1].decode()
+        self.assertRegex(page, "class='[^']*dlg-warn")
+        self.assertIn("a media server may treat a renamed file as new", page)
+        self.assertIn("You haven't checked a renamed title of radarr", page)
+        self.assertIn("href='/naming'", page)
+        self.assertIn(S.RENAME_CHECK, page)
+        form = dict(self.fields(page), confirmed="1")
+        self.assertIn("error=", self.press(S.ACT_POST, form)[2]["Location"])
+        self.assertEqual(self.applied(), [])                                  # unticked: nothing goes out
+        self.assertIn("msg=", self.press(S.ACT_POST, dict(form, understood="1"))[2]["Location"])
+        self.assertEqual([("--understood" in a) for a in self.applied()], [True])
+        self.n = T.RENAME_TICK_FILES                                       # 20 files: the same page without a tick
+        page = self.press(S.ACT_POST, f)[1].decode()
+        self.assertRegex(page, "class='[^']*dlg-warn")
+        self.assertNotIn("name=understood", page)
+
+    def test_a_checked_pilot_is_not_asked_for(self):
+        self.svc.naming_state = lambda: {"pilot_ok": ["radarr"], "plan": None}
+        page = self.press(S.ACT_POST, {"do": "rename", "instance": "radarr", "item": "7", "title": "X"})[1].decode()
+        self.assertIn("a media server may treat", page)
+        self.assertNotIn("You haven't checked", page)
+
+    def test_rename_selected_always_has_the_tick(self):
+        self.n = 1
+        page = self.press(S.BULK_RENAME_POST, {"sel": "radarr|7|"})[1].decode()
+        self.assertRegex(page, "class='[^']*dlg-warn")
+        self.assertIn(S.RENAME_CHECK, page)
+        self.assertIn("You haven't checked a renamed title of radarr", page)
+        form = dict(self.fields(page), confirmed="1")
+        self.assertIn("error=", self.press(S.BULK_RENAME_POST, form)[2]["Location"])
+        self.assertEqual(self.applied(), [])
+        self.assertIn("msg=", self.press(S.BULK_RENAME_POST, dict(form, understood="1"))[2]["Location"])
+        self.assertEqual([[a for a in args if a.startswith("--bulk") or a == "--understood"] for args in self.applied()],
+                         [["--understood", "--bulk=1"]])
+        self.assertIn("at most 10", T.bulk_act_refusal("rename", 11))
+
+
+class BrokenDay(unittest.TestCase):
+    """X1-3: three Broken now rows whole, the others by name in one fold; every app that can't be read is one row"""
+    def test_three_rows_then_a_fold(self):
+        jobs = {n: {"enabled": True, "rc": 2, "summary": f"ABORT: {n} broke in its own way"} for n in
+                ("audit", "plex-check", "backup", "storage-audit", "cf-sync")}
+        s = SP.st(jobs=jobs)
+        red = S.broken_red_amber(S.status_lists(s)[0])[0]
+        self.assertGreater(len(red), S.BROKEN_WHOLE)
+        h = S.needs_you_html(s)
+        whole, fold = h.split("<details id=broken-rest>")
+        self.assertEqual(whole.count("<li class='bad'"), S.BROKEN_WHOLE)
+        self.assertIn(f"<em>{len(red)}</em> broken now", h)                 # the verdict still counts every row
+        self.assertIn(f"<b>{len(red) - S.BROKEN_WHOLE} more broken now</b>", fold)
+        names, rows = fold.split("</summary>", 1)
+        for r in red[S.BROKEN_WHOLE:]:
+            self.assertIn(r, rows)
+            self.assertIn(re.sub("<[^>]*>", "", re.search("<b>(.*?)</b>", r).group(1)), names)
+        self.assertNotIn("broken-rest", S.broken_rows_html(red[:3]))
+
+    def test_every_app_that_cant_be_read_is_one_row(self):
+        fl = SP.fleet(unreachable=["one", "two"], connect_errors={"one": "HTTP Error 401: Unauthorized", "two": SP.DOWN},
+                      clients_down=[{"client": "qBittorrent", "error": SP.DOWN}])
+        rows = S.status_lists(SP.st(fleet=fl))[0]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("<b>3 apps can't be read</b>: one, two, qBittorrent", rows[0])
+        self.assertIn("one refused its key", rows[0])
+        self.assertEqual(rows[0].count("The exact error"), 3)
+        self.assertEqual(rows[0].count(f"value='{S.RECHECK_APPS}'"), 1)
+        one = S.status_lists(SP.st(fleet=SP.fleet(unreachable=["one"], connect_errors={"one": SP.DOWN})))[0][0]
+        self.assertNotIn("appsaid", one)
 
 
 class IndexerWords(unittest.TestCase):
