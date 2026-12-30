@@ -4,8 +4,8 @@ Read from each project's public README (Notifiarr: its wiki; Cleanuparr's malwar
 Apps listing) on
 2026-12-11. Recyclarr, Configarr, Cleanuparr and Rangarr, Profilarr's drift check and Maintainerr's login were read again on
 2026-12-27. **Y** yes, **P** partly (see the note under the table), **-** no, **?** the README doesn't say. Projects
-change fast; if a row is wrong, open an issue with the link. Where each tool is better than Optimizearr is in the
-[FAQ](FAQ.md#how-does-it-compare-with-the-tools-it-replaces); [switching.md](switching.md) walks through moving
+change fast; if a row is wrong, open an issue with the link. Where each tool is better than Optimizearr is [at
+the end](#where-another-tool-is-the-better-fit); [switching.md](switching.md) walks through moving
 from each one.
 
 There is one table per job, each with only the tools that do that job, and a last table for the things every tool
@@ -149,3 +149,29 @@ rTorrent.
 **Where it loses:** other arrs, µTorrent and aMule, TRaSH's full format set as written for any resolution,
 library-file deletes and ratio/seed-time torrent removals that run on their own, poster overlays, native OIDC. Most of
 those are on purpose: see the [FAQ](FAQ.md#what-doesnt-it-do-on-purpose).
+
+## Where another tool is the better fit
+
+Read from each project's README on 2026-12-11.
+
+| Tool | Where it's better than Optimizearr |
+|---|---|
+| **Houndarr** | A web UI only for searching, for more arr types (Lidarr, Readarr, Whisparr), with time windows per instance, a random or chronological order, and keys encrypted at rest. |
+| **Huntarr** | Gone (see [Migrating from Huntarr?](FAQ.md#migrating-from-huntarr)). |
+| **NewtArr**, **NeutArr** | Lidarr, Readarr and Whisparr too. |
+| **Huntarr2** | Sonarr, Radarr, Lidarr and Whisparr, with pacing that speeds up for big backlogs, search windows and an hourly cap. |
+| **Rangarr** | Small and quiet: one YAML file, no UI, for Radarr, Sonarr, Lidarr, Readarr and Whisparr, staggered across instances, with a season-pack ratio and a dry run. |
+| **Upgradinatorr** | A small script that searches N titles a run and tags them, with nothing else to run. |
+| **Nudgarr** | A web UI only for searching, with auto-exclusion of titles that never import and Apprise alerts. |
+| **Cleanuparr** | More download clients (µTorrent, aMule, and SABnzbd as a client it cleans) and arr types, a download cleaner that removes torrents by seed time on a schedule, orphaned-file moves, and malware lists refreshed from the internet. |
+| **Decluttarr** | More arr types (Lidarr, Readarr, Whisparr) and message patterns of your own. |
+| **Swaparr** | Tiny: one container per arr, set with a few environment variables. |
+| **qBitrr** | One process for qBittorrent and the arrs: per-tracker seeding limits, Lidarr and Readarr, its own web UI. |
+| **qbit_manage** | Share-limit groups (lowering limits and removing at them), categories from save paths, orphaned-file and recycle-bin clean-up on a schedule, Notifiarr and Apprise. |
+| **Recyclarr**, **Configarr** | TRaSH Guides as written: every format group, any resolution, TRaSH's naming and ready templates. Recyclarr has a web UI with a sync preview; Configarr adds Lidarr, Readarr, Whisparr, Chaptarr and Seerr (experimental). |
+| **Profilarr** | A web UI for profiles and formats from Dictionarry, TRaSH or your own database, any resolution, with upgrade searches, bulk renames, a scoring simulation and OIDC sign-in. |
+| **Maintainerr** | A rule builder with AND/OR groups over many apps, poster overlays, community rules, more actions, and deletes it runs for you. |
+| **Janitorr** | Symlinked "leaving soon" folders for Jellyfin and Emby, scheduled deletes by age and a free-space ladder, and watch dates from Jellystat or Streamystats. |
+| **Checkrr** | Magic-number and MIME checks besides ffprobe, a hash cache for fast repeat scans, Lidarr, and it deletes and re-requests a bad file by itself. |
+| **Notifiarr** | Server and service monitoring, dozens of integrations, and TRaSH format sync (Patron only). |
+| **Byparr**, **FlareSolverr** | They solve the Cloudflare challenge; Optimizearr only caches the cookies (port 8191, [cloudflare.md](cloudflare.md)). |

@@ -28,7 +28,7 @@ Radarr/Sonarr's list of releases it must not grab again.
 
 ## Buttons (… asks first)
 
-A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
+A button whose name ends in … shows what it will do on the next page (a preview) and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page has no password yet, and these buttons reach Radarr and Sonarr).
 
 ## Config check
 
@@ -308,7 +308,7 @@ A popular community set of custom formats and scores. TRaSH compare (Ladder → 
 
 ## Upgrade search
 
-A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
+A slow, steady search, a few titles per hour, paced to lower the risk of an indexer limit or ban. It looks for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says no. In logs and the config file: sweep.
 
 ## Upgrade search states
 

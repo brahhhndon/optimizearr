@@ -2135,6 +2135,7 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "jellyfin-addedat": "Jellyfin date fix", "jellyfin-addedat-undo": "Jellyfin date fix undo",
                       "emby-addedat": "Emby date fix", "emby-addedat-undo": "Emby date fix undo",
                       "quality": "Quality repair", "quality-undo": "Quality repair undo", "labels": "Relabel files",
+                      "labels-undo": "Relabel files undo",
                       "rename": "Renames", "scenenames": "Scene-name repair", "queue-clean": "Queue cleaning",
                       "queue": "Queue removals", "sweep": "Upgrade search", "sweep-quality": "Upgrade search quality fix",
                       "sweep-repairs": "Upgrade search repairs", "import-as": "Import", "cross-seed": "Cross-seed",

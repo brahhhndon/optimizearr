@@ -30,7 +30,7 @@ class Base(unittest.TestCase):
             edit(c)
         p = os.path.join(self.tmp, "instances.json")
         with open(p, "w") as fh:
-            json.dump(c, fh)
+            json.dump(dict(c, state_dir=os.path.join(self.tmp, "state")), fh)      # never ~/arrtool-state
         return T.Model(config_path=p, overlay_path=OVERLAY)
 
     def inst(self, name, **kw):

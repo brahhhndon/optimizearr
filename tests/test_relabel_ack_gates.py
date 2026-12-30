@@ -221,7 +221,8 @@ class RelabelPage(D.HttpBase):
                 f"--max={S.RELABEL_MAX}"]
         self.assertEqual(self.ran[0][-6:], want)
         self.assertNotIn("--apply", self.ran[0])
-        self.assertIn("dlg-bad", body)
+        self.assertIn("dlg-warn", body)                            # 1.3.0 (X11-2): amber, the tick box stays
+        self.assertIn("name=understood value=1 required", body)
         self.assertIn(S._e(S.one_file_words(S.RELABEL_UNDERSTOOD, 1)), body)
         self.assertIn("Fix the group of 1 file", body)             # 1.2.8: what it lists, never the 3 beyond the limit
         self.assertIn("3 more are not listed here: press again for them after this.", body)
@@ -233,7 +234,7 @@ class RelabelPage(D.HttpBase):
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/fix?area=group&msg="), h["Location"])
         self.assertEqual(self.ran[1][-9:], want + ["--files=12", "--apply", "--understood"])
-        self.assertIn("undo-labels journals/labels-20261209-101010.jsonl", list(self.svc.flash.values())[-1])
+        self.assertIn("Undo this run… on Activity log → Undo", list(self.svc.flash.values())[-1])     # 1.3.0 (M7-2)
 
     def test_from_the_page_to_the_change(self):
         """1.2.8 (confirms-4, -9): the confirm's own fields, posted to the real command. A file that matches since stays"""

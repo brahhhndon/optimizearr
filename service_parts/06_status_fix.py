@@ -997,7 +997,7 @@ def post_form(action, fields, label, cls="", aria=None):
 
 
 # one line on what each per-title choice does (the title page, under its buttons)
-VARIANT_DOES = {"Keep": "Keep this copy: the file you have stops being replaced.",
+VARIANT_DOES = {"Keep": "Keep this copy: after you Apply it on Changes, this copy is no longer replaced.",
                 "Efficient": "Efficient: this title prefers smaller files."}
 
 
@@ -1125,6 +1125,7 @@ FIX_SELECT_RX = re.compile(r"^[a-z0-9_-]{1,40}(?::g[0-9a-f]{8})?\Z")
 BULK_HIDE_POST = "/fix/ignore-bulk"
 BULK_HIDE_MAX = 200              # rows one "Hide selected" may hide
 BULK_HIDE_DAYS = ("30", "forever")  # the bar's Hide selected for 30 days / for good (N9); the POST takes nothing else
+BULK_UNDO_RX = re.compile(r"^[0-9a-f]{16}\Z")      # 1.3.0 (F2-5): a bulk Hide's own Undo (Service.undo_fix_bulk)
 BULK_HIDE_FORM_MAX = 96 * 1024   # bytes: up to BULK_HIDE_MAX row ids (each at most 400 characters)
 
 
@@ -1191,7 +1192,8 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
 # R05-17: a section whose rows a new import brings back (Replaced with worse, back and forth: _tie_hide) says so on its
 # bar's "for good" button too, as its rows' own Hide does
 BULK_FOREVER_TIED = ("loops",)
-BULK_FOREVER_SETS = ("drift", "misscored", "group", "tags", "seasons")     # 1.1.9: every row sums up several things
+# 1.1.9: every row sums up several things; 1.3.0: an Audio language row is for the files it lists
+BULK_FOREVER_SETS = ("drift", "misscored", "group", "tags", "seasons", "language")
 
 
 def bulk_forever_label(area):
@@ -1206,7 +1208,8 @@ def bulk_forever_tip(area):
         return "Hides these downgrades, not the titles: a new import of one brings its row back"
     if area in BULK_FOREVER_SETS:
         return "Hides what the ticked rows list now: something new in one brings it back"
-    return "Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)"
+    return ("Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)"
+            + ("; a folder no app has comes back when another file joins it" if area == "storage" else ""))
 
 
 def stage_button(v, formaction=None):
@@ -1630,6 +1633,14 @@ MISMATCH_BACK_RX = re.compile(r"^/mismatches\?(q=[A-Za-z0-9%._~-]{1,1200}&)?(lib
                               r"open=[A-Za-z0-9%._~-]{1,100}#s-mm-[A-Za-z0-9_-]{1,40}-[0-9a-f]{6}\Z")
 
 
+def fix_list_back(b):
+    """1.3.0: a To fix list a bulk press goes back to: an area or a tab (FIX_BACKS), its library and text filter kept
+    (percent-encoded only, never an address from outside), else ''"""
+    b = str(b or "")
+    m = FIX_LIB_BACK_RX.match(b)
+    return b if b in FIX_BACKS or (m and f"/fix?{m.group(1)}" in FIX_BACKS) else ""
+
+
 def act_back(b):
     """where a button's POST may send the browser back to: a To fix page, the Queue, one Why not title, one /title
     page or one review card (percent-encoded only, so nothing can reach the Location header but a plain path)"""
@@ -1880,7 +1891,8 @@ ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "r
               "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep", "fname")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
-DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
+DELETE_FILE_UNDERSTOOD = "I understand the file will be gone for good"
+DELETE_FILE_MAYBE = "I understand the file may be gone for good"        # 1.3.0 (U6-3): its Recycle Bin couldn't be read
 # Queue's Remove… of a torrent (8a, 2026-12-21): its red confirm's tick box, checked by the service and arrtool
 QUEUE_REMOVE_FILES_UNDERSTOOD = "I understand the torrent's downloaded files are deleted from the download client"
 # the danger confirms of the qBittorrent and quarantine buttons
@@ -1982,8 +1994,8 @@ def replace_corrupt_confirm_text(f, p):
                 f"{_e(rb)}</code>" + (f"; Radarr/Sonarr empties it after {days} days" if days else "") + ").</div>")
         undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr. The search can't be taken back."
     else:
-        gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
-                "(Settings → Media Management).</div>")
+        gone = (f"<div class='banner bad' role=alert><b>The file will be gone for good:</b> {lib or 'Radarr/Sonarr'} has no "
+                "Recycle Bin set (Settings → Media Management).</div>")
         undo = "none: with no Recycle Bin the file can't be brought back, and the search can't be taken back."
     unmon = replace_unmonitored_html(p)
     kind = str(p.get("kind") or "").replace("_", " ")
@@ -2072,7 +2084,7 @@ def force_import_replaces_html(files, recycle):
         for x in gone)
     one = len(gone) == 1
     where = (f"{'It goes' if one else 'They go'} to Radarr/Sonarr's Recycle Bin (<code>{_e(recycle)}</code>)." if recycle else
-             f"{'It' if one else 'They'} will be gone for good: this app has no Recycle Bin (Settings → Media Management)."
+             f"{'It' if one else 'They'} will be gone for good: Radarr/Sonarr has no Recycle Bin set (Settings → Media Management)."
              if recycle == "" else "Its Recycle Bin setting couldn't be read, so count on this being for good.")
     return (f"<div class='banner bad' role=alert><b>This replaces {'the file' if one else plural(len(gone), 'file')} your library has "
             f"now.</b> Radarr/Sonarr deletes {'it' if one else 'them'} before it brings the new one in. {where}<ul>{names}</ul></div>")
@@ -2276,8 +2288,24 @@ def confirm_back_words(back):
             or (dict(NAV).get(NAV_HUB.get(path, NAV_SUB.get(path, ""))) or ""))
 
 
+# the buttons that always delete a file (Replace file… and Delete this copy… are one: delete-file)
+FILE_DELETE_ACTS = frozenset({"delete-file", "quarantine-expire"} | set(arrtool.REPLACE_ACTIONS + arrtool.REMOVE_FAKE_ACTIONS))
+
+
+def act_deletes_files(f, preview):
+    """1.3.0 (X11-2): whether this button's press deletes files, from the action and its own dry run: a file delete, a torrent
+    removed with its files (not when they go to the quarantine), an import that replaces a file. In doubt: yes"""
+    do, p = f.get("do"), preview if isinstance(preview, dict) else {}
+    if do in FILE_DELETE_ACTS or queue_remove_needs_tick(f, preview):
+        return True
+    if do in arrtool.QBIT_DANGER_ACTIONS:
+        return not p.get("quarantine")
+    return do == "force-import" and any(r.get("replaces") for r in p.get("files") or [] if isinstance(r, dict))
+
+
 def render_confirm(title, body, action, fields, label, back, danger=False, tone=None, alt=None, check=None, inputs="",
-                   current=None, does=None, keeps=None, undo=None, detail=None, risk=None, aside=None, form_id=None):
+                   current=None, does=None, keeps=None, undo=None, detail=None, risk=None, aside=None, form_id=None,
+                   deletes=None):
     """the "are you sure?" page every higher-risk button goes through: a dialog card with what happens, Cancel on the
     left and the button on the right. The header bar is red for a delete or a queue removal (danger), green for
     Apply, blue for the rest (monitor, import, settings); it shows the body's first <h2>.
@@ -2288,6 +2316,8 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     "Details" fold at the end. body keeps the rest (the lead, tables, banners). label None: nothing to confirm (no
     button; the link reads "Back to …"). aside: (href, label) of a gentler way, a plain link beside Cancel
     (Replace file…'s Interactive Search instead): a page to go to, never a second button that writes.
+    deletes: whether this press deletes files (act_deletes_files for a button; None: by the action in fields alone): the bin
+    sign, on a red confirm. Never read from the button's words.
     form_id: the confirm form's id, for tick boxes in the body that belong to it (form=…: Apply to all's libraries)"""
     hidden = "".join(f"<input type=hidden name='{_e(k)}' value='{_e(v)}'>" for k, v in fields.items()
                      if k != "confirmed") + "<input type=hidden name=confirmed value=1>"
@@ -2315,8 +2345,8 @@ def render_confirm(title, body, action, fields, label, back, danger=False, tone=
     # the sidebar keeps the place the owner came from marked (the back page's path)
     if current is None:
         current = str(back or "").partition("#")[0].partition("?")[0] or None
-    # a red confirm shows a warning sign; the bin only on one that deletes files
-    dele = " dlg-del" if tone == "bad" and re.match(r"(Delete|Empty|Remove with files|Remove .+, delete the files)\b", str(label)) else ""
+    # a red confirm shows a warning sign; the bin on every one that deletes files (1.3.0, X11-2: a fact from the action)
+    dele = " dlg-del" if tone == "bad" and (fields.get("do") in FILE_DELETE_ACTS if deletes is None else deletes) else ""
     side = (f"<a class='btn dlg-alt' href='{_e(aside[0])}'>{_e(aside[1])}</a>"
             if aside and str(aside[0]).startswith("/") else "")
     where = confirm_back_words(back)
@@ -2431,7 +2461,7 @@ def render_queue_bulk_confirm(p):
         f"<input type=hidden name=n value='{n}'>"
     return render_confirm(
         "Remove flagged downloads", body, QUEUE_BULK_POST, {}, f"Remove {plural(n, 'download')}", "/queue",
-        danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs,
+        danger=True, check=QUEUE_BULK_UNDERSTOOD, inputs=inputs, deletes=bool(groups["files"]),
         does="Each download listed below leaves Radarr/Sonarr's queue now. A torrent also leaves the download client with "
              "its files, unless it is still seeding or another torrent shares them. A Usenet download only leaves "
              "the queue.",
@@ -2477,6 +2507,15 @@ def render_undo_confirm(p):
               "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes Radarr/Sonarr holds as Remux</a> sets them "
               "again after the next audit."
               if QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo adds its own entry to the Activity log and renames the files back. The next upgrade "
+              "search can set a file again that was imported since it last looked."
+              if SWEEP_QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo adds its own entry to the Activity log and renames nothing. The next upgrade search "
+              "can set a group again for a file that was imported since it last looked."
+              if str(p.get("journal") or "").startswith("sweep-repairs-") else
+              "none by button. The undo adds its own entry to the Activity log and renames nothing. A file whose name ends "
+              "in another group is listed on <a href='/fix?area=group'>To fix → Release group stored wrong</a> again."
+              if LABELS_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo adds its own entry to the Activity log, and the items it puts back are kept "
               "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
               "for Leaving Soon)."),
@@ -2932,7 +2971,7 @@ def render_realow_confirm(p):
 
 def render_relabel_confirm(p):
     """Relabel…: every file the dry run would relabel (title, file, stored → new group), counted and capped, the
-    undo, and the danger confirm's tick box. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
+    undo, and the tick box. Amber (1.3.0): no file changes. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
     back, keep = gate_keeps(p, "/fix?area=group")
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
@@ -2953,11 +2992,12 @@ def render_relabel_confirm(p):
               f"<input type=hidden name=files value='{_e('.'.join(str(_int(x.get('id'))) for x in rows))}'>")
     return render_confirm(
         "Relabel files", body, RELABEL_POST, keep, f"Fix the group of {plural(n, 'file')}", back,
-        danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
+        tone="warn", check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,       # amber: the label can be put back
         does=f"This corrects what {lib} remembers as each file's release group.",
         keeps="The files themselves: nothing is renamed, moved or deleted.",
-        undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
-             "group that is still as this left it (it is in Details).",
+        undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
+              "lists each file whose group is still as this left it, asks, and puts the old one back. Each change is "
+              "recorded in the Activity log first."),
         detail=f"{cli_code('undo-labels', 'JOURNAL', '--apply')} (without --apply it lists what it would put back). The journal is "
                "<code>journals/labels-….jsonl</code>, named in the result.")
 
@@ -3540,8 +3580,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                     + ").</div>")
             undo = "move it back from the Recycle Bin, then Refresh the title in Radarr/Sonarr."
         elif rb == "":
-            gone = ("<div class='banner bad' role=alert><b>The file is gone for good.</b> this app has no Recycle Bin "
-                    "set (Settings → Media Management). Tick the box below to go ahead.</div>")
+            gone = (f"<div class='banner bad' role=alert><b>The file will be gone for good:</b> {lib or 'Radarr/Sonarr'} has "
+                    "no Recycle Bin set (Settings → Media Management). Tick the box below to go ahead.</div>")
             undo = "none: with no Recycle Bin the file can't be brought back."
         else:
             gone = (f"<div class='banner bad' role=alert><b>Couldn't read {lib}'s Recycle Bin setting just now.</b> "
@@ -3724,7 +3764,7 @@ def client_confirm_text(f, p):
         head = (f"<h2>Move {plural(len(ok), 'file')} back from the quarantine?</h2>" if back else
                 f"<h2>Move {plural(len(ok), 'file')} into the quarantine?</h2>")
         intro = ("" if back else
-                 "<div class='banner bad' role=alert><b>These files leave the library folders.</b> Each is moved (one "
+                 "<div class='banner warn' role=alert><b>These files leave the library folders.</b> Each is moved (one "
                  "rename on the same disk, never copied) into the quarantine folder at the top of its media folder, "
                  "keeping its path below that. A library file goes only while the copy Radarr or Sonarr keeps is on the disk: "
                  "it is looked at again right before the move.</div>")
@@ -5067,9 +5107,10 @@ def fix_bulk_at(back, ids):
     area of the first ticked row> (the Hide route's allowlist: FIX_AREAS, in back's tab), so the section opens with the
     result inside it. back itself when no area fits"""
     a_ = str((list(ids or ()) or [""])[0]).split(":", 1)[0]
-    if a_ not in FIX_AREAS or back not in FIX_BACKS or back == f"/fix?area={a_}":
+    at_ = re.search(r"[?&](tab|area)=([a-z-]+)\Z", back) if fix_list_back(back) else None
+    if a_ not in FIX_AREAS or not at_ or at_.groups() == ("area", a_):
         return back
-    if back.startswith("/fix?tab=") and back[len("/fix?tab="):] != FIX_TAB_OF.get(a_, "suggestions"):
+    if at_.group(1) == "tab" and at_.group(2) != FIX_TAB_OF.get(a_, "suggestions"):
         return back
     return back_with(back, "at", a_)
 
@@ -5299,7 +5340,7 @@ def loop_row_kind(i):
 def fix_tied(i):
     """what a To fix row's Hide is tied to: "set" (each thing it sums up), "file" (one copy) or "" (the row)"""
     tok = str(i.get("hide_for") or "")
-    return "set" if tok.startswith(HIDE_SET) else "file" if tok else ""
+    return "set" if i.get("hide_sets") or tok.startswith(HIDE_SET) else "file" if tok else ""
 
 
 def fix_hide_row(item_id, back="", title="", tied=False, loop=False):
@@ -5410,11 +5451,27 @@ def stage_hint_html(i):
             + (f" · <a class=nw href='{_e(wi)}'>Open What if →</a>" if wi else "") + "</div>")
 
 
-def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
+def play_links_html(i):
+    """1.3.0 (X2-3): where to play the file a row asks you to play: "Find it in Plex ↗", one for each media server"""
+    return " · ".join(f"<a href='{_e(u)}' target=_blank rel='noopener noreferrer' title='If the page doesn&#x27;t open, open "
+                      f"{_e(n)} yourself and search for the title'>Find it in {_e(n)} ↗</a>" for n, u in i.get("play") or ())
+
+
+def looks_fine_form(i, fields, cls=""):
+    """1.3.0 (X2-2): the answer "it looks fine" for a file the row asks you to judge: this row's own Hide for good, which
+    is for that one file (its id). fields: where the press goes back to. "" on any other row"""
+    if not i.get("judge") or i.get("ignored") or i.get("filed") or i.get("members"):
+        return ""
+    return post_form("/fix/ignore", dict({"id": i["id"], "days": "forever"}, **fields), "Looks fine", cls,
+                     aria=f"Looks fine: {str(i.get('what') or 'this file')[:120]}")
+
+
+def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see="", fine=""):
     """a To fix row's buttons: the first one (the row's way to fix it), then its More menu (row_menu), grouped: what
     to look at (the page that shows it, Open in the arr), what to change (the other safe commands, Stage as
     Keep/Efficient), Skip in upgrade search and Hide this row (inline rows), and a button whose confirm deletes last.
-    see: a group row's own open and close links. flat: every button in a row (the review card: "bar" gives its main answer and the others apart)"""
+    see: a group row's own open and close links. fine: its Looks fine (looks_fine_form), first, with Replace file… right
+    after it. flat: every button in a row (the review card: "bar" gives its main answer and the others apart)"""
     # the first command keeps its words (the row's way to fix it); a Refresh after it is a compact icon button
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict) and a.get("label")]
     # an open problem: Run again runs its own check (the config check for "Config check failed", the job for "X
@@ -5507,10 +5564,16 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     for lbl, url in i.get("ext") or []:
         if str(url).startswith(("http://", "https://")):
             out.append(f"<a class=btn href='{_e(url)}' target=_blank rel='noopener noreferrer'>{_e(lbl)} ↗</a>")
-    o = i.get("overlay") if isinstance(i.get("overlay"), dict) else None
+    o, keep_ = i.get("overlay") if isinstance(i.get("overlay"), dict) else None, ""
     if o:
-        b_ = overlay_buttons(ov, o.get("instance"), o.get("item"), o.get("title") or "", o.get("year"),
-                             only=o.get("only"), back=back if flat else None)
+        def stage_(only):
+            return overlay_buttons(ov, o.get("instance"), o.get("item"), o.get("title") or "", o.get("year"),
+                                   only=only, back=back if flat else None)
+        # 1.3.0 (X2-5): a Replaced with worse card shows Search and Keep this copy; the rest is under Other actions
+        keep_ = stage_("Keep") if flat == "bar" and i.get("area") == "loops" and not o.get("only") else ""
+        if keep_:
+            out.append(keep_)
+        b_ = stage_("Efficient") if keep_ else stage_(o.get("only"))
         sv = i.get("setup_variant") if isinstance(i.get("setup_variant"), dict) else {}
         if not b_ and sv.get("href") and o.get("instance"):
             # a Keep / Efficient row in a library that can't stage it yet: where to read how, instead of nothing
@@ -5521,6 +5584,13 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     if isinstance(i.get("snooze"), dict):
         out.append(snooze_menu(i["snooze"], back, inline=True))
     out = [x for x in out if x]
+    if fine:
+        # both answers to the row's question, side by side; what only shows the file goes under More
+        rep = [x for x in out if x in del_html][:1]
+        rest_ = [x for x in out if x not in rep]
+        if flat == "bar":
+            return fine + "".join(rep), "".join(rest_)
+        out = [fine] + rep + rest_
 
     def is_del(x):
         return x in del_html or " del'" in x or "class='del" in x or "class=del" in x
@@ -5532,7 +5602,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
         if lead_q:
             out = [lead_q] + [x for x in out if x != lead_q]
     # a row whose buttons are one per season (Interactive Search season 1, season 2, …) shows them all
-    shown = max(FIX_ACTS_SHOWN, min(_int(i.get("acts_shown")), SEASON_BUTTONS + 1))
+    shown = max(FIX_ACTS_SHOWN, min(_int(i.get("acts_shown")), SEASON_BUTTONS + 1), 1 + len(rep) if fine else 0)
     if i.get("area") == "problem" and link in out:
         # Broken now: the action first (Run again, Check apps again; Apply failed's Run plan again), then the place
         # it is fixed (Apps, Its log, Changes), both on the row in Status' order, never under More (round 26, D6;
@@ -5569,6 +5639,9 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
             # (Open the title, a page to go to) stays secondary: green is for the action, not for looking (§9.2)
             lead_[0] = re.sub(r"<button class='((?:small)?)'", lambda m: f"<button class='{(m.group(1) + ' pri').strip()}'",
                               lead_[0], count=1)
+        if i.get("area") == "loops" and flat == "bar":
+            show_ = [x for x in lead_[1:] if x == keep_]
+            dels_, lead_ = [x for x in lead_[1:] if x not in show_] + dels_, lead_[:1] + show_
         others = "".join(lead_[1:]) + (
             "<details class=rvother><summary>Other actions</summary><div class=acts>" + "".join(dels_) +
             "</div></details>" if dels_ else "")
@@ -6038,7 +6111,11 @@ def fix_kinds_line(area, ordered, cap, pg, srt, href=None):
         lbl = f"{_e(g)} <b>{c[g]:,}</b>"
         parts.append(f"<a href='{_e(href(pgn))}'>{lbl}</a> <span class=mut>(page {pgn})</span>"
                      if href and pgn and pgn != pg else lbl)
-    return (f"<p class=kinds>{len(c)} kinds here, worst first: " + " · ".join(parts) + "</p>")
+    # 1.3.0 (F2-8): what only measures small or short is counted apart from what looks broken
+    fine = sum(c[k] for k in IMPORT_MAY_BE_FINE)
+    split = (f"<b>{sum(c.values()) - fine:,}</b> {'looks' if sum(c.values()) - fine == 1 else 'look'} broken, <b>{fine:,}</b> may be "
+             "fine: play one to know. ") if 0 < fine < sum(c.values()) else ""
+    return (f"<p class=kinds>{split}{len(c)} kinds here, worst first: " + " · ".join(parts) + "</p>")
 
 
 FILED_SHOWN = 200
@@ -6138,9 +6215,27 @@ def fix_queue_split_line(rows):
             f"{_e(', '.join(parts))}.</p>")
 
 
+def show_again_bar(fid, back, sel_url, select_all, area, n, part):
+    """1.3.0 (F2-5): the bar of a section's hidden rows, on the Hidden view: Show the ticked again (days=show, this tool's own
+    Hide taken back; nothing is sent)"""
+    where_ = "on this page" if part else "in this section"
+    base, _h, frag = sel_url.partition("#")
+    sel = base if select_all else f"{base}&select_all={area}"
+    words = "Clear the ticks" if select_all else f"Select all {n} {where_}" if n > 1 else f"Select all {where_}"
+    return bulk_bar(fid, BULK_HIDE_POST, back, [
+        f"<button name=days value=show class=bfirst title='At most {BULK_HIDE_MAX} rows a press'>Show the ticked again</button> "],
+        "<span class='mut tkoff'>Tick rows first. </span>" + bulk_caps_line([("to show again", BULK_HIDE_MAX)])
+        + f"<span class=bsall><a href='{_e(sel + '#' + frag)}' aria-label='{words}: {_e(FIX_AREAS.get(area, area))}'>{words}</a></span>",
+        more=[])
+
+
 def head_n(rows):
     """an area's count in its heading: the number Status and the tab count (a staged row isn't counted: it waits on
-    Changes), and the staged ones said apart"""
+    Changes), and the staged ones said apart. The Hidden view's hidden rows are said by their own number"""
+    hid = sum(1 for r in rows if r.get("ignored"))
+    if hid:
+        rows = [r for r in rows if not r.get("ignored")]
+        return (f"{head_n(rows)}, " if rows else "") + f"{hid:,} hidden"
     st = sum(1 for r in rows if r.get("staged"))
     inf = sum(1 for r in rows if r.get("info") and not r.get("staged"))
     # a row a newer import made stale is shown, not counted (fix_row_live): said apart, so the heading's number is
@@ -6509,6 +6604,14 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         # outside the closed fold (CSS shows it under 761 px only; the line above stays the fold's, as on a wide screen)
         rv_phone = (f"<p class=rvph><a class='btn rvall' href='/fix/review?area={FIX_REVIEW_TAB_AREA[tab]}'>Review "
                     f"{tabs[tab]:,} one by one →</a></p>")
+    elif tab in FIX_TABS and not area and tabs[tab] > FIX_REVIEW_ALL_MAX and not lib and not q:
+        # 1.3.0 (F2-7): too many to go through at once: the first section, a list one can finish
+        a1 = next((a_ for a_ in areas if a_ not in FIX_BROKEN_AREAS and counts[a_] >= FIX_REVIEW_MIN), None)
+        if a1:
+            go_ = f"<a class='btn rvall' href='/fix/review?area={_e(a1)}'>Review the first list one by one</a>"
+            out.append(f"<p class=rvall>{go_} <span class=mut>({_e(FIX_AREAS[a1])}: {counts[a1]:,} of the {tabs[tab]:,}, one card "
+                       "per screen)</span></p>")
+            rv_phone = f"<p class=rvph>{go_.replace('</a>', ' →</a>')}</p>"
     out.append(fix_check_all_html())
     # A2: the main tab's order (Storage ideas: the biggest saving first, A6); an area's own page sorts by its headings
     tab_sort = fix_tab_sort(tab, sort) if not area else None
@@ -6690,6 +6793,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         bar_rows = [i for i in rows if not i["ignored"] and (
             not i.get("info") or (isinstance(i.get("overlay"), dict) and i["overlay"].get("instance") in (ov or {})))]
         takes = BarTakes(a, bar_rows, ov, libs, only=FIX_STAGE_ONLY.get(a))      # 1.1.3 (G-01): who takes which button
+        hid_sec = show_ignored and a != "problem" and any(i["ignored"] for i in rows)     # its bar shows rows again
         fid = "bh-" + re.sub(r"[^a-z0-9_-]", "", a.lower())       # this section's own bulk form
         sa = select_all in (True, "1") or select_all == a
         cls = " class='fold bad'" if a == "problem" else " class=fold"
@@ -6860,7 +6964,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 until = i.get("ignored_until")
                 new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
                                                              f" {HIDE_UNTIL[fix_tied(i)]}" if i.get("ignored_forever")
-                                                             and i.get("hide_for") else
+                                                             and fix_tied(i) else
                                                              " for good" if i.get("ignored_forever") else "")
                         + "</span>")
             if a != "problem":
@@ -6892,7 +6996,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 else ""
             stageable.update([o.get("instance")] if cb else [])
             pick = ""
-            if i.get("info") and not cb:
+            if hid_sec:
+                # 1.3.0 (F2-5): on the Hidden view the tick boxes are the hidden rows' own, for Show the ticked again
+                cb = ""
+                if i["ignored"] and len(i["id"]) <= 400:
+                    pick = hide_cb(i["id"], sa_row, i["what"], fid=fid).replace("Hide selected", "Show the ticked again")
+            elif i.get("info") and not cb:
                 # A29: a note ("17 requests aren't released yet") has nothing to tick for: Hide is under More
                 pass
             elif a != "problem" and not i["ignored"] and len(i["id"]) <= 400:
@@ -6910,7 +7019,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             means += loop_card
             ttl = fix_titles_html(i, libs, f"fix-{a}")
             if i.get("arr_says"):
-                means += f"<div class='mut arrsays'>{_e(arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
+                means += f"<div class='mut arrsays'>{_e(i.get('arr_app') or arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
             if i.get("exact"):
                 # 1.0.8: the plain words first, the exact text the check wrote kept in a fold (round 18)
                 means += (f"<details class=errd><summary>The exact change</summary><code>{_e(str(i['exact'])[:400])}"
@@ -6924,7 +7033,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 gan = row_id("grp", i["id"])
                 see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
                        f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
-            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see)
+            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see,
+                               fine=looks_fine_form(i, {"back": f"{hide_url}&row={rid}"}))
             # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
             # review 6: a detail that is only the exact error (no plain words before it) is split the same way
             det_plain, _sep, det_exact = (" " + plural_fix(i["detail"] or "")[:400]).partition(" The exact error: ")
@@ -6937,7 +7047,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
                     f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
                     f"{' · ' if i['library'] and det_plain and not lines else ''}"
-                    f"{'' if lines else semi_lines(det_plain)}"
+                    f"{'' if lines else semi_lines(det_plain)}{' · ' + play_links_html(i) if i.get('play') else ''}"
                     f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{stage_hint_html(i)}{means}"
                     f"{path}{advice}"
                     f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
@@ -7033,7 +7143,13 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         whole_ = reslabel_whole_buttons(rows, fid) if whole_at is not None and (hideable or stageable) else ""
         if whole_at is not None:
             out[whole_at] = out[whole_at].replace("\x00whole\x00", whole_)
-        if hideable or stageable:
+        if hid_sec:
+            sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1", sort=sort or "",
+                               dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "") + f"#{a}"
+            out.append("" if not ticks_n else show_again_bar(fid, page_url("/fix", area=area, ignored="1") if area else
+                                      page_url("/fix", tab=tab, ignored="1"), sel_url, sa, a, ticks_n,
+                                      len(shown) < len(rows)))
+        elif hideable or stageable:
             # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
             # name its form), and sticks to the bottom of the window only while this section is on screen
             fback = page_url("/fix", area=area) if area else page_url("/fix", tab=tab)
@@ -7091,8 +7207,8 @@ GLOSSARY = (
      "its box on Settings → Schedule (a red confirm page first). Next to a command, the same thing is called a dry "
      "run."),
     ("Buttons (… asks first)", "A button whose name ends in … shows what it will do on the next page (a preview) "
-     "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. None of "
-     "those deletes anything. A gray button is off. The line at the top of the page says why (most often: the page "
+     "and asks first. A button without … acts at once: Search now, Rescan files, Grab now, Skip 30 days. They "
+     "delete nothing themselves, but after a search Radarr/Sonarr may download a better copy that replaces your file. A gray button is off. The line at the top of the page says why (most often: the page "
      "has no password yet, and these buttons reach Radarr and Sonarr)."),
     ("Upgrade search states", "Searching: it is searching now. Between runs: the last round finished and it starts "
      "again by itself at the time shown. Quiet hours: it goes on by itself when they end. Limit reached: it has used "
@@ -7156,7 +7272,7 @@ GLOSSARY = (
      "only sets their score."),
     ("Low quality (LQ)", "Release groups whose encodes are known to be poor. LQ, blocked scores −10,000, so Radarr/Sonarr "
      "never grabs them. LQ, last resort scores just below zero, so Radarr/Sonarr takes one only when nothing better is out."),
-    ("Upgrade search", "A slow, steady search, a few titles per hour, paced so indexers don't ban you. It looks "
+    ("Upgrade search", "A slow, steady search, a few titles per hour, paced to lower the risk of an indexer limit or ban. It looks "
      "for four kinds: missing titles, x264 files that could be x265, files scoring below the best rank their profile "
      "allows, and titles whose cutoff is unmet (Radarr/Sonarr's own Cutoff unmet list). Three fix kinds (wrong audio "
      "language, 4K HDR, broken files) are off until you set a daily limit for them. It pauses while a safety check says "

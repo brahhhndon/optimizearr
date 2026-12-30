@@ -9,10 +9,29 @@ it is sent, and the **Activity log** lists them all in words. Most changes can b
 This is the user's guide. The full list of writes, each with its gate in code, is
 [write-gates.md](write-gates.md), written for contributors and reviewers.
 
-**On this page:** [What is off until you turn it on](#what-is-off-until-you-turn-it-on) ·
+**On this page:** [Questions people ask first](#questions-people-ask-first) ·
+[What is off until you turn it on](#what-is-off-until-you-turn-it-on) ·
 [How a write is gated](#how-a-write-is-gated) · [The Activity log and the journal](#the-activity-log-and-the-journal) ·
 [Every undo](#every-undo) · [Backups and restore](#backups-and-restore) ·
 [The state database](#the-state-database)
+
+## Questions people ask first
+
+| You might ask | The answer |
+|:---|:---|
+| **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
+| **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
+| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
+| **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
+| **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
+| **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](glossary.md#hardlink), when marked [private](glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
+| **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
+| **My indexers?** | 5 searches every 15 minutes by default, at most 150 a day; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
+| **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
+| **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
+| **The page?** | Every setting and button works without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. If you turn it on, people at home can [look without a password](status-page.md#password-for-me-home-can-look). No HTTPS of its own |
+| **Before a password is set?** | The page is locked: it shows only how to set one. **No login on this network** (your choice, with the setup code) lets anyone on your LAN read every page, stage changes, run jobs that only read, hide rows and stop the upgrade search; no press changes an app and Settings can't be saved. Jobs you turned on keep running |
+| **A bad config?** | [Safe mode](diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 
 ## What is off until you turn it on
 
@@ -151,7 +170,7 @@ back and asks first), or "No undo" and why.
 | A quarantine move (and Remove with files into the quarantine) | **To fix → Storage ideas → Move back…**, also beside its dated folder on Storage → Quarantine, for 30 days ([storage.md](storage.md#quarantine)) |
 | Torrent tags (qBittorrent, Transmission's labels), skipped files, seed without limit, a category move (qBittorrent, Deluge, rTorrent) | **Undo** on To fix → Storage ideas (removes only the tags it added; old priorities, limits and category back; Deluge's skipped-files Undo only while the torrent is unfinished) |
 | Torrents mover-pause or space-pause stopped | They start again on their own; To fix → Storage ideas has a button to start them now |
-| Relabeled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
+| Relabeled release groups, repair-quality, the upgrade search's import and quality repairs | **Undo this run…** on All undos or Activity log → Undo: a dry run on a red confirm page, at most 200 files a press (or `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply`) |
 | **Delete this copy…**, **Replace file…**, Leaving Soon's **Delete ticked…** | The arr's Recycle Bin, if it has one set (the confirm page says when there is none) |
 | A blocklist entry | **Unblock…** on Queue |
 

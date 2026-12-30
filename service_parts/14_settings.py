@@ -946,7 +946,10 @@ def render_torrent_jobs(v):
                 "it runs, and starts them after.", help_list(["Unraid's mover can't move a file a torrent is seeding.",
                          "Mover pause stops those torrents just before the mover runs, and starts them after.",
                          "It follows Unraid's mover schedule, or the Mover's schedule field below."],
-                        more=MOVER_SCRIPT_LINES) + lead + form, mp_open, split_state_line(mp_on, "mover-pause", v.get("jobs")))
+                        more=MOVER_SCRIPT_LINES) + (
+                    "<p class=mut>Your connection is static, so this only helps when the apps run on Unraid all the same. Its job is "
+                    "listed on Settings → Schedule once something is saved here.</p>" if v.get("method") == "static" else "")
+                + lead + form, mp_open, split_state_line(mp_on, "mover-pause", v.get("jobs")))
             + space_pause_card(v, qw, bool(sw.get("qbit_writes.space_pause.enabled")))
             + category_moves_card(v, qw, bool(sw.get("qbit_writes.category_moves.enabled"))) + "</div><h3 id=torrent-job-switches>On or off</h3>" + switches + "</section>")
 
@@ -4850,8 +4853,12 @@ def _render_config_tab(tab, v, auth):
                 rec_off.setdefault(grp, []).append(n)
             line = job_label(n)[1] if n in JOB_BLURB else JOB_NOTES.get(n, "")
             line_h = marked_html(JOB_WORDS[n]) if n in JOB_WORDS else _e(line)
+            # its fields stay in the form (Save reads every job's), so a save changes nothing about it
+            unlisted = n == "mover-pause" and not ticked and rows.get(grp) and mover_job_hidden(
+                v.get("method") == "static", on, (runs.get(n) or {}).get("last"),
+                (v.get("qbit_writes") or {}).get("mover_pause") if isinstance(v.get("qbit_writes"), dict) else None)
             rows.setdefault(grp, []).append(
-                f"<tr id='job-{_e(n)}'{pcls}><td>{phead}<label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
+                f"<tr id='job-{_e(n)}'{' hidden' if unlisted else ''}{pcls}><td>{phead}<label><input type=checkbox class=sw name='en_{n}'{' checked' if ticked else ''}"
                 f"{' disabled' if locked else ''}> "
                 f"<b title='job id: {_e(n)}'>{_e(job_label(n)[0])}</b></label>{wpill}"
                 f"{REC_PILL if n in SCHEDULE_RECOMMENDED else ''}<div class=mut title='Config file: service.jobs.{_e(n)}'>"
@@ -4859,6 +4866,9 @@ def _render_config_tab(tab, v, auth):
                 f"</div>{extra}</td>"
                 "<td class=when>"
                 f"{cell}</td></tr>{pace_row}")
+            if unlisted:
+                rows[grp][-2:] = ["".join(rows[grp][-2:])]      # one row to the counts, which leave it out
+                continue
             on = on and not by_sweep                # from here on only counts: what runs by itself
             rows[grp + "#on"] = rows.get(grp + "#on", 0) + bool(on)
             if not on:

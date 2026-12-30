@@ -1080,8 +1080,44 @@ class ApplyPage(D.HttpBase):
                 self.assertEqual((self.svc.plan_result["promote"], self.svc.pending_files()), ([], {}))
                 self.assertIsNone(self.svc.apply_refusal())
                 self.assertIn("never listed: instances.json", self.read(self.svc.log("service").path))
-        bad = [f for f in os.listdir(self.svc.state_dir) if f.startswith("pending.json.bad-")]
-        self.assertEqual([self.read(os.path.join(self.svc.state_dir, f)) for f in bad], ['{"edits": ['])
+        at = self.svc.state_dir
+        bad = sorted(f for f in os.listdir(at) if f.startswith("pending.bad-"))
+        self.assertEqual(len(bad), 2)
+        self.assertIn("hevc_webdl_untouched", self.read(os.path.join(at, bad[0], "instances.json")))      # what was staged
+        self.assertEqual(self.read(os.path.join(at, bad[1], "pending.json")), '{"edits": [')
+        self.assertIn(f"Kept in the state folder as {bad[1]}", self.read(self.svc.log("service").path))
+
+    def test_only_the_newest_set_aside_are_kept_and_none_is_lost_when_it_cant_move(self):
+        self.start()
+        at = self.svc.state_dir
+        for i in range(1, 7):
+            os.makedirs(os.path.join(at, f"pending.bad-2026010{i}-000000"))
+        os.makedirs(os.path.join(at, "pending.bad-mine"))                    # not its own name: never touched
+        self.cut_stage()
+        with mock.patch.object(S.shutil, "move", side_effect=PermissionError(13, "Permission denied")):
+            self.svc._refresh_pending([])
+        self.assertEqual(list(self.svc.pending_files()), ["instances.json"])
+        self.svc._refresh_pending([])
+        self.assertEqual(self.svc.pending_files(), {})
+        bad = sorted(f for f in os.listdir(at) if f.startswith("pending.bad-"))
+        self.assertEqual((len(bad), bad[0], bad[-1]), (S.UNLISTED_KEEP + 1, "pending.bad-20260103-000000", "pending.bad-mine"))
+
+    def test_a_change_being_staged_right_now_is_not_set_aside(self):
+        """its files are written before its list: a plan that starts in between waits for the list"""
+        self.start()
+        real, plan = self.svc._write_json, []
+
+        def slow(path, doc, *a, **k):
+            if path.endswith("pending.json"):
+                plan.append(threading.Thread(target=self.svc._refresh_pending, args=([],)))
+                plan[0].start()
+                plan[0].join(0.5)                       # it must still wait here
+            return real(path, doc, *a, **k)
+        with mock.patch.object(self.svc, "_write_json", slow):
+            self.svc.stage({"kind": "move", "group": "ZZNEW", "tier": "qxr"})
+        plan[0].join(10)
+        self.assertEqual([e["group"] for e in self.svc.pending_edits()], ["ZZNEW"])
+        self.assertIn("rank-moves.json", self.svc.pending_files())
 
     def test_a_list_that_cant_be_read_now_drops_nothing(self):
         self.start()

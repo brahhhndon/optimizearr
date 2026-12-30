@@ -266,6 +266,29 @@ class Routes(OX.Base):
         self.assertEqual(code, 303)
         self.assertIn("msg=", hd["Location"])
 
+    def test_bulk_hide_has_its_undo(self):
+        """1.3.0 (F2-5): the answer's own Undo, and Show the ticked again; the filter stays in the way back"""
+        ids = ["groups:SEV", "groups:TAoE"]
+        back = "/fix?q=made&area=group"
+        _c, a = self.js(S.BULK_HIDE_POST, [("days", "30"), ("back", back)] + [("id", i) for i in ids])
+        self.assertEqual((a["undo"]["path"], a["undo"]["fields"]["back"]), (S.BULK_HIDE_POST, back))
+        code, a = self.js(a["undo"]["path"], list(a["undo"]["fields"].items()))
+        self.assertEqual((code, a["ok"]), (200, True), a)
+        self.assertFalse(set(ids) & set(self.svc.ignored))
+        self.js(S.BULK_HIDE_POST, [("days", "forever")] + [("id", i) for i in ids])
+        code, a = self.js(S.BULK_HIDE_POST, [("days", "show")] + [("id", i) for i in ids])
+        self.assertEqual((a["hidden"], a.get("undo")), (2, None))
+        self.assertIn("2 rows shown on To fix again", a["message"])
+        self.assertFalse(set(ids) & set(self.svc.ignored))
+        self.assertEqual(self.js(S.BULK_HIDE_POST, [("days", "show"), ("undo", "../x")])[0], 403)
+        # with script off: the page's own Undo button, on the same filtered list
+        code, _, hd = self.req("POST", S.BULK_HIDE_POST, dict(self.origin, Accept="text/html"),
+                               [("days", "30"), ("back", back)] + [("id", i) for i in ids])
+        self.assertTrue(hd["Location"].startswith(back), hd["Location"])
+        t = list(self.svc.flash.values())[-1]
+        self.assertIn("Undo: show them again", S.flash_fix_html(t))
+        self.assertIn(f"value='{t.undo[1]}'", S.flash_fix_html(t))
+
     def test_review_card_hide_in_place(self):
         code, a = self.js("/fix/ignore", {"id": "group:SEV", "days": "30", "review": "group", "i": "3"})
         self.assertEqual(code, 200, a)

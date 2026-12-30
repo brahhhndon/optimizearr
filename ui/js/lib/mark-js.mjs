@@ -6,4 +6,13 @@
 
 if (typeof document !== "undefined") {
   document.documentElement.classList.add("js");
+  // 1.3.0: beside the page (1024 px and wider) the menu's Library section stays open on every page, when the whole menu
+  // still fits the window then. Done here, before the page is drawn, so nothing moves. A lower window and a phone are as
+  // the server sent them
+  const nav = document.querySelector('nav[aria-label="Main"]');
+  const lib = nav?.querySelector(".links details.g0");
+  if (nav && lib instanceof HTMLDetailsElement && !lib.open && matchMedia("(min-width:1024px)").matches) {
+    lib.open = true;
+    lib.open = nav.scrollHeight <= nav.clientHeight;
+  }
 }

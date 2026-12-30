@@ -2885,6 +2885,8 @@ def script_form_refusal(path, f):
     if path == "/fix/ignore":
         if f.get("days") not in FIX_IGNORE_DAYS:
             return "days must be 0, 7, 30, 90 or forever"
+        if str(f.get("id") or "").startswith(PRESS_CUT_ID):
+            return "this line changes the page around it: press it on the page"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
         if str(f.get("id") or "").startswith((UPLOAD_CAP_ID, ORDER_NOTE_ID)):
@@ -2896,6 +2898,8 @@ def script_form_refusal(path, f):
             return "only a review card's own Hide"
         return ""
     if path == BULK_HIDE_POST:
+        if f.get("days") == "show":         # 1.3.0 (F2-5): its Undo, and Show the ticked again: this tool's own Hide only
+            return "" if "undo" not in f or BULK_UNDO_RX.match(str(f["undo"])) else "only the Undo of a Hide selected"
         return "" if f.get("days", "30") in BULK_HIDE_DAYS else "only Hide selected for 30 days or for good"
     if path == BULK_POST:
         # 1.1.1: or one of the owner's styles, by name (stage_bulk checks the library takes it, title by title)

@@ -5,7 +5,9 @@ Run: python3 -m unittest discover -s tests -v"""
 import copy
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -161,6 +163,8 @@ class Links(unittest.TestCase):
 class Facts(unittest.TestCase):
     def ours(self, profile, mode="tiered"):
         model = T.Model(config_path=I.CONFIG)
+        model.state_dir = tempfile.mkdtemp()                   # never ~/arrtool-state
+        self.addCleanup(shutil.rmtree, model.state_dir, True)
         model.c["instances"]["radarr"]["mode"] = mode
         p = dict({"id": 4, "cutoffFormatScore": 3700, "upgradeAllowed": True}, **profile)
         cli = type("Cli", (), {"get": staticmethod(lambda path: {"id": 1, "title": "Oak Tree", "year": 2020, "qualityProfileId": 4}
