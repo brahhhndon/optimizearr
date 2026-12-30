@@ -150,7 +150,8 @@ ACT_WAIT_FULL = (f"{ACT_WAIT_MAX} slow buttons are still running. Wait for one t
                  "Nothing was sent.")
 ACT_WAIT_RX = re.compile(r"^[0-9a-f]{16}\Z")
 # what the Working… page says, and the wait each slow button's label shows
-ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
+ACT_WAIT_WORDS = {"sweep-try-preview": ("Reading your libraries for the titles that are first in line (nothing is searched yet)", "a few minutes"),
+                  "releases": ("Asking every indexer for releases (Radarr/Sonarr's Interactive Search)", "1–2 min"),
                   "episode-releases": ("Asking every indexer for this episode's releases", "1–2 min"),
                   "import": ("Radarr/Sonarr is importing the download", "up to a minute"),
                   "force-import": ("Radarr/Sonarr is importing the download (copy: the download stays)", "up to a minute"),
@@ -274,8 +275,25 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
+SWEEP_TRY_POST = "/search/try"              # 1.3.0 (M6-2): Upgrade search's Try 10 titles
+SWEEP_TRY_FILE = "sweep-try.json"
+
+
+def sweep_try_end(state_dir, now, rc, lines):
+    """1.3.0 (M6-2): a try's process ended: when, and why it sent no more, into state/sweep-try.json"""
+    path = os.path.join(state_dir, SWEEP_TRY_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        why = next((x.partition(w)[2].strip() for x in reversed([str(x) for x in lines or ()]) for w in ("STOP:", arrtool.SWEEP_TRY_ENDED)
+                    if w in x), "it stopped on an error" if rc else "")
+        arrtool.write_json_atomic(path, dict(d, done=iso(now), rc=rc, why=arrtool.redact(why)[:300]))
+    except (OSError, ValueError, TypeError):
+        pass                                    # the page then says that it ended, and shows its searches
+
+
 ACT_READS = ("releases", "episode-releases", "queue-look", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
-             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
+             "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview", "sweep-try-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
 # break. A plain-text caller (an API, a webhook) reads both lines as they are; split_said takes them apart again
@@ -535,6 +553,7 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "queue-look": "Check now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
                   "undo-preview": "Undo this run", "undo": "Undo this run",
+                  "sweep-try-preview": "Try 10 titles",
                   "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
                   "relabel": "Relabel files", "reslabel-preview": "Set the quality label",
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",

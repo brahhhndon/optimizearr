@@ -3211,6 +3211,183 @@ def search_first_new(cfg, lib, do):
     return cur, True
 
 
+# 1.3.0 (M6-2, the owner's yes of 2026-12-29): Upgrade search's Try 10 titles, only while the upgrade search is off. The first
+# press makes the list (arrtool's dry run: it only reads), the confirm names the titles, and its button searches exactly those,
+# once: `sweep --apply --try=…`, the upgrade search itself with every check and limit. The switch stays off
+SWEEP_TRY_BACK = "/search#try"
+SWEEP_TRY_FRESH = 3600            # seconds a confirm's list may be old
+SWEEP_TRY_KEPT = 14               # days its result shows
+SWEEP_TRY_STALE = "The list changed since this page was made. Nothing was searched. Press Try 10 titles… again."
+
+
+def sweep_try_refusal(svc):
+    """why no try may start now, "" when one may"""
+    sw, busy = svc.sweep, set(svc.queue) | {svc.running}
+    if not svc.auth_on():
+        return NOPASS_TIP + ". Nothing was searched."
+    if svc.report_only_on():
+        return REPORT_ONLY_REFUSAL
+    if sw["enabled"]:
+        return "The upgrade search is on, so it searches by itself. Nothing was started."
+    if svc.shutdown_at is not None or getattr(svc, "config_error", None):
+        return "The settings can't be read now, or Optimizearr is stopping. Nothing was searched."
+    if sw["proc"] is not None:
+        return "A try is running. Nothing more was started."
+    if busy & {"verify", "apply", "page-write"}:
+        return "The config check or an Apply is running or waiting. Try again when it has finished. Nothing was searched."
+    return ""
+
+
+def sweep_try_list(svc):
+    """the titles a try would search now, in the upgrade search's own order -> {"at", "rows"}, or {"nothing": why}. Reads only"""
+    why = sweep_try_refusal(svc)
+    if why:
+        raise ValueError(why)
+    r = svc.act_runner([sys.executable, ARRTOOL] + svc.flags() + ["sweep"], 900)
+    if r.returncode != 0:
+        raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="sweep"))
+    d = read_json_or_none(os.path.join(svc.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+    rows = sweep_try_rows(d)
+    if rows is None:
+        raise RuntimeError("The list couldn't be read. Nothing was searched.")
+    return {"at": d["at"], "rows": rows} if rows else {
+        "nothing": "The upgrade search has no title to search now, so there is nothing to try."}
+
+
+def sweep_try_rows(d):
+    """the first titles of the last plan (state/sweep-preview.json), each once, or None when it says nothing"""
+    if not isinstance(d, dict) or not isinstance(d.get("first"), list) or not isinstance(d.get("at"), str):
+        return None
+    out = {}
+    for r in d["first"]:
+        if isinstance(r, dict) and all(k in r for k in ("instance", "id", "season")) and \
+                arrtool.SWEEP_TRY_RX.match(arrtool.season_key(r)):
+            out.setdefault(arrtool.season_key(r), r)
+    return list(out.values())[:arrtool.SWEEP_TRY_MAX]
+
+
+def sweep_try_name(r):
+    sn = r.get("season")
+    sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+    return title_words(r.get("title"), None if sn is not None else r.get("year"), sn)
+
+
+def sweep_try_confirm(p, libs=None):
+    """the confirm page: every title it searches, by name"""
+    n = plural(len(p["rows"]), "title")
+    trs = "".join(f"<tr><td>{_e(sweep_try_name(r))}</td><td>{_e(r['instance'])}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td>"
+                  f"<td class=mut>{semi_lines(str(r.get('reason') or '')[:300])}</td></tr>" for r in p["rows"])
+    return render_confirm(
+        "Confirm", f"<h2>Try the upgrade search on {n}?</h2><p>These are first in line. Each is searched once.</p><table><tr>"
+        f"<th>title</th><th>library</th><th>kind</th><th>why</th></tr>{trs}</table>",
+        SWEEP_TRY_POST, {"at": p["at"]}, f"Search {n}", SWEEP_TRY_BACK, tone="info",
+        inputs="".join(f"<input type=hidden name=key value='{_e(arrtool.season_key(r))}'>" for r in p["rows"]),
+        does="Radarr/Sonarr searches your indexers for each title, as the upgrade search does: with its safety checks, its pauses and "
+             "your daily limits. A better release it finds is downloaded and replaces the file you have. It ends as soon as a check "
+             "or a limit says wait.",
+        keeps="The upgrade search stays off. Your settings and profiles stay as they are.",
+        undo="Undo this search run… on the Undo page takes its downloads out of the queue while they are still on their way. A file "
+             "that was already replaced stays replaced.",
+        detail="<p class=mut>It runs <code>sweep --apply --try=…</code> with the titles above and nothing else. The searches are written "
+               "to the upgrade search's log and count toward its limits.</p>")
+
+
+def sweep_try_start(svc, at, keys):
+    """the confirmed press: exactly the titles the confirm named, all still first in line, once. -> the message"""
+    d = read_json_or_none(os.path.join(svc.state_dir, arrtool.SWEEP_PREVIEW_FILE))
+    rows, made = {arrtool.season_key(r): r for r in sweep_try_rows(d) or ()}, local_dt(at) if at else None
+    if not keys or len(keys) != len(set(keys)) or len(keys) > arrtool.SWEEP_TRY_MAX or not set(keys) <= set(rows) or \
+            d.get("at") != at or not made or not 0 <= (svc.clock() - made).total_seconds() + 60 <= SWEEP_TRY_FRESH + 60:
+        raise ValueError(SWEEP_TRY_STALE)
+    with svc.lock:
+        why = sweep_try_refusal(svc)
+        if why:
+            raise ValueError(why)
+        now, sw = svc.clock(), svc.sweep
+        if os.path.exists(svc.stop_file):
+            os.remove(svc.stop_file)
+        arrtool.write_json_atomic(os.path.join(svc.state_dir, SWEEP_TRY_FILE), {"at": iso(now), "rows": [
+            {k: rows[key].get(k) for k in ("instance", "id", "season", "title", "year", "lane")} for key in keys]})
+        sw["trial"] = True
+        try:
+            sw["proc"] = svc.runner.spawn(svc.flags() + ["sweep", "--apply"] + [f"--try={k}" for k in keys], svc.log("sweep"),
+                                          svc.on_sweep_line)
+        except OSError:
+            sw["trial"] = False
+            sweep_try_end(svc.state_dir, now, 1, ())
+            raise
+        sw["started"], sw["state"], sw["reason"] = now, "running", ""
+    svc.log("service").write(f"{now:%m-%d %H:%M} a try of the upgrade search was started from the page: {plural(len(keys), 'title')}\n")
+    return f"Searching {plural(len(keys), 'title')}, once. The upgrade search stays off. The result shows here."
+
+
+def sweep_try_state(svc):
+    """the last try -> {"at", "rows": [the title's row, with "search": its search of the history or None], "running", "why"}, or None"""
+    d = read_json_or_none(os.path.join(svc.state_dir, SWEEP_TRY_FILE))
+    at = local_dt(d["at"]) if isinstance(d, dict) and isinstance(d.get("at"), str) else None
+    if not at or not isinstance(d.get("rows"), list) or (svc.clock() - at).days >= SWEEP_TRY_KEPT:
+        return None
+    running = bool(svc.sweep.get("trial") and svc.sweep["proc"] is not None)
+    end = local_dt(d["done"]) if isinstance(d.get("done"), str) else None
+    got = {}
+    for r in recent_searches(svc.state_dir, 5000, 524288, ended=True, since=at.replace(microsecond=0)):       # newest first: its own is the oldest
+        t = local_dt(r["at"])
+        if running or end is None or (t and t <= end + datetime.timedelta(seconds=60)):
+            got[(r["instance"], r["item"], r["season"])] = r
+    rows = [dict(r, search=got.get((r["instance"], r.get("id"), str(r.get("season") if r.get("season") is not None else ""))))
+            for r in d["rows"] if isinstance(r, dict) and isinstance(r.get("instance"), str)]
+    return {"at": d["at"], "rows": rows, "running": running, "why": str(d.get("why") or "")[:300],
+            "rc": d.get("rc"), "cut": not running and end is None}
+
+
+def sweep_try_button(svc, label):
+    if not svc.auth_on():
+        return f"<button class=small disabled title='{_e(NOPASS_TIP)}'>{_e(label)}</button>"
+    if svc.report_only_on():
+        return f"<button class=small disabled title='Report only is on: nothing is searched'>{_e(label)}</button>"
+    return post_form(SWEEP_TRY_POST, {}, label, "small")
+
+
+def sweep_try_html(svc):
+    """Upgrade search's Try 10 titles section: the offer while it is off, the run, then what each search brought"""
+    st, on, n = sweep_try_state(svc), svc.sweep["enabled"], arrtool.SWEEP_TRY_MAX
+    if on and not st:
+        return ""
+    out = [f"<section id=try><h2>Try {n} titles</h2>"]
+    if not st:
+        return Html("".join(out) + f"<p>Not sure about the upgrade search? Try it on {n} titles. You see their names first. It searches them "
+                    "once, with every check and limit, and stays off.</p><p>" + sweep_try_button(svc, f"Try {n} titles…") + "</p></section>")
+    done = sum(1 for r in st["rows"] if r["search"])
+    if st["running"]:
+        out.append(f"<p><span class='pill p-run'>running</span> {done} of {plural(len(st['rows']), 'title')} searched so far. It pauses "
+                   "between groups of searches, as the upgrade search does.</p><p>" + post_form("/api/stop-sweep", {}, "Stop the try", "small") + "</p>")
+    else:
+        left = len(st["rows"]) - done
+        out.append(f"<p>{when_text(st['at'])}: {done} of {plural(len(st['rows']), 'title')} searched."
+                   + (f" It ended early: {_e(sweep_try_why(st['why'], st['rc']))}." if st["why"] else " Optimizearr was restarted while it ran."
+                      if st["cut"] else "") + "</p>"
+                   + ("<p class=mut>A title that wasn't searched was downloading already, or changed or was skipped since. The "
+                      "<a href='/system/logs?job=sweep'>upgrade search log</a> says which.</p>" if left and not st["why"] and not st["cut"] else ""))
+    trs = "".join(f"<tr><td>{title_link(sweep_try_name(r), r['instance'], r.get('id'), svc.libs())}<div class=mut>{_e(r['instance'])}</div></td>"
+                  f"<td>{search_result_html(r['search']) if r['search'] else '<span class=mut>not searched</span>'}</td></tr>" for r in st["rows"])
+    out.append(f"<table><tr><th>title</th><th>result</th></tr>{trs}</table>")
+    if not st["running"]:
+        out.append("<p class=mut>A download can take a while. The daily Upgrades report looks again how each one ended.</p>")
+        if not on:
+            out.append(f"<p><a class='btn small pri' href='{_e(schedule_url('sweep'))}'>Turn it on in Settings →</a> "
+                       + sweep_try_button(svc, f"Try {n} more…") + "</p><p class=mut>To leave it off, do nothing.</p>")
+    return Html("".join(out) + "</section>")
+
+
+def sweep_try_why(why, rc=0):
+    """why a try ended early, in words: a wait as every page says it, an error as a run's error"""
+    if why in ("stopped", "it stopped on an error"):
+        return {"stopped": "it was stopped"}.get(why, why)
+    if rc:
+        return split_said(plain_error(why))[0].rstrip(".")
+    return sweep_reason_words("waiting", why)[1].rstrip(".") or why
+
+
 def search_first_order_words(prio):
     """the searched-first order in words: "radarr-4k, then sonarr" or "every library takes turns" """
     p = arrtool.sweep_priority({"library_priority": prio}) if isinstance(prio, dict) else {}

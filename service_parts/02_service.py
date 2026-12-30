@@ -1440,7 +1440,7 @@ class Service(PushRetry):
         enabled = derived["sweep_enabled"]
         if self.sweep["enabled"] and not enabled and self.sweep_alive():
             self.request_stop()
-        elif enabled and self.sweep_alive() and (cfg.get("sweep") or {}) != (old_sweep or {}):
+        elif (enabled or self.sweep.get("trial")) and self.sweep_alive() and (cfg.get("sweep") or {}) != (old_sweep or {}):
             # a running sweep read its settings once, at its start: tighter quiet hours or caps would not reach it.
             # It ends after its current search and starts again on the new ones after its pause.
             self.request_stop()
@@ -2544,6 +2544,9 @@ class Service(PushRetry):
                     p.p.terminate()
                 except OSError:
                     pass
+        if by_user and self.sweep.get("trial") and not self.sweep["enabled"]:
+            by_user = False                    # 1.3.0 (M6-2): it ends the try; the upgrade search is off, so nothing is kept stopped
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} the try of the upgrade search is asked to stop\n")
         if by_user:
             with self.lock:
                 self.sweep["user_stopped"], self.sweep["state_lost"] = True, False
@@ -2577,6 +2580,15 @@ class Service(PushRetry):
             lines = p.snapshot() if hasattr(p, "snapshot") else list(getattr(p, "lines", []))
             sw["proc"] = None
             ours = sw.pop("ended_by_us", None) is p and rc in STOPPED_RCS
+            if sw.pop("trial", False):          # 1.3.0 (M6-2): the page says how a try ended; it blocks nothing and pushes nothing
+                sweep_try_end(self.state_dir, now, rc, lines)
+                sw["state"], sw["reason"] = "stopped", "ended cleanly"
+                sw["restart_at"] = now + datetime.timedelta(seconds=self.sweep_pause)
+                sw["wait_guard"] = sw["wait_since"] = None
+                if os.path.exists(self.stop_file):
+                    os.remove(self.stop_file)
+                self.save()
+                return
             if rc == 0 or ours:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
                 idle = not ours and any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
@@ -2601,6 +2613,10 @@ class Service(PushRetry):
 
     def _sweep_maybe_start(self, now):
         sw = self.sweep
+        if not sw["enabled"] and sw.get("trial") and sw["proc"] is not None:      # a try runs (M6-2)
+            if self.report_only_on() and not os.path.exists(self.stop_file):
+                self.request_stop()
+            return
         if not sw["enabled"]:
             sw["state"], sw["reason"] = "off", "turn it on under Settings → Schedule (it is off in the config)"
             return

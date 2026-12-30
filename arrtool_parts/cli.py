@@ -407,6 +407,9 @@ def cli_parser():
                          "(with counts; also state/sweep-preview.json); no indexer call, no write to Radarr or Sonarr")
     sp.add_argument("--probe", type=int, metavar="N",
                     help="interactive-search the next N targets (indexer load, never grabs) and report the best")
+    sp.add_argument("--try", dest="trial", action="append", metavar="LIBRARY:ID:SEASON",
+                    help="with --apply: search only this title, once, with every limit and check (repeat it, at most 10; the page's "
+                         "Try 10 titles): it never waits, and sends searches only")
     return ap
 
 

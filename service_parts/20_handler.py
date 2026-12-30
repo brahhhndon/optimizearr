@@ -1791,6 +1791,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  st=self.service.status(),
                                                  activity=self.service.search_activity(),
                                                  first=search_first_html(self.service.cfg),
+                                                 trial=sweep_try_html(self.service),
                                                  plan=sweep_plan_view(read_json_or_none(os.path.join(
                                                      self.service.state_dir, arrtool.SWEEP_PREVIEW_FILE)))),
                               "text/html; charset=utf-8")
@@ -2719,7 +2720,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST,
                         RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
-                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
+                        PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
                 SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS:
             return self._send(404, "not found")
@@ -2738,7 +2739,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
-                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + BULK_SETUP_POSTS
+                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST, SWEEP_TRY_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "
@@ -2875,6 +2876,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._fix_bulk_act_post()
         if path == SEARCH_FIRST_POST:
             return self._search_first_post()
+        if path == SWEEP_TRY_POST:
+            return self._sweep_try_post()
         if path == RESTORE_POST:
             return self._restore_post()
         if path == NAMING_POST:
@@ -3030,7 +3033,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
             loc = back_with(back, "msg", self.service.flash_error(words, undo=undo)) + (f"&at={area}" if area else "")
             return self._send(303, "ok", extra={"Location": loc if "#" in loc else loc + "#msg"})
+        tried = self.service.sweep.get("trial") and not self.service.sweep["enabled"]
         self.service.request_stop(by_user=True)
+        if tried and "text/html" in (self.headers.get("Accept") or "") and not self._script():        # M6-2
+            return self._send(303, "stop requested", extra={"Location": flash_to("/search", "msg", self.service.flash_error(
+                "Stop requested. The try ends after the search it is on. What it already grabbed keeps downloading.")) + "#try"})
         if self._script() or "text/html" in (self.headers.get("Accept") or ""):
             off = self.service.job_spec("verify").get("enabled") is False
             words = (f"Stop requested. {SWEEP_NO_RESUME}. " if off else
@@ -3352,7 +3359,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "search-undo-preview":
             self._readable = True
             return self._send(200, render_search_undo_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") == "undo-preview" and res.get("nothing"):
+        if job["f"].get("do") == "sweep-try-preview" and not res.get("nothing"):
+            self._readable = True
+            return self._send(200, sweep_try_confirm(res), "text/html; charset=utf-8")
+        if job["f"].get("do") in ("undo-preview", "sweep-try-preview") and res.get("nothing"):
             # the dry run found nothing to put back: a note (blue) on the page it came from, not a red error
             return self._send(303, "nothing", extra={"Location": flash_to(back, "note", svc.flash_error(
                 str(res["nothing"])))})
@@ -3726,6 +3736,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if html_:
                 return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+
+    def _sweep_try_post(self):
+        """Upgrade search → Try 10 titles… (SWEEP_TRY_POST, 1.3.0): the owner's login, same origin only. A fixed shape: nothing, for
+        the list (a dry run behind the Working… page, then the confirm that names the titles), or at, the keys and confirmed=1: then
+        exactly those are searched once (sweep_try_start)"""
+        svc = self.service
+        html_ = "text/html" in (self.headers.get("Accept") or "")
+        try:
+            got = self._form(4096, pairs=True)
+            keys = [v for k, v in got if k == "key"]
+            f = {k: v for k, v in got if k != "key"}
+            if set(f) - {"at", "confirmed"} or len(got) != len(f) + len(keys) or f.get("confirmed", "1") != "1" or \
+                    bool(f.get("confirmed")) != bool(keys):
+                raise ValueError(STALE_FORM)
+            if f.get("confirmed") != "1":
+                why = sweep_try_refusal(svc)
+                if why:
+                    raise ValueError(why)
+                fn = (lambda: sweep_try_list(svc))
+                if not html_:
+                    return self._send(200, json.dumps(fn()), "application/json")
+                tok, done = svc.act_start({"do": "sweep-try-preview"}, SWEEP_TRY_BACK, fn)
+                if not done:
+                    return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+                return self._act_result(svc.act_take(tok))
+            msg = sweep_try_start(svc, f.get("at", ""), keys)
+            if not html_:
+                return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
+            return self._send(303, "started", extra={"Location": flash_to("/search", "msg", svc.flash_error(msg)) + "#try"})
+        except (ValueError, RuntimeError, BlockingIOError, OSError, subprocess.TimeoutExpired) as e:
+            why = arrtool.redact(e)
+            if html_:
+                return self._send(303, "refused", extra={"Location": flash_to("/search", "error", svc.flash_error(why)) + "#try"})
+            return self._send(400, f"{why}\n")
 
     def _search_first_post(self):
         """Upgrade search → Searched first (SEARCH_FIRST_POST): logged in as the owner, same origin only (never a

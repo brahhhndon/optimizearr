@@ -2925,7 +2925,7 @@ def search_cut_note(shown, listed, real):
     return f"<p class=mut>Showing the first {min(shown, listed):,} of {n:,}.</p>" if n > min(shown, listed) else ""
 
 
-def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None):
+def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None, trial=""):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
     the give-up list, near misses, Prowlarr's query budget) and the last days per library (activity). Read-only,
@@ -2943,6 +2943,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         top = render_sweep_block(st, libs, lead_said=bool(rep), cap=((rep or {}).get("caps") or {}).get("per_day")
                                  if isinstance((rep or {}).get("caps"), dict) else None, anchor=not summ) \
             + render_safety(st.get("guards"), st.get("sweep") or {})
+    top += trial                                 # 1.3.0 (M6-2): Try 10 titles
     tail_ = render_sweep_activity(activity)
     act_libs = ((activity or {}).get("libraries") or {}) if isinstance(activity, dict) else {}
     tail_ = search_fold(tail_, search_totals_words(activity) if act_libs else "")

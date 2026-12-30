@@ -314,6 +314,10 @@ Nothing it already grabbed is undone.
 You don't need to stop it to apply a plan: **Apply…** asks it to pause, waits up to 5 minutes for it, and it starts again
 by itself once the config check passes. **Restore…** and the Naming fix still need it stopped.
 
+**Not sure yet?** While it is off, **Upgrade search → Try 10 titles…** (1.3.0) names the ten titles that are first in line and, after you
+confirm, searches each of them once, with every check and limit above. It stays off. The page then shows what each search brought, with
+the sizes, and offers to turn it on or to try 10 more.
+
 ## The settings most people change
 
 On the page, **Settings → Schedule → Upgrade search** has quiet hours, titles per batch, minutes between batches,

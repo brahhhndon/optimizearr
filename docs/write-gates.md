@@ -66,7 +66,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - [Formats and profiles: plan → apply → verify](#formats-and-profiles-plan--apply--verify): the plan path, stale plans, what apply refuses;
   [the file marker](#the-file-marker-and-its-two-round-rollout-109)
 - [The page's own config (Settings)](#the-pages-own-config-settings): every config save;
-  [searched first](#searched-first-upgrade-search-112) · [Report only](#report-only-settings--general) ·
+  [searched first](#searched-first-upgrade-search-112) · [Try 10 titles](#try-10-titles-upgrade-search-130) · [Report only](#report-only-settings--general) ·
   [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
   [theme](#theme-switch-the-header)
 - [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
@@ -954,6 +954,28 @@ everywhere.
   `state/config-backups/`, refused while a staged change sets the same key); `journals/page-config-YYYYMMDD.jsonl`
   gets attempt → ok / error with the key, the new and the old value only.
 - Undo: the other button on the same row, or Roll back… under Settings → General → Config backups.
+
+### Try 10 titles (Upgrade search, 1.3.0)
+
+- **Try 10 titles…** and **Try 10 more…** (`POST /search/try`, `SWEEP_TRY_POST`; the owner's yes of 2026-12-29) on Upgrade search
+  (`/search#try`), only while the upgrade search is off. The switch stays off: nothing here writes the config.
+- **The first press only reads:** `arrtool.py sweep` without `--apply`, behind the Working… page. The confirm then names the first titles
+  of that list in the upgrade search's own order, at most 10 (`SWEEP_TRY_MAX`), each with its library, kind and reason.
+- **The confirmed press** runs `sweep --apply --try=library:id:season …` with exactly those titles: the upgrade search itself, so the
+  requests are its own (Radarr's `MoviesSearch`, Sonarr's `SeasonSearch` or `EpisodeSearch`, or a release it picks for a kind with a
+  minimum rank), each title once. The config check, the caps an hour and a day, each kind's daily number, every guard and the pause
+  between batches stay. It uses none of the extra searches a day.
+- **It never waits:** a check or a limit that says wait ends it, and the page says which. It sends searches only: no import repair, no
+  quality repair, no refresh of a title whose file is gone, no cross-seed run.
+- **Refused:** with no page login; while Report only is on (409, and arrtool's own gate); while the upgrade search is on; while a try, the
+  config check, a plan's Apply or a restore runs or waits; a list over an hour old, or made again since; a title that isn't on the
+  service's own list; the same title twice; more than 10; any other field. arrtool checks the count and the shape again
+  (`sweep_try_refusal`) and takes only titles its own new plan may search.
+- **Shape:** same origin only (never a bearer token), the owner's login, not in `JS_POSTS`: `at`, `key` (at most 10) and `confirmed`.
+- **Journal:** the search's own: `journals/sweep-*.jsonl` (attempt, then ok / error / unknown), `sweep-history.jsonl` and the searches of
+  the last 24 h in `sweep-state.json`. `state/sweep-try.json` holds the titles named, when it began and ended, and why it ended early.
+- **Undo:** Undo this search run… takes its downloads out of the queue while they are on their way. A file already replaced stays replaced.
+  **Stop the try** ends it after the search it is on.
 
 ### Report only (Settings → General)
 

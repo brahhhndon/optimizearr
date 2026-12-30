@@ -4937,9 +4937,41 @@ SWEEP_UNCLEAR_STOP = 3               # searches in a row that went out and got n
 SWEEP_IDLE_SECS = 3600
 
 
+# 1.3.0 (M6-2, the owner's yes of 2026-12-29): the page's Try 10 titles: these titles once, with every check, then the end
+SWEEP_TRY_MAX = 10
+SWEEP_TRY_ENDED = "the try ended: "              # + why it sent no more: the page reads it
+SWEEP_TRY_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}:[1-9]\d{0,8}:\d{0,4}\Z")      # season_key's shape
+
+
+def sweep_try_refusal(args):
+    """None, or why `sweep --try` may not run as it was asked"""
+    keys = getattr(args, "trial", None)
+    if not keys:
+        return None
+    if not args.apply or getattr(args, "probe", None) or getattr(args, "preview", None) is not None:
+        return "--try needs --apply, without --probe or --preview"
+    if len(keys) > SWEEP_TRY_MAX:
+        return f"--try: at most {SWEEP_TRY_MAX} titles"
+    return None if all(SWEEP_TRY_RX.match(k) for k in keys) else "--try: library:id:season, as sweep-preview.json names them"
+
+
+def sweep_try_plan(plan, keys, priority=None):
+    """the plan with only the titles a try names, each once (the place the search would reach first)"""
+    seen, mine = set(), set()
+    for r in interleave(plan, priority):
+        k = season_key(r)
+        if k in keys and k not in seen:
+            seen.add(k)
+            mine.add(id(r))
+    return {lane: [r for r in rs if id(r) in mine] for lane, rs in plan.items()}
+
+
 def cmd_sweep(model, args):
     """the lock comes first, before the sweep's state and snoozes are read: a Snooze pressed while a run starts
     up either lands before it (and is read) or is refused (the run holds the lock); it is never written over"""
+    why = sweep_try_refusal(args)
+    if why:
+        die(why + ". Nothing was searched.")
     if not (args.apply or getattr(args, "probe", None)):
         return _cmd_sweep(model, args)
     lock = state_path(model, "sweep.lock")
@@ -5139,6 +5171,12 @@ def _cmd_sweep(model, args):
               f"{', '.join(sorted(prot_sweep & {r['instance'] for rs in plan.values() for r in rs}))}")
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)
+    tries, whole, ended = getattr(args, "trial", None), plan, ""      # M6-2: searches of these titles only, and no other write
+    if tries:
+        plan = sweep_try_plan(plan, set(tries), sweep_priority(sw))
+        n_try = sum(len(rs) for rs in plan.values())
+        print(f"  a try of {n_try} title(s), once" + (f"; {len(set(tries)) - n_try} can't be searched now" if n_try < len(set(tries)) else ""),
+              flush=True)
     last_wait, done = None, False
     todo = interleave(plan, sweep_priority(sw))
     if sweep_priority(sw):
@@ -5185,6 +5223,7 @@ def _cmd_sweep(model, args):
         while todo and (not args.max_batches or batches < args.max_batches):
             if os.path.exists(stop):
                 print("  stop file found; ending cleanly")
+                ended = "stopped"
                 os.remove(stop)
                 break
             if stamps_to_now(state, meta):              # the clock was set back during the run
@@ -5197,7 +5236,7 @@ def _cmd_sweep(model, args):
             ready = [r for r in todo if r["lane"] not in spent]
             parked = [r for r in todo if r["lane"] in spent]
             extra, free = False, extra_per_day(sw) - extra_used(state)[0]
-            if not ready and free > 0:                  # M6-4: nothing else may be searched now
+            if not ready and free > 0 and not tries:    # M6-4: nothing else may be searched now
                 more = extra_lanes(sw)
                 ready = [r for r in todo if r["lane"] in more and too_dear.get(target_key(r), 1) <= free]
                 extra = bool(ready)
@@ -5207,6 +5246,7 @@ def _cmd_sweep(model, args):
             if not ready:
                 print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}"
                       + (f"; {extra_used(state)[0]} of {extra_per_day(sw)} extra searches used" if extra_lanes(sw) else "") + "); ending")
+                ended = "the daily number of its kind of search is used up"
                 done = True
                 break
             try:
@@ -5219,6 +5259,7 @@ def _cmd_sweep(model, args):
                                              or need - set(v2.get("instances") or [])):
                 print("  verified state is gone or changed (an apply ran?), or no longer covers every library "
                       "left; stopping")
+                ended = "the config check has to pass again first"
                 break
             settle()
             if settle_snoozes(model, meta, sw):         # also while it waits
@@ -5230,9 +5271,12 @@ def _cmd_sweep(model, args):
                 if g != last_wait:                      # one line per guard spell, not one per nap
                     log_sweep(model, {"wait": why[:200], "guard": g})
                     last_wait = g
+                if tries:                               # a try never waits: it ends, and the page says why
+                    ended = why
+                    break
                 rest(min(sw["pause"], 600))
                 continue
-            if recent_retry_conf(sw).get("hours") and "missing" in plan and "missing" not in spent and \
+            if not tries and recent_retry_conf(sw).get("hours") and "missing" in plan and "missing" not in spent and \
                     lanes.get("missing") != 0 and time.time() - missing_at >= MISSING_AGAIN:
                 missing_at, again = time.time(), False
                 try:
@@ -5250,14 +5294,14 @@ def _cmd_sweep(model, args):
                     plan_ts = time.time()
                     write_sweep_preview(model, plan, now_ts=plan_ts)
                     continue
-            if cross_seed_on(model):               # cross_seed.trigger_after_upgrade: the owner turned it on
+            if cross_seed_on(model) and not tries:     # cross_seed.trigger_after_upgrade: the owner turned it on
                 try:
                     cross_seed_after_upgrade(model, clients, state, True, log=lambda s_: print(s_, flush=True))
                 except Abort:
                     raise
                 except Exception as e:
                     print(f"  cross-seed trigger skipped: {redact(str(e))[:120]}", flush=True)
-            if sw.get("repair_imports", True):     # keep new imports scored as what was grabbed
+            if sw.get("repair_imports", True) and not tries:     # keep new imports scored as what was grabbed
                 stamp = time.time()
                 since = repair_look_back(state.get("_repair_since"), stamp)
                 try:
@@ -5273,7 +5317,7 @@ def _cmd_sweep(model, args):
                     print(f"  import repair skipped: {e}", flush=True)
             # imports the arr holds as a Remux that are encodes: always looked for, set right only with
             # sweep.repair_quality (off by default; the owner turns it on)
-            fix_q = sw.get("repair_quality") is True
+            fix_q = sw.get("repair_quality") is True and not tries
             stamp_q = time.time()
             since_q = repair_look_back(state.get("_quality_since"), stamp_q, lambda s_: None)     # said above
             try:
@@ -5281,7 +5325,8 @@ def _cmd_sweep(model, args):
                     model, clients, utc_from_ts(since_q).strftime("%Y-%m-%dT%H:%M:%SZ"), fix_q,
                     Journal(state_path(model, "journals", f"sweep-quality-{now():%Y%m%d}.jsonl")),
                     lambda s_: print(s_, flush=True))
-                state["_quality_since"] = stamp_q - 3600
+                if not tries:
+                    state["_quality_since"] = stamp_q - 3600
                 if k:
                     if not fix_q:
                         tail = "; sweep.repair_quality is off: repair-quality shows them, --apply fixes them"
@@ -5320,6 +5365,7 @@ def _cmd_sweep(model, args):
                 room, words = cap_room(state, sw, 1)
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
+                    ended = words
                     left = [r] + left
                     break
                 # whether it may be searched at all comes before its cost: one that may not never makes others wait
@@ -5350,7 +5396,7 @@ def _cmd_sweep(model, args):
                     r["skip"], r["over"] = over_cap_words(cost, words), True
                     print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
-                    write_sweep_preview(model, plan, now_ts=plan_ts)
+                    write_sweep_preview(model, whole if tries else plan, now_ts=plan_ts)
                     continue
                 # the last search its kind (or the retry limit) has today is the held one's too
                 last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap
@@ -5373,6 +5419,10 @@ def _cmd_sweep(model, args):
                     continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
                     lp = _map_path(r["path"], lpm)
+                    if lp and not os.path.exists(lp) and tries:
+                        print(f"  {now():%m-%d %H:%M} file gone, skipped (a try sends searches only): "
+                              f"{r['instance']} {r['title']}", flush=True)
+                        continue
                     if lp and not os.path.exists(lp) and r["instance"] in prot_sweep:
                         # a protected library gets searches only, never a Refresh: leave the title for the arr
                         print(f"  {now():%m-%d %H:%M} file gone, skipped (protected library, no refresh sent): "
@@ -5462,12 +5512,14 @@ def _cmd_sweep(model, args):
             save_meta(model, meta)
             write_json_atomic(near_p, near)
             batches += 1
-            if unclear >= SWEEP_UNCLEAR_STOP:
+            if unclear >= SWEEP_UNCLEAR_STOP or tries and not out_now:       # a try ends with the first batch that sent nothing
+                ended = ended or "3 searches in a row got no clear answer" * (unclear >= SWEEP_UNCLEAR_STOP)
                 break
             if todo and (not args.max_batches or batches < args.max_batches):
                 rest(sw["pause"])
     except StopRequested as e:
         print(f"  {'SIGTERM' if isinstance(e, Terminated) else 'stop file found'} ({e}); ending cleanly", flush=True)
+        ended = "stopped"
         write_json_atomic(st_path, state)
         save_meta(model, meta)
         write_json_atomic(near_p, near)
@@ -5487,6 +5539,8 @@ def _cmd_sweep(model, args):
         except Exception as e:                          # noqa: BLE001  the first error is the one to show
             print(f"  sweep state not saved ({e})", flush=True)
         raise
+    if tries and ended and todo:
+        print(f"  {SWEEP_TRY_ENDED}{ended}", flush=True)
     if unclear < SWEEP_UNCLEAR_STOP and (done or not todo):
         print(f"  {SWEEP_NOTHING_LEFT}")
     print("sweep run finished (state saved; run again to continue)")
