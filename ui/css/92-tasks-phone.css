@@ -1,4 +1,4 @@
-/** Optimizearr's stylesheet, part 99b (1.3.0): Tasks. The counts fold on a phone, and a job that needs a look comes before the
+/** Optimizearr's stylesheet, part 92 (1.3.0): Tasks. The counts fold on a phone, and a job that needs a look comes before the
     cards that only tell. A wide window shows the counts open; a browser without ::details-content keeps the fold. */
 details.tcounts>summary{color:var(--mut);margin-top:4px}
 @supports selector(::details-content){@media (min-width:768px){
