@@ -5313,6 +5313,7 @@ INTEGRATION_EDITORS = {
         ("files_per_run", "int", "Files checked a run", (1, 100000)),
         ("timeout", "int", "Time for one file (seconds)", (5, 3600)),
         ("decode_seconds", "int", "Decode the start and end (seconds)", (0, 600)),
+        ("recheck_per_run", "int", "Old files read again, a run", (0, 1000)),
         ("max_minutes", "int", "Stop a run after (minutes)", (1, 1440)),
         ("lidarr", "bool", "Also check Lidarr's tracks", None)]),
     "detect_deletions": ("Deleted file check", [
@@ -5439,6 +5440,9 @@ INTEGRATION_FIELD_HELP = {
     ("integrity_scan", "timeout"): "A file that takes longer is listed as couldn't check, not as broken.",
     ("integrity_scan", "decode_seconds"): "Also plays this many seconds at the start and end of each file, to catch a "
                                           "copy cut short. 0 = off. Slower when on.",
+    ("integrity_scan", "recheck_per_run"): "Once every file was checked, reads this many again, those read longest ago "
+                                           "first, and compares samples with the last time. 0 = off. Small damage is "
+                                           "mostly missed.",
     ("integrity_scan", "max_minutes"): "A run stops on its own after this long. Blank: just before the job's time "
                                        "limit (Settings → Schedule).",
     ("integrity_scan", "lidarr"): "Reads Lidarr's track files too (found on this server). Nothing is changed there.",

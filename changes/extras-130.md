@@ -18,6 +18,11 @@
   skipped files. The whole undo was refused before.
 - **Leaving Soon has Preview now while it is off.** It shows who would enter, and changes nothing.
 
+**Checks**
+
+- **The integrity scan can read old files again**, off until you set Old files read again, a run on Settings → Rules. It lists a file
+  that changed on the disk while its size and date didn't. It compares samples only: most small damage is missed.
+
 **Your own rules**
 
 - **Keep and Efficient rules can ask for ended series, a codec and the day a title was added** (`ended`, `codec`, `added_before`).

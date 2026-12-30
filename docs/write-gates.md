@@ -612,7 +612,7 @@ everywhere.
 - **Settings → Rules → Files and checks** (1.0.5) are more `integration` saves, the same gate as every Rules card
   (`INTEGRATION_EDITORS`, `RULE_CARDS`: confirm page, staged-clash check, model check, backup): `quarantine`
   (`max_per_confirm` 1 to 100, `expire_days` 7 to 3650), `integrity_scan` (`files_per_run`, `timeout`,
-  `decode_seconds`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
+  `decode_seconds`, `recheck_per_run`, `max_minutes`, `lidarr`), `detect_deletions` (`max_per_run` 1 to 200), `fleet` (`file_loss_alarm`,
   `failing_hours`), `watch_audit` (`unwatched_days`, `rewatch_plays`) and `sub_audit` (`languages`). Only those
   fields are read; every other key of the block stays (`quarantine.roots`, `detect_deletions.instances`,
   `watch_audit.variant_rules`, `sub_audit.instances` stay file-only). Blank takes the key out (its default). None is a
@@ -2805,7 +2805,8 @@ it wrongly.
   the owner has turned it on. Only `zero_duration` and `decode_errors` show in To fix ("Files that
   won't play (integrity scan)") with **Replace file…**; a timeout or unreadable file is "couldn't check": no delete
   button, not cached, tried again. After two nights of "not a video" for a file that can be read, the row says to look at
-  it yourself, still with no delete button.
+  it yourself, still with no delete button. 1.3.0: with `integrity_scan.recheck_per_run` (0, off) it reads old files again and
+  lists one that "changed on the disk" the same way: no delete button.
 - **Replace file…** as one confirmed action (off until
   `integrity_scan.replace_corrupt`). On a To fix "Files that won't play · integrity scan" row, in place
   of the two-step Replace file… (`delete-file`, then search): `act --do=replace-corrupt`

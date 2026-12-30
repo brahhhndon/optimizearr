@@ -261,6 +261,12 @@ check", without that button: it may be the disk or a permission. When Optimizear
 on two nights in a row that it isn't a video, the row says "won't open, two nights in a row": look at it yourself. Such
 files are tried again after the ones never tried, with a tenth of each run. Once a week the scan looks at every file on
 the disk. In between it asks only for new files, files that Radarr or Sonarr lists differently, and files not checked
-yet. A library that is down, or whose folder isn't mounted, keeps what earlier runs found. Details: [commands.md](commands.md#files-and-storage).
+yet. A library that is down, or whose folder isn't mounted, keeps what earlier runs found.
+
+**Old files read again** (1.3.0, off by default): set **Old files read again, a run** (`integrity_scan.recheck_per_run`, 0 to 1000) on
+Settings → Rules → Integrity scan. Once every file was checked, each run also reads that many of the files read longest ago, never the
+same one twice in a week and never more than `files_per_run` in all. It keeps a small fingerprint of 16 samples a file. A file whose
+samples changed while its size and date didn't is on To fix as "changed on the disk", without a Replace button. These are samples only:
+most small damage is missed. After a disk rebuild, Storage → Integrity scan offers it. Details: [commands.md](commands.md#files-and-storage).
 
 What each write here does, its gate and its undo: [safety.md](safety.md) and [write-gates.md](write-gates.md#files-on-disk).

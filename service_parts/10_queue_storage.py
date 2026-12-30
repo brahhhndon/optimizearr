@@ -1736,6 +1736,16 @@ def _storage_integrity(d, q):
                f"{_int(rep.get('left'))} left for later runs. " +
                (f"<a href='/fix?area=decode'>{_e(FIX_AREAS['decode'])}</a> (To fix) has Replace file… for each." if
                 fails else "") + "</p>")
+    moved = len(rep.get("changed") or []) if isinstance(rep.get("changed"), list) else 0
+    again = "<a href='/settings?tab=rules&amp;open=integrity_scan#int-integrity_scan'>Old files read again, a run</a>"
+    if _int(rep.get("reread")) or moved:
+        out.append(f"<p>{plural(_int(rep.get('reread')), 'old file')} read again last time, {moved} changed on the disk"
+                   + (" (listed on <a href='/fix?area=decode'>To fix</a>)" if moved else "")
+                   + ". <span class=mut>It compares samples only: most small damage is missed.</span></p>")
+    elif time.time() - _int(rep.get("rebuilt")) < 60 * 86400 and not d.get("recheck_on"):
+        out.append(f"<section class=info><p>A disk rebuild ran {when_text(rep['rebuilt'])}. To read files again after it, "
+                   f"those read longest ago first, set {again} in Settings. It compares samples only: most small damage is "
+                   "missed.</p></section>")
     return "".join(out)
 
 

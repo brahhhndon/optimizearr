@@ -13019,6 +13019,7 @@ class Service(PushRetry):
             out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
+            out["recheck_on"] = bool(_int(((self.cfg or {}).get("integrity_scan") or {}).get("recheck_per_run")))
             sf = self.storage_files()
             out["lib_files"] = dict(collections.Counter(str(r.get("lib")) for r in sf["files"])) if sf else {}
             # Folders (storage.path_map) filled in now: a run skipped for want of it checks next time
@@ -19504,16 +19505,21 @@ class Service(PushRetry):
             if isinstance(ig.get("failures"), list) else []
         fails += [r for r in ig.get("unchecked") or [] if isinstance(r, dict)] \
             if isinstance(ig.get("unchecked"), list) else []
+        fails += [r for r in ig.get("changed") or [] if isinstance(r, dict)] if isinstance(ig.get("changed"), list) else []
         for r in fails:
             n = str(r.get("instance") or "")
             acts = []
             if r.get("kind") not in arrtool.INTEGRITY_FAIL_KINDS:
                 # a timeout or an ffprobe that couldn't open it: nothing certain about the file, so no Delete button
+                moved = r.get("kind") == "changed"     # 1.3.0 (M2-3): read again, with other bytes and the same size and date
                 shut = _int(r.get("nights")) >= 2      # 1.3.0: ffprobe called it no video twice, and the app could read it
-                add("decode", n or None, f"chk:{_int(r.get('file'))}:"
+                add("decode", n or None, f"{'moved' if moved else 'chk'}:{_int(r.get('file'))}:"
                     f"{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}", _title(r),
+                    "changed on the disk, though its size and date are the same" if moved else
                     f"won't open, two nights in a row: {r.get('error') or ''}" if shut else
                     f"couldn't check ({str(r.get('kind') or 'unknown').replace('_', ' ')}): {r.get('error') or ''}",
+                    "Play it to check. It reads differently than the first time: a damaged spot on the disk, or a program that "
+                    "rewrote its tags. Look at the disk's health too. Hide this row when the file is fine." if moved else
                     "Look at it yourself: play it. ffprobe can't read it as a video, though the file itself can be read. That is no "
                     "proof that it is broken, so there is no Replace button here." if shut else
                     "Play it to check: ffprobe could not finish reading it, which says nothing certain about the file. "

@@ -112,7 +112,9 @@ class StorageWalker:
 def storage_parity_running(model):
     """why disk-walking jobs hold off: "parity check running", or "parity state unknown (...)" when the parity guard
     can't be evaluated (walking every disk during a check is what this avoids, so unknown holds off too); "" to go.
-    A parity guard that is n/a (static connection, or sweep.skip_guards) never holds them off."""
+    A parity guard that is n/a (static connection, or sweep.skip_guards) never holds them off. model.parity_words: what the
+    guard says it is doing now ("disk rebuild is running")"""
+    model.parity_words = ""
     try:
         par = [g for g in host_guards(model, dict({"max_cache_pct": 101}, **(model.c.get("sweep") or {})))
                if g["guard"] == "parity"]
@@ -120,6 +122,7 @@ def storage_parity_running(model):
         return f"parity state unknown ({type(e).__name__})"
     if not par or par[0]["state"] != "wait" or par[0].get("disabled"):      # a disabled disk holds only searches
         return ""
+    model.parity_words = str(par[0]["detail"])
     return f"parity state unknown ({par[0]['detail']})" if str(par[0]["detail"]).startswith("cannot") else \
         "parity check running"
 
@@ -3434,6 +3437,8 @@ INTEGRITY_DEFAULTS = {"files_per_run": 200, "timeout": 60, "count_packets_every"
                       # decode this many seconds at the start and at the end of each file with ffmpeg (0 = off):
                       # the end catches a copy cut short by an interrupted move or download
                       "decode_seconds": 0,
+                      # 1.3.0 (M2-3): once every file was checked, read this many of the files read longest ago again, a run (0 = off)
+                      "recheck_per_run": 0,
                       # also probe Lidarr's track files (read-only; Lidarr found by discovery, as queue-clean finds it)
                       "lidarr": False,
                       # Replace corrupt file… on To fix: delete one failing file through the arr and search for it
@@ -3489,6 +3494,7 @@ INTEGRITY_CACHE = "integrity-scan-cache.json"
 INTEGRITY_STATE = "integrity-scan-state.json"
 INTEGRITY_STEP = "integrity-scan-step.json"        # a run's own new results until it ends; a killed run's are taken in by the next
 INTEGRITY_FULL_DAYS = 7                # in between, a file whose record in the app is unchanged isn't asked for on the disk
+INTEGRITY_SAMPLES = 16                 # pieces of 64 KB in a file's fingerprint
 INTEGRITY_NIGHT = 12 * 3600            # two tries this far apart are two nights
 # ffprobe's answers that say the data isn't a video it can read; a refused, missing or failing disk answers otherwise
 _INTEGRITY_WONT_OPEN_RX = re.compile(r"moov atom not found|invalid data found when processing input|ebml header parsing failed", re.I)
@@ -3503,7 +3509,7 @@ def integrity_conf_errors(c):
     bad = sorted(k for k in q if not k.startswith("_") and k not in INTEGRITY_DEFAULTS)
     errs = [f"unknown integrity_scan key(s) {bad}"] if bad else []
     for k, lo, hi in (("files_per_run", 1, 100000), ("timeout", 5, 3600), ("count_packets_every", 0, 100000),
-                      ("max_minutes", 1, 1440), ("decode_seconds", 0, 600)):
+                      ("max_minutes", 1, 1440), ("decode_seconds", 0, 600), ("recheck_per_run", 0, 1000)):
         v = q.get(k)
         if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi):
             errs.append(f"integrity_scan.{k} is a whole number from {lo} to {hi}")
@@ -3645,6 +3651,32 @@ def ffprobe_file(exe, path, timeout, count_packets=False, run=subprocess.run):
     return {"ok": True, "kind": "", "error": "", "duration": dur, "tracks": tracks}
 
 
+def integrity_samples(path, size):
+    """1.3.0 (M2-3): a short fingerprint of a file: INTEGRITY_SAMPLES pieces of 64 KB, spread evenly over it. Samples only: damage
+    between two of them isn't seen. None: the file can't be read"""
+    piece, h = 1 << 16, hashlib.sha1(str(size).encode())
+    try:
+        with open(path, "rb") as fh:
+            for i in range(INTEGRITY_SAMPLES):
+                fh.seek(max(0, size - piece) * i // (INTEGRITY_SAMPLES - 1))
+                h.update(fh.read(piece))
+    except OSError:
+        return None
+    return h.hexdigest()[:20]
+
+
+def integrity_again(old, res, key, samples, now_ts):
+    """what the cache keeps of a file read a second time. Its first fingerprint stays: a file that reads as it did then again was a
+    disk that stumbled. One that couldn't be read now keeps its old result, and waits for its next turn"""
+    if not res["ok"] and res["kind"] not in INTEGRITY_FAIL_KINDS or samples is None:
+        return dict(old, again=int(now_ts))
+    out = {k: v for k, v in dict(old, **res).items() if k != "changed"}
+    out.update(key=key, at=int(now_ts), fp=old.get("fp") or samples)
+    if out["fp"] != samples:
+        out["changed"] = old.get("changed") or int(now_ts)
+    return out
+
+
 def _integrity_arr_key(f):
     """the app's own record of a file (its number, size and the date it was added), or None when one is missing"""
     got = [f.get(k) for k in ("id", "size", "dateAdded")]
@@ -3700,6 +3732,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     for k in ("tries", "full"):
         state[k] = state[k] if isinstance(state.get(k), dict) else {}
     tries, fresh, tried, away = state["tries"], {}, {}, set()
+    known = {}                                # {path: (its ref, the app's record)} of every file checked before and still there
     for n, d in sorted(per.items()):
         # every file is asked for on the disk once a week; in between only new or changed ones, and those not read yet
         week = 0 <= now_ts - (state["full"].get(n) or 0) < INTEGRITY_FULL_DAYS * 86400
@@ -3721,6 +3754,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 index[lp] = (_integrity_follow_key(ref), _iso_ts(f.get("dateAdded")))
             c = cache.get(lp)
             ak = _integrity_arr_key(f)
+            known[lp] = (ref, ak)
             if light and ak and isinstance(c, dict) and c.get("arr") == ak and (
                     c.get("kind") in INTEGRITY_FAIL_KINDS and not c.get("ok") or c.get("ok") and not (
                         conf.get("decode_seconds") and conf.get("_ffmpeg") and (c.get("decoded") or 0) < conf["decode_seconds"])):
@@ -3778,6 +3812,16 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
             lib_cov[n]["unreadable"] = k
             notes.append(f"{n}: folder not readable, {k} of its {lib_cov[n]['files']} files are not there on this "
                          "machine. Is it mounted? What earlier runs found is kept")
+    # 1.3.0 (M2-3): with no file left to check for the first time, a few of those read longest ago are read again
+    old = []
+    if conf.get("recheck_per_run") and len(todo) < budget:
+        age = lambda lp: max(cache[lp].get("at") or 0, cache[lp].get("again") or 0)  # noqa: E731
+        for lp in sorted((lp for lp in known if lp not in away and new_cache.get(lp, {}).get("ok")
+                          and now_ts - age(lp) >= INTEGRITY_FULL_DAYS * 86400), key=lambda lp: (age(lp), lp)):
+            old.append((lp, new_cache[lp].get("key"), known[lp][0], 0, known[lp][1]))
+            if len(old) >= min(conf["recheck_per_run"], budget - len(todo)):
+                break
+    before, reread = {x[0] for x in old}, 0
     scanned, cached_new, stopped = 0, 0, False
     saved = clock() if save is not None else 0
     every = conf.get("count_packets_every") or 0
@@ -3785,7 +3829,7 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
     fexe = conf.get("_ffmpeg") if dsec else None
     if dsec and not fexe:
         notes.append("decode_seconds is set but ffmpeg is not installed: files are only probed")
-    for lp, key, ref, _added, ak in todo[:budget]:
+    for lp, key, ref, _added, ak in todo[:budget] + old:
         if hold is not None:
             hold()
         if deadline is not None and clock() >= deadline:
@@ -3803,9 +3847,31 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 res = dict(res, ok=False, kind=k2, error=e2)
             else:
                 res["decoded"] = dsec
+        if lp in before:
+            reread += 1
+            try:
+                st = os.stat(lp)
+            except OSError:
+                continue
+            same = key == f"{st.st_size}:{int(st.st_mtime)}"
+            c = new_cache[lp] if same else {}              # another file by now: what was known of the old one is gone
+            c = integrity_again(c, res, f"{st.st_size}:{int(st.st_mtime)}", integrity_samples(lp, st.st_size), now_ts)
+            if not c.get("key"):
+                del new_cache[lp]                           # couldn't be read, and never was as it is now: a file to check
+                continue
+            if ak:
+                c["arr"] = ak
+            if not c.get("ok") or c.get("changed"):
+                c["ref"] = _integrity_ref(ref)
+            new_cache[lp] = fresh[lp] = c
+            if not c.get("ok"):
+                failures.append(dict(ref, kind=c["kind"], error=c.get("error"), at=int(now_ts)))
+            continue
         scanned += 1
         if res["ok"] or res["kind"] in INTEGRITY_FAIL_KINDS:
             new_cache[lp] = fresh[lp] = dict(res, key=key, at=int(now_ts), **({"arr": ak} if ak else {}))
+            if conf.get("recheck_per_run") and res["ok"]:
+                new_cache[lp]["fp"] = integrity_samples(lp, int(key.split(":")[0]))
             tries.pop(lp, None)
             tried.pop(lp, None)
             if not res["ok"]:                  # who it belonged to, so its replacement can be followed
@@ -3844,7 +3910,9 @@ def integrity_scan(per, pm, cache, exe, conf, run=subprocess.run, forbid=(), now
                 tsum["dv_no_fallback"].append(lp)
     rep = {"files": n_files, "scanned": scanned, "cached": len(new_cache) - cached_new,
            "left": max(0, len(todo) - scanned), "failures": failures[:5000], "unchecked": unchecked[:5000],
-           "notes": notes, "stopped_early": stopped, "per_library": lib_cov, "tracks": tsum}
+           "notes": notes, "stopped_early": stopped, "per_library": lib_cov, "tracks": tsum, "reread": reread,
+           "changed": [dict(known[lp][0], kind="changed", at=c["changed"]) for lp, c in sorted(new_cache.items())
+                       if lp in known and c.get("changed") and c.get("ok")][:5000]}
     return rep, new_cache
 
 
@@ -3963,6 +4031,9 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
         return 2
     par_why = storage_parity_running(model)
     if par_why:
+        if "disk rebuild" in model.parity_words:        # the page offers to read files again after it
+            st = read_json_quiet(state_path(model, INTEGRITY_STATE))
+            write_json_atomic(state_path(model, INTEGRITY_STATE), dict(st if isinstance(st, dict) else {}, rebuilt=int(time.time())))
         skip(par_why)
         print(f"INTEGRITY SCAN: {par_why}; nothing scanned (it would spin up every disk)")
         return 0
@@ -4062,6 +4133,7 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
     write_json_atomic(fp, {"waiting": waiting, "results": recent})
     rep["replacements"] = recent
     rep["replacements_waiting"] = len(waiting)
+    rep["rebuilt"] = state.get("rebuilt")
     write_json_atomic(rp, dict(base, **rep))
     for x in done:
         print(f"  REPLACEMENT {x['result'].upper()}  {x['instance']} {x['title']}"
@@ -4073,6 +4145,8 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
         print(f"  FAILS  [{x['kind']}] {x['instance']} {x['title']}: {str(x.get('error') or '')[:90]}\n         {x['path']}"
               + (f"\n         found {datetime.datetime.fromtimestamp(x['at']):%Y-%m-%d}; its library was not read this time"
                  if x.get("not_read") and _plain_int(x.get("at")) else ""))
+    for x in rep["changed"][:20]:
+        print(f"  CHANGED ON THE DISK  {x['instance']} {x['title']}: its size and date are as before\n         {x['path']}")
     ts = rep["tracks"]
     if ts["probed"]:
         print(f"  tracks: {ts['image_subs_only']} of {ts['probed']} probed file(s) have only image subtitles (PGS, "
@@ -4084,6 +4158,8 @@ def cmd_integrity_scan(model, args, run=subprocess.run):
           f"{rep['left']} left for later runs; {len(rep['failures'])} fail to decode, {len(rep['unchecked'])} couldn't "
           f"be checked (tried again next run)" + ("; stopped early before the job's time limit" if rep["stopped_early"]
                                                  else "") +
+          (f"; {plural_n(rep['reread'], 'old file')} read again, {len(rep['changed'])} changed on the disk (samples only: "
+           "most small damage is missed)" if conf.get("recheck_per_run") else "") +
           (f"; {plural_n(len(done), 'replacement')} of a deleted bad file checked" if done else "") +
           (f"; {rep['replacements_waiting']} waiting for a new copy" if rep["replacements_waiting"] else "") +
           ". New imports are probed first. It only reads: nothing was changed.")
