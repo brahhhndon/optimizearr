@@ -2525,8 +2525,15 @@ it wrongly.
     - `progress`, `completed`, `downloaded` and `uploaded` are all there and 0;
     - `path_map` is proven right (`_map_proven`): another finished torrent with the same save path is found through it with
       all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too. Another torrent's
-      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder). With no
-      other torrent in that folder the two look the same, and only the first two points speak for the removal;
+      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder);
+    - without such a finished torrent (the apps clear them away after the import) an unfinished one may prove it
+      (`_map_proven_by_data`, 1.3.0, the owner's yes of 2026-12-29), only when all of this holds. It is another torrent of the
+      same client, with `completed` above 0, not checking, moving or in error. It lies in one of this torrent's folders,
+      through the same `path_map` entry. Its files are here, with or without `.!qB`, with at least `completed` bytes, and they
+      use blocks on the disk. Every folder of this torrent can be listed and is on the same file system as those files. Any
+      torrent of the client with data in one of these folders, the save folder too, that isn't found here disproves it;
+    - with no torrent at all in a folder, a mount of its own there that is gone looks like an empty folder, and only the
+      first two points speak for the removal;
     - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB` or `.part`, in its save
       folder and qBittorrent's folder for unfinished files. Both can be read here; a broken symlink counts as something.
   - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's

@@ -2216,11 +2216,49 @@ def _map_entry(p, pm):
     return next((s for s in sorted(pm, key=len, reverse=True) if p == s.rstrip("/") or p.startswith(s.rstrip("/") + "/")), None)
 
 
+# a torrent that isn't finished and doesn't wait for a check either: what its client says it has must be on the disk
+DATA_STATES = (*EMPTY_STATES, "stoppedDL", "pausedDL")
+
+
+def _map_proven_by_data(t, snap, folders, pm):
+    """1.3.0 (the owner's yes of 2026-12-29): the proof without a finished torrent, as the apps clear those away after the
+    import. An unfinished torrent of the same client, with data, that lies in one of these folders and is here through
+    path_map with all the bytes its client says it has, really on the disk; and every folder can be listed and is on the
+    same file system as that data. The entry of path_map is the same for all of them (_map_proven asked). Any torrent of
+    the client with data in one of these folders that isn't found here says no: something is missing. One limit: a mount
+    of its own under the save path that is gone, with no torrent there to miss, looks like an empty folder"""
+    here = [os.path.normpath(_map_path(p, pm)) for p in folders]
+    try:
+        devs = set()
+        for p in here:
+            os.listdir(p)
+            devs.add(os.stat(p).st_dev)
+    except OSError:
+        return False
+    if len(devs) != 1:
+        return False
+    h, proven = str(t.get("hash") or "").lower(), False
+    for o, x in torrent_rows_all(snap):
+        at = os.path.normpath(str(x.get("content_path") or ""))
+        if o == h or tid(x) != tid(t) or x.get("completed") == 0 or not any(_path_under(at, p) and at != p for p in folders):
+            continue
+        lp = _local_payload(x, pm)
+        lp = next((p for p in (lp, f"{lp}{PARTIAL_EXT}") if lp and os.path.lexists(p)), None)
+        if lp is None:
+            return False
+        got, files = x.get("completed"), _payload_files(lp)
+        if x.get("state") in DATA_STATES and _byte_count(got) and files and sum(s.st_size for _, s in files) >= got and \
+                sum(s.st_blocks for _, s in files) > 0 and {s.st_dev for _, s in files} == devs:
+            proven = True
+    return proven
+
+
 def _map_proven(t, snap, folders):
     """1.2.6: is path_map known to be right for this torrent's folders (the client's own paths, its save path first)? An empty
     folder says nothing when it is the wrong one. The proof is another finished torrent of the same client, with the very
     same save path, that is found through path_map with all its bytes; each other folder must be mapped by that entry, and
-    not lack what the client has there: the bare folder under a mount that is gone looks empty too"""
+    not lack what the client has there: the bare folder under a mount that is gone looks empty too. Without such a
+    torrent, an unfinished one with data may prove it (_map_proven_by_data)"""
     pm = (snap.get("path_maps") or {}).get(tid(t)) or {}
     norm = lambda p: os.path.normpath(str(p or ""))  # noqa: E731
     save, h = norm(folders[0]), str(t.get("hash") or "").lower()
@@ -2243,7 +2281,7 @@ def _map_proven(t, snap, folders):
         if lp and _path_under(lp, os.path.normpath(_map_path(save, pm))) and \
                 sum(s.st_size for _, s in _payload_files(lp) or ()) >= size:
             return True
-    return False
+    return _map_proven_by_data(t, snap, [norm(p) for p in folders], pm)
 
 
 def never_downloaded(t, snap):

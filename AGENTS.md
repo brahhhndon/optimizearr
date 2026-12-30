@@ -115,7 +115,7 @@ versions.
   can't be read, or the torrent isn't found, they fail safe the same way. Never weaken this guard.
   The owner approved two exceptions on 2026-12-27, for queue-clean and qBittorrent only (`queue_clean_shared_reason`;
   [docs/write-gates.md](docs/write-gates.md)): a torrent that never got a byte, when the client and the disk both say so and
-  `path_map` is proven right; and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
+  `path_map` is proven right (since 2026-12-29 by an unfinished torrent's data too); and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
   `never_above_percent`. Never widen them to another caller, client or case.
 - **Queue removal** (`queue-review --apply`, `queue-clean --apply`) only after the owner has seen the list from a run
   without `--apply`. `service.jobs.queue-clean.apply: true` is the owner's standing approval; never set it.
