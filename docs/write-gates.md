@@ -2030,6 +2030,8 @@ is sent. A line counts as cut only when it starts as a journal row does and ends
 | Undo this run… | Activity log → Undo (each `replace-label-*` journal; 1.0.6) | `/undo/run` `journal=` | `relabel-replace --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 | Undo this run… | Activity log → Undo (each `quality-*` journal; 1.0.7) | `/undo/run` `journal=` | `repair-quality --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 | Undo this run… | Activity log → Undo (each `replace-real-*` journal; 1.0.8) | `/undo/run` `journal=` | `relabel-real --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `labels-*` and `sweep-repairs-*` journal; 1.3.0) | `/undo/run` `journal=` | `undo-labels <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `sweep-quality-*` journal; 1.3.0) | `/undo/run` `journal=` | `repair-quality --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, while that
   job is running, cross-origin, and for a viewer.
@@ -2043,9 +2045,16 @@ is sent. A line counts as cut only when it starts as a journal row does and ends
   The items put back are held (the jobs leave them until the title changes again). Not a Leaving Soon title put back in
   its collection: the next sync takes it out again while it still isn't a match. A quality label put back is not
   held: the arr's label goes back through the quality editor's shape (Set the quality label from To fix, below).
+- Relabel… and the upgrade search's two repair jobs (1.3.0, M7-2, the owner's yes of 2026-12-29: old values only).
+  `undo-labels --page` (`labels_page_undo`) takes only applied `PUT /moviefile/<id>` or `/episodefile/<id>` rows whose old
+  value is `releaseGroup` and nothing else. The request is `write_label`'s: the file record read right before, with only
+  that one field put back, and only while the file still has the group the run gave it. No rename and no search. A file
+  replaced, changed or under another title's number since is left alone and counted, and so is one in a library that is
+  Read only now. Journal: `labels-undo-….jsonl`. An answer that is not known stops the run and says what was done.
+  The two `sweep-…` journals are written all day, so their undo is refused while the upgrade search runs.
 - Undo of the undo: none by button. The undo's journal is on the Activity log; run the job again to redo a title's
   date once it is upgraded again, or let the Leaving Soon rules pick a title again after a rules change.
-- Other journals on the Activity log (labels, queue removals, imports, the page's commands) keep their command
+- Other journals on the Activity log (scene names, queue removals, imports, the page's commands) keep their command
   folded under **Show the command**; an apply is rolled back with **Restore…** on Undo an apply.
 - From 1.1.2 every one of these buttons is also on **All undos** (`/undo`, below: every undo in one list), the same
   form with `back=/activity`. An upgrade search run's row has no Undo this run… (its searches can't be taken back);
@@ -2099,8 +2108,8 @@ stored group, so these score as the wrong group.
   is still the stored group the dry run saw (else left alone), journaled first (`journals/labels-….jsonl`: id,
   `releaseGroup` before and after). Protect mode is refused (rename-only libraries too: `relabel-groups` stays the
   one group write those take).
-- Undo: no button. The result names the journal; `undo-labels JOURNAL --apply` puts back each group still as this
-  left it.
+- Undo: **Undo this run…** on Activity log → Undo (1.3.0, "Undo a media-server run" above), or
+  `undo-labels JOURNAL --apply`: each group still as this left it goes back.
 
 ### Fix a Remux label from To fix (the page's "Fix the label…")
 

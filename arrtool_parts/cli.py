@@ -334,6 +334,7 @@ def cli_parser():
             ("overlay-pin", "adds TVDB and TMDB ids to the entries of overlay.json (dry run without --apply)")):
         sp = p(nm, help=words); sp.add_argument("--apply", action="store_true")
     sp = p("undo-labels", help="puts back the old values a labels or rename journal holds (dry run without --apply)")
+    undo_page_args(sp)
     sp.add_argument("journal"); sp.add_argument("--apply", action="store_true")
     sp = p("relabel-files", help="the page's Relabel…: one library, one stored group -> the group its files are named")
     sp.add_argument("--library", required=True); sp.add_argument("--stored", required=True)

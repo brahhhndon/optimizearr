@@ -150,7 +150,7 @@ back and asks first), or "No undo" and why.
 | A quarantine move (and Remove with files into the quarantine) | **To fix → Storage ideas → Move back…**, also beside its dated folder on Storage → Quarantine, for 30 days ([storage.md](storage.md#quarantine)) |
 | Torrent tags (qBittorrent, Transmission's labels), skipped files, seed without limit, a category move (qBittorrent, Deluge, rTorrent) | **Undo** on To fix → Storage ideas (removes only the tags it added; old priorities, limits and category back; Deluge's skipped-files Undo only while the torrent is unfinished) |
 | Torrents mover-pause or space-pause stopped | They start again on their own; To fix → Storage ideas has a button to start them now |
-| Relabeled release groups, repair-quality | The command the result names: `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply` |
+| Relabeled release groups, repair-quality, the upgrade search's import and quality repairs | **Undo this run…** on All undos or Activity log → Undo: a dry run on a red confirm page, at most 200 files a press (or `undo-labels JOURNAL --apply`, `repair-quality --undo JOURNAL --apply`) |
 | **Delete this copy…**, **Replace file…**, Leaving Soon's **Delete ticked…** | The arr's Recycle Bin, if it has one set (the confirm page says when there is none) |
 | A blocklist entry | **Unblock…** on Queue |
 

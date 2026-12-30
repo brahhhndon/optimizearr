@@ -67,7 +67,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
 | `relabel-files` | One library's files whose stored group isn't the one in their name | Writes group labels | To fix → Relabel… |
 | `relabel-groups` | A group you gave another name in the config (`group_relabel`) | Writes group labels | Command line only |
-| `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Command line only |
+| `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Activity log → Undo (release groups; the rest on the command line) |
 | **Upgrade search** | | |
 | `sweep` | The upgrade search | Sends searches | Upgrades → Upgrade search |
 | `search-report` | Lanes, skipped titles, give-ups, rejections | Reads | Tasks and logs: Search report |

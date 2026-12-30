@@ -2482,6 +2482,15 @@ def render_undo_confirm(p):
               "label… on <a href='/fix?area=mislabeled-remux'>To fix → Encodes Radarr/Sonarr holds as Remux</a> sets them "
               "again after the next audit."
               if QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo adds its own entry to the Activity log and renames the files back. The next upgrade "
+              "search can set a file again that was imported since it last looked."
+              if SWEEP_QUALITY_JOURNAL_RX.match(str(p.get("journal") or "")) else
+              "none by button. The undo adds its own entry to the Activity log and renames nothing. The next upgrade search "
+              "can set a group again for a file that was imported since it last looked."
+              if str(p.get("journal") or "").startswith("sweep-repairs-") else
+              "none by button. The undo adds its own entry to the Activity log and renames nothing. A file whose name ends "
+              "in another group is listed on <a href='/fix?area=group'>To fix → Release group stored wrong</a> again."
+              if LABELS_JOURNAL_RX.match(str(p.get("journal") or "")) else
               "none by button. The undo adds its own entry to the Activity log, and the items it puts back are kept "
               "as they are (held): the job leaves them alone until the title changes again (an upgrade, or your rules "
               "for Leaving Soon)."),
@@ -2961,8 +2970,9 @@ def render_relabel_confirm(p):
         danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
         does=f"This corrects what {lib} remembers as each file's release group.",
         keeps="The files themselves: nothing is renamed, moved or deleted.",
-        undo="not from the page. Each change is recorded in the Activity log first, and one command puts back each "
-             "group that is still as this left it (it is in Details).",
+        undo=("<b>Undo this run…</b> on <a href='/activity?kind=undo'>Activity log → Undo</a> (Runs you can undo): it "
+              "lists each file whose group is still as this left it, asks, and puts the old one back. Each change is "
+              "recorded in the Activity log first."),
         detail=f"{cli_code('undo-labels', 'JOURNAL', '--apply')} (without --apply it lists what it would put back). The journal is "
                "<code>journals/labels-….jsonl</code>, named in the result.")
 

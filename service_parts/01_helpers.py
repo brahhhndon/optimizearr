@@ -598,6 +598,8 @@ def act_wait_name(f):
 # one the service lists in its own journals folder (never a path from the request); a dry run (`--undo J --page`)
 # builds the confirm page; the danger confirm's tick box is checked here and by arrtool (`--understood`)
 UNDO_POST = "/undo/run"
+LABELS_JOURNAL_RX = re.compile(r"^(?:labels-\d{8}-\d{6}|sweep-repairs-\d{8})\.jsonl\Z")      # never labels-undo-…
+SWEEP_QUALITY_JOURNAL_RX = re.compile(r"^sweep-quality-\d{8}\.jsonl\Z")
 UNDO_FORM_MAX = 4096
 UNDO_TIMEOUT = 900                 # seconds: an undo reads each item back from the media server before it writes
 UNDO_UNDERSTOOD = arrtool.UNDO_UNDERSTOOD

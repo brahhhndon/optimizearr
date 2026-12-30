@@ -651,7 +651,7 @@ Dictionarry differences, and titles that never find anything.
   and *Open in Sonarr ↗*. A title never shows its year twice.
 - **Release group stored wrong** has **Relabel…** (a library that isn't Read only): a red confirm lists every file
   of the row (title, file, stored → new group) from a dry run, at most 200 a confirm, then changes only each file's
-  stored release group in the arr. Journaled; undo with `undo-labels JOURNAL --apply` (the result names the journal).
+  stored release group in the arr. Journaled; **Undo this run…** on Activity log → Undo puts the old groups back.
 - **Good to know, not counted** (1.1.3): lists that are true of your library and need nothing from you stand last on
   Suggestions under this label: *At your quality and still monitored*, *Unmonitored but upgradable*, *Held by the
   upgrade search's guards* and *Scored down by a file-only format*. Their buttons work as before, but no number counts
