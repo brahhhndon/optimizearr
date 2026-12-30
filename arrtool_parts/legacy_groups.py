@@ -946,7 +946,8 @@ def legacy_relabel_finish(model, args, page):
 
 
 def legacy_undo_titles(model, clients, rows):
-    """a run's titles as it left them: ([(library, title record, [row])], [(name, why it is left alone)])"""
+    """a run's titles as it left them: ([(library, title record, [row])], [(name, why it is left alone)], whether a whole library
+    was left alone: Read only, no answer or another naming setting)"""
     plans, done, sent = {}, set(), {}
     for r in rows:
         if r.get("kind") != LEGACY_RELABEL_KIND:
@@ -958,7 +959,7 @@ def legacy_undo_titles(model, clients, rows):
             done.add((k[0], r.get("file")))
         elif r.get("method") == "PUT":
             sent[(k[0], str(r.get("path") or "").rsplit("/", 1)[-1])] = r
-    out, left, its = [], [], collections.defaultdict(dict)
+    out, left, its, held = [], [], collections.defaultdict(dict), False
     naming = {}                                          # {library: why no old name can come back there now}
     for (n, item), files in plans.items():
         files = [x for i, x in files.items() if (n, i) in done]
@@ -971,6 +972,7 @@ def legacy_undo_titles(model, clients, rows):
             why = naming[n] and f"{n}: {naming[n]}. Set {LEGACY_NAMING_SETTING} back as it was, then undo this run again"
         if why:
             left += [(x["name"], why) for x in files]
+            held = True
             continue
         cli, app, _ver = clients[n]
         it, now_is, back = _legacy_title(cli, app, item), _legacy_files(cli, app, [x["file"] for x in files]), []
@@ -986,7 +988,7 @@ def legacy_undo_titles(model, clients, rows):
             back.append(x)
         if back:
             out.append((n, it, back))
-    return out, left
+    return out, left, held
 
 
 LEGACY_UNDO_SAID = ("the journal's ", "may have been applied: ")
@@ -1019,10 +1021,10 @@ def legacy_relabel_undo(model, args):
             bad = legacy_finish_open(model, clients, said.append, needs={r.get("instance") for r in rows})
             if bad:
                 die("an earlier run was cut off and isn't finished yet, so nothing was undone: " + "; ".join(bad))
-        titles, left = legacy_undo_titles(model, clients, rows)
+        titles, left, held = legacy_undo_titles(model, clients, rows)
     journal = LegacyJournal(state_path(model, "journals", f"{LEGACY_RELABEL_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     k, done, more, stopped, out = 0, 0, 0, "", []
-    failed = bool(args.apply) and any(LEGACY_NAMING_SETTING in w for _name, w in left)
+    failed = bool(args.apply and held)
     end = time.monotonic() + 60 * LEGACY_UNDO_MINUTES
     for n, it, files in titles:
         if k and k + len(files) > LEGACY_RELABEL_MAX or stopped or args.apply and time.monotonic() >= end:

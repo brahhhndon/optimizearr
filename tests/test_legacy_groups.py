@@ -780,6 +780,19 @@ class Relabel(Live):
             rc, u, out = self.undo(d)
         self.assertEqual((rc, u["ok"], u["rows"]), (1, False, []), out)
 
+    def test_undo_is_not_ok_while_its_library_does_not_answer_or_is_read_only(self):
+        d = self.go()[1]
+        self.sent.clear()
+        for where, stand_in, why in (("connect", {}, "radarr doesn't answer now"),
+                                     ("legacy_library_refusal", "radarr is protected (Read only)", "Read only")):
+            with mock.patch.object(T, where, return_value=stand_in):
+                rc, u, out = self.undo(d)
+                self.assertTrue(self.undo(d, apply=False, understood=False)[1]["ok"], where)          # a dry run only says it
+            self.assertEqual((rc, u["ok"], u["rows"], self.sent), (1, False, [], []), out)
+            self.assertIn(why, " ".join(u["summary"]))
+        self.assertTrue(self.undo(d)[1]["ok"])
+        self.as_it_was()
+
     def test_undo_names_the_lines_it_left_out(self):
         d = self.go()[1]
         p = self.journal(d)
