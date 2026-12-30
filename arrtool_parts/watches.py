@@ -2060,6 +2060,7 @@ def sibling_drift(insts, baseline=None, model=None):
 
 
 FLEET_AT_ONCE = 4                     # reads the Apps check sends ahead at once, over all apps (1.2.9)
+FLEET_AT_ONCE_EACH = 2                # and to one app (1.3.0): it has its own work to do
 # what it asks every library, whatever the answers: sent ahead, each once
 FLEET_READS = ("/health", "/config/mediamanagement", "/rootfolder", "/remotepathmapping", "/customformat",
                "/config/downloadclient", "/config/importlist", "/importlist", "/indexer", "/qualityprofile", "/config/naming",
@@ -2074,7 +2075,7 @@ def cmd_fleet(model, args):
     fs = fleet_settings(model)
     skip = set(fs.get("skip") or [])
     clients = {n: (_ReadOnce(v[0]), *v[1:]) for n, v in connect(model, args.only).items() if n not in skip}
-    pool = ReadAhead(FLEET_AT_ONCE)
+    pool = ReadAhead(FLEET_AT_ONCE, FLEET_AT_ONCE_EACH)
     for _n, (cli, app, _ver) in sorted(clients.items()):
         cli.ahead(pool, *FLEET_READS, "/movie" if app == "radarr" else "/series")
     disc = discover(model)

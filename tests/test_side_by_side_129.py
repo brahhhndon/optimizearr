@@ -1,5 +1,5 @@
 """1.2.9 (P3-1, P3-4): Why not and the Apps check send their reads ahead, each once. The answers stay the same. Offline."""
-import collections, json, os, sys, threading, types, unittest
+import collections, json, os, sys, threading, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -105,6 +105,45 @@ class ReadOnce(unittest.TestCase):
         self.assertFalse(any(f.done() for f in late))
 
 
+    def test_at_most_so_many_for_one_app(self):
+        """1.3.0: the Apps check sent one app four reads at once. Every job still runs, and no thread is left over"""
+        pool, lock, now, most, done = T.ReadAhead(4, 2), threading.Lock(), collections.Counter(), collections.Counter(), []
+
+        def work(app):
+            with lock:
+                now[app] += 1
+                now["all"] += 1
+                for k in (app, "all"):
+                    most[k] = max(most[k], now[k])
+            time.sleep(0.01)
+            with lock:
+                now[app] -= 1
+                now["all"] -= 1
+                done.append(app)
+        jobs = [pool.submit(work, a, who=a) for a in ["one"] * 9 + ["two"] * 5 + ["three"]]
+        for f in jobs:
+            f.result(20)
+        self.assertEqual(collections.Counter(done), {"one": 9, "two": 5, "three": 1})
+        self.assertEqual((most["one"], most["two"]), (2, 2))
+        self.assertIn(most["all"], (3, 4))
+        for _ in range(200):
+            if not pool.running:
+                break
+            time.sleep(0.01)
+        self.assertEqual(pool.running, 0)
+        alone = T.ReadAhead(3)                                    # no limit for each: as before
+        self.assertEqual(alone.each, 3)
+
+    def test_the_apps_check_sends_one_app_two(self):
+        self.assertEqual(T.FLEET_AT_ONCE_EACH, 2)
+        made, real = [], T.ReadAhead
+        with mock.patch.object(T, "ReadAhead", lambda *a: made.append(a) or real(*a)), \
+                mock.patch.object(T, "connect", lambda *a: {}), mock.patch.object(T, "banner", lambda *a: None), \
+                mock.patch.object(T, "discover", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            T.cmd_fleet(types.SimpleNamespace(c={}, state_dir="/nowhere"), types.SimpleNamespace(only=None))
+        self.assertEqual(made, [(T.FLEET_AT_ONCE, 2)])
+
+
 class WhyNot(RV.Base):
     """its reads go out side by side, each once, and the answer is the same"""
 
@@ -121,7 +160,36 @@ class WhyNot(RV.Base):
             twice = {n: [p for p, k in collections.Counter(s).items() if k > 1] for n, s in seen.items()}
             self.assertEqual(twice, {n: [] for n in seen}, title)
 
+    def test_whole_lists_a_few_at_once_and_the_others_let_go(self):
+        """1.3.0: with many libraries only LISTS_AT_ONCE lists are read at a time, and one without a match is gone before
+        the next is read, not when its turn comes: this lookup held them all"""
+        lock, made, now, most, held = threading.Lock(), [], [0], [0], []
+        many = {f"radarr{i}": self.clients["radarr"] for i in range(12)}
+        self.model.c["instances"].update({n: dict(self.model.c["instances"]["radarr"]) for n in many})
+
+        class Slow(Counted):
+            def get(self, path):
+                if path != "/movie":
+                    return super().get(path)
+                with lock:
+                    now[0] += 1
+                    most[0] = max(most[0], now[0])
+                    held.append(sum("/movie" in c._got for c in made))
+                time.sleep(0.02)
+                with lock:
+                    now[0] -= 1
+                return super().get(path)
+        real = T._ReadOnce
+        with mock.patch.object(T, "_ReadOnce", type("R", (real,), {"__init__": lambda s, c: (
+                real.__init__(s, c), made.append(s))[0]})):
+            r = T.why_not(self.model, {n: (Slow(c[0], []), *c[1:]) for n, c in many.items()}, "No Such Title")
+        self.assertEqual((r["errors"], r["titles"], len(held)), ([], [], 12))
+        self.assertLessEqual(most[0], T.LISTS_AT_ONCE)
+        self.assertGreater(most[0], 1)
+        self.assertLess(max(held), T.LISTS_AT_ONCE)
+
     def test_every_library_is_asked_at_once(self):
+        self.assertLessEqual(len(self.clients), T.LISTS_AT_ONCE)
         met = threading.Barrier(len(self.clients))
 
         class Waits(Counted):

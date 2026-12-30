@@ -493,6 +493,7 @@ def title_looks(res):
                 r"not aired yet|file-only format check", str(x))][:60]}
 
 
+LISTS_AT_ONCE = 4                     # whole title lists of them: each is in memory in full while it is looked through (1.3.0)
 WHY_AT_ONCE = 8                       # reads one Why not sends ahead at once, over all apps (1.2.9)
 
 
@@ -513,6 +514,16 @@ def _why_ahead(model, found, sw, clients, pool):
             if app == "sonarr" and not model.protected(n):
                 cli.ahead(pool, "/config/naming")
     return later
+
+
+def _titles_here(cli, app, query, once=False):
+    """the titles of one library that the query names. With once (cli is a _ReadOnce) a list where nothing matches is let go here,
+    as soon as it was looked through: it is the largest thing a lookup holds, and nothing asks for it again"""
+    path = "/movie" if app == "radarr" else "/series"
+    got = match_titles(cli.get(path) or [], query)
+    if once and not got:
+        cli.forget(path)
+    return got
 
 
 def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False):
@@ -556,23 +567,19 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
     ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
-    if pool:
-        for cli, app, _ver in clients.values():
-            cli.ahead(pool, "/movie" if app == "radarr" else "/series")
+    lists = ReadAhead(LISTS_AT_ONCE) if pool else None
+    here = {n: lists.submit(_titles_here, c[0], c[1], query, True) for n, c in clients.items()} if pool else {}
     for n, it in picks or []:
         cli, app, ver = clients[n]
         found.append((n, cli, app, model.inst(n), it))
     for n, (cli, app, ver) in ([] if picks is not None else sorted(clients.items())):
         cfg = model.inst(n)
         try:
-            items = cli.get("/movie" if app == "radarr" else "/series") or []
+            mine = here[n].result() if n in here else _titles_here(cli, app, query)
         except Exception as e:
             errors.append(f"{n}: not read ({str(e)[:80]})")
             continue
-        here = match_titles(items, query)
-        found += [(n, cli, app, cfg, it) for it in here]
-        if pool and not here:
-            cli.forget("/movie" if app == "radarr" else "/series")       # a big list, and nothing asks for it again
+        found += [(n, cli, app, cfg, it) for it in mine]
     if len(found) > WHY_NOT_MAX and picks is None:
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
