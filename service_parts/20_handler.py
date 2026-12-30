@@ -2746,8 +2746,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path.startswith(WEBHOOK_PREFIX):
             if getattr(self.service, "safe_mode", None):          # no webhook queues anything while the config is refused
-                return self._send(503, f"safe mode: the config was refused at start, so webhooks are off "
-                                       f"({self.service.safe_mode})\n")
+                return self._send(503, "safe mode: the config was refused at start, so webhooks are off\n")
             return self._webhook(path)          # its secret is its login; nothing else skips the checks below
         self._note_proxy()
         self._locked = self._lock()

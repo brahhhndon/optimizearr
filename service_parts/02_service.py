@@ -16472,7 +16472,7 @@ class Service(PushRetry):
         the page stays up there so the owner can roll the config back."""
         now = time.monotonic()
         if getattr(self, "safe_mode", None) and not live:
-            return False, f"safe mode: the config was refused at start: {self.safe_mode}"
+            return False, "safe mode: the config was refused at start"
         if getattr(self, "config_error", None) and not live:
             return False, self.config_error
         last = getattr(self, "last_tick", None)

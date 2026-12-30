@@ -175,6 +175,12 @@ class SafeMode(SM.SafeModePage):
                 self.assertNotIn(w, body, path)
         self.assertIn(b"id=safe-mode", self.req("GET", "/no-such-page", self.html(ck))[1])
 
+    def test_the_addresses_without_a_page_say_it_in_fixed_words(self):
+        said = b"safe mode: the config was refused at start"
+        self.assertEqual(self.req("GET", "/healthz")[:2], (503, said + b"\n"))
+        self.assertEqual(self.req("POST", S.WEBHOOK_PREFIX + "radarr", {}, {})[:2], (503, said + b", so webhooks are off\n"))
+        self.assertTrue(self.req("GET", "/healthz?live=1")[0] == 200)
+
 
 # only this file's own test: the parent's run in test_safe_mode
 for _n in [n for n in dir(SM.SafeModePage) if n.startswith("test_")]:
