@@ -17,5 +17,3 @@ details.fmtall>div.fmtblock{margin-top:6px}
 td.act.fx .acts:has(span.fkrecb){align-items:flex-start}
 td.act.fx .acts>form:has(>span.fkrecb){display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px}
 td.act.fx .acts>form>span.fkrecb{align-self:flex-start;line-height:1.2}
-/** S02-R2-05: Ranks' What if: Stage this move under its answer */
-.wistage{margin:8px 0 0}

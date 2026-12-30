@@ -1491,7 +1491,9 @@ def undo_page(args, run):
     text = buf.getvalue()
     sys.stdout.write(text)
     lines = [x.strip() for x in text.splitlines() if x.strip() and not x.startswith("=")]
-    summary = [x for x in lines if not x.startswith(("would ", "take out", "put back", "unpinned"))][-4:]
+    unsure = [x for x in lines if x.startswith(("the journal's line ", "may have been applied: "))][:4]     # S9-5: never cut away
+    summary = unsure + [x for x in lines if x not in unsure and
+                        not x.startswith(("would ", "take out", "put back", "unpinned"))][-4:]
     busy = any("another" in x and "is running" in x for x in lines)
     print(json.dumps({"ok": rc == 0 and not err and not busy, "apply": bool(args.apply), "rows": rows[:UNDO_PAGE_MAX],
                       "more": max(0, len(rows) - UNDO_PAGE_MAX), "busy": busy,

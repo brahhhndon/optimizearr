@@ -218,7 +218,7 @@ class WordPairs(unittest.TestCase):
     def test_demo(self):
         st = page("/")
         self.assertIn("Latest imports", st)
-        self.assertIn("22 jobs on: ", st)
+        self.assertIn("23 jobs on: ", st)
         for p in ("/", "/upgrades", "/system/tasks"):
             self.assertNotIn("Recent downloads and upgrades", page(p))
             self.assertNotIn(" scheduled · with findings", page(p))

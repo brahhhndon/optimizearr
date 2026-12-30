@@ -1,11 +1,9 @@
 // @ts-check
-// The Ladder's Groups tab: a What if preview (on Ranks until 1.1.5). The server puts What if's form in the page, hidden,
-// with the group that Move a release group names; script shows it and answers it in place from GET /api/what-if (read
-// only: the last audit's files and the last release-group report's grabs, scored with the group moved; nothing is
-// staged or sent). The full What if page is a link away, and a tab of its own with script off.
-// 1.1.2: under an answer, a link to the Ladder's Move a release group (the server's hidden link in the section): its
-// group and rank are set from the box as URL parameters and it shows. It stages nothing: the Ladder is the one place a
-// rank change is staged (the owner's decision of 2026-12-21), and the owner presses Stage move there.
+// The Ladder's Groups tab: What if, answered in place. 1.3.0 (F10-6): Move a release group is one form with two buttons.
+// "What would change" is a GET of the What if page (so it works with script off); script answers it under the form, and
+// again when the group, the rank or the library changes, from GET /api/what-if (read only: the last audit's files and
+// the last release-group report's grabs, scored with the group moved; nothing is staged or sent). "Stage move" is never
+// touched here: that press is the owner's.
 
 import { setText } from "./dom.mjs";
 import { getJSON, urlBase } from "./net.mjs";
@@ -18,70 +16,29 @@ const WAIT_MS = 400;
 
 /** @param {HTMLElement} sec */
 function preview(sec) {
-  const f = sec.querySelector("form.whatif") ?? sec.querySelector("form");
-  const st = sec.querySelector("[data-oa=wistage]");
-  const stLink = st?.querySelector("a[href]");
   const o = sec.querySelector(".wipo");
+  const b = sec.querySelector("form button[formaction]");
+  const f = b instanceof HTMLButtonElement ? b.form : null;
   const g = f?.querySelector("input[name=group]");
   const t = f?.querySelector("select[name=tier]");
-  if (!(f instanceof HTMLFormElement) || !(o instanceof HTMLElement) || !(g instanceof HTMLInputElement)) {
+  if (!(f && o instanceof HTMLElement && g instanceof HTMLInputElement && t instanceof HTMLSelectElement)) {
     return;
   }
-  if (!(t instanceof HTMLSelectElement)) {
-    return;
-  }
-  /** @type {HTMLFormElement} */
   const form = f;
-  /** @type {HTMLElement} */
   const out = o;
-  /** @type {HTMLInputElement} */
   const group = g;
-  /** @type {HTMLSelectElement} */
   const tier = t;
-  sec.hidden = false;
-  // the server's example answer (B12): shown again whenever nothing is asked
-  const example = Array.from(out.childNodes);
+  const lib = form.querySelector("select[name=library]");
   let asked = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
-
-  /**
-   * The link to the Ladder's Move a release group for the group and rank just answered (URL parameters), or hidden
-   * again.
-   * @param {Record<string, string> | null} asked
-   */
-  function stageFor(asked) {
-    if (!(st instanceof HTMLElement) || !(stLink instanceof HTMLAnchorElement)) {
-      return;
-    }
-    if (!asked) {
-      st.hidden = true;
-      return;
-    }
-    const u = new URL(stLink.href, location.href);
-    u.searchParams.set("group", asked.group);
-    u.searchParams.set("tier", asked.tier);
-    // the box's library: the move for that library only (blank: every library)
-    if (asked.lib) {
-      u.searchParams.set("library", asked.lib);
-    } else {
-      u.searchParams.set("library", "*"); // every library, said: the Ladder's form starts on its own one
-    }
-    stLink.href = u.toString();
-    st.hidden = false;
-  }
 
   /**
    * @param {string[]} lines
    * @param {string} [link]
    */
   function say(lines, link) {
-    stageFor(null);
     out.replaceChildren();
-    if (!lines.length && !link) {
-      out.append(...example);
-      return;
-    }
     for (const l of lines) {
       const p = document.createElement("p");
       setText(p, l);
@@ -104,13 +61,13 @@ function preview(sec) {
   let last = Number.NEGATIVE_INFINITY;
 
   async function ask() {
-    const params = /** @type {Record<string, string>} */ ({});
-    for (const [k, v] of new FormData(form)) {
-      if (typeof v === "string" && v) {
-        params[k] = v;
-      }
+    /** @type {Record<string, string>} */
+    const params = { group: group.value.trim(), tier: tier.value };
+    if (lib instanceof HTMLSelectElement && lib.value) {
+      params.lib = lib.value;
     }
-    if (!params.group || !params.tier || !group.checkValidity()) {
+    // "shipped" takes a move of yours out: What if has no answer for it
+    if (!params.group || !params.tier || params.tier === "shipped" || !group.checkValidity()) {
       asked += 1;
       say([]);
       return;
@@ -137,7 +94,7 @@ function preview(sec) {
         return;
       }
       const inst = r && typeof r.instances === "object" && r.instances ? r.instances : {};
-      const lines = Object.entries(inst).map(([lib, v]) => whatIfLine(lib, v?.counts || {}));
+      const lines = Object.entries(inst).map(([name, v]) => whatIfLine(name, v?.counts || {}));
       const notes = Array.isArray(r?.notes) ? r.notes.map(String) : [];
       const staged = Number(r?.staged) || 0;
       if (staged) {
@@ -147,7 +104,6 @@ function preview(sec) {
         lines.length ? [...lines, ...notes] : ["No file or grab of this group would score differently.", ...notes],
         `${urlBase()}/what-if?${new URLSearchParams(params)}`,
       );
-      stageFor(params);
     } catch (e) {
       if (n === asked && !again) {
         say([whatIfFailWords(e)], `${urlBase()}/what-if?${new URLSearchParams(params)}`);
@@ -168,11 +124,12 @@ function preview(sec) {
   };
   group.addEventListener("input", soon);
   tier.addEventListener("change", soon);
-  for (const sel of form.querySelectorAll("select:not([name=tier])")) {
-    sel.addEventListener("change", soon);
-  }
-  // Show answers here; the form's own GET (What if) is still a link away under the answer
+  lib?.addEventListener("change", soon);
+  // What would change answers here; Stage move, and a rank What if can't show, go on as the page's own form
   form.addEventListener("submit", (ev) => {
+    if (ev.submitter !== b || tier.value === "shipped") {
+      return;
+    }
     ev.preventDefault();
     clearTimeout(timer);
     ask();

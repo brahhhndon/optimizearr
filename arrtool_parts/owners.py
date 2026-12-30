@@ -1,7 +1,7 @@
-"""Part of arrtool (arrtool.py runs this file in its own namespace): whose formats these are. One small file in the state
-folder says, per library, which custom formats Optimizearr made or took over, which profiles it scored, and which scores
-of the owner's it set to 0. A plan renames, rewrites and deletes only what that record proves (docs/write-gates.md).
-Names, ids, hashes and scores only: never a key, never a title. The page never writes it."""
+# Part of arrtool (arrtool.py runs this file in its own namespace): whose formats these are. One small file in the state
+# folder says, per library, which custom formats Optimizearr made or took over, which profiles it scored, and which scores
+# of the owner's it set to 0. A plan renames, rewrites and deletes only what that record proves (docs/write-gates.md).
+# Names, ids, hashes and scores only: never a key, never a title. The page never writes it.
 
 OWNERS_FILE = "format-owners.json"
 OWNERS_AFTER = "format-owners.after"        # beside each Apply's and Restore's backup: the record as that run left it

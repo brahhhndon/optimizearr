@@ -657,10 +657,17 @@ your scores, places, own ranks and styles in it. It scores made-up releases of e
 - two releases of one rank would replace each other, or one small bonus alone would do it
 - a release has two ranks, a group of a rank is blocked, or a block doesn't stop the best release
 - the best made-up release is under the until score, or a rank reaches it only with bonuses
+- a last-resort group or a re-post is lifted over a rank by its own score, or an old file with a legacy label is replaced
+  by the lowest rank (1.3.0)
+
+The Efficient and Lossless copies are looked at too, each with its own scores (1.3.0). A Lossless copy that keeps an until
+score none of its releases reaches gets a note: upgrades of the titles in it never stop at a rank.
 
 Each note names the releases and their scores. Formats of your own (`custom_formats`) aren't tried on the made-up names, and a
 line says so. A note never fails `verify`, never stops the upgrade search and sends no
 alert: your order may be on purpose. At most six are shown for a library. What `verify` failed on before still fails.
+**Ladder** shows a library's notes too, folded under its table and with your staged changes in them (1.3.0). **This is on
+purpose** puts a note away until its releases or scores change.
 
 After a rank move, **Ladder → Groups → Ranks in use** lists each of your moves with the image's rank for
 that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this

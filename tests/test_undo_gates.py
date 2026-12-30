@@ -33,7 +33,7 @@ class Specs(unittest.TestCase):
         self.assertEqual(S.undo_spec(JF_J)["argv"], ["media-addedat", "--server=jellyfin", "--undo"])
         for bad in ("plex-addedat-undo-20261201-101010.jsonl", "leaving-soon-undo-20261201-101010.jsonl",
                     "../plex-addedat-20261201-101010.jsonl", "/x/" + PLEX_J, PLEX_J + "\n", "queue-20261201.jsonl",
-                    "labels-20261201-101010.jsonl", ""):
+                    "scenenames-20261201-101010.jsonl", ""):
             self.assertIsNone(S.undo_spec(bad), bad)
 
     def test_never_a_job_or_a_webhook(self):
@@ -50,7 +50,7 @@ class Specs(unittest.TestCase):
             S.PAGE_AUTH_FN = lambda: None
         self.assertIn(f"action='{S.UNDO_POST}'", b)
         self.assertNotIn("disabled", b)
-        self.assertEqual(S.undo_button("labels-20261201-101010.jsonl"), "")
+        self.assertEqual(S.undo_button("scenenames-20261201-101010.jsonl"), "")
 
     def test_confirm_lists_changes_and_says_the_undo_of_the_undo(self):
         p = dict(dry(3, more=4), journal=PLEX_J, label="Plex dates added", back="/plex")
@@ -130,7 +130,7 @@ class UndoService(D.HttpBase):
         self.start()
         ck = self.login()
         for name in ("plex-addedat-20990101-000000.jsonl", "../journals/" + PLEX_J, os.path.join(self.jd, PLEX_J),
-                     "labels-20261201-101010.jsonl"):
+                     "scenenames-20261201-101010.jsonl"):
             for extra in ({}, {"confirmed": "1", "understood": "1"}):
                 code, _, h = self.req("POST", S.UNDO_POST, self.html(ck), dict(extra, journal=name))
                 self.assertEqual(code, 303, name)

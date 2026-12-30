@@ -278,6 +278,33 @@ class DeletedTitles(Base):
         self.assertEqual((501 in keep(), 502 in keep(), 503 in keep()), (True, False, False))
         self.assertEqual([x["id"] for e in self.svc.pending_edits() if e["kind"] == "unlist" for x in e["entries"]], [502, 503])
 
+    def test_a_title_the_library_has_again_stays_on_the_lists(self):
+        """1.3.0 (opt-1000 g): deleted, named by a plan, added again, then staged from that older plan: the staged change's
+        own plan looks at the library, so the title stays on its list and one more plan follows"""
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        pf, calls, back = os.path.join(self.sd, "plan-2.json"), [], [501]
+
+        def run(name, args, log, should_abort=lambda: False):
+            calls.append(args)
+            U.wj(pf, {"instances": {"sonarr": {"ops": {}, "back": back}}})
+            return 0, ["1 change(s) planned", f"plan file: {pf}"]
+        self.runner.run = run
+        self.svc.queue = []
+        self.svc.run_plan()
+        plans = [a for a in calls if "plan" in a]
+        self.assertEqual(plans[0][-2:], ["--unlisted", "sonarr=501,502"])
+        keep = self.pending_overlay()["instances"]["sonarr"]["variants"]
+        self.assertIn(501, {x.get("tvdbId") for x in keep["Keep"]})
+        self.assertNotIn(502, {x.get("tvdbId") for x in keep["Efficient"]})
+        self.assertIn("plan", self.svc.queue)
+        self.assertIsNotNone(self.svc.apply_refusal())                       # never the plan that still takes it off
+        back[:], self.svc.queue = [], []
+        self.svc.run_plan()                                                  # the next one finds nothing more
+        self.assertNotIn("plan", self.svc.queue)
+        back[:] = [502]
+        self.svc.run_plan()                                                  # the last one came back: nothing is staged
+        self.assertEqual((self.svc.pending_edits(), self.svc.pending_files()), ([], {}))
+
     def test_a_short_answer_or_another_plan_takes_nothing_off(self):
         for titles in (0, 2):                                                  # the last audit saw 4
             self.plan([501, 502], titles=titles)

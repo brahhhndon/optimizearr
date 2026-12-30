@@ -788,13 +788,14 @@ def fix_recent_presses(rows):
     return [g for _, g in out]
 
 
-def _fix_recent_cell(r):
+def _fix_recent_cell(r, back="/apps#changed"):
     u = r.get("undo")
     if isinstance(u, dict) and u.get("form") == "config":
-        return post_form(CONFIG_POST, {k: v for k, v in u.items() if k not in ("form", "label")},
+        return post_form(CONFIG_POST, {**{k: v for k, v in u.items() if k not in ("form", "label")},
+                                       **({"back": back} if back in UNDO_BACKS else {})},
                          u.get("label") or "Undo…", "small")
     if isinstance(u, dict):
-        return act_form(u, "/apps#changed", "small")
+        return act_form(u, back, "small")
     return f"<span class=mut>{_e(r.get('why') or 'no undo')}</span>"
 
 
@@ -2134,6 +2135,7 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "jellyfin-addedat": "Jellyfin date fix", "jellyfin-addedat-undo": "Jellyfin date fix undo",
                       "emby-addedat": "Emby date fix", "emby-addedat-undo": "Emby date fix undo",
                       "quality": "Quality repair", "quality-undo": "Quality repair undo", "labels": "Relabel files",
+                      "labels-undo": "Relabel files undo",
                       "rename": "Renames", "scenenames": "Scene-name repair", "queue-clean": "Queue cleaning",
                       "queue": "Queue removals", "sweep": "Upgrade search", "sweep-quality": "Upgrade search quality fix",
                       "sweep-repairs": "Upgrade search repairs", "import-as": "Import", "cross-seed": "Cross-seed",

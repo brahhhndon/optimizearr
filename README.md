@@ -26,7 +26,19 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><b>Quick&nbsp;start</b></a> · <a href="#is-it-safe">Is&nbsp;it&nbsp;safe?</a>&nbsp;·
+  Young project, one maintainer, mostly written with AI and not audited by anyone outside. It starts read only.
+</p>
+
+**In five steps:**
+
+1. **Install it:** on Unraid from **Apps**, elsewhere with [one command](#quick-start).
+2. **Open** `http://<server IP>:8484` and set a password, with the setup code from the container's log.
+3. **Follow the wizard.** It writes nothing to Radarr or Sonarr.
+4. **Press Run plan** on Changes to apply, read it, then **Apply…**.
+5. **Turn on the rest one at a time,** the upgrade search last.
+
+<p align="center">
+  <a href="#is-it-for-you">Is&nbsp;it&nbsp;for&nbsp;you?</a> · <a href="#quick-start"><b>Quick&nbsp;start</b></a> · <a href="#is-it-safe">Is&nbsp;it&nbsp;safe?</a>&nbsp;·
   <a href="#what-it-replaces">What&nbsp;it&nbsp;replaces</a> · <a href="#tour">Tour</a>&nbsp;·&nbsp;<a href="#documentation">Docs</a>
 </p>
 
@@ -39,6 +51,120 @@
   <sub>Sample data. <b>Status</b>: everything that needs you, the next step first, and the latest imports. Light,
   dark or auto, with&nbsp;a&nbsp;phone&nbsp;layout.</sub>
 </p>
+
+## Is it for you?
+
+For Radarr and Sonarr v4+. Each library is **Managed** (kept to the x265-first ladder), **Language guards only**
+(your own formats), **Read only**, or, for a 4K or anime library, **Managed (4K)** or **Managed (anime)** (TRaSH's
+formats added to your own profiles). Everything starts Read only.
+
+| If you are | Start with |
+|:---|:---|
+| **Short on disk** | The plan, the naming fix, then the upgrade search |
+| **Happy with x264, or with Recyclarr or Profilarr** | Keep them: **Language guards only** (your formats stay) or Read only, then queue cleaning and the upgrade search's missing and cutoff lanes ([what are those?](docs/glossary.md#lanes); [FAQ](docs/FAQ.md)) |
+| **The family Plex, Jellyfin or Emby admin** | The date fix (dry run first), then Leaving Soon and a viewer login |
+| **On private trackers** | The private-trackers step on **Setup**, then queue cleaning in report mode |
+| **Usenet only** | SABnzbd or NZBGet on Settings → Integrations, then the upgrade search |
+| **Anime or foreign-language** | **Managed (anime)** for an anime library; elsewhere Read only, or *I want dubs or dual-audio* in the wizard (language guards off) |
+| **On TrueNAS, Compose or Kubernetes** | A free-space limit (`sweep.disk_guards`): the Unraid mover, parity and cache checks don't run there |
+
+**Probably not for you if you want** TRaSH Guides exactly as written for every library, writes to Lidarr, Readarr or
+Whisparr, library deletes on a schedule, a torrent client other than qBittorrent, Transmission, Deluge or rTorrent, or the page on the open
+internet (it is built for your LAN; webhooks refuse public addresses).
+
+**Limits:** up to six qBittorrent, SABnzbd, NZBGet and Bazarr servers each, and one of every other download client and media
+server; single sign-on through ForwardAuth only, no full
+4K ladder.
+
+## Quick start
+
+### 1. Install
+
+*Unraid:* **Apps** tab → search **Optimizearr** → **Install** ([step by step](docs/install.md#unraid)). It mounts
+appdata and the cache pool read-only and reads each app's key from its `config.xml`.
+
+*Any Docker host:* set `TZ` to your time zone (job times and quiet hours follow it) and `PUID`/`PGID` to the config
+folder's owner, so the container can write its own files there ([what they are](docs/glossary.md#puid-and-pgid)).
+
+```bash
+docker run -d --name optimizearr \
+  --restart unless-stopped --stop-timeout 70 -p 8484:8484 \
+  -e TZ=UTC -e PUID=1000 -e PGID=1000 \
+  -v "$PWD/optimizearr-config:/config" \
+  ghcr.io/brahhhndon/optimizearr:latest
+docker logs -f optimizearr 2>&1 \
+  | grep -m1 "Setup code"
+```
+
+Once the code shows, press Ctrl+C: the command waits for the next log line.
+
+<a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
+[TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
+[command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·
+with an AI assistant ([the guide it follows](docs/assistant-guide.md), under the rules in [AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
+
+### 2. Run the setup wizard
+
+Open `http://<server IP>:8484`. The first page asks how the page is protected: set a password, with the setup code from
+the log (on Unraid: the Docker tab → the container's **Logs**). On Unraid the wizard then finds your Radarr and Sonarr.
+Elsewhere, have each app's address (`http://<server IP>:7878`, Sonarr `:8989`) and API key (in the app: Settings →
+General) ready. It asks:
+
+- what you want: the best encoders, still small, or the smallest files, whether titles with lossless audio move to a Lossless copy of their profile,
+  and whether dubs matter
+- a type per library: **Read only**, **Language guards only**, **Managed**, or **Managed (4K)** / **Managed
+  (anime)**, with a suggestion for each
+- which quality profiles to score (the plan turns **Upgrades Allowed** on for those)
+- which download clients, media server and helpers to connect, with a key field for each
+
+Save goes through a confirm page. The wizard never writes to an arr.
+
+### 3. Read what it found
+
+How many files score wrong today and why, the plan and its **Estimate**.
+**Your formats and the ladder** (linked from the setup wizard's last page) shows what the plan will do with each format you already have.
+All of it only reads.
+
+### 4. Turn things on one at a time
+
+**Recommended setup** (System → Setup) lists the changes in one place, each ticked with its reason: confirm once, and what
+you untick is not offered again. Or go one at a time, in the order the **Setup** page shows, each behind a confirm: apply the plan
+(the first time in two parts: plan and Apply twice; Apply runs the config check; Status' **Config check** tile must say
+**passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
+→ last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
+Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
+naming fix soon after. The upgrade search replaces files only once you turn it on.
+
+*On Unraid, before you turn the search on:* it waits on the mover check until you choose. On **Settings → General → Safety
+checks** (Setup's **Safety checks working** step links there), pick **This server has none**, or fill in the template's empty
+**Host /var/run** path and pick **Check it, reading:** ([why it's empty](docs/install.md#the-varrun-mount-mover-check)).
+
+What runs on its own meanwhile only reads: [your first week](docs/status-page.md#your-first-week).
+
+## Is it safe?
+
+| You might ask | The answer |
+|:---|:---|
+| **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
+| **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
+| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](docs/queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
+| **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
+| **Before a password is set?** | The page is locked: it shows only how to set one. **No login on this network** (your choice, with the setup code) lets anyone on your LAN read every page, stage changes, run jobs that only read, hide rows and stop the upgrade search; no press changes an app and Settings can't be saved. Jobs you turned on keep running |
+| **Torrents, Usenet, private trackers, indexers, the page itself?** | [All the answers](docs/safety.md#questions-people-ask-first) |
+
+- **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process; the page
+  never calls them itself. Tests fail if a safety check there is removed or loosened ([how it's built](#how-its-built)).
+- **No out-of-date plans.** Apply refuses a plan made before something changed, takes a backup first, and checks
+  afterwards that nothing is left to change. If the upgrade search is running, Apply pauses it first and it starts
+  again after the check passes.
+- **One write to know about.** Once on, the upgrade search also restores the release group on imports that lost it
+  since its last run, up to 30 days back, and renames them (`sweep.repair_imports`).
+
+> [!WARNING]
+> One container holding every key is a bigger target: never publish the page, its webhooks or port 8191 through a
+> public tunnel.
+
+Every gate and undo: [safety](docs/safety.md) · [write gates](docs/write-gates.md) · [SECURITY.md](SECURITY.md)
 
 ## The problem
 
@@ -109,125 +235,6 @@
 > Whichever you pick, the rest works the same: Status, queue cleaning, torrent hygiene, Leaving Soon, the Apps
 > fixes, Upgrades' downgrade checks, the integrity scan, the cookie cache and notifications.
 
-## Is it for you?
-
-For Radarr and Sonarr v4+. Each library is **Managed** (kept to the x265-first ladder), **Language guards only**
-(your own formats), **Read only**, or, for a 4K or anime library, **Managed (4K)** or **Managed (anime)** (TRaSH's
-formats added to your own profiles). Everything starts Read only.
-
-| If you are | Start with |
-|:---|:---|
-| **Short on disk** | The plan, the naming fix, then the upgrade search |
-| **Happy with x264, or with Recyclarr or Profilarr** | Keep them: **Language guards only** (your formats stay) or Read only, then queue cleaning and the upgrade search's missing and cutoff lanes ([what are those?](docs/glossary.md#lanes); [FAQ](docs/FAQ.md)) |
-| **The family Plex, Jellyfin or Emby admin** | The date fix (dry run first), then Leaving Soon and a viewer login |
-| **On private trackers** | The private-trackers step on **Setup**, then queue cleaning in report mode |
-| **Usenet only** | SABnzbd or NZBGet on Settings → Integrations, then the upgrade search |
-| **Anime or foreign-language** | **Managed (anime)** for an anime library; elsewhere Read only, or *I want dubs or dual-audio* in the wizard (language guards off) |
-| **On TrueNAS, Compose or Kubernetes** | A free-space limit (`sweep.disk_guards`): the Unraid mover, parity and cache checks don't run there |
-
-**Probably not for you if you want** TRaSH Guides exactly as written for every library, writes to Lidarr, Readarr or
-Whisparr, library deletes on a schedule, a torrent client other than qBittorrent, Transmission, Deluge or rTorrent, or the page on the open
-internet (it is built for your LAN; webhooks refuse public addresses).
-
-**Limits:** up to six qBittorrent, SABnzbd, NZBGet and Bazarr servers each, and one of every other download client and media
-server; single sign-on through ForwardAuth only, no full
-4K ladder.
-
-## Quick start
-
-### 1. Install
-
-*Unraid:* **Apps** tab → search **Optimizearr** → **Install** ([step by step](docs/install.md#unraid)). It mounts
-appdata and the cache pool read-only and reads each app's key from its `config.xml`. One choice before the upgrade
-search can run: on **Settings → General → Safety checks**, pick **This server has none** for the mover
-check, or fill in the template's empty **Host /var/run** path and pick **Check it, reading:** there ([why it's
-empty](docs/install.md#the-varrun-mount-mover-check)); with neither, the upgrade search waits on the mover check.
-Setup's **Safety checks working** step links to that field.
-
-*Any Docker host:* set `TZ` to your time zone (job times and quiet hours follow it) and `PUID`/`PGID` to the config
-folder's owner, so the container can write its own files there ([what they are](docs/glossary.md#puid-and-pgid)).
-
-```bash
-docker run -d --name optimizearr \
-  --restart unless-stopped --stop-timeout 70 -p 8484:8484 \
-  -e TZ=UTC -e PUID=1000 -e PGID=1000 \
-  -v "$PWD/optimizearr-config:/config" \
-  ghcr.io/brahhhndon/optimizearr:latest
-docker logs -f optimizearr 2>&1 \
-  | grep -m1 "Setup code"
-```
-
-Once the code shows, press Ctrl+C: the command waits for the next log line.
-
-<a id="install"></a>**Other ways to install:** [Docker Compose](docs/install.md#one-radarr--one-sonarr-any-docker-host) ·
-[TrueNAS](docs/install-truenas.md) · [Kubernetes / Helm](docs/kubernetes.md) ·
-[command line only](docs/install.md#command-line-only) · [Unraid without the wizard](docs/install.md#unraid) ·
-with an AI assistant ([the guide it follows](docs/assistant-guide.md), under the rules in [AGENTS.md](AGENTS.md)). Image: `ghcr.io/brahhhndon/optimizearr` (amd64 and arm64).
-
-### 2. Run the setup wizard
-
-Open `http://<server IP>:8484`. The first page asks how the page is protected: set a password, with the setup code from
-the log (on Unraid: the Docker tab → the container's **Logs**). On Unraid the wizard then finds your Radarr and Sonarr.
-Elsewhere, have each app's address (`http://<server IP>:7878`, Sonarr `:8989`) and API key (in the app: Settings →
-General) ready. It asks:
-
-- what you want: the best encoders, still small, or the smallest files, whether titles with lossless audio move to a Lossless copy of their profile,
-  and whether dubs matter
-- a type per library: **Read only**, **Language guards only**, **Managed**, or **Managed (4K)** / **Managed
-  (anime)**, with a suggestion for each
-- which quality profiles to score (the plan turns **Upgrades Allowed** on for those)
-- which download clients, media server and helpers to connect, with a key field for each
-
-Save goes through a confirm page. The wizard never writes to an arr.
-
-### 3. Read what it found
-
-How many files score wrong today and why, the plan and its **Estimate**.
-**Your formats and the ladder** (linked from the setup wizard's last page) shows what the plan will do with each format you already have.
-All of it only reads.
-
-### 4. Turn things on one at a time
-
-**Recommended setup** (System → Setup) lists the changes in one place, each ticked with its reason: confirm once, and what
-you untick is not offered again. Or go one at a time, in the order the **Setup** page shows, each behind a confirm: apply the plan
-(the first time in two parts: plan and Apply twice; Apply runs the config check; Status' **Config check** tile must say
-**passed**) → the **Naming fix** → **Require x264 in the name** → the safety checks → the private-trackers step
-→ last, the upgrade search. Apply itself deletes, moves and downloads no media file; from then on Radarr's and
-Sonarr's own [RSS grabs](docs/glossary.md#rss-grabs) follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the
-naming fix soon after. The upgrade search replaces files only once you turn it on. What runs on its own meanwhile only reads: [your first week](docs/status-page.md#your-first-week).
-
-## Is it safe?
-
-| You might ask | The answer |
-|:---|:---|
-| **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
-| **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
-| **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before. And, once you turn it on, [imported fake episodes](docs/queue-cleaning.md#fake-episodes): at most two a day, into the Recycle Bin |
-| **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
-| **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
-| **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
-| **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
-| **My indexers?** | 5 searches every 15 minutes by default, at most 150 a day; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
-| **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
-| **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
-| **The page?** | Every setting and button works without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. If you turn it on, people at home can [look without a password](docs/status-page.md#password-for-me-home-can-look). No HTTPS of its own |
-| **Before a password is set?** | The page is locked: it shows only how to set one. **No login on this network** (your choice, with the setup code) lets anyone on your LAN read every page, stage changes, run jobs that only read, hide rows and stop the upgrade search; no press changes an app and Settings can't be saved. Jobs you turned on keep running |
-| **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
-
-- **One way in.** Every change to Radarr and Sonarr goes through one function in a separate process; the page
-  never calls them itself. Tests fail if a safety check there is removed or loosened ([how it's built](#how-its-built)).
-- **No out-of-date plans.** Apply refuses a plan made before something changed, takes a backup first, and checks
-  afterwards that nothing is left to change. If the upgrade search is running, Apply pauses it first and it starts
-  again after the check passes.
-- **One write to know about.** Once on, the upgrade search also restores the release group on imports that lost it
-  since its last run, up to 30 days back, and renames them (`sweep.repair_imports`).
-
-> [!WARNING]
-> One container holding every key is a bigger target: never publish the page, its webhooks or port 8191 through a
-> public tunnel.
-
-Every gate and undo: [safety](docs/safety.md) · [write gates](docs/write-gates.md) · [SECURITY.md](SECURITY.md)
-
 ## What it replaces
 
 | If you run | Optimizearr's part |
@@ -260,7 +267,12 @@ format changes you can check and take back. Eleven in all: [compare.md](docs/com
 
 ## Tour
 
-Made-up sample data; the posters are original artwork made for the demo.
+Made-up sample data; the posters are original artwork made for the demo. To click through it yourself, with nothing of yours
+connected (Python 3.14, from a clone of this repository):
+
+```bash
+python3 docs/screenshots/make.py   # then open http://127.0.0.1:8799; Ctrl-C ends it
+```
 
 <table>
   <tr><td width="50%" valign="top"><img src="docs/screenshots/fix.png" alt="To fix"><br><sub><b>To fix</b>: what every job found, with what to do</sub></td><td width="50%" valign="top"><img src="docs/screenshots/title-series.png" alt="Series title page"><br><sub><b>Title page</b>: each episode's codec, size and score</sub></td></tr>

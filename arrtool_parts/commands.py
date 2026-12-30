@@ -139,6 +139,9 @@ def connect_error_words(err, app=None):
         who = app if app in ("Radarr", "Sonarr") else "Radarr/Sonarr"
         return (f"{who} refused the key (HTTP {code.group(1) if code else 401}): copy it again from {who} "
                 f"({CONN_KEY_WHERE['radarr']}) and save it on Settings → Keys")
+    gate = re.search(r"\bHTTP (?:Error )?(50[234])\b", t, re.I)
+    if gate:                           # 169d: a proxy's own page, or the app's while it starts: the address is right (as conn_words)
+        return f"the app is starting up, or a proxy in front of it can't reach it (HTTP {gate.group(1)}): wait a minute"
     if re.search(r"\bHTTP 404\b|<html|<title", t, re.I):
         m = re.search(r"<title>\s*([^<]{1,60})", t, re.I)
         return ("something else answers on that port" + (f" (its page title: {m.group(1).strip()})" if m else "") +
@@ -508,7 +511,11 @@ def cmd_doctor(model, args):
             f = held_invariant_filter(model, n, R, live, ops, f)
             if f:
                 bad += f
-            print(f"  plan    {n:30} {count_ops(ops)} change(s) pending{rollout_words(ops)}; desired-state invariants "
+            # 1.3.0 (U9-6): between the two parts a plan holds nothing yet, and part 2's changes are still to come
+            left = "part 2 not planned yet: plan and Apply" if not count_ops(ops) and \
+                (ops.get("rollout") or {}).get("stage") == "P1" and rollout_words(ops) else \
+                f"{count_ops(ops)} change(s) pending{rollout_words(ops)}"
+            print(f"  plan    {n:30} {left}; desired-state invariants "
                   f"{'FAIL' if f else 'ok'}")
             # 1.1.0 (decision 4b): own formats past the room, formats only in the arr among them: a warning only
             own_room_count(model, n, R, ops)
@@ -543,7 +550,28 @@ def cmd_doctor(model, args):
     return 0
 
 
+def shown_command(args, *words):
+    """U9-2: a command this one prints for the next step, with the --config, --overlay, --data, --rank-moves and --secrets it
+    was given itself: without them the next one would read other files"""
+    f = [x for k in ("config", "overlay", "data", "rank_moves", "secrets") if isinstance(getattr(args, k, None), str) and getattr(args, k)
+         for x in ("--" + k.replace("_", "-"), getattr(args, k))]
+    return " ".join(shlex.quote(str(x)) for x in ["python3", os.path.basename(TOOL_PATH), *f, *words])
+
+
+def unlisted_ids(args):
+    """1.3.0 (opt-1000 g): plan --unlisted LIB=ID,ID: the titles the page has staged to take off a library's lists as deleted
+    there -> {library: {TMDB / TVDB id}}. The plan file then says which of them the library has again ("back")"""
+    out = {}
+    for x in getattr(args, "unlisted", None) or ():
+        m = re.fullmatch(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=([1-9]\d{0,9}(?:,[1-9]\d{0,9})*)", x)
+        if not m:
+            die("--unlisted: LIB=ID,ID")
+        out.setdefault(m.group(1), set()).update(map(int, m.group(2).split(",")))
+    return out
+
+
 def cmd_plan(model, args):
+    off = unlisted_ids(args)
     banner(model, "plan")
     clients = connect(model, args.only, need_all_listed=not args.only)
     plan = {"made": now().isoformat(), "tool": model.tool_info(), "desired_hash": desired_hash(model),
@@ -582,6 +610,12 @@ def cmd_plan(model, args):
         total += count_ops(ops)
         # 1.2.7: the ids of the titles this plan moves, on their own: apply calls a move late only when its title isn't here
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops, "moved": [m["id"] for m in ops["moves"]]}
+        if n in off:                           # beside the ops: apply works those out again, without this argument
+            ids = {it.get(OVERLAY_ID_KEY.get(app, "tvdbId")) for it in live.get("items") or [] if isinstance(it, dict)}
+            back = plan["instances"][n]["back"] = sorted(off[n] & ids)
+            if back:
+                print(f"  note: in {n} again: {plural_n(len(back), 'title')} staged to come off the lists as deleted. The page "
+                      "leaves what is back on the lists and plans again")
         wait = setup_waiting(model, n, R, live, ops)
         if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
             plan["instances"][n]["setup"] = wait
@@ -610,6 +644,8 @@ def cmd_plan(model, args):
     unread = [] if args.only else sorted(set(getattr(model, "unreachable", None) or []) | {
         n for n in (getattr(model, "connect_errors", None) or {}) if n in model.c["instances"]})
     plan["scored_deletes"] = scored_deletes(plan, all_profiles, unread)
+    if down:                           # 168e: apply names them; without the key, every library was read
+        plan["unread"] = sorted(down)
     print(describe_deletes(plan, len(all_profiles)))
     # 1.1.1 A1: the files on disk this plan would demote into upgrade targets (or that the check couldn't see)
     snap, snap_err = demotion_snapshot(model) if any(demotion_ops(r[2]) for r in dem_rows.values()) else (None, "")
@@ -618,10 +654,10 @@ def cmd_plan(model, args):
     print(describe_demotions(plan["demotions"]))
     path = state_path(model, f"plan-{now():%Y%m%d-%H%M%S}.json")
     write_json_atomic(path, plan, indent=1, default=str)
-    flag = (" --confirm-deletes" if plan["scored_deletes"] else "") + \
-        (" --confirm-demotions" if plan["demotions"]["needed"] else "")
+    flag = (["--confirm-deletes"] if plan["scored_deletes"] else []) + \
+        (["--confirm-demotions"] if plan["demotions"]["needed"] else [])
     print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n" +
-          (f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}" if total else
+          (f"apply with:  {shown_command(args, 'apply', path, *flag)}" if total else
            "nothing to apply" + (": see above why" if any(i["ops"].get("unproven") for i in plan["instances"].values()) else
                                  ": every library already matches" if not down and not any(
                (((i.get("ops") or {}).get("rollout") or {}).get("held")) for i in plan["instances"].values()) else
@@ -1321,6 +1357,14 @@ def late_moves(after, planned, arrived, before, live):
     return [m for m in after.get("moves") or [] if (m["id"], m["from"], m["to"]) in known or m["id"] not in mine and new(m["id"])]
 
 
+def apply_left_out(plan):
+    """168e: APPLY OK's sentence for the libraries this Apply didn't touch though they are Managed: those nothing was
+    planned for (unproven formats, a profile that is gone) and those that didn't answer the plan. "" when there are none"""
+    out = [f"{n} (nothing planned: see the plan)" for n, i in plan["instances"].items() if i["ops"].get("unproven")]
+    out += [f"{n} (it didn't answer when the plan was made)" for n in plan.get("unread") or [] if isinstance(n, str)]
+    return f" Left out: {', '.join(out)}." if out else ""
+
+
 def cmd_apply(model, args):
     banner(model, "apply")
     report_only_gate("apply")          # before verified.json is dropped and a backup written for nothing
@@ -1432,7 +1476,7 @@ def cmd_apply(model, args):
     bdir = backup(model, {n: clients[n] for n in names}, "pre-apply")
     journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))   # ids, names, fields: never a full record
     logf = open(os.path.join(bdir, "apply.log"), "w")
-    undo = f"restore with: python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+    undo = f"restore with: {shown_command(args, 'restore', bdir, '--apply', '--understood')}"
     PART_WAY["words"] = f"part-way through the apply: plan and apply again, or {undo}"
 
     def log(s):
@@ -1534,18 +1578,19 @@ def cmd_apply(model, args):
                            **({"rollout_held": rollout_held} if rollout_held else {})))
     setup_done_mark(model, full)
     last_match_mark(model, matched)
+    left = apply_left_out(plan)
     if kept and part1:
         print(f"\nStill there: {', '.join(kept)}. The app didn't let {'it' if len(kept) == 1 else 'them'} go, and the config check "
               "fails until you take it off the library's delete_profiles or change what uses it")
     if kept and not part1:
-        print(f"\nAPPLY OK: invariants hold, and a re-plan only deletes {', '.join(kept)}, which the app kept. Next: take "
+        print(f"\nAPPLY OK: invariants hold, and a re-plan only deletes {', '.join(kept)}, which the app kept.{left} Next: take "
               f"{'it' if len(kept) == 1 else 'them'} off the library's delete_profiles")
         return 0
     if part1:
-        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
-              f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it does the rest")
+        print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold.{left} Next: "
+              f"{shown_command(args, 'plan')}, then apply that plan too: it does the rest")
         return 0
-    print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
+    print(f"\nAPPLY OK: invariants hold and a re-plan is empty.{left} Next: {shown_command(args, 'verify')}")
     return 0
 
 
@@ -2311,7 +2356,7 @@ def writer_suspects(hist, n, keys, now_ts=None):
 DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
 # drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
 DRIFT_BY_LIBRARY = "  by library: "
-DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for Apply", "a move waits", "not reachable", "key refused")
+DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for setup", "waits for Apply", "a move waits", "a move to Keep is held", "not reachable", "key refused")
 # drift-history.json's shape. A file without it (before 1.1.6) counted our own updates as another tool's writes: its
 # counts start again, once
 DRIFT_HISTORY_V = 2
@@ -2363,10 +2408,10 @@ def cmd_drift(model, args):
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         wait = setup_waiting(model, n, R, live, ops)
         if wait:
-            # 1.1.3: never fully applied, so nothing was edited: said as waiting. "found edits" on the by-library
-            # line keeps queue cleaning's "not an upgrade" hold on it
+            # 1.1.3: never fully applied, so nothing was edited: said as waiting. Queue cleaning's "not an upgrade" hold
+            # stays on it (1.3.0, U9-6: under its own name)
             waiting[n] = wait
-            by_lib[n] = "found edits"
+            by_lib[n] = "waits for setup"
             if not (model.inst(n) or {}).get("score_profiles"):
                 for x in f:
                     if "no quality profile carries format scores" in x:
@@ -2413,8 +2458,10 @@ def cmd_drift(model, args):
                        or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
-            if n in to_lossless or (ops.get("held_kinds") or {}).get("Keep"):       # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
+            if n in to_lossless:            # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
                 by_lib[n] = "a move waits"
+            elif (ops.get("held_kinds") or {}).get("Keep"):              # 1.3.0 (opt-1000 c): never said as a move to Lossless
+                by_lib[n] = "a move to Keep is held"
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
         # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"

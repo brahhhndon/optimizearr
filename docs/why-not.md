@@ -53,7 +53,7 @@ or removing that format in the arr is your call ([diagnostics.md](diagnostics.md
 ## What if
 
 The ranks are one person's taste in encoders ([tiers.md](tiers.md)). Before you move a release group to another
-rank, **Ladder → What if** shows how your files and recent grabs would score after the move. It reads the snapshot the last `audit` and `groups-report` saved, so it calls
+rank, **What would change** on **Ladder → Groups** shows how your files and recent grabs would score after the move. It reads the snapshot the last `audit` and `groups-report` saved, so it calls
 no API and changes nothing. A button stages the move; it goes live only through **Run plan → Apply** on Changes to
 apply, and is saved as one line in `/config/rank-moves.json` on top of the image's ranks
 ([tiers.md](tiers.md#changing-the-ranks-on-your-server)). From a terminal: `arrtool.py what-if --move GROUP=TIER`.

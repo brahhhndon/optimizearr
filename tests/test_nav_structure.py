@@ -27,7 +27,7 @@ class Sidebar(unittest.TestCase):
         self.assertIn(("/activity", "Activity log"), S.NAV)
         # the snapshots before Apply are Changes' second tab
         self.assertIn("<a href='/backups' aria-current=page>Undo an apply</a>", S.hub_tabs("Undo an apply"))
-        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Changes")), ["/changes", "/backups", "/undo"])
+        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Changes")), ["/changes", "/undo", "/backups"])
         self.assertEqual(S.hub_tabs("Help"), "")
         self.assertIn("href='/help'", S.HEADER_LINKS)
         # 1.0.7: Queue has one more tab, Strikes
@@ -40,7 +40,7 @@ class Sidebar(unittest.TestCase):
         self.assertIn(">Upgrade search</a>", S.hub_tabs("Upgrades"))
         self.assertIn("<a href='/search' aria-current=page>", S.hub_tabs("Why not"))   # a Why not answer: its tab
         # Explain a release is a tab of the Ladder (1.1.5); the other guides are one tab, with a second row of their own
-        row = ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/what-if", "/explain", "/trash"]
+        row = ["/ladder", "/ladder?tab=groups", "/ladder?tab=own", "/explain", "/trash"]
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Explain a release")), row)
         d = S.hub_tabs("Other guides")
         self.assertEqual(re.findall(r"href='([^']+)'", d), row + ["/trash", "/templates"])

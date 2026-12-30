@@ -249,6 +249,10 @@ class Rollback(Base):
         self.assertIn("secrets.json", page)
         self.assertIn("2 settings differ", page)
         self.assertNotEqual(self.file(), before)
+        # 1.3.0 (U3-4): pressed on All undos, the confirm keeps that list as its way back
+        listed = self.req("POST", S.ROLLBACK_POST, self.html(self.ck), {"backup": b, "back": "/undo?type=config"})[1].decode()
+        self.assertIn("name='back' value='/undo?type=config'", listed)
+        self.assertRegex(listed, r"href='/undo\?type=config'[^>]*>Cancel")
         self.clock.advance(seconds=5)
         code, _, h = self.req("POST", S.ROLLBACK_POST, self.html(self.ck), {"backup": b, "confirmed": "1"})
         self.assertEqual(code, 303)

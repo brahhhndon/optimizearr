@@ -79,7 +79,9 @@ class Tables(unittest.TestCase):
         h = S.render_queue(Q.Queue("rep").rep(grab_loops=loops), "report only", "cmd", libs=LIBS)
         self.assertIn("<div class=mut>S01E02 · sonarr · ", h)
         self.assertIn("<th class='act gl-a'>Actions</th>", h)      # 1.1.2 (R22-05): only when a row has one
-        self.assertIn("title='Interactive Search is offered for movies only'>a series: search it on its title page</span>", h)
+        # 1.3.0 (M7-3): the series row no longer says the search is for movies only
+        self.assertNotIn("movies only", h)
+        self.assertIn("&amp;season=1#season-1'>Search it on its title page →</a>", h)
 
     def test_grab_loops_say_their_shared_recommendation_once(self):
         # live re-check core-13: the chip and the section have one name; a hint the rows share is said once on top

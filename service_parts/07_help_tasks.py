@@ -183,32 +183,11 @@ def whatif_form(tiers, group="", tier="", now="", by_lib=None, lib="", libs=None
                 if by_lib else "") + "</ul></details></section>")
 
 
-# review 2 (19): What if's read-only line, the same words on the What if tab and in Ranks' in-place card
+# review 2 (19): What if's read-only line
 WHATIF_READ_ONLY = "<p class=mut>It only reads: nothing is changed.</p>"
-# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked (What if and the Ladder's card)
+# B12 (1.1.0 review): what an answer looks like, under the form before anything is asked
 WHATIF_EXAMPLE = ("<p class='mut wiex'>You'll see, for each library, how many files and recent grabs would score up "
                   "or down.<br>Example answer (not a real result): movies: 0 files would score up and 4 down (of 12).</p>")
-
-
-def whatif_preview_html(tiers, by_lib=None, lib=None, libs=None, group="", tier="", one=None):
-    """the What if preview on the Ladder's Groups tab (1.1.0 PR 8, on Ranks until 1.1.5): the What if form, kept hidden in
-    the page; the page script shows it and answers it in place from GET /api/what-if (power-whatif.mjs), read only.
-    group, tier: what Move a release group is filled in with, here too. Without script What if is its own tab, and a link
-    under that form. "" when no rank can be picked. PIC-20: with several libraries, the same library list as that form
-    (one: the library picked there, "" every library; None: lib), its button plain, so Stage move is the page's one green
-    button"""
-    if not tiers:
-        return ""
-    keep = whatif_lib_select(libs, lib if one is None else one, here=lib) if lib in (libs or ()) else ""
-    # B12 (1.1.0 review): the same name and button word as the What if tab's form
-    return ("<section class=wipv data-oa=whatif hidden><h2>What if</h2>"
-            "<form method=get action='/what-if' class=whatif><span class=wlab>move release group</span> "
-            "<input name=group aria-label='Release group' required maxlength=40 placeholder='e.g. Tigole' "
-            f"pattern='[A-Za-z0-9._+\\-]+' size=14 value='{_e(group)}'> <span class=wto>to</span> "
-            f"<select name=tier required aria-label='Rank (best first)'>{whatif_options(tiers, tier, '', by_lib)}"
-            f"</select> {keep}<button class=sec>Show</button></form>"
-            + WHATIF_READ_ONLY +
-            "<div class=wipo aria-live=polite>" + WHATIF_EXAMPLE + "</div></section>")
 
 
 CODEC_RX = {"x265": re.compile(r"\b(?:x265|h\.?265|hevc)\b", re.I), "x264": re.compile(r"\b(?:x264|h\.?264|avc)\b", re.I)}

@@ -633,9 +633,10 @@ class Relabel(Live):
 
     def test_undo_labels_refuses_this_journal(self):
         d = self.go()[1]
-        with self.assertRaises(T.Abort) as e:
-            self.run_cmd(T.cmd_undo_labels, journal=self.journal(d), apply=True)
-        self.assertIn("legacy-relabel --undo", str(e.exception))
+        for page in (False, True):
+            with self.assertRaises(T.Abort) as e:
+                self.run_cmd(T.cmd_undo_labels, journal=self.journal(d), apply=True, page=page, understood=True)
+            self.assertIn("legacy-relabel --undo", str(e.exception))
         self.assertEqual(self.file()["releaseGroup"], "Vialle")
 
     def test_undo_takes_only_its_own_journal_and_its_tick(self):

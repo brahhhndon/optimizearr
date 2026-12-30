@@ -1462,7 +1462,7 @@ def journal_undo(name, path):
         return None
     if name.startswith("cross-seed-"):          # only webhook calls asking cross-seed to look: nothing to undo
         return None
-    if name.startswith("quality-undo-") or name.startswith("res-label-undo-"):
+    if name.startswith(("quality-undo-", "res-label-undo-", "labels-undo-")):
         return None
     if name.startswith("res-label-"):                            # Set to 1080p…: its own undo
         return ["fix-resolution-label", "--undo", path]
@@ -1518,6 +1518,16 @@ def undo_spec(name):
         # quality back and is renamed; at most REMUX_LABEL_MAX a press
         return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"],
                 "job": "repair-quality", "back": "/activity?kind=undo"}
+    if LABELS_JOURNAL_RX.match(name):
+        # 1.3.0 (M7-2): Relabel… and the label commands; the upgrade search's import repairs. The old release group of each
+        # file still as the run left it, at most RELABEL_MAX a press. job: a day's journal is still written while the search runs
+        sw = name.startswith("sweep-")
+        return {"label": "the release groups", "argv": ["undo-labels"], "job": "sweep" if sw else "relabel-files",
+                "back": "/activity?kind=undo"}
+    if SWEEP_QUALITY_JOURNAL_RX.match(name):
+        # 1.3.0 (M7-2): the upgrade search's quality repairs, undone as a repair-quality run is
+        return {"label": "the Remux labels", "argv": ["repair-quality", "--undo"], "job": "sweep",
+                "back": "/activity?kind=undo"}
     if REPLABEL_JOURNAL_RX.match(name):
         # Let the upgrade search replace… (1.0.6): each file still at LEGACYREPLACE gets its old label back
         return {"label": "the release group labels", "argv": ["relabel-replace", "--undo"],
@@ -1547,7 +1557,7 @@ def undo_cmd(cmd, note="", summary="Show the command"):
             + (f"<p class=mut>{_e(note)}</p>" if note else "") + "</details>")
 
 
-UNDO_EXTRA_BACKS = frozenset({"/activity"})     # an Undo pressed elsewhere than its own page comes back here
+UNDO_EXTRA_BACKS = frozenset({"/activity"}) | UNDO_BACKS   # an Undo pressed elsewhere than its own page comes back here
 UNDO_NOTHING_LS = "It only changed the collection, so there is nothing to undo."
 UNDO_JOURNAL_READ_MAX = 4 << 20                 # a bigger journal is never called empty (its button stays)
 

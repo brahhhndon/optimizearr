@@ -3,11 +3,69 @@
 Questions about fit and switching. For what Optimizearr does that its alternatives don't, start with the README's
 "What it replaces" table, or the side-by-side matrix in [compare.md](compare.md).
 
+**On this page**
+
+- **Switching from other tools**
+  - [Do I need Optimizearr itself, or can I use Recyclarr/Configarr?](#do-i-need-optimizearr-itself-or-can-i-use-recyclarrconfigarr)
+  - [How do I point Recyclarr at this repo?](#how-do-i-point-recyclarr-at-this-repo)
+  - [I use Profilarr.](#i-use-profilarr)
+  - [I use Cleanuparr, Decluttarr or Swaparr.](#i-use-cleanuparr-decluttarr-or-swaparr)
+  - [Queue says "marked failed … by another tool or by hand". Which tool?](#queue-says-marked-failed--by-another-tool-or-by-hand-which-tool)
+  - [I use TRaSH Guides with Recyclarr (or Configarr, Profilarr or Notifiarr). How do I switch?](#i-use-trash-guides-with-recyclarr-or-configarr-profilarr-or-notifiarr-how-do-i-switch)
+  - [Migrating from Huntarr?](#migrating-from-huntarr)
+  - [Can I use only the upgrade search, and keep Recyclarr or Profilarr for formats?](#can-i-use-only-the-upgrade-search-and-keep-recyclarr-or-profilarr-for-formats)
+  - [How does it compare with the tools it replaces?](#how-does-it-compare-with-the-tools-it-replaces)
+  - [Does it replace Tdarr or Unmanic?](#does-it-replace-tdarr-or-unmanic)
+  - [Does it help with Cloudflare-protected indexers?](#does-it-help-with-cloudflare-protected-indexers)
+- **Using it**
+  - [Where did my disk space go?](#where-did-my-disk-space-go)
+  - [The page says something I don't understand.](#the-page-says-something-i-dont-understand)
+  - [How do I know it's working?](#how-do-i-know-its-working)
+  - [I use Jellyfin or Emby, not Plex.](#i-use-jellyfin-or-emby-not-plex)
+  - [How do I update, go back a version, or remove it?](#how-do-i-update-go-back-a-version-or-remove-it)
+  - [I lost the password.](#i-lost-the-password)
+- **When something goes wrong**
+  - [Why does Radarr or Sonarr grab the same release again?](#why-does-radarr-or-sonarr-grab-the-same-release-again)
+  - [Why isn't it searching or upgrading this title?](#why-isnt-it-searching-or-upgrading-this-title)
+  - [I get `.exe` files instead of the episode.](#i-get-exe-files-instead-of-the-episode)
+  - [Can it take a season pack when I already have some episodes?](#can-it-take-a-season-pack-when-i-already-have-some-episodes)
+  - [I deleted a file and it was downloaded again.](#i-deleted-a-file-and-it-was-downloaded-again)
+  - [I deleted a file and got no space back.](#i-deleted-a-file-and-got-no-space-back)
+  - [Can it upgrade only when the new file is really better?](#can-it-upgrade-only-when-the-new-file-is-really-better)
+- [Small things that save you hours](#small-things-that-save-you-hours)
+- **On purpose**
+  - [What doesn't it do, on purpose?](#what-doesnt-it-do-on-purpose)
+- **Ranks and formats**
+  - [How do I change the ranks?](#how-do-i-change-the-ranks)
+  - [Can I add a format of my own?](#can-i-add-a-format-of-my-own)
+  - [What is `trash_scores`?](#what-is-trash_scores)
+  - [HolyArrs?](#holyarrs)
+- **4K, anime and other libraries**
+  - [4K, Dolby Vision, HDR?](#4k-dolby-vision-hdr)
+  - [Can I keep two versions of one title, such as 4K and 1080p, or theatrical and extended?](#can-i-keep-two-versions-of-one-title-such-as-4k-and-1080p-or-theatrical-and-extended)
+  - [Anime?](#anime)
+  - [Kids, documentaries, remuxes, music videos?](#kids-documentaries-remuxes-music-videos)
+  - [My library is mostly non-English, or I want dual-audio releases.](#my-library-is-mostly-non-english-or-i-want-dual-audio-releases)
+  - [Can it show what I don't have in my language, and find it?](#can-it-show-what-i-dont-have-in-my-language-and-find-it)
+  - [Sonarr v5?](#sonarr-v5)
+  - [My TV/player can't pass through TrueHD or DTS-HD.](#my-tvplayer-cant-pass-through-truehd-or-dts-hd)
+- **Help**
+  - [Can a friend's AI run this for me?](#can-a-friends-ai-run-this-for-me)
+
 ## Switching from other tools
 
 ### Do I need Optimizearr itself, or can I use Recyclarr/Configarr?
 
-For the formats and scores alone, either works. `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile moves, size floors, the naming fix, queue review and the gated upgrade search exist only in Optimizearr (its command-line tool is `arrtool.py`). Don't let both write formats to the same Radarr or Sonarr: `LQ`, `LQ (Release Title)` and `Repack/Proper` have TRaSH's own names, Recyclarr takes over a format it finds by name, and a format's conditions count in every profile of that app. `drift` shows it when it happens. Different apps are fine (Recyclarr for one Radarr, Optimizearr for another), and so is a **Language guards only** library, which adds a few formats of its own names beside your tool's.
+For the formats and scores alone, either works: `tools/generate.py` writes both snippets. Lossless, Keep and Efficient profile
+moves, size floors, the naming fix, queue review and the gated upgrade search exist only in Optimizearr (its command-line tool
+is `arrtool.py`).
+
+**Don't let both write formats to the same Radarr or Sonarr.** `LQ`, `LQ (Release Title)` and `Repack/Proper` have TRaSH's own
+names, Recyclarr takes over a format it finds by name, and a format's conditions count in every profile of that app. `drift`
+shows it when it happens.
+
+Different apps are fine (Recyclarr for one Radarr, Optimizearr for another), and so is a **Language guards only** library, which
+adds a few formats of its own names beside your tool's.
 
 ### How do I point Recyclarr at this repo?
 
@@ -135,49 +193,32 @@ it passes at once and the upgrade search can be turned on from Settings → Sche
 
 ### How does it compare with the tools it replaces?
 
-Each of these does one job, and most do that job with more options than Optimizearr. What Optimizearr adds is one
-config, one login and one page for all of them, jobs that know about each other (the upgrade search waits while the
-queue is full; the queue cleaner never removes what a cross-seed still needs), and the same safety rules everywhere:
-report-only until you turn a job on, and deleting a library file only as a capped button you press. It covers
-Radarr and Sonarr only. Where another tool is the better fit, the table says so (read from each project's README on
-2026-12-11):
+Each of those does one job, and most do that job with more options than Optimizearr. What Optimizearr adds:
 
-| Tool | Where it's better than Optimizearr |
-|---|---|
-| **Houndarr** | A web UI only for searching, for more arr types (Lidarr, Readarr, Whisparr), with time windows per instance, a random or chronological order, and keys encrypted at rest. |
-| **Huntarr** | Gone (see [Migrating from Huntarr?](#migrating-from-huntarr) above). |
-| **NewtArr**, **NeutArr** | Lidarr, Readarr and Whisparr too. |
-| **Huntarr2** | Sonarr, Radarr, Lidarr and Whisparr, with pacing that speeds up for big backlogs, search windows and an hourly cap. |
-| **Rangarr** | Small and quiet: one YAML file, no UI, for Radarr, Sonarr, Lidarr, Readarr and Whisparr, staggered across instances, with a season-pack ratio and a dry run. |
-| **Upgradinatorr** | A small script that searches N titles a run and tags them, with nothing else to run. |
-| **Nudgarr** | A web UI only for searching, with auto-exclusion of titles that never import and Apprise alerts. |
-| **Cleanuparr** | More download clients (µTorrent, aMule, and SABnzbd as a client it cleans) and arr types, a download cleaner that removes torrents by seed time on a schedule, orphaned-file moves, and malware lists refreshed from the internet. |
-| **Decluttarr** | More arr types (Lidarr, Readarr, Whisparr) and message patterns of your own. |
-| **Swaparr** | Tiny: one container per arr, set with a few environment variables. |
-| **qBitrr** | One process for qBittorrent and the arrs: per-tracker seeding limits, Lidarr and Readarr, its own web UI. |
-| **qbit_manage** | Share-limit groups (lowering limits and removing at them), categories from save paths, orphaned-file and recycle-bin clean-up on a schedule, Notifiarr and Apprise. |
-| **Recyclarr**, **Configarr** | TRaSH Guides as written: every format group, any resolution, TRaSH's naming and ready templates. Recyclarr has a web UI with a sync preview; Configarr adds Lidarr, Readarr, Whisparr, Chaptarr and Seerr (experimental). |
-| **Profilarr** | A web UI for profiles and formats from Dictionarry, TRaSH or your own database, any resolution, with upgrade searches, bulk renames, a scoring simulation and OIDC sign-in. |
-| **Maintainerr** | A rule builder with AND/OR groups over many apps, poster overlays, community rules, more actions, and deletes it runs for you. |
-| **Janitorr** | Symlinked "leaving soon" folders for Jellyfin and Emby, scheduled deletes by age and a free-space ladder, and watch dates from Jellystat or Streamystats. |
-| **Checkrr** | Magic-number and MIME checks besides ffprobe, a hash cache for fast repeat scans, Lidarr, and it deletes and re-requests a bad file by itself. |
-| **Notifiarr** | Server and service monitoring, dozens of integrations, and TRaSH format sync (Patron only). |
-| **Byparr**, **FlareSolverr** | They solve the Cloudflare challenge; Optimizearr only caches the cookies (port 8191, [cloudflare.md](cloudflare.md)). |
+- one config, one login and one page for all of them, for Radarr and Sonarr only
+- jobs that know about each other: the upgrade search waits while the queue is full, and the queue cleaner never removes what
+  a cross-seed still needs
+- the same safety rules everywhere: report-only until you turn a job on, and deleting a library file only as a capped button
+  you press
 
-What Optimizearr does instead, row by row: [compare.md](compare.md). How to switch, tool by tool, and what each
-importer maps: [switching.md](switching.md) and [import.md](import.md). An import drops every key and password in the
-other tool's file and never shows or keeps one. Whatever you switch, use the same order: import, check the report,
-turn the old tool's job off, and only then turn Optimizearr's on. Two tools on one job fight. Keep qbit_manage for
-share limits and orphan clean-up only, and don't let both remove torrents.
+[compare.md](compare.md) has it row by row, and [where another tool is the better
+fit](compare.md#where-another-tool-is-the-better-fit). [switching.md](switching.md) says how to switch, tool by tool, and
+[import.md](import.md) what each importer maps. An import drops every key and password in the other tool's file and never shows
+or keeps one.
+
+Whatever you switch, use the same order: import, check the report, turn the old tool's job off, and only then turn
+Optimizearr's on. Two tools on one job fight. Keep qbit_manage for share limits and orphan clean-up only, and don't let both
+remove torrents.
 
 ### Does it replace Tdarr or Unmanic?
 
-For 1080p x264 files, often: the upgrade search's x264 lane fetches an x265 encode from a careful group instead of
-re-encoding your file, so it costs no CPU or GPU time, and the new file is imported (and hardlinked) like any other
-download; a file re-encoded in place stops being a hardlink of the torrent you seed, so the disk holds both. Run
-**Estimate** (`simulate`) first to see roughly how many GB it could free ([trends.md](trends.md)). It can't help with
-a title no good group has encoded in x265, with 4K or remuxes you want shrunk, or with audio. Keep Tdarr for those,
-and point it away from files you are still seeding.
+For 1080p x264 files, often: the upgrade search's x264 lane fetches an x265 encode from a careful group instead of re-encoding
+your file. It costs no CPU or GPU time, and the new file is imported (and hardlinked) like any other download; a file re-encoded in
+place stops being a hardlink of the torrent you seed, so the disk holds both. Run **Estimate** (`simulate`) first to see roughly
+how many GB it could free ([trends.md](trends.md)).
+
+It can't help with a title no good group has encoded in x265, with 4K or remuxes you want shrunk, or with audio. Keep Tdarr for
+those, and point it away from files you are still seeding.
 
 ### Does it help with Cloudflare-protected indexers?
 
@@ -337,7 +378,23 @@ These are design choices, not missing features:
 
 ### How do I change the ranks?
 
-The shipped tiers are one person's taste in encoders: x265 first, the best encoders, still small. Change them for your own server, not in `data/tiers.json`. Per library, set `score_overrides` in `config/instances.json`. On a Managed library the keys are the score keys of `data/tiers.json` `scores` (listed in [tiers.md](tiers.md)), not format names: `"score_overrides": {"tigole": 2900, "av1": -750}`. On a 4K or anime pack library they are the pack's format names (`{"DV (w/o HDR fallback)": 0}`) and the language-guard keys. An unknown key stops the config from loading and lists the keys that work, and `verify` fails if an override breaks a block, lets a tie-breaker re-download on its own or lifts an x264 format to Tier 6; to move a group to another rank, open the page's **What if** (or run `arrtool.py what-if --move GROUP=TIER`) to see how your files and recent grabs would score, then stage the move there; it goes live only through **Run plan → Apply** on **Changes to apply**. The Keep, Efficient and Lossless variants change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real regex bug is fixed as CONTRIBUTING.md, "Fixing a tier or regex", says.
+The shipped tiers are one person's taste in encoders: x265 first, the best encoders, still small. Change them for your own
+server, not in `data/tiers.json`.
+
+**To change a score,** set `score_overrides` per library in `config/instances.json`:
+
+- On a Managed library the keys are the score keys of `data/tiers.json` `scores` (listed in [tiers.md](tiers.md)), not format
+  names: `"score_overrides": {"tigole": 2900, "av1": -750}`.
+- On a 4K or anime pack library they are the pack's format names (`{"DV (w/o HDR fallback)": 0}`) and the language-guard keys.
+- An unknown key stops the config from loading and lists the keys that work. `verify` fails if an override breaks a block, lets
+  a tie-breaker re-download on its own or lifts an x264 format to Tier 6.
+
+**To move a group to another rank,** open the page's **What if** (or run `arrtool.py what-if --move GROUP=TIER`) to see how your
+files and recent grabs would score, then stage the move there. It goes live only through **Run plan → Apply** on **Changes to
+apply**.
+
+The Keep, Efficient and Lossless variants change it per title. The group lists and reasoning are in [tiers.md](tiers.md); a real
+regex bug is fixed as CONTRIBUTING.md, "Fixing a tier or regex", says.
 
 ### Can I add a format of my own?
 
@@ -360,13 +417,37 @@ These are named score sets: `default`, plus one per profile variant (`lossless`,
 
 ### HolyArrs?
 
-HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: it answers `/system/status` as Radarr or Sonarr, but it names itself there and doesn't apply formats the same way, so the check (`doctor`) says "HolyArrs is not supported" and every write is refused (reads still work), whatever `allow_untested_arr_versions` says. You can still import the generated CF JSON into it by hand. Long group regexes are split into conditions of 900 characters or fewer where the meaning allows it: OR-able positive conditions, and negated required ones. The one that can't be split, the required `Group` condition of `x265 Bluray source`, is 774 characters for Radarr and 782 for Sonarr today, under the limit, so nothing is split there. The largest format is Sonarr's `Streaming service: Hulu (penalty)` with 233 conditions. `generate.py` warns when a format has more than 240 conditions (some importers reject one near 250) or a regex is over 1000 characters; today's dist has neither. If your tool rejects a format, split it into one format per tier with the same score.
+HolyArrs is a separate, opinionated full stack. Optimizearr never writes to it: it answers `/system/status` as Radarr or Sonarr,
+but it names itself there and doesn't apply formats the same way. So the check (`doctor`) says "HolyArrs is not supported" and
+every write is refused (reads still work), whatever `allow_untested_arr_versions` says.
+
+You can still import the generated CF JSON into it by hand:
+
+- Long group regexes are split into conditions of 900 characters or fewer where the meaning allows it: OR-able positive
+  conditions, and negated required ones. The one that can't be split, the required `Group` condition of `x265 Bluray source`,
+  is 774 characters for Radarr and 782 for Sonarr today, under the limit, so nothing is split there.
+- The largest format is Sonarr's `Streaming service: Hulu (penalty)` with 233 conditions. `generate.py` warns when a format has
+  more than 240 conditions (some importers reject one near 250) or a regex is over 1000 characters; today's dist has neither.
+- If your tool rejects a format, split it into one format per tier with the same score.
 
 ## 4K, anime and other libraries
 
 ### 4K, Dolby Vision, HDR?
 
-The 1080p ladder is for 1080p SDR, and it refuses every HDR and Dolby Vision release, at any resolution. So in a Managed library a 4K quality profile (its qualities are all 2160p, or it is named so) is left alone unless you tick it, and the plan says so when it carries scores. Tick one and the plan warns you. If a version before 1.1.3 already scored yours, nothing is put back: set `HDR/DV (block)` to 0 in that profile to take HDR again. Best is to keep 4K in its own instance: Read only (`"mode": "protect"`), or **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`: TRaSH's 2160p formats: Remux/UHD Bluray/WEB tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced, Atmos). The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
+The 1080p ladder is for 1080p SDR, and it refuses every HDR and Dolby Vision release, at any resolution. So in a Managed library
+a 4K quality profile (its qualities are all 2160p, or it is named so) is left alone unless you tick it, and the plan says so when
+it carries scores. Tick one and the plan warns you. If a version before 1.1.3 already scored yours, nothing is put back: set
+`HDR/DV (block)` to 0 in that profile to take HDR again.
+
+Best is to keep 4K in its own instance:
+
+- **Read only** (`"mode": "protect"`), or
+- **Managed (4K)** (`"mode": "addon"` with the opt-in `"pack": "uhd"`): TRaSH's 2160p formats, which are Remux/UHD Bluray/WEB
+  tiers, DV, HDR10+, HDR, HLG, IMAX Enhanced and Atmos.
+
+The setup wizard's step 3 and Settings → Libraries offer Managed (4K) on a 4K library and suggest it there; the 4K pack is refused
+on a library that isn't 4K (its name, a 2160p profile or `"uhd": true` says so). Its profiles must allow a 2160p quality, or
+nothing is scored (the plan warns). See [tiers.md](tiers.md#4k-and-anime-packs-opt-in).
 
 ### Can I keep two versions of one title, such as 4K and 1080p, or theatrical and extended?
 
@@ -400,35 +481,54 @@ Keep, Efficient and Lossless are per-title policies for the one file a library k
 
 ### Anime?
 
-The 1080p ladder isn't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for anime. Use a separate instance as **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`: TRaSH's anime BD/web tiers, versions, LQ/raws blocks, Dual Audio and Uncensored as small bonuses), offered for any Radarr or Sonarr on the wizard's step 3 and Settings → Libraries and suggested for one whose name says anime; or TRaSH's anime profiles with the instance Read only here. On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as TRaSH's anime profile does. A library named anime made plain Managed on Settings → Libraries gets its language guards and codec rules turned off (the setup wizard sets the guards from its Languages answer only).
+The 1080p ladder isn't tuned for it: its language guards would refuse dual audio and its codec rules 10-bit x264, both normal for
+anime. Use a separate instance, one of two ways:
+
+- **Managed (anime)** (`"mode": "addon"` and the opt-in `"pack": "anime"`): TRaSH's anime BD/web tiers, versions, LQ/raws blocks,
+  Dual Audio and Uncensored as small bonuses. It is offered for any Radarr or Sonarr on the wizard's step 3 and Settings →
+  Libraries, and suggested for one whose name says anime.
+- TRaSH's anime profiles, with the instance Read only here.
+
+On Sonarr, set each anime series' type to Anime (the `hygiene-audit` job lists those that aren't) and merge the qualities as
+TRaSH's anime profile does. A library named anime made plain Managed on Settings → Libraries gets its language guards and codec
+rules turned off (the setup wizard sets the guards from its Languages answer only).
 
 ### Kids, documentaries, remuxes, music videos?
 
-There are only two packs (4K and anime); other kinds of library use the types that exist. Kids or family: Managed with
-the movie or tv ladder (the `radarr-family` and `sonarr-kids` templates in `config/examples/extra-libraries.json`),
-with `score_overrides` if you like. Cartoons and old animation: Managed with an own ladder (`sonarr-cartoons`, set in
-the config file). Documentaries: Managed or Language guards only. Remux-only or collector libraries: Read only or
-Language guards only (the ladder prefers small x265 encodes). Music videos, concerts, sports: Read only. Foreign-language libraries: Managed with the language guards off (next answer), or Read only. An archive: Read only
-(`radarr-archive`).
+There are only two packs (4K and anime); other kinds of library use the types that exist:
+
+- **Kids or family:** Managed with the movie or tv ladder (the `radarr-family` and `sonarr-kids` templates in
+  `config/examples/extra-libraries.json`), with `score_overrides` if you like.
+- **Cartoons and old animation:** Managed with an own ladder (`sonarr-cartoons`, set in the config file).
+- **Documentaries:** Managed or Language guards only.
+- **Remux-only or collector libraries:** Read only or Language guards only (the ladder prefers small x265 encodes).
+- **Music videos, concerts, sports:** Read only.
+- **Foreign-language libraries:** Managed with the language guards off (next answer), or Read only.
+- **An archive:** Read only (`radarr-archive`).
 
 ### My library is mostly non-English, or I want dual-audio releases.
 
-Four guards assume an English library: `Foreign dub (RU/UA)` (-10000), `Dual audio (extra language)` (-3000),
-`Dual audio (English title)` (-10000) and `Not original language` (-10000). They're on by default. `Not original language`
-doesn't refuse a foreign film in its own language: it matches only a release that names a language and has audio
-that isn't the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly English**
-choice). That goes for `RUS` and `UKR` in a name too. `Foreign dub (RU/UA)` doesn't ask for the title's language: it
-refuses `MULTi` on every title, a French film too, because that word doesn't say which languages are in it (the anime
-pack takes it), and it refuses Russian letters and voice-over tags (`MVO`, `DVO`).
-A name that gives English a sound track of its own beside Japanese, Korean or Chinese
-(`Japanese.DDP5.1.English.DDP5.1`) is dual audio, not a dub. The anime pack takes it; elsewhere it scores 3000 lower
-(4K: 2000). Any other language beside English still counts as a dub.
-What they refuse is dubs; dual-audio releases are refused or score far lower. Set
-`"features": {"language_guards": false}` on that library to turn them off: the next plan stops building them and scores
-any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same
-for its Managed libraries. That allows dubs, it doesn't prefer them: they get no extra points, so an upgrade can replace
-one with a better-scored English copy. Use *Keep this copy* on a title whose dub you want to keep. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
+Four guards assume an English library, and they're on by default: `Foreign dub (RU/UA)` (-10000),
+`Dual audio (extra language)` (-3000), `Dual audio (English title)` (-10000) and `Not original language` (-10000). What they
+refuse is dubs; dual-audio releases are refused or score far lower.
+
+- **`Not original language` doesn't refuse a foreign film in its own language.** It matches only a release that names a language
+  and has audio that isn't the title's original, so Korean audio on a Korean film scores fine (the setup wizard's **Mostly
+  English** choice). That goes for `RUS` and `UKR` in a name too.
+- **`Foreign dub (RU/UA)` doesn't ask for the title's language.** It refuses `MULTi` on every title, a French film too, because
+  that word doesn't say which languages are in it (the anime pack takes it), and it refuses Russian letters and voice-over tags
+  (`MVO`, `DVO`).
+- **English beside the original is dual audio, not a dub:** a name that gives English a sound track of its own beside Japanese,
+  Korean or Chinese (`Japanese.DDP5.1.English.DDP5.1`). The anime pack takes it; elsewhere it scores 3000 lower (4K: 2000). Any
+  other language beside English still counts as a dub.
+
+**To turn them off,** set `"features": {"language_guards": false}` on that library: the next plan stops building them and scores
+any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or dual-audio** choice does the same for its
+Managed libraries. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
 `Language code tag (not original)` and `AI dub (block)` while `language_blocks` is on.
+
+That allows dubs, it doesn't prefer them: they get no extra points, so an upgrade can replace one with a better-scored English
+copy. Use *Keep this copy* on a title whose dub you want to keep.
 
 ### Can it show what I don't have in my language, and find it?
 
