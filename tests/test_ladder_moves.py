@@ -3,7 +3,7 @@
 - ▲ and ▼ swap with the rank above or below, never a tie;
 - a group move with a preview (a GET that stages nothing), staged as one change by RANK_ORDER_POST's exact shape;
 - "In every Managed library": the same place in each Managed library with the ranks, the rest skipped and said;
-- /tiers/organize redirects to the Ladder; Styles only reads; AGENTS.md names /changes/rank-place.
+- /tiers/organize redirects to the Ladder; Styles only reads; docs/write-gates.md's list of approvals names /changes/rank-place.
 Everything only stages (the pending files), never an arr. Offline: the test config (made-up names).
 Run: python3 -m unittest tests.test_ladder_moves -v"""
 import json
@@ -525,15 +525,17 @@ class Gate(unittest.TestCase):
         with open(os.path.join(ROOT, "ui", "js", "lib", "net.mjs")) as fh:
             self.assertNotIn(S.RANK_ORDER_POST, fh.read())
 
-    def test_agents_md_names_the_rank_place_exception(self):
+    def test_the_approval_list_names_the_rank_place_exception(self):
         with open(os.path.join(ROOT, "AGENTS.md")) as fh:
             agents = fh.read()
         para = agents.split("- **Page script (1.1.0):**", 1)[1].split("\n\n", 1)[0]
         self.assertIn("SEARCH_NOW_POST", para)
-        self.assertRegex(para, r"Approved by the owner on 2026-12-21, staging only: the Ladder's `/changes/rank-place`")
+        self.assertIn("`/changes/rank-order` stays a form the owner submits after its preview, never in `JS_POSTS`", para)
         with open(os.path.join(ROOT, "docs", "write-gates.md")) as fh:
             gates = fh.read()
         self.assertIn("`POST /changes/rank-order`", gates)
+        # 1.3.0 (I10-6): the approval itself is in the one list, not in AGENTS.md too
+        self.assertRegex(gates, r"(?m)^\| `/changes/rank-place` \| [^|]*`RANK_PLACE_POST`[^|]*\| Staged \| 2026-12-21 \|$")
 
 
 class Pages(CH.Base):

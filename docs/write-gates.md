@@ -56,14 +56,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
   `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write joins it only as
   AGENTS.md, "Page script", allows: a command that is already one click, in a reviewed change, one at a time.
-  The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
-  season or one episode; Safe commands, below).
-  Approved by the owner on 2026-12-21 (decision 5), staging only: Unstage of one staged change in place
-  (`UNSTAGE_POST`, `/changes/remove`). Script's form must carry the digest of the change the page showed
-  (`unstage_refusal`); the handler refuses it when the staged list changed since (`UNSTAGE_MOVED`) and the page shows
-  that refusal on the row. It only takes a change out of the pending files: nothing reaches an arr, a client or the
-  config. Without script it is the same form post as before. 1.1.3: the ranks one Ladder move shifts are one row and
-  are unstaged together (`staged_rows`, `linked_edits`; the digest covers the whole move).
+  Which routes script may send today, and the owner's approval of each, is one list:
+  [What page script may send](#what-page-script-may-send). It has one app write, Search now's own route.
 
 ## Index
 
@@ -99,7 +93,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [Let the upgrade search replace…](#give-files-a-low-score-from-to-fix-the-pages-let-the-upgrade-search-replace) ·
   [the same for a real release group](#give-a-file-with-a-real-release-group-a-low-score-to-fix--dubbed-foreign-language-and-audio-language-108)
 - [CLI writers](#cli-writers): commands with `--apply`.
-- [Page security](#page-security): login, CSP, tokens, `JS_POSTS`, presses.
+- [Page security](#page-security): login, CSP, tokens, presses;
+  [What page script may send](#what-page-script-may-send): the one list of `JS_POSTS` and the owner's approvals.
 
 ## Formats and profiles: plan → apply → verify
 
@@ -3389,15 +3384,8 @@ rule at the top of this file.
   a secret shown once, any page with a `confirmed`, `understood`, setup-code or password field, and (1.1.0, decision
   6) the page with the support bundle's form (About) load no script (`page_script`, `NO_SCRIPT_RX`).
   - `JS_POSTS` (a frozenset in `service_parts/19_ui_extras.py`, repeated in `ui/js/lib/net.mjs`) is the only list of POST routes script
-    may call. In 1.1.0 it holds the owner's decision 4 list and his answers of 2026-12-18: `/ui/width` (the
-    page-width cookie), `/ui/theme` (the theme cookie, decision 7), `/fix/ignore` (Hide and Show again), `/fix/ignore-bulk` (Hide selected; 1.3.0: with
-    `days=show` only with a well-formed `undo=`, its own Undo),
-    `/status/hide-setup` (Setup's banner Hide), `/jobs/run` (Run now, Run all, Check again, of the read-only checks
-    only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
-    `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons
-    `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
-    `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), `/changes/remove`
-    (Unstage, 1.1.2, above), and `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
+    may call. Each route in it, what script may send there and the owner's approval: [What page script may send](#what-page-script-may-send),
+    below. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
     or config save, an import, a writer switch, a danger confirm, `/login` or `/logout`.
   - **The one app write: Search now** (`/act/search-now`, `SEARCH_NOW_POST`), approved by the owner on 2026-12-18
     (decision 8). It takes only Search now of one title, one season or one episode in one library: `do=search`,
@@ -3448,7 +3436,7 @@ rule at the top of this file.
     HTTP and script off: the full confirm page, as before.
   - Never add a route with a confirm page, or any other write to an app, a client, a media server, a file or the config,
     to `JS_POSTS`. Only a command that is already one click may join, one at a time, in a reviewed change (AGENTS.md,
-    "Page script"); today Search now's own route is the only one. Never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
+    "Page script"), and it gets its row in [What page script may send](#what-page-script-may-send). Never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **Big confirms need their confirm page (1.1.0, the owner's decision 2).** Apply (`POST /changes/apply`), a
   Settings save with a danger tick box (`POST /settings/config` with `understood=1`: it turns a writer or quarantine
   on, turns Report only off, stops waiting for a check, switches to Static, or adds a Read only library to a
@@ -3638,3 +3626,43 @@ rule at the top of this file.
   database (`PRAGMA integrity_check`), never config.xml.
 - The optional Cloudflare cache (`cfcache.py`, port 8191) forwards Prowlarr's solver requests. Don't publish that
   port through a tunnel or reverse proxy, and don't point anything but Prowlarr at it.
+
+### What page script may send
+
+The one list of the routes in `JS_POSTS` and of the owner's approval of each. AGENTS.md ("Page script") has the rule for a
+new one, and CONTRIBUTING.md how to write the script; both link here and keep no list of their own. A route joins only in a
+reviewed change with its own row here, and a test compares the rows with the code.
+
+None of these sends `confirmed` or `understood`, and script never sends any other form on them (`script_form_refusal`). "Staged"
+means a change in the pending files: nothing is sent until plan → Apply.
+
+| Route | What script may send there | Reaches | Approved |
+|---|---|---|---|
+| `/ui/width` | The page width | A cookie | 2026-12-17 |
+| `/ui/theme` | The header's theme | A cookie | 2026-12-18 |
+| `/fix/ignore` | Hide and Show again of one row on To fix; a review card's Hide; Setup's "No thanks" | This tool's own state | 2026-12-17, 2026-12-18 |
+| `/fix/ignore-bulk` | Hide selected; with `days=show` only its own Undo (a well-formed `undo=`) | This tool's own state | 2026-12-18 |
+| `/status/hide-setup` | Hide on Setup's banner | This tool's own state | 2026-12-18 |
+| `/jobs/run` | Run now, Run all and Check again, only of checks that only read (`recheck_ok_job`): never `detect-deletions` or a writer | A read-only job | 2026-12-17, 2026-12-18 |
+| `/api/stop-sweep` | Stop upgrade search | This tool's own state | 2026-12-17 |
+| `/changes/custom-tier` | Up, Down and Place of one of your own ranks | Staged | 2026-12-17, 2026-12-18 |
+| `/changes/legacy` | Up, Down and Place of a legacy label | Staged | 2026-12-17, 2026-12-18 |
+| `/changes/legacy-step` | One place up or down for a legacy label | Staged | 2026-12-18 |
+| `/changes/rank-place` | Up, Down and Place of one x265 rank in one library (`RANK_PLACE_POST`) | Staged | 2026-12-21 |
+| `/changes/move` | One group's move | Staged | 2026-12-17 |
+| `/changes/format-choice` | One format's choice, Keep all formats, Use the recommendations | Staged | 2026-12-17, 2026-12-18 |
+| `/changes/overlay` | The style of one title | Staged | 2026-12-17 |
+| `/changes/overlay-bulk` | Stage selected as Keep, Efficient, Standard or one of your styles | Staged | 2026-12-18 |
+| `/changes/score` | One score | Staged | 2026-12-18 |
+| `/changes/decision` | One decision, without Setup's "then Run plan" | Staged | 2026-12-18 |
+| `/changes/remove` | Unstage of one staged change (`UNSTAGE_POST`), always with its digest | Staged | 2026-12-21 |
+| `/act/search-now` | Search now of one title, one season or one episode in one library (`SEARCH_NOW_POST`) | **Radarr or Sonarr** | 2026-12-18 |
+
+- **Never in the list:** `/act` itself; the Ladder's group move (`/changes/rank-order`), which stays a form the owner submits
+  after its preview; Grab; a command that has a confirm page; and any other write to an app, a client, a media server, a file or
+  the config.
+- **Search now** is the one app write (above, "The one app write"). `JS_APP_WRITES` names it.
+- **Unstage** takes a change out of the pending files: nothing reaches an arr, a client or the config. Script's form must
+  carry the digest of the change the page showed (`unstage_refusal`); the handler refuses it when the staged list changed since
+  (`UNSTAGE_MOVED`), and the page shows that refusal on the row. Without script it is the same form post as before. The ranks one
+  Ladder move shifts are one row and are unstaged together (`staged_rows`, `linked_edits`; the digest covers the whole move).

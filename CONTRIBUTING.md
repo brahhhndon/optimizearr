@@ -135,8 +135,9 @@ only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts
 carries `confirmed` or `understood`. A route joins `JS_POSTS` only in a reviewed change. A command
 that is already one click may join, one item at a time, except Grab. Never a command that has a confirm page, a writer
 switch or a danger confirm, nor any other write to an app, a download client, a media server, a file or the config.
-Today the list holds one app write, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (`SEARCH_NOW_POST`).
-It takes only Search now of one title, one season or one episode in one library and runs `/act`'s own code (`Handler._act_post`). `/act` itself
+Which routes are in it today, and the owner's approval of each, is one list:
+[What page script may send](docs/write-gates.md#what-page-script-may-send); a new route gets its row there. One of them writes to an app:
+Search now's own route. `/act` itself
 never joins, and `JS_APP_WRITES` names this route so the tests fail for any other app write. A
 route that joins also gets its in-place shape in `script_form_refusal` (`service_parts/19_ui_extras.py`): the server refuses a script's
 request that doesn't fit it, and marks only the forms that fit with `data-inplace`, which `lib/dialog-inplace.mjs`
