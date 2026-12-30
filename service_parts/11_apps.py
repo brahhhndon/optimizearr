@@ -2144,7 +2144,8 @@ JOURNAL_KIND_WORDS = {"leaving-soon": "Leaving Soon sync", "leaving-soon-undo": 
                       "replace-label-undo": "Low score for a new copy undo",
                       "replace-real": "Low score for a new copy (release group)",
                       "replace-real-undo": "Low score for a new copy (release group) undo", "keep-fixed": "Keep it fixed",
-                      "search-undo": "Upgrade search undo"}
+                      "search-undo": "Upgrade search undo", "legacy-group": "Real group of legacy files",
+                      "legacy-group-undo": "Real group of legacy files undo"}
 
 
 def journal_words(name):

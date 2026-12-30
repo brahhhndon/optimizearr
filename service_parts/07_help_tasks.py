@@ -421,7 +421,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
 # 1.0.5: a report job's Schedule row links to where its results are read (its findings page, or the whole comparison)
 SCHEDULE_RESULTS_PAGE = {"dict-watch": "/dict", "audit": "/mismatches", "import-check": "/fix?area=import",
                          "search-report": "/fix?area=search", "hdr-audit": "/fix?area=hdr",
-                         "group-audit": "/fix?area=group", "scorecard": "/indexers", "backup": "/backups",
+                         "group-audit": "/fix?area=group", "legacy-groups": "/fix?area=legacy-group", "scorecard": "/indexers", "backup": "/backups",
                          "backup-check": "/backups", "arr-settings": "/fix?area=settings",
                          "lidarr-report": "/profiles/lidarr", "queue-clean": "/queue",
                          "leaving-soon": "/leaving-soon", "plex-addedat": "/media?server=plex",
@@ -1711,7 +1711,7 @@ def render_jobs(jobs, now, log_links=False, configured=None, fix_counts=None, an
                f"<span class=mut>{REPAIRS_BY_SWEEP[j['by_sweep']]}</span>" if j.get("by_sweep") in REPAIRS_BY_SWEEP else
                f"<span class=mut>off</span> <span class=nw>· <a href='{schedule_href(n)}' "
                f"aria-label='Turn {_e(job_label(n)[0])} on: Settings → Schedule'>turn on →</a></span>")
-        act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on else "")
+        act = needs_app_html(miss, JOB_NEEDS.get(n) if len(JOB_NEEDS.get(n) or ()) > 1 else False) if miss else (run_now_cell(n, j) if is_on or n in PRESS_ONLY_JOBS else "")
         if is_on and not miss and not act and n not in RUN_NOW:
             # a job that can write has no Run now (never: RUN_NOW is for jobs that only read): said, not a blank cell
             # I5: two words in the narrow last column; why on hover

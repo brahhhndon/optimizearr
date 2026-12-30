@@ -130,7 +130,7 @@ def now():
 # tool_sha256() (tool_info, a plan's fingerprint, the page's "Optimizearr was updated") changes whenever one does.
 PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "own_score", "page_reads", "queue_clean", "qbit", "torrent_clients", "language_list", "torrent_reports", "plex",
-         "leaving_soon", "watches", "safe_commands", "indexer_retest", "early_fakes", "side_apps", "storage", "space", "hygiene_media", "keys", "importers",
+         "leaving_soon", "watches", "safe_commands", "indexer_retest", "early_fakes", "legacy_groups", "side_apps", "storage", "space", "hygiene_media", "keys", "importers",
          "extras", "monitor_review", "config_review", "setup_preview", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)

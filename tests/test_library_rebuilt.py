@@ -91,7 +91,7 @@ class Noticed(unittest.TestCase):
     def test_where_the_holds_are_used(self):
         """every Undo of labels leaves the older lines out, the search marks its rows, the button brings the numbers"""
         src = _testenv.arrtool_source()
-        self.assertEqual(src.count("rows = before_rebuild(model, undo_journal(args."), 5)
+        self.assertEqual(src.count("rows = before_rebuild(model, undo_journal(args."), 6)
         self.assertRegex(src, r"\n    mark_rebuilt\(model, rows\)\n    for n in \{r\[.instance.\] for r in rows\}:")
         self.assertIn('set_monitored(cli, app, args.item, do == "monitor", args.season, n, label, model)', src)
 

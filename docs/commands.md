@@ -66,6 +66,8 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
 | `relabel-files` | One library's files whose stored group isn't the one in their name | Writes group labels | To fix → Relabel… |
+| `legacy-groups` | The real release group of files with a legacy label or none | Reads | Tasks and logs: Real groups of legacy files |
+| `legacy-relabel` | Gives those files their real group and name | Changes files' group and name (`--apply`) | To fix → Legacy files with a known group |
 | `relabel-groups` | A group you gave another name in the config (`group_relabel`) | Writes group labels | Command line only |
 | `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Activity log → Undo (release groups; the rest on the command line) |
 | **Upgrade search** | | |
@@ -511,6 +513,26 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
 - `relabel-files --library NAME --stored GROUP --found GROUP [--max N] [--apply --understood]` sets the stored
   release group of files group-audit found stored wrong (at most 200 a run; `--understood` is the confirm page's tick
   box) and journals each; `undo-labels JOURNAL` puts them back. On the page it is To fix's **Relabel…**.
+- `legacy-groups [--only NAME] [--minutes 30] [--again]` (only reads) looks for the real release group of files with a
+  legacy label (`LEGACY264`, `LEGACY264HQ`, `LEGACY264LO`, `LEGACY265`) or no group stored. It reads what Radarr and Sonarr
+  recorded about each file: the scene name, the original path, and the import, the grab and the renames in its history.
+  Read only libraries are left out, and `LEGACYREPLACE` is never looked at.
+  - A group is **sure** only when a record belongs to this very file, the codec and resolution in its name fit the video,
+    and no other record names another group. An import counts by its file id, a grab by that import's download, and a
+    rename when it came after the file was added and leads to the name the file has now.
+  - Re-post tags, words such as `NoGroup` and pieces of the title are no group. The encoders of one crew count as one
+    group (`Celdra` and `QxR`). A name found only inside the video file is never used.
+  - A group no rank knows is listed as sure, but it can't be offered for a change.
+  - It stops after `--minutes`, and the next run goes on. What it found stays while the file is the same (`--again` reads
+    everything again). The report is `<state_dir>/legacy-groups.json`. History rows hold download links with keys, so none is saved.
+- `legacy-relabel --library NAME --list safe|replace [--files ID,…] [--apply --understood]` gives files the group `legacy-groups`
+  found, and the name that goes with it. Without `--apply` it only lists each file: name, group and score, now and after.
+  - `safe` holds files that stay as safe as now. `replace` holds files that a new copy can replace afterwards, as their score drops.
+  - At most 200 files a run. The first run in a library does one title. Look at it in your media server, then add `--checked`.
+  - Each title is one step: the group, then the name. If anything is off after that, the title gets its old group and name back, and the run stops.
+  - `--finish` finishes, or puts back, only what a run that was cut off left halfway. Any other run does that first too.
+  - `--undo JOURNAL` (a dry run first, then `--apply --understood`) puts back the old group and name. The journal is
+    `journals/legacy-group-….jsonl`. On the page it is To fix's **Give the real group…**.
 - `upgrade-report [--days 30] [--loop-min 3]` pairs every import with the file it replaced and scores both with the current formats: what upgraded, what went down, rank moves, and titles that loop (imported `--loop-min` (3) or more times, a lower score, x265 replaced by x264). Exit 1 when it finds any.
 - `storage-audit` (only reads, Read only libraries too) lists the same movie (tmdb id) or series (tvdb id) with files in two libraries, with both paths and sizes (a 4K library next to a 1080p one is listed apart as expected 4K copies; one file that both libraries list says so and is no second copy), and each library's GB by codec and by profile variant. With a `storage` block (`path_map` from the arrs' paths to the same folders here, mounted read-only) it also walks the root folders for video files no arr tracks (50 MB and up; sample, trailer and extras folders left out) and says of each one whether an arr keeps another copy of it (`why`: `second` only when its own name proves the same movie or episodes in the same cut, and `kept_files` are on the disk, else `not-matched` or `no-title`: maybe your only copy), finds library files with one link while a torrent of the same name and size exists in `torrent_roots` (default: `qbit.path_map`'s folders), and measures each recycle bin. It never deletes, moves or renames anything, never walks the Usenet `complete/` and `incomplete/` folders (nor the folders `sab.path_map` or `nzbget.path_map` point at), walks nothing during an Unraid parity check, and stops after `max_files` files (500,000). Writes `<state_dir>/storage-audit.json`; exit 1 when it finds duplicates, untracked or unlinked files.
 - `hdr-audit` (only reads, Read only libraries too) lists each 2160p library's HDR types and flags Dolby Vision with no
