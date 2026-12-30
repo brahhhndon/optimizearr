@@ -106,7 +106,8 @@ class RemoveLibraryTone(VR.Base):
         page = self.req("POST", S.CONFIG_POST, self.html(ck), {"section": "instance_remove", "instance": n})[1].decode()
         self.assertIn(f"Remove the library {n} from Optimizearr?", page)
         self.assertIn("Every job stops reading it", page)
-        self.assertRegex(page, r"<h2 class=dlg-h[^>]*><span>Remove the library <[^>]*>[^<]*</[^>]*> from Optimizearr\?</span></h2>")
+        h = S.render_confirm("Confirm", "<h2>Remove <b>radarr-old</b> now?</h2>", S.CONFIG_POST, {}, "Remove", "/")
+        self.assertIn("<span>Remove <b>radarr-old</b> now?</span></h2>", h)      # one flex item: no gaps around the name
         self.assertNotIn("name=understood", page)
         self.assertRegex(page, "class='[^']*dlg-warn")
         with open(self.svc.config_path) as fh:
