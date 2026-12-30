@@ -161,6 +161,8 @@
   "recheck_days": 30,
   "max_searches_per_day": 150,
   "_max_searches_per_day_why": "Searches a day across every lane, 150 by default for a new install: gentle on indexers while a first backlog (often thousands of x264 files) clears over weeks. 0 = no cap. The upgrade search also waits while half or more of a library's indexers are backing off (indexer_guard, indexer_backoff_share).",
+  "extra_searches_per_day": 20,
+  "_extra_searches_per_day_why": "1.3.0: up to this many searches more a day (0 to 20, not set = 20, 0 = none) for the cutoff and missing lanes together, once their own daily numbers are used up and no other lane has a title to search now. Only for a lane whose number is the shipped 2 or not set: a number of your own stays its limit. Every other limit, pause and hold counts for them too.",
   "max_searches_per_hour": 0,
   "_max_searches_per_hour_why": "0 = no cap. A hard cap per rolling hour, on top of batch and pause (20 is a polite value for public indexers).",
   "cutoff_season_search": false,

@@ -3940,6 +3940,29 @@ def about_days(d):
         f"about {round(d / 30.4)} months"
 
 
+def sweep_extra_now(sw, state):
+    """1.3.0 (M6-4): the extra searches: how many a day, how many of the last 24 h, the kinds that may get them and the
+    titles each got. state: sweep-state.json"""
+    used, turns = arrtool.extra_used(state)
+    sw = sw if isinstance(sw, dict) else {}
+    return {"per_day": arrtool.extra_per_day(sw), "used": used, "kinds": arrtool.extra_lanes(sw), "turns": turns}
+
+
+def sweep_extra_words(x):
+    """whether the extra searches may be used and were, in a sentence or two (escaped), "" when not known"""
+    if not isinstance(x, dict):
+        return ""
+    n, kinds, used = _int(x.get("per_day")), x.get("kinds") or [], _int(x.get("used"))
+    was = f"{plural(used, 'extra search', 'extra searches')} {'was' if used == 1 else 'were'} used in the last 24 hours" if used else \
+        "No extra search was used in the last 24 hours"
+    if not n:
+        return "Extra searches are off." + (f" {was}." if used else "")
+    if not kinds:
+        return "No kind may get extra searches: each has a daily number of your own, or is off." + (f" {was}." if used else "")
+    return (f"{was}, of up to {n}. They go to {_e(and_words([sweep_lane_words(k) for k in kinds]))}, only when no other kind has a "
+            "title to search now and their own daily number is used up.")
+
+
 def sweep_finish_words(sw):
     """1.2.10 (M5-2): when each title will have been searched for once, a line a fact (escaped), from sweep_progress'
     "kinds" and sweep_pace; each kind by its own daily limit. Not when the library is finished: a search isn't a find"""

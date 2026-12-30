@@ -2130,7 +2130,8 @@ def changed_from_defaults(cfg):
     if sw.get("pause") is not None:                          # kept in seconds, set in minutes
         add("sweep.pause", f"{_minutes(sw['pause'])} min", f"{SWEEP_PACE_DEFAULTS['pause_min']} min")
     for k, dv in (("batch", SWEEP_PACE_DEFAULTS["batch"]),
-                  ("max_searches_per_day", None), ("root_free_margin_gb", SWEEP_PACE_DEFAULTS["root_free_margin_gb"])):
+                  ("max_searches_per_day", None), ("extra_searches_per_day", SWEEP_PACE_DEFAULTS["extra_searches_per_day"]),
+                  ("root_free_margin_gb", SWEEP_PACE_DEFAULTS["root_free_margin_gb"])):
         add(f"sweep.{k}", dv if sw.get(k) is None else sw[k], dv)
     for lane in SWEEP_SET_LANES:
         add(f"sweep.lanes.{lane}", sweep_lane_now(sw, lane), 0)
@@ -2871,7 +2872,7 @@ def sweep_cost_notes(svc, mutate=None):
 
 
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_extra_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile|own_score)|os_shown|hold_shown|(?:os|hold_hdr|hold_lossless)_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
@@ -3024,13 +3025,17 @@ def schedule_preview(job, q, now):
 
 # 1.2.9 (M6-1): the space to keep free goes down to the default from here, no lower: less is for the config file
 SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0),
-              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB))
+              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB),
+              ("extra_searches_per_day", 0, arrtool.EXTRA_SEARCHES, arrtool.EXTRA_SEARCHES))
+SWEEP_PACE_ZERO = ("root_free_margin_gb", "extra_searches_per_day")      # a 0 of these is a number like any other, not "no limit"
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
                   "max_searches_per_day": "Searches a day: a whole number from 0 to 5000, or leave it blank for no "
                                           "limit.",
                   "root_free_margin_gb": f"GB to keep free: a whole number from {arrtool.ROOT_FREE_MARGIN_GB} to 50000, "
-                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}."}
+                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}.",
+                  "extra_searches_per_day": f"Extra searches a day: a whole number from 0 (none) to {arrtool.EXTRA_SEARCHES}, or "
+                                            f"leave it blank for {arrtool.EXTRA_SEARCHES}."}
 _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -3053,12 +3058,12 @@ def sweep_pace_form(f, cfg):
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:
-        if k == "root_free_margin_gb" and f"sw_{k}" not in f:
-            continue                            # a form drawn before 1.2.9: never read as "blank"
+        if k in SWEEP_PACE_ZERO and f"sw_{k}" not in f:
+            continue                            # a form drawn before 1.2.9 (1.3.0): never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            # a saved 0 (no limit) is drawn blank; for the space to keep free 0 is a number like any other
-            if sw.get(k) or k == "root_free_margin_gb" and k in sw:
+            # a saved 0 (no limit) is drawn blank, but not where 0 is a number like any other
+            if sw.get(k) or k in SWEEP_PACE_ZERO and k in sw:
                 out[k] = None
             continue
         if sent_back(raw, sw.get(k)):
@@ -3643,7 +3648,7 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
 SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
 SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
-                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB}
+                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB, "extra_searches_per_day": arrtool.EXTRA_SEARCHES}
 
 
 def _minutes(sec):
@@ -3651,11 +3656,12 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=(), going=None):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
-    up on a phone too (6.F12)"""
+    up on a phone too (6.F12). going: Service.sweep_progress' counts, for how long the daily numbers take"""
     sw = sw if isinstance(sw, dict) else {}
+    going = going if isinstance(going, dict) else {}
     typed = typed if isinstance(typed, dict) else None
 
     pause_m = sw["pause"] / 60 if is_number(sw.get("pause")) else None
@@ -3682,6 +3688,15 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div>"
+            f"<label><input type=number name=sw_extra_searches_per_day"
+            f"{number_limits(0, arrtool.EXTRA_SEARCHES, sw.get('extra_searches_per_day'))} class=pace "
+            f"value='{_e(tv('sw_extra_searches_per_day', '' if sw.get('extra_searches_per_day') is None else sw['extra_searches_per_day']))}'"
+            f"{default_placeholder(arrtool.EXTRA_SEARCHES)} aria-label='extra searches a day'> extra searches a day</label>"
+            "<div class='mut fhelp'>Missing and Cutoff unmet search 2 titles a day each. When both are done and no other kind has a "
+            "title to search now, they share up to this many searches more. 0: none. A daily number of your own (the config file) stays "
+            "their limit, and quiet hours, the limits above and every pause hold for these searches too."
+            + (f"<br>{sweep_extra_words(going['extra'])}" if going.get("extra") else "")
+            + (f"<br>Without extra searches: {'; '.join(sweep_finish_words(going))}." if going.get("kinds") else "") + "</div>"
             f"<label><input type=number name=sw_root_free_margin_gb"
             f"{number_limits(*SWEEP_PACE[2][1:3], sw.get('root_free_margin_gb'))} class=pace "
             f"value='{_e(tv('sw_root_free_margin_gb', sw.get('root_free_margin_gb', '')))}'"

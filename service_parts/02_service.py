@@ -16078,6 +16078,7 @@ class Service(PushRetry):
             st = st if isinstance(st, dict) else {}
         except (OSError, ValueError):
             st = {}
+        out["extra"] = sweep_extra_now(self.cfg.get("sweep"), st)
         days = (self.cfg.get("sweep") or {}).get("recheck_days", 30)
         cutoff = time.time() - days * 86400
         n = collections.Counter()

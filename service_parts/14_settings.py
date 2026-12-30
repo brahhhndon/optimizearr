@@ -2944,7 +2944,8 @@ def _sched_when_words(spec):
 
 
 # the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
-SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
+SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"),
+                    ("extra_searches_per_day", "extra searches a day"), ("batch", "titles a batch"),
                     ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"),
                     ("root_free_margin_gb", "GB kept free"))
 
@@ -3413,6 +3414,7 @@ def settings_view(svc):
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
             "sweep_libs": sweep_first_libraries(cfg),
+            "sweep_round": dict(svc.sweep_progress(), pace=sweep_pace(cfg.get("sweep"))) if hasattr(svc, "sweep_progress") else {},
             "hold_strays": arrtool.sweep_hold_strays(cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}, cfg.get("instances")),
             # 1.1.2 (owner's decision 2026-12-21): the Schedule form carries the fingerprint of what it was drawn from
             "sched_seen": schedule_seen(cfg),
@@ -4395,6 +4397,7 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
+                "sweep.extra_searches_per_day",
                 "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
@@ -4661,7 +4664,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'))}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'), v.get('sweep_round'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec

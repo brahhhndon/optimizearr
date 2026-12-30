@@ -141,7 +141,7 @@ def stamps_to_now(state, meta, when=None):
 
     def ahead(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and v > when
-    for k in [k for k, v in state.items() if not k.startswith("_") and ahead(v)]:
+    for k in [k for k, v in state.items() if (not k.startswith("_") or k.startswith(EXTRA_KEY)) and ahead(v)]:
         state[k], n = when, n + 1
     for m in meta.values():
         if isinstance(m, dict):
@@ -2785,6 +2785,57 @@ def save_meta(model, meta):
     write_json_atomic(state_path(model, "sweep-meta.json"), meta)
 
 
+# 1.3.0 (M6-4): a few more searches a day for the two kinds with a small share, when nothing else is left to search. On
+# unless sweep.extra_searches_per_day is 0; every limit, pause and hold of the search is asked for them as for any other
+EXTRA_SEARCHES = 20                 # a day, for both kinds together: the default, and the most it can be set to
+EXTRA_LANES = ("cutoff", "missing")
+EXTRA_KEY = "_extra:"               # + lane@time in sweep-state.json: a time each, as every version of that file has it
+
+
+def extra_per_day(sw):
+    """the extra searches a day (sweep.extra_searches_per_day; not set: EXTRA_SEARCHES, 0: none)"""
+    v = (sw or {}).get("extra_searches_per_day")
+    return EXTRA_SEARCHES if v is None else max(0, min(EXTRA_SEARCHES, v)) if _plain_int(v) else 0
+
+
+def extra_lanes(sw):
+    """the kinds that may get extra searches: those whose daily number is the shipped one, or not set. A number of the owner's own
+    is their limit, 0 is off, and null has no share to use up"""
+    lanes = (sw or {}).get("lanes")
+    lanes = lanes if isinstance(lanes, dict) else {}
+    return [L for L in EXTRA_LANES if L not in lanes or (_plain_int(lanes[L]) and lanes[L] == SWEEP_LANES_DEFAULT[L])] \
+        if extra_per_day(sw) else []
+
+
+def note_extra(state, lane, t, n):
+    """n extra searches just sent for one title: its turn, and an entry for each search past the first ("#"). note_searches
+    takes them out once they are over a day old"""
+    key, i = f"{EXTRA_KEY}{lane}@{t:.3f}", 0
+    while key in state:
+        i += 1
+        key = f"{EXTRA_KEY}{lane}@{t:.3f}+{i}"
+    state[key] = t
+    for i in range(1, n):
+        state[f"{key}#{i}"] = t
+
+
+def extra_used(state, when=None):
+    """(extra searches of the last 24 h, {kind: titles they went to})"""
+    t, n, turns = (when or time.time()) - 86400, 0, collections.Counter()
+    for k, v in (state or {}).items():
+        if isinstance(k, str) and k.startswith(EXTRA_KEY) and isinstance(v, (int, float)) and v >= t:
+            n += 1
+            if "#" not in k:
+                turns[k[len(EXTRA_KEY):].split("@")[0]] += 1
+    return n, dict(turns)
+
+
+def lane_share_today(state, meta, lane, when=None):
+    """how much of a kind's own daily share is used: its titles of the last 24 h without the extra ones, which never use up
+    the next day's share"""
+    return max(0, lane_count_today(meta, lane, when) - extra_used(state, when)[1].get(lane, 0))
+
+
 def lane_count_today(meta, lane, when=None):
     t = (when or time.time()) - 86400
     return sum((v.get("lane") == lane and (v.get("last") or 0) >= t) + earlier_searches(v, t, lane)
@@ -4975,6 +5026,7 @@ def _cmd_sweep(model, args):
     batches = unclear = 0
     libs, missing_at = {r["instance"] for rs in plan.values() for r in rs}, plan_ts
     built = {}                                      # built_once: a library's formats for the check before each search
+    extra, too_dear = False, {}                     # M6-4: this batch is of extra searches; what cost more than were left
     told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
@@ -4984,6 +5036,8 @@ def _cmd_sweep(model, args):
         out_now.append(key)
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
+        if extra:
+            note_extra(state, r["lane"], t, cost - unsent)
         state.pop(SWEEP_WAIT_KEY + key, None)
         if r.get("oldest"):
             state[OLDEST_KEY] = t
@@ -5012,11 +5066,20 @@ def _cmd_sweep(model, args):
             # a lane whose share for the last 24 h is spent: its targets wait aside (parked), not one batch (and one
             # pause) at a time, and come back when its window frees a search (a CLI run can outlast a day)
             spent = {L for L in {r["lane"] for r in todo}
-                     if lanes.get(L) is not None and lane_count_today(meta, L) >= lanes[L]}
+                     if lanes.get(L) is not None and lane_share_today(state, meta, L) >= lanes[L]}
             ready = [r for r in todo if r["lane"] not in spent]
             parked = [r for r in todo if r["lane"] in spent]
+            extra, free = False, extra_per_day(sw) - extra_used(state)[0]
+            if not ready and free > 0:                  # M6-4: nothing else may be searched now
+                more = extra_lanes(sw)
+                ready = [r for r in todo if r["lane"] in more and too_dear.get(target_key(r), 1) <= free]
+                extra = bool(ready)
+                if extra:
+                    ids = {id(r) for r in ready}
+                    parked = [r for r in todo if id(r) not in ids]
             if not ready:
-                print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}); ending")
+                print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}"
+                      + (f"; {extra_used(state)[0]} of {extra_per_day(sw)} extra searches used" if extra_lanes(sw) else "") + "); ending")
                 done = True
                 break
             try:
@@ -5145,11 +5208,16 @@ def _cmd_sweep(model, args):
                                                    own_score_ok(model, r["instance"], sw)):
                     continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
-                spent_n = lane_count_today(meta, r["lane"]) if cap is not None else 0
-                if cap is not None and spent_n >= cap:
+                spent_n = lane_share_today(state, meta, r["lane"]) if cap is not None else 0
+                if cap is not None and spent_n >= cap and not extra:
                     parked.append(r)                    # this lane's share for today is spent: parked, not dropped
                     continue
                 cost = search_cost(model, cli, app, r)
+                free = extra_per_day(sw) - extra_used(state)[0]
+                if extra and cost > free:               # it waits until enough of them are free again
+                    too_dear[key] = cost
+                    parked.append(r)
+                    continue
                 room, words = may_go(state, sw, cost, held_cost, held_at)
                 if room == "over":                      # left out of this run, and the page says so: it holds up nobody
                     r["skip"], r["over"] = over_cap_words(cost, words), True
@@ -5158,7 +5226,8 @@ def _cmd_sweep(model, args):
                     write_sweep_preview(model, plan, now_ts=plan_ts)
                     continue
                 # the last search its kind (or the retry limit) has today is the held one's too
-                last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap) or (
+                last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap
+                                      and not extra) or (extra and cost + held_cost > free) or (
                     held.get("hot") and r.get("hot") and
                     hot_retries_today(meta) + 1 >= recent_retry_conf(sw)["max_per_day"]))
                 if room != "ok" or last_one:            # it keeps its place, and the batch looks further
@@ -5243,7 +5312,7 @@ def _cmd_sweep(model, args):
                 # a min-tier search that found nothing knows it right away; an answer that made no sense is no "nothing"
                 if not (pending or grabbed) and r.get("answered") is not False:
                     bump_streak(m, sw, t)
-                print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
+                print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}{', extra' if extra else ''}]: {r['instance']} {r['title']} {r['season']} "
                       f"({r['reason']})", flush=True)
                 log_search(model, r, app, "grabbed" if grabbed else "searched" if pending else "nothing",
                            grabbed if isinstance(grabbed, str) else None)

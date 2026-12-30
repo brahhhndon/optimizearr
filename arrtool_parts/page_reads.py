@@ -130,8 +130,9 @@ def cmd_search_report(model, args):
     for v in near.values():
         for r, c in v.get("reasons") or []:
             reasons[rejection_kind(r)] += c             # one kept before 1.3.0 still has its numbers
+    shares = _read_sweep_state(model)
     out = {"at": now().isoformat(timespec="seconds"),
-           "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
+           "lanes": {L: {"per_day": lanes.get(L), "today": lane_share_today(shares, meta, L)} for L in LANE_ORDER},
            "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
            "give_up": sorted(give, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
            "give_up_count": len(give), "snoozed_count": len(snoozed), "profiles": profiles,
@@ -746,7 +747,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
                             p.get("id") == str(r["id"]) and p.get("season") == str(r["season"])), None)
                 t["plan"] = {"at": datetime.datetime.fromtimestamp(plan_at).strftime("%Y-%m-%d %H:%M"),
                              "position": pos, "eligible": len(same)}
-            t["lane_today"] = lane_count_today(meta, lane, now_ts)
+            t["lane_today"] = lane_share_today(state, meta, lane, now_ts)
             t["lane_per_day"] = lanes.get(lane)
             t["all_per_day"] = sw.get("max_searches_per_day") or None       # 1.3.0 (F9-6): over all kinds together
             res["targets"].append(t)

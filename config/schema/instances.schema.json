@@ -504,6 +504,7 @@
     "cutoff_season_search": {},
     "disk_guards": {},
     "exclude_tags": {},
+    "extra_searches_per_day": {},
     "health_guard": {},
     "hold_hdr": {
      "type": "object",

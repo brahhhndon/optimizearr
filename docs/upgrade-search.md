@@ -344,6 +344,12 @@ the page picks up an edit within a minute, with no restart):
 - `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers. A new
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
+- `extra_searches_per_day` (1.3.0; 0 to 20, not set = 20, 0 = none): searches a day on top of the daily numbers of `cutoff`
+  and `missing`, for both together. They go out only when no other lane has a title that may be searched now and the two
+  lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
+  limit, and 0 stays off. `max_searches_per_day`, `max_searches_per_hour`, quiet hours, the indexers' limits, every pause and
+  hold, Skip and Read only count for them as for any search. **Extra searches a day** on Settings → Schedule sets it and
+  says how many were used; so does Upgrade search. They never use up the next day's own numbers.
 - `quiet_hours`: no searches inside this window.
 - `root_free_margin_gb`: the search waits while a library's root folder has less than this many GB free, on top of Radarr's
   or Sonarr's own minimum. A new install starts with 50 (from the example config, 1.2.9); a config without the key uses 10,
