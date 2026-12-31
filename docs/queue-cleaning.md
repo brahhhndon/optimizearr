@@ -178,7 +178,7 @@ lists the exceptions, and says nothing happens while removals are off): **Keep f
 plain save, and turning it back on is a red confirm with a tick box, since files are deleted from then on.
 
 **While removals are paused** (the last config check failed, an update's changes wait for your Apply, or a movie waits to
-move to its Lossless copy) nothing is removed. Queue and Strikes say why, and no download is given a removal time.
+move to its Lossless copy or to leave it) nothing is removed. Queue and Strikes say why, and no download is given a removal time.
 
 ## Turning it on
 

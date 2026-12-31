@@ -2709,6 +2709,12 @@ def audio_codecs(mi):
     return [codec] if codec else []
 
 
+def file_analyzed(mf):
+    """did Radarr read this file's video and audio? Without both nothing says which profile it belongs in"""
+    mi = (mf or {}).get("mediaInfo") or {}
+    return bool(mi.get("videoCodec") and audio_info(mi)["codec"])
+
+
 def is_lossless_x264(model, mf):
     """x264 video with a lossless audio track. Every track counts, not only the first: a stereo AAC or commentary
     track listed before the TrueHD / DTS-HD MA one must not hide it."""
@@ -2779,10 +2785,7 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         if app != "radarr" or "Lossless" not in R["variants"]:
             return False
         mf = it.get("movieFile")
-        if not mf:
-            return False
-        mi = mf.get("mediaInfo") or {}
-        if not (mi.get("videoCodec") and audio_info(mi)["codec"]):
+        if not file_analyzed(mf):
             return False
         return "Lossless" if is_lossless_x264(model, mf) else None
 
@@ -2876,6 +2879,10 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
 LOSSLESS_WAIT_SKIP = "it waits to move to its Lossless copy (Changes: plan, then Apply), and a search could replace its lossless sound"
 
 
+# 1.3.1 (opt-140; the owner's yes, 2026-12-30): the way back, a movie that waits to leave its Lossless copy for the base profile
+LOSSLESS_LEAVE_SKIP = "it waits to leave its Lossless copy (Changes: plan, then Apply), and a search would still go by that copy's scores"
+
+
 # 1.2.8: the plan makes no move into a profile that delete_profiles names (hold_unsafe_moves), so "Apply" isn't the way out
 LOSSLESS_GONE_SKIP = ("its Lossless copy '{to}' is in the library's delete_profiles, so it can't move there, and a search could "
                       "replace its lossless sound: take it off that list, or turn Lossless off")
@@ -2898,10 +2905,11 @@ def keep_held(why):
 
 
 def lossless_held(why):
-    """which of the reasons above a search's skip is: "wait", "gone", "bare", or "" """
+    """which of the reasons above a search's skip is: "wait", "leave", "gone", "bare", or "" """
     why = str(why or "")
-    return "wait" if why == LOSSLESS_WAIT_SKIP else next((k for k, w in (("gone", LOSSLESS_GONE_SKIP), ("bare", LOSSLESS_BARE_SKIP))
-                                                          if why.startswith(w.split("{to}")[0])), "")
+    same = {LOSSLESS_WAIT_SKIP: "wait", LOSSLESS_LEAVE_SKIP: "leave"}
+    return same.get(why) or next((k for k, w in (("gone", LOSSLESS_GONE_SKIP), ("bare", LOSSLESS_BARE_SKIP))
+                                  if why.startswith(w.split("{to}")[0])), "")
 
 
 def lossless_waiting(model, name, app, live, ops):
@@ -2909,7 +2917,23 @@ def lossless_waiting(model, name, app, live, ops):
     proven again on what was read: the movie is in the list once, in that profile, with an x264 file that has a lossless
     track. [] when the read doesn't hold together (a title in a profile that isn't in the list, two profiles with one
     name): the moves then count as every other difference does"""
-    moves = [m for m in ops.get("moves") or [] if variant_of(m["from"]) is None and m["to"] == m["from"] + SEP + "Lossless"]
+    return [m for m, mf in _lossless_moves(model, name, app, live, [
+        m for m in ops.get("moves") or [] if variant_of(m["from"]) is None and m["to"] == m["from"] + SEP + "Lossless"])
+            if is_lossless_x264(model, mf)]
+
+
+def lossless_leaving(model, name, app, live, ops):
+    """1.3.1 (opt-140): the same for the plan's moves out of a Lossless copy into its own base profile, which has to be there
+    already. Proven again: the movie has a file whose video and audio were read, and it is no x264 file with a lossless track"""
+    there = {p["name"] for p in live["profiles"]}
+    return [m for m, mf in _lossless_moves(model, name, app, live, [
+        m for m in ops.get("moves") or [] if variant_of(m["to"]) is None and m["from"] == m["to"] + SEP + "Lossless" and m["to"] in there])
+            if file_analyzed(mf) and not is_lossless_x264(model, mf)]
+
+
+def _lossless_moves(model, name, app, live, moves):
+    """[(move, its movie's file)] of these moves, in a Managed Radarr library whose read holds together: the movie is in the
+    list once, in the profile the move starts from"""
     if not moves or app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
         return []
     pname = {p["id"]: p["name"] for p in live["profiles"]}
@@ -2919,8 +2943,8 @@ def lossless_waiting(model, name, app, live, ops):
     by = collections.defaultdict(list)
     for it in items:
         by[it.get("id")].append(it)
-    return [m for m in moves if len(by[m["id"]]) == 1 and pname[by[m["id"]][0]["qualityProfileId"]] == m["from"]
-            and is_lossless_x264(model, by[m["id"]][0].get("movieFile"))]
+    return [(m, by[m["id"]][0].get("movieFile")) for m in moves
+            if len(by[m["id"]]) == 1 and pname[by[m["id"]][0]["qualityProfileId"]] == m["from"]]
 
 
 def ops_without_moves(ops, gone):
@@ -2939,6 +2963,12 @@ def lossless_waiting_words(counts):
     return f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy: plan, then Apply"
 
 
+def lossless_leaving_words(counts):
+    """"1 movie waits to leave its Lossless copy: plan, then Apply" """
+    n = sum(counts.values())
+    return f"{n} movie{' waits' if n == 1 else 's wait'} to leave {'its' if n == 1 else 'their'} Lossless copy: plan, then Apply"
+
+
 def built_once(model, name, built=None):
     """a library's Builder(…).build(), worked out once in a run (1.3.0, opt-168). built: the run's own {library: it}; None: no
     memory. It comes from this tool's files and the config, which a run is checked against before every batch. What the app says
@@ -2951,8 +2981,9 @@ def built_once(model, name, built=None):
 
 
 def lossless_waiting_ids(model, name, cli, app, items=None, built=None):
-    """{movie id: why it isn't searched} of the movies whose Lossless copy is where they belong now: the upgrade search
-    leaves them alone until Apply has moved them. items: only these (default: the whole library)"""
+    """{movie id: why it isn't searched} of the movies whose Lossless copy is where they belong now, and (1.3.1) of those that
+    belong in its base profile again: the upgrade search leaves them alone until Apply has moved them.
+    items: only these (default: the whole library)"""
     if app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
         return {}
     R = built_once(model, name, built)
@@ -2964,10 +2995,12 @@ def lossless_waiting_ids(model, name, cli, app, items=None, built=None):
         raise RuntimeError("its movies or quality profiles were not read")
     pids = ours_here(model, name, R, profiles)[0]
     bare = {p["name"] for p in profiles if p.get("id") not in pids}
+    moves = plan_moves(model, name, app, R, profiles, items, None, {"notes": []})
     return {m["id"]: LOSSLESS_GONE_SKIP.format(to=m["to"]) if m["to"] in gone else
             LOSSLESS_BARE_SKIP.format(to=m["to"], base=base_of(m["to"])) if m["to"] in bare else LOSSLESS_WAIT_SKIP
-            for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []})
-            if variant_of(m["to"]) == "Lossless"}
+            for m in moves if variant_of(m["to"]) == "Lossless"} | {
+                m["id"]: LOSSLESS_LEAVE_SKIP for m in moves
+                if m["from"] == m["to"] + SEP + "Lossless" and variant_of(m["to"]) is None and m["to"] not in gone}
 
 
 def keep_held_words(n):

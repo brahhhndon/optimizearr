@@ -943,7 +943,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
         undo="Restore… on <a href='/backups'>Undo an apply</a> puts each app back (each library's backup is taken "
              "right before its changes, and a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
-             "backups</a>." + (" Restore… also monitors the titles again that this Apply unmonitors (Leaving Soon)."
+             "backups</a>." + (" Restore… also monitors the titles again that this Apply unmonitors (Leaving Soon), "
+                               "except those without a file by then."
                                if any("unmonitored" in w for x in libs for w in _strs(x.get("other_words"))) else ""))]
     warn_ = [lib_health_note(n, health) for n in names if lib_health_note(n, health)]
     if warn_:

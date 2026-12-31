@@ -100,6 +100,7 @@ class QueueCleanPerLibraryHold:
         with open(p) as fh:
             ver = json.load(fh)
         for key, words in (("to_lossless", "a movie in radarr-archive waits to move to its Lossless copy"),
+                           ("from_lossless", "a movie in radarr-archive waits to leave its Lossless copy"),       # 1.3.1
                            ("to_keep", "a title in radarr-archive can't move to Keep")):         # 1.2.8: a held move to Keep too
             with self.subTest(key=key):
                 self.radarr.writes.clear()
