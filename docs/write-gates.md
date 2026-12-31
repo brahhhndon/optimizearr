@@ -1445,6 +1445,8 @@ These may act on any library in the config, protect mode included, unless noted.
   - `POST /command` `{"name": "ManualImport", "importMode": "copy", "files": [...]}`: each entry exactly `LIDARR_IMPORT_KEYS`, one
     download id, one track a file, that album and that edition, at most `LIDARR_EDITION_FILES_MAX` (100) files
     (`lidarr_import_body_ok`). Not sent when Lidarr, asked again after the first write, refuses a file or matches it otherwise.
+    When it isn't sent, fails or brings in too little, the button can't be pressed for it again: the result says to finish it in
+    Lidarr, Activity → Queue → Manual Import (1.3.1).
 
   Both are bound in `Client.lidarr_edition` by `act_lidarr_edition` alone, each once, in that order; every other write to a
   Lidarr but the queue removal stays refused. Refused: an album Lidarr has files for (they would no longer count), a file with any
