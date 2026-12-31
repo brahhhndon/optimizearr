@@ -2011,20 +2011,33 @@ def verify_keep_said(summary):
                              "own removals are paused.")
 
 
+def lossless_moves(summary):
+    """a passing config check's line -> (how many movies wait to move to their Lossless copy, how many to leave it: 1.3.1)"""
+    return tuple(int(m.group(1)) if (m := re.search(
+        rf"\((\d+) movies? waits? to {way} (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))) else 0
+                 for way in ("move to", "leave"))
+
+
+def lossless_moves_words(to, away):
+    """"1 movie waits to move to its Lossless copy and 2 movies wait to leave their Lossless copy" """
+    out = [f"{n} movie{' waits' if n == 1 else 's wait'} to {way} {'its' if n == 1 else 'their'} Lossless copy"
+           for n, way in ((to, "move to"), (away, "leave")) if n]
+    return " and ".join(out)
+
+
 def lossless_waits(summary):
     """"2 movies wait", from a passing config check's line, or "" """
-    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
-    n = int(m.group(1)) if m else 0
+    n = sum(lossless_moves(summary))
     return f"{n:,} movie{' waits' if n == 1 else 's wait'}" if n else ""
 
 
 def verify_lossless_said(summary):
-    """1.2.7: the movies a passing config check found waiting to move to their Lossless copy, as a sentence, or "" """
-    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
-    n = int(m.group(1)) if m else 0
-    return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
-                             f"copy: Changes, Run plan, then Apply{LOSSLESS_HELD_TOO} The upgrade search leaves {'it' if n == 1 else 'them'} "
-                             "alone until then, and queue cleaning's own removals are paused.")
+    """1.2.7: the movies a passing config check found waiting to move to their Lossless copy, or to leave it, as a sentence,
+    or "" """
+    to, away = lossless_moves(summary)
+    n = to + away
+    return "" if not n else (f"{lossless_moves_words(to, away)}: Changes, Run plan, then Apply{LOSSLESS_HELD_TOO if to else '.'} "
+                             f"The upgrade search leaves {'it' if n == 1 else 'them'} alone until then, and queue cleaning's own removals are paused.")
 
 
 LOSSLESS_HOLD = "removals paused: "
@@ -2044,17 +2057,18 @@ def queue_unread_words(res):
 
 def lossless_hold(summary, ver):
     """1.2.7: why queue cleaning's removals stay paused after a config check that passed while movies wait to move to their
-    Lossless copy (the owner's yes, 2026-12-28, is for the upgrade search alone), or None. Read from the check's line and from
-    verified.json (ver): the line is cut at 200 characters"""
-    d = (ver or {}).get("to_lossless")
-    n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
-    if not n and not verify_lossless_said(summary):
+    Lossless copy, or to leave it (the owner's yeses, 2026-12-28 and 2026-12-30, are for the upgrade search alone), or None. Read
+    from the check's line and from verified.json (ver): the line is cut at 200 characters"""
+    def saved(k):
+        d = (ver or {}).get(k)
+        return sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
+    said = lossless_moves(summary)
+    to, away = saved("to_lossless") or said[0], saved("from_lossless") or said[1]
+    if not to and not away:
         return keep_hold(summary, ver)
-    m = re.search(r"\((\d+) movies? wait", str(summary or ""))
-    n = n or int(m.group(1))
-    return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
-            f"and a removal can start a new search. Run plan on Changes, then press Apply{LOSSLESS_HELD_TOO} They start again once the config "
-            "check passes with no such movie")
+    return (f"{LOSSLESS_HOLD}{lossless_moves_words(to, away)}, "
+            f"and a removal can start a new search. Run plan on Changes, then press Apply{LOSSLESS_HELD_TOO if to else '.'} "
+            "They start again once the config check passes with no such movie")
 
 
 def keep_hold(summary, ver):

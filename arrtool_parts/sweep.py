@@ -3911,7 +3911,8 @@ def retries_spent_words(sw):
 def hold_lossless(model, clients, rows, items=None):
     """1.2.7 (C8-1): each row of a movie that waits to move to its Lossless copy is held (plan_skip says so), in every lane:
     until Apply has moved it, its profile still lets a smaller x265 release take its lossless sound. A library that can't
-    be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them.
+    be read for it holds every row. 1.3.1: so is one that waits to leave its copy.
+    items: only these movies of a library ({library: [movie]}), else all of them.
     1.2.8: so is a title on the Keep list whose move there is held (keep_held_ids)"""
     mark_rebuilt(model, rows)
     for n in {r["instance"] for r in rows}:
@@ -3931,8 +3932,8 @@ def hold_lossless(model, clients, rows, items=None):
 
 
 def lossless_now(model, n, cli, app, r, built=None):
-    """"" unless this movie waits to move to its Lossless copy now: asked right before its search, since a file can be read
-    by Radarr, or a movie put in another profile, after the run's list was made"""
+    """"" unless this movie waits to move to its Lossless copy, or to leave it, now: asked right before its search, since a
+    file can be read by Radarr, or a movie put in another profile, after the run's list was made"""
     if app != "radarr" or model.protected(n) or model.inst(n).get("mode") != "tiered":
         return ""
     try:
