@@ -5273,15 +5273,6 @@ QB_ONLY_OLD = ("Unfinished, in an app category, but in no app queue. This check 
                "each one off, so the next one says. Remove one in the download client if you don't want it")
 
 
-def availability_text(v):
-    """qBittorrent's availability (copies of the torrent the swarm holds, a float like 49.98699951171875) as the
-    client shows it: two decimals"""
-    try:
-        return f"{float(v):.2f}"
-    except (TypeError, ValueError):
-        return str(v)
-
-
 def shown_release(name):
     """1.3.0: a release or torrent name to show. Some indexers send one with HTML in it ("Don&#039;t"): decoded once, for
     the page alone (never to match, score or journal), and escaped again where it is shown"""
@@ -6282,7 +6273,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             qbs = r.get("qb") if isinstance(r.get("qb"), dict) else {}
             now_w = queue_now_words(r) if qbs.get("state") else ""
             if qbs.get("state") and (qbs.get("availability") is not None or qbs.get("private")):
-                notes.append(", ".join(([f"availability {availability_text(qbs['availability'])}"]       # not every client says it
+                notes.append(", ".join(([f"availability {arrtool.availability_text(qbs['availability'])}"]       # not every client says it
                                         if qbs.get("availability") is not None else []) + (["private"] if qbs.get("private") else [])))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
             notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)
