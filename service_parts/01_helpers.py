@@ -287,7 +287,6 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
-SEARCH_COMMANDS = ("MoviesSearch", "SeriesSearch", "SeasonSearch", "EpisodeSearch")
 
 
 WANTED_GONE_WORDS = "it isn't on the Wanted lists read last, or isn't out yet"
@@ -347,7 +346,7 @@ def wanted_tick_name(app, r, act):
 def searches_last_day(state_dir, now_ts):
     """1.3.0 (M7-6): the searches of the last 24 hours: the upgrade search's own, and each search command a page button sent (its
     attempt row in journals/actions-*.jsonl). None when one of those can't be read: then nobody knows"""
-    state, jdir, n = {}, os.path.join(state_dir, "journals"), 0
+    n = 0
     try:
         with open(os.path.join(state_dir, "sweep-state.json"), encoding="utf-8") as fh:
             state = json.load(fh)
@@ -356,23 +355,8 @@ def searches_last_day(state_dir, now_ts):
         pass
     except (OSError, ValueError, TypeError, AttributeError):
         return None
-    try:
-        names = [f for f in os.listdir(jdir) if re.match(r"actions-\d{8}\.jsonl\Z", f)]
-    except FileNotFoundError:
-        names = []
-    except OSError:
-        return None
-    first = f"actions-{datetime.datetime.fromtimestamp(now_ts - 86400):%Y%m%d}.jsonl"
-    for f in names:
-        rows = arrtool.read_journal_rows(os.path.join(jdir, f)) if f >= first else []
-        if rows is None:
-            return None
-        for x in rows:
-            if isinstance(x, dict) and x.get("path") == "/command" and x.get("phase") == "attempt" and \
-                    isinstance(x.get("body"), dict) and x["body"].get("name") in SEARCH_COMMANDS:
-                t = arrtool._local_iso_ts(x.get("at"))
-                n += t is None or t >= now_ts - 86400
-    return n
+    page = arrtool.page_searches(state_dir, now_ts - 86400)       # 1.3.1 (S5): the same count as the search's own limit
+    return None if isinstance(page, str) else n + len(page)
 
 
 SWEEP_TRY_POST = "/search/try"              # 1.3.0 (M6-2): Upgrade search's Try 10 titles

@@ -261,6 +261,7 @@ class _ActJournal(Journal):
     sent_ok = []        # this process's writes the app accepted ("METHOD path"): cmd_act names them if a later one fails
     in_doubt = ""       # the write sent last ("METHOD path") while its answer isn't known
     part = ""           # what was done and what wasn't, in words, when a later write of this button fails
+    by_hand = ""        # how to finish it in the app then, when the button can't be pressed for it again
 
     def __init__(self, path, what, extra=None):
         super().__init__(path)

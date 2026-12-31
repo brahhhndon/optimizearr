@@ -230,6 +230,9 @@ class Fit(Base):
         self.assertEqual(self.lid.gets, [])
 
 
+BY_HAND = "inish it in Lidarr: Activity → Queue, then Manual Import at this download"
+
+
 class Button(Base):
     def test_the_preview_only_reads_and_the_press_sends_two_writes(self):
         lid = self.start()
@@ -264,6 +267,7 @@ class Button(Base):
         got = self.press()
         self.assertFalse(got["ok"])
         self.assertIn("Lidarr brought in 0 of 5 tracks", got["message"])
+        self.assertIn(BY_HAND, got["message"])
         self.assertIn("it was the 7-track edition", got["message"])
 
     def test_an_import_that_runs_longer_or_fails_is_said(self):
@@ -280,6 +284,7 @@ class Button(Base):
         got = self.press()
         self.assertFalse(got["ok"])
         self.assertIn("import failed", got["message"])
+        self.assertIn(BY_HAND, got["message"])
 
     def test_the_edition_changes_but_lidarr_then_refuses_a_file_nothing_is_imported(self):
         lid = self.start()
@@ -293,7 +298,26 @@ class Button(Base):
         got = self.act(key=key)
         self.assertFalse(got["ok"])
         self.assertIn("nothing was imported: Lidarr also refuses 03 - Window Seat.flac: Not an upgrade", got["message"])
+        self.assertIn(BY_HAND, got["message"])
         self.assertEqual([c[0] for c in lid.calls], ["PUT"])
+
+    def test_a_stop_or_a_refusal_after_the_edition_changed_says_how_to_finish(self):
+        """1.3.1 (S6): the button isn't offered again then"""
+        for e, words in ((T.Terminated("SIGTERM"), lambda: T.PART_WAY["words"]), (RuntimeError("POST /command: HTTP 500"), None)):
+            def send(model, args, e=e):
+                T._ActJournal.sent_ok.append("PUT /album/7")
+                T._ActJournal.part = "music: the album is set to the 5-track edition"
+                T._ActJournal.by_hand = "If nothing was imported: " + BY_HAND
+                raise e
+            with self.subTest(type(e).__name__), mock.patch.object(T, "cmd_act_send", send), mock.patch.dict(T.PART_WAY):
+                with self.assertRaises(BaseException) as got:
+                    T.cmd_act(None, mock.Mock(instance="music"))
+                self.assertIn(BY_HAND, words() if words else str(got.exception))
+        lid = self.start()
+        lid.fail[("POST", "/command")] = (500, {"message": "no"})
+        with self.assertRaises(BaseException):
+            self.press()
+        self.assertIn(BY_HAND[1:], T._ActJournal.by_hand)
 
     def test_lidarr_refuses_the_edition_nothing_else_is_sent(self):
         lid = self.start()

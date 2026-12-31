@@ -225,7 +225,9 @@ The search waits (and says why on **Upgrade search**) while any safety check hol
   of a library's indexers backing off, Prowlarr near its query limit, Cloudflare backing off
   ([cloudflare.md](cloudflare.md));
 - **your limits:** `quiet_hours`, `max_searches_per_hour`, `max_searches_per_day`. Every search that was sent counts, also
-  one whose answer never came or made no sense. Three of those in a row end the run.
+  one whose answer never came or made no sense. Three of those in a row end the run. A search you send from the page counts in
+  both numbers too (1.3.1). When nobody can tell how many those were (their file in `state/journals` can't be read), the search
+  waits and says so.
 
 A Managed library that was empty at the last config check, and couldn't be tested, is left out until a check passes with a
 title in it. The other libraries go on.
@@ -347,7 +349,10 @@ the page picks up an edit within a minute, with no restart):
   or on Settings → Schedule (which writes only those three keys and keeps the other lanes as written).
 - `max_searches_per_hour` / `max_searches_per_day`: hard caps (0 = none). 20 an hour is polite for public indexers. A new
   install starts with 150 a day (from the example config); a config without the key has no cap.
-  **Upgrade search → Caps** shows each beside what it counted.
+  **Upgrade search → Caps** shows each beside what the upgrade search sent; its **Now** card names those sent from the page.
+  They go by the server's clock. If it jumps ahead, by days even, the searches really sent in the last day still count, for a day or
+  until the clock is right again (1.3.1). **One case stays open:** a server that starts while its clock is already more than a day
+  ahead. Nothing on it says so, and one more day's number of searches can go out, once.
 - `extra_searches_per_day` (1.3.0; 0 to 20, not set = 20, 0 = none): searches a day on top of the daily numbers of `cutoff`
   and `missing`, for both together. They go out only when no other lane has a title left, also none that waits for
   its lane's next day, and the two lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
