@@ -992,6 +992,19 @@ class Sync(Base):
         self.run_ls(apply=True, only=["radarr"])
         self.assertGreater(self.got("tmdb:102")["deadline"], NOW + 13 * DAY)
 
+    def test_a_run_stopped_before_it_gave_the_new_days_is_no_run(self):
+        """a title it took out first was saved as "ran today", and the others would be due at once at the next one"""
+        self.run_ls(apply=True)
+        old = NOW - 40 * DAY
+        self.put(entered=old, deadline=NOW - 26 * DAY, inst={"ran_at": old, "synced_at": old})
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY                # Bravo leaves
+        with mock.patch.object(T, "ls_note_gone", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True)
+        self.assertEqual((self.got("tmdb:102")["status"], self.got()["deadline"]), ("removed", NOW - 26 * DAY))
+        self.assertTrue(T.ls_jumped(self.got(), self.state()["instances"]["radarr"], NOW, 14 * DAY))       # Delete refuses it still
+        self.run_ls(apply=True)
+        self.assertGreater(self.got()["deadline"], NOW + 13 * DAY)
+
     def test_a_request_without_a_date_never_lets_a_title_in(self):
         """1.3.1 (state-5): it entered with a notice, the next run took it out for 30 days, and then it entered again"""
         self.cfg["leaving_soon"]["libraries"]["radarr"] = {"section": "Movies", "watched_more_than_days": 365,

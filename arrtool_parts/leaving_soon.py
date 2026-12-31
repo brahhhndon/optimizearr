@@ -1546,9 +1546,9 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             mine = {k: w for (i, k, t), w in sorted(own.items(), key=lambda x: x[1][0])      # the newest one last
                     if i == n and t in (title, None) and w[0] > (_ts(old.get("synced_at")) or 0)}
             shared = ls_wanted_elsewhere(model, pc, conf, comp, st, updates, own, n, isec)
-            stays = 0                     # titles that leave this library's list but not the collection
-            keep = lambda: save and apply and save(n, dict(old, section=isec["key"], section_title=isec["title"], ran_at=int(now_ts),  # noqa: E731
-                                                           entries=entries, held=held))
+            stays, n_jumped = 0, None     # titles that leave this library's list but not the collection; None: new days not given yet
+            keep = lambda: save and apply and save(n, dict(old, section=isec["key"], section_title=isec["title"], entries=entries, held=held,  # noqa: E731
+                                                           **({} if n_jumped is None else {"ran_at": int(now_ts)})))
             rep = {"instance": n, "section": isec["title"], "added": [], "removed": [], "kept": [], "waiting": 0,
                    "failed": [], "outside": [], "new_lines": [], "due_lines": []}
             # 1.2.10 (L3-10): another Plex library than at the last run has a collection of its own. The old one isn't
