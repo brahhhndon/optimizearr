@@ -1108,6 +1108,58 @@ class RequestedSince(F.LsBase):
         self.assertIn(why, res)
 
 
+    def test_a_request_made_while_the_batch_runs_keeps_the_title(self):
+        """1.3.1 (state-4): Seerr was read once, before the first delete"""
+        self.seerr, asked = {}, []
+
+        def now(model):
+            asked.append(len(self.deletes(self.radarr)))
+            return {("movie", 102): {"last": NOW, "by": {"ann"}}} if asked[-1] else {}
+        with self.patched_now(now):
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", understood=True)
+        self.assertEqual((rc, res["deleted"], res["failed"], asked), (0, 1, 1, [0, 1]), res)
+        self.assertIn("Bravo: requested in Seerr since it entered Leaving Soon; not deleted", res["message"])
+        self.assertEqual([c[1].split("?")[0] for c in self.deletes(self.radarr)], ["/movie/1"])
+
+    def patched_now(self, fn):
+        real = self.run_cmd
+
+        def run(f, **kw):
+            def inner(*a):
+                with mock.patch.object(T, "ls_seerr_now", fn):
+                    return f(*a)
+            return real(inner, **kw)
+        return mock.patch.object(self, "run_cmd", run)
+
+    def test_a_seerr_that_stops_answering_keeps_the_rest(self):
+        self.seerr = {}
+
+        def down(model):
+            raise RuntimeError("Seerr: HTTP 502")
+        with self.patched_now(down):
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("its requests in Seerr could not be read again (Seerr: HTTP 502); not deleted", res)
+
+
+class PassedBetweenRuns(F.LsBase):
+    """1.3.1 (state-3): a title that entered under an old date, and the clock is right again with no sync since"""
+
+    def test_nothing_of_it_is_deleted_before_a_sync(self):
+        self.save_state()
+        st = self.state()
+        old = NOW - 400 * DAY
+        st["instances"]["radarr"].update(synced_at=old + 3600)
+        st["instances"]["radarr"]["entries"]["tmdb:101"].update(entered=old, deadline=old + 14 * DAY)
+        st["instances"]["radarr"]["entries"]["tmdb:102"].update(entered=old - 20 * DAY, deadline=old)
+        F.I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        _rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+        self.assertEqual([r["key"] for r in res["preview"]["rows"]], ["tmdb:102"])
+        self.assertIn("run Leaving Soon first", res["preview"]["refused"][0]["why"])
+        rc, _res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+
+
 class KeepsNothing(F.LsBase):
     """1.2.8 (L3-9): a label, collection or tag the rules keep titles by that is gone keeps nothing, and that is said"""
 
@@ -1451,6 +1503,18 @@ class TakenOutPlexMovie(TakenOut, F.LsBase):
         self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
         self.assertEqual(asked.count("/library/collections/890/children"), 1)
 
+    def test_each_plex_library_has_its_own_collection_on_one_confirm_page(self):
+        """opt-152 (soon-9): one read per library, and never one library's answer for the other"""
+        asked, real = [], self.plex.handle
+        self.plex.handle = lambda m, p, q, t: (asked.append(p), real(m, p, q, t))[1]
+        for gone, kept in (("891", "890"), ("890", "891")):
+            self.save_state()
+            self.plex.collections[gone]["members"] = []
+            asked.clear()
+            _rc, res, _ = self.ls_delete("radarr:tmdb:101", "sonarr:tvdb:501", preview=True)
+            self.assertEqual([r["instance"] for r in res["preview"]["rows"]], ["radarr" if kept == "890" else "sonarr"])
+            self.assertEqual([asked.count(f"/library/collections/{rk}/children") for rk in ("890", "891")], [1, 1])
+
     def press(self, *sels):
         """the confirm page of these ticked titles, then its button: only the page's own fields are sent -> (page, the arrs' deletes)"""
         _rc, res, _ = self.ls_delete(*sels, preview=True)
@@ -1553,6 +1617,19 @@ class TakenOutMs(TakenOut):
 
 class TakenOutPlexSeason(TakenOut, PerSeason):
     SEL, N, KEY, KIND = "sonarr:tvdb:501", "sonarr", "tvdb:501", "season"
+
+    def test_the_collection_is_the_last_read_before_the_first_write(self):
+        """opt-152 (soon-9): someone takes it out while the list of its files is read"""
+        real = T.get_list
+
+        def files(cli, path, *a, **k):
+            if path.startswith("/episodefile"):
+                self.members([])
+            return real(cli, path, *a, **k)
+        with mock.patch.object(T, "get_list", files):
+            rc, res, _ = self.ls_delete(self.SEL, understood=True)
+        self.assertEqual((rc, self.writes()), (2, []), res)
+        self.assertIn("taken out of the 'Leaving Soon' collection", res)
 
 
 for _t in [x for x in dir(PerSeason) if x.startswith("test_") and not hasattr(TakenOut, x)]:

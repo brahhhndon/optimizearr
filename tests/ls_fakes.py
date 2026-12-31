@@ -220,6 +220,7 @@ class LsBase(unittest.TestCase):
         cl = self.clients()
         with mock.patch.object(T, "connect", lambda model, only=None, **k: {
                 n: v for n, v in cl.items() if not only or n in only}), \
+                mock.patch.object(T, "ls_seerr_now", lambda model: self.seerr), \
                 mock.patch.object(T, "_leaving_soon_inputs", lambda *a: (self.watch, self.seerr)):
             yield cl
 

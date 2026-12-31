@@ -2039,8 +2039,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   The endpoint is unverified against a live server and may need Plex Pass; the docs say so.
 - **Unmonitor** after the grace period goes only through plan → apply (**UNMONITOR** rows). Never unmonitor by any
   other path, never add an unmonitor to a plan file by hand (apply drops it), and never shorten `grace_days` or lift
-  an exclusion (Keep, recent plays or requests, `keep_requested_by`, protected libraries) for the owner. A
-  `per_season` row keeps its seasons; apply refuses a row whose seasons the current offer no longer has, so an
+  an exclusion (Keep, recent plays or requests, `keep_requested_by`, protected libraries) for the owner.
+  Plan and apply read the collection again (1.3.1, `ls_rows_in_collection`): a title taken out by hand isn't offered, and none is when
+  it can't be read. A `per_season` row keeps its seasons; apply refuses a row whose seasons the current offer no longer has, so an
   unmonitor never widens to the whole series.
 - **Delete ticked…** (`POST /leaving-soon/delete`, `op=delete`; the same route also takes `op=seerr` for **Clear in
   Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
@@ -2059,10 +2060,13 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), not requested in Seerr since it entered (1.3.0, `ls_saved_since`: with a `seerr` block, whatever
-    the rules look at; a request without a date counts, and a Seerr that can't be read stops the sync and the delete), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
-    unmonitored it (until the next sync, which gives it a new grace period; after that it can be deleted though it is monitored, 1.2.11. Press
-    Keep to hold it for good), and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
-    effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
+    the rules look at; a request without a date counts, and a Seerr that can't be read stops the sync and the delete. Since 1.3.1
+    Seerr is read again for each title, and one that can't be read then refuses the title), its grace period not passed whole between
+    two runs (1.3.1, `ls_jumped`: the next sync gives it new days, once), still in the collection, not Keep or keep-tagged, not held,
+    not owner-added, not monitored again after Leaving Soon unmonitored it (until the next sync, which gives it a new grace period;
+    after that it can be deleted though it is monitored, 1.2.11. Press Keep to hold it for good), and never on a protected library
+    (one can't be in Leaving Soon, so `allow_protected` has no effect). The plays that last read finds are judged
+    too (1.1.4): one from before it entered can also end a match.
     An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
     read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
     comes from the 6-hour cache (1.1.6). A session list or history that can't be read refuses the title.

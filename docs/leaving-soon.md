@@ -58,7 +58,8 @@ below are the same settings in the config file.
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
    episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`. With it set, a request newer than
-   the day a title entered takes it out again, so every run and every delete reads Seerr, and stops when it can't.
+   the day a title entered takes it out again, so every run and every delete reads Seerr, and stops when it can't. A delete reads it
+   again before each title (1.3.1). A title whose request has no date doesn't enter.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
 ```json
@@ -180,19 +181,31 @@ Choosing another Plex library is no such hold: titles that still match start aga
 collection stays as it is until you delete it in Plex.
 Two libraries can use one Plex library (an HD and a 4K Radarr): each has its own titles and days, and a title leaves the
 collection when neither has it there any more.
-The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
+The hold starts at the next sync, but Delete ticked… and plan's unmonitor already keep the title: they read the collection again first.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
 already in it; a shorter one only for titles that enter later. If that file can't be read, every Leaving Soon
 run (and Keep, and plan's unmonitor step) stops until it is restored or moved aside: it is never taken as empty, which
-would drop your Keep holds. A collection must be a regular one: a smart
+would drop your Keep holds.
+
+**When the server's clock was wrong (1.3.1).** A title that entered while the clock ran ahead has an entry date later than now. A play
+or a request since the last run, at most one grace period back, takes it out all the same; its deadline stays the late one. When a
+title's whole grace period passed between two runs, because the clock was behind or the job was off, nobody was warned: the next run
+gives it a new grace period and a new notice, once, and Delete refuses it until then. A clock that was behind by less than the grace
+period can't be told from a normal one: such a title has that many days fewer.
+
+**When its library lists no title (1.3.1)**, and titles of it should be in the collection, the run stops and changes nothing: the disk may
+be away. If the library is empty on purpose, take it out of Leaving Soon.
+
+A collection must be a regular one: a smart
 collection by the same name is refused.
 
 ## The unmonitor step
 
 `plan` offers a title for unmonitoring only when:
 
-- it is still in the collection by the state file, and its deadline has passed
+- its deadline has passed, and it is in the collection now: plan and apply read the collection again (1.3.1), so a title taken out
+  by hand is kept from that moment. When it can't be read, none is offered and plan says so
 - the last good collection sync is under 48 hours old (it re-checked the rules); otherwise plan prints a note to run
   `leaving-soon --apply` first
 - it is still monitored, has the same tmdb/tvdb id, and isn't in Keep now

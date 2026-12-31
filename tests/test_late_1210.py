@@ -179,7 +179,8 @@ class LeavingSoonSync(unittest.TestCase):
         for synced, offered in ((NOW - 60, 1), (NOW + 60, 1), (NOW + 2 * 3600, 0), (NOW + 5 * DAY, 0)):      # + 60: a clock set back a little
             st = {"instances": {"radarr": {"synced_at": synced, "entries": {"tmdb:77": entry}, "held": {}}}}
             with mock.patch.object(T, "leaving_soon_conf", return_value=conf), mock.patch.object(T, "read_ls_state", return_value=st), \
-                    mock.patch.object(T, "_overlay_variant", return_value=None):
+                    mock.patch.object(T, "_overlay_variant", return_value=None), \
+                    mock.patch.object(T, "ls_rows_in_collection", side_effect=lambda m, c, n, rows, e: (rows, [])):      # no media server here
                 rows, notes = T.leaving_soon_unmonitor(model, "radarr", "radarr", {"items": [it]}, NOW)
             self.assertEqual((len(rows), len(notes)), (offered, 1 - offered), synced)
 
