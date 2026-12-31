@@ -3251,7 +3251,8 @@ def status_tiles(st):
              "warn" if sn["stalled"] or word not in SWEEP_NORMAL_WAITS else "", plain if unset else why)
     else:
         tile("/search#sweep", "Upgrade search", sweep_reason_words(state, "")[0],
-             f"{plural(n24, 'search', 'searches')} in 24 h" if n24 else "", "ok")
+             f"{plural(n24, 'search', 'searches')} in 24 h" if n24 else
+             "searches in 24 h: not known" if (st.get("sweep_day") or {}).get("searches", 0) is None else "", "ok")
     fl = st.get("fleet")
     if fl:
         # what Apps lists in its "N things to look at" (apps_look, flagged indexers included): the same numbers
@@ -3379,28 +3380,41 @@ def status_tiles(st):
 RECENT_SEARCHES_MAX = 10
 
 
-def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False, since=None):
+def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False, since=None, bad=None):
     """the newest searches from sweep-history.jsonl (only its last `tail` bytes are read): newest first, plain values
     with the arr's id, so each title can link to its page. ended (1.2.4): also how each ended ("ended"), where that is
-    known, from the end of that file; for a few rows only. since: stop at the first row before that time (it is left out)"""
+    known, from the end of that file; for a few rows only. since: stop at the first row before that time (it is left out). bad (1.3.1, P6): a list that gets a word for
+    a file or a row that can't be read (no file yet is no fault, nor a last line that is still being written)"""
+    bad = [] if bad is None else bad
     try:
         with open(os.path.join(state_dir, "sweep-history.jsonl"), "rb") as fh:
             fh.seek(0, os.SEEK_END)
             size = fh.tell()
             fh.seek(max(0, size - tail))
-            lines = fh.read().decode("utf-8", "replace").splitlines()[1 if size > tail else 0:]
-    except OSError:
+            text = fh.read().decode("utf-8", "replace")
+            lines = text.splitlines()[1 if size > tail else 0:]
+    except FileNotFoundError:
         return []
-    out = []
+    except OSError:
+        bad.append("file")
+        return []
+    out, half = [], bool(text) and not text.endswith("\n")
     for line in reversed(lines):
+        cut, half = half, False
         try:
             r = json.loads(line)
         except ValueError:
+            bad += ["row"] if line.strip() and not cut else []
             continue
         if not isinstance(r, dict) or r.get("result") not in ("searched", "grabbed", "nothing"):
             continue
-        if since is not None and not ((at := local_dt(str(r.get("at") or "")[:25])) and at >= since):
-            break
+        if since is not None:
+            at = local_dt(str(r.get("at") or "")[:25])
+            if not at:
+                bad.append("row")
+                continue
+            if at < since:
+                break
         item = r.get("id")
         out.append({"at": str(r.get("at") or "")[:25], "instance": str(r.get("instance") or "")[:60],
                     "title": str(r.get("title") or "?")[:200], "season": str("" if r.get("season") is None else r["season"])[:6],
@@ -3418,13 +3432,14 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False, s
 
 def sweep_day_counts(state_dir, now):
     """searches and grabs in the 24 h before now, from the tail of sweep-history.jsonl (bounded read). 1.1.3 (C-03): the
-    one place a page takes that count from; "grabs": None when a grab can't be known (known_grabs); "hour": those of the last hour, "lanes": {kind: searches}"""
+    one place a page takes that count from; "grabs": None when a grab can't be known (known_grabs); "hour": those of the last hour, "lanes": {kind: searches}. 1.3.1 (P6):
+    all None when the file, or a row of that day, can't be read: then nobody knows, and 0 would be a guess"""
     t = now if isinstance(now, datetime.datetime) else local_dt(now)
-    out, results = {"searches": 0, "grabs": 0, "hour": 0, "lanes": {}}, []
+    out, results, bad = {"searches": 0, "grabs": 0, "hour": 0, "lanes": {}}, [], []
     if not t:
         return out
     cut = t - datetime.timedelta(days=1)
-    for r in recent_searches(state_dir, 5000, 524288, since=cut):
+    for r in recent_searches(state_dir, 5000, 524288, since=cut, bad=bad):
         at = local_dt(r["at"])
         if not at or at < cut:
             break                                     # newest first: the rest are older
@@ -3433,7 +3448,7 @@ def sweep_day_counts(state_dir, now):
         out["hour"] += at >= t - datetime.timedelta(hours=1)
         out["lanes"][r["lane"]] = out["lanes"].get(r["lane"], 0) + 1
     out["grabs"] = known_grabs(results)
-    return out
+    return dict.fromkeys(out) if bad else out
 
 
 def sweep_next_words(st, sn, back, run=True):
@@ -3502,7 +3517,7 @@ def render_sweep_task(st):
             + "<th>next</th><th><span class=sr>Actions</span></th></tr>"
             f"<tr><td><b class='{sweep_cls(state, sn['shown'])}'>{_e(sn['shown'])}</b></td>"
             f"<td>{when_cell(rs[0]['at'], now) if rs else '<span class=mut>none yet</span>'}</td>"
-            f"<td class=num>{_int(day.get('searches'))}</td>"
+            f"<td class=num>{'not known' if day.get('searches', 0) is None else _int(day.get('searches'))}</td>"
             + (f"<td class=num>{_int(day['grabs'])}</td>" if known else "") +
             f"<td>{nxt}</td><td class=nw><a href='/search#sweep'>Upgrade search</a> · <a href='/system/logs?job=sweep'>log</a></td></tr>"
             # live review 2026-12-21 (system-9): why, on its own line across the table (in the state cell it wrapped
@@ -4292,7 +4307,9 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     cap_ = _int(cap)
     next_ = (f"<span class=ln>Next: {sweep_next_words(st, sn, '/search#sweep', run=not cc)}.</span> "
              if sw.get("enabled") else "")                  # off: its button above says where to turn it on
-    out.append(f"<p class=mut>{next_}<span class=ln>{n24:,}" + (f" of {cap_:,}" if cap_ else "")
+    lost = (st.get("sweep_day") or {}).get("searches", 0) is None
+    out.append(f"<p class=mut>{next_}<span class=ln>The searches of the last 24 h can't be counted: their list can't be read.</span></p>" if lost
+               else f"<p class=mut>{next_}<span class=ln>{n24:,}" + (f" of {cap_:,}" if cap_ else "")
                + f" {'search' if n24 == 1 and not cap_ else 'searches'} in the last 24 h"
                + ("" if cap_ else " (no daily cap)" if cap is not None else "") + ".</span></p>")
     # a check that can't be read holds it until the owner acts: no pace or estimate then either

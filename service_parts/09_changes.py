@@ -3748,13 +3748,23 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved, flash=""):
             + (f"<div class=stepflash>{flash}</div>" if flash else "") + "</div>")
 
 
+def set_aside_html(x):
+    """1.3.1 (W8): Changes' note on a staged change that was cut off while it was saved (Service.staged_set_aside), or \"\". Before,
+    only the log said it was left out"""
+    if not isinstance(x, dict):
+        return ""
+    return (f"<section class=warn id=set-aside><p><b>A staged change was left out on {_e(when_plain(x.get('at')))}.</b> It was only half saved: "
+            "the disk was full, or Optimizearr stopped in between. If you still want it, stage it again.</p>"
+            f"<p class=mut>What was saved of it is in the state folder: <code>{_e(x.get('name'))}</code>.</p></section>")
+
+
 def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, ov_pick=None):
     """pick: a decision name to preselect in the Decision form (Setup's x264 step links here with it). msg: an error,
     note: a button's result; each is shown in the step it came from (at: staged, add or plan), where the browser
     lands, else at the top. nxt: Setup's next step (setup_next_step), named by the card after a good Apply.
     ov_pick: (library, score key) to preselect in the Score override form (Organize's "your own score…", 1.1.2),
     checked against the choices by the caller"""
-    out = []
+    out = [set_aside_html(cs.get("set_aside"))]
     # a format press lands on its own row (or the formats block), with its flash right there
     fmt_at = at if isinstance(at, str) and FMT_AT_RX.match(at) and (msg or note) else None
     # the formats fold after step 3 opens for ?at=formats (the summary line's link) and for a press on its rows

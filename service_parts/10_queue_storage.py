@@ -2850,8 +2850,8 @@ def upgrade_needs_lead(lt, nflag, searching=False):
 
 def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, leg_live=0):
     """live review (library-6): how the per-library "scored lower" becomes the titles in the report and the ones to
-    do, on one line: "17 files in the report (12 scored lower, 5 replaced a legacy label): 3 to do, 14 filed as fine. The
-    libraries count 41 in all.", then "Of the 12 scored lower: 3 still worse or looping, 5 with no file any more, 4 better now or
+    do, on one line: "17 files in the report (12 scored lower or went back and forth, 5 replaced a legacy label): 3 to do, 14 filed
+    as fine. The libraries count 41 scored lower in all.", then "Of those 12: 3 still worse or looping, 5 with no file any more, 4 better now or
     no real drop". split
     (PROB-12): {"worse", "gone", "fine", "rest"}: how many of each. leg_live: how many that replaced a legacy label are
     to do too. "" while searching, or with nothing to explain"""
@@ -2865,11 +2865,12 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
         ("worse", "still worse or looping"), ("gone", "with no file any more"), ("fine", "better now or no real drop"),
         ("rest", "resting, hidden or handled since"))
              if _int((split or {}).get(k))]
-    # 1.3.0 (U6-6): one sum, said once: "18 imports scored lower: 17 to do, 1 resolved since the scan."
-    head = f"{count_words(n_low, 'import')} scored lower" if not n_leg else (
-        f"{count_words(nflag, 'file')} in the report ({n_low:,} scored lower, {n_leg:,} replaced a legacy label"
+    # 1.3.0 (U6-6): one sum, said once: "18 titles scored lower or went back and forth: 17 to do, 1 resolved since the scan."
+    # 1.3.1 (P4): the report also flags titles that only go back and forth, with no lower score
+    head = f"{count_words(n_low, 'title')} scored lower or went back and forth" if not n_leg else (
+        f"{count_words(nflag, 'file')} in the report ({n_low:,} scored lower or went back and forth, {n_leg:,} replaced a legacy label"
         + (f", {leg_live:,} of them to do" if leg_live else "") + ")")
-    more = f" The libraries count {_int(lower):,} in all." if _int(lower) > n_low else ""
+    more = f" The libraries count {_int(lower):,} scored lower in all." if _int(lower) > n_low else ""
     said = []
     if lt is not None:
         rest = [f"{_int(lt.get(k)):,} {w}" for k, w in (("filed", "filed as fine"), ("hidden", "hidden"),
@@ -2882,7 +2883,7 @@ def upgrade_funnel_html(lower, nflag, n_leg, lt, searching=False, split=None, le
             parts = []                   # the split would say the same two numbers again
     # the split on a line of its own: one line with it all was a wall of text
     return "<p class='mut ufunnel'>" + head + (": " + ", ".join(said) if said else "") + "." + more + (
-        f"<span class=ln>Of the {n_low:,} scored lower: {', '.join(parts)}.</span>" if parts else "") + "</p>"
+        f"<span class=ln>Of {'that' if n_low == 1 else 'those'} {n_low:,}: {', '.join(parts)}.</span>" if parts else "") + "</p>"
 
 
 def upgrade_need_row(n, r, it, pick, flags, k, libs, back, fix=None, sub=False):
@@ -3131,7 +3132,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                 href = page_url("/upgrades", lib=qq.get("lib") or "", q=qq.get("q") or "", kind=k) + "#needs"
                 return (f"<a href='{_e(href)}'{' aria-current=true' if k == fkind else ''}>{_e(words)}</a>")
             pills = ("<p class='mut ufk'>Show: " + " · ".join((
-                pill("real", f"Scored lower ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
+                pill("real", f"Lower or back and forth ({nflag - n_leg:,})"), pill("legacy", f"Replaced a legacy label "
                                                                                     f"({n_leg:,})"), pill("", "All")))
                      + "</p>")
         # F4-01 / F1-04: the list is To fix's (where every row has all its buttons): here the newest few as compact

@@ -64,9 +64,34 @@ class Known(C.ServiceBase):
             json.dump({"at": now, "instances": {"radarr": {"counts": {"up": 5}}}}, fh)
         self.assertIsNone(svc.summary()["upgrades_7d"])
 
+    def test_a_total_names_the_libraries_it_leaves_out(self):
+        """1.3.1 (P5): a sum over one of two libraries looked like the sum of both"""
+        svc = self.service(jobs={})
+        svc.cfg["instances"] = {n: {"app": "radarr", "mode": "tiered", "url": "http://x"} for n in ("radarr", "movies-b")}
+        svc.cfg["instances"]["old"] = {"app": "radarr", "mode": "protect", "url": "http://x"}
+        now = self.fill(svc, up=3)
+        s = svc.summary()
+        self.assertEqual({k: v for k, v in s["not_counted"].items() if k != "saved_gb_30d"},
+                         dict.fromkeys(("misscored", "cutoff_unmet", "x265_pct", "upgrades_7d"), ["movies-b"]))
+        self.assertEqual((s["misscored"], s["upgrades_7d"]), (0, 3))                     # the numbers stay what they were
+        with mock.patch.object(svc, "read_verified", lambda: {"at": now}):
+            self.assertEqual(svc.summary()["say"], "No open problems. 1 library has no recent score check. 3 upgrades in 7 days, without 1 library "
+                                                   "that couldn't be counted.")
+        del svc.cfg["instances"]["movies-b"]
+        self.assertFalse(set(svc.summary()["not_counted"]) - {"saved_gb_30d"})
+
+    def test_searches_today_is_null_when_not_known(self):
+        """1.3.1 (P6)"""
+        svc = self.service(jobs={})
+        self.assertEqual(svc.summary()["searches_today"], 0)
+        os.mkdir(os.path.join(self.cfg["state_dir"], "sweep-history.jsonl"))
+        self.assertIsNone(svc.summary()["searches_today"])
+        self.assertNotIn("\noptimizearr_searches_24h ", svc.metrics())
+
     def test_say(self):
         """M4-2: problems first, then what needs the owner, then the week; "all fine" only when it knows"""
         svc = self.service(jobs={})
+        svc.cfg["instances"] = {"radarr": svc.cfg["instances"]["radarr"]}      # fill() writes numbers for this one only (1.3.1, P5)
         said = lambda: svc.summary()["say"]                                                         # noqa: E731
         self.assertEqual(said(), "No config check has passed yet.")
         with mock.patch.object(svc, "read_verified", lambda: {"at": S.iso(svc.clock())}):
@@ -94,7 +119,7 @@ class Known(C.ServiceBase):
 
     def test_the_docs_say_which_can_be_null(self):
         d = doc("dashboards.md")
-        for k in ("misscored", "cutoff_unmet", "queue_needs_you", "upgrades_7d", "to_fix"):
+        for k in ("misscored", "cutoff_unmet", "queue_needs_you", "upgrades_7d", "to_fix", "searches_today"):
             self.assertIn(f"| `{k}` | number or null |", d)
         for k in ("queue_needs_you", "upgrades_7d", "to_fix", "x265_pct"):
             self.assertIn(f'availability: "{{{{ value_json.{k} is not none }}}}"', d)

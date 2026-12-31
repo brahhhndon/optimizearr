@@ -916,6 +916,9 @@ Settings' Save buttons are off, with links to review or discard them.
    decided formats stay one line (*all decided, kept as they are*). Each choice is a staged change: Run plan again shows it,
    Apply saves it. Step 2 only links up here while some are undecided.
 
+   A note at the top says when a staged change was left out because it was only half saved (a full disk, or a stop in
+   between). It goes away when you stage or apply something, or after a week (1.3.1).
+
    **The steps** below fold to one line when they are finished or empty: **Staged changes · Nothing staged · Add a
    change**, **✓ Plan · run 5 min ago, nothing to change**, **✓ Apply · applied yesterday and checked · Undo on Undo
    an apply**. A step that needs you stays open: staged changes, an out-of-date or failed plan, changes to apply, a

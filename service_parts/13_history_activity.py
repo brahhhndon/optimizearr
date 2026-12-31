@@ -721,13 +721,13 @@ def render_weekly(d, ago=0):
     back = ((d["weeks_back"] if d["weeks_back"] is not None else 0) if "weeks_back" in d else None)
     # one heading (the page's own: "Week of …"); the headline line only where the tiles don't already say it
     out = [weekly_pager(ago, d.get("week"), back), zone_note("The week and its days")]
-    kept = d.get("past") and parse_iso(d.get("kept_at"))          # 1.3.0 (F1-6): what that week's own report said besides
+    kept = d.get("past") and d.get("kept")          # 1.3.0 (F1-6): what that week's own report said besides
     if kept:
-        out.append(f"<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said "
-                   f"on {_e(when_plain(d['kept_at']))}.</p>")
+        out.append("<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said"
+                   + (f" on {_e(when_plain(d['kept_at']))}" if d.get("kept_at") else "") + ".</p>")
     elif d.get("past"):
-        out.append("<p class=mut>An earlier week shows the library numbers from the audit history only: what needed "
-                   "you and what the jobs did are kept for the current week.</p>")
+        out.append("<p class=mut>These are the library numbers from the audit history. This week's report wasn't kept, or can't be read, so "
+                   "what needed you and what the jobs did isn't here. It is kept when a weekly report is sent.</p>")
     elif d.get("headline") and not d["libraries"]:
         out.append(f"<section><p>{_e(d['headline'])}</p></section>")
     fresh = read_lately(d["libraries"])

@@ -2979,8 +2979,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = dict(got)
                 if f.get("days") not in BULK_HIDE_DAYS + ("show",):
                     raise ValueError(STALE_FORM)
-                n = self.service.undo_fix_bulk(f["undo"]) if f["days"] == "show" and "undo" in f else \
-                    self.service.show_fix_bulk([v for k, v in got if k == "id"]) if f["days"] == "show" else self.service.ignore_fix_bulk([v for k, v in got if k == "id"], f["days"])
+                ids = [v for k, v in got if k == "id"]
+                n, tok = self.service.hide_fix_bulk(ids, f["days"]) if f["days"] != "show" else (
+                    self.service.undo_fix_bulk(f["undo"]) if "undo" in f else self.service.show_fix_bulk(ids), "")
             except (ValueError, KeyError) as e:
                 if self._script():
                     return self._js_reply(False, e)
@@ -3005,7 +3006,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ar_ = ar_ if ar_ in FIX_AREAS else ""
                 return self._js_reply(True, words, hidden=n, undo=None if shows else {
                     "path": BULK_HIDE_POST, "label": "Undo: show them again",
-                    "fields": {"days": "show", "undo": getattr(self.service, "bulk_undo_last", ""), "back": back, "area": ar_}},
+                    "fields": {"days": "show", "undo": tok, "back": back, "area": ar_}},
                                       counts=self.service.fix_answer_counts(ar_, *self._fix_filter_of(f.get("back")))
                                       if ar_ else None)
             # R17-6: with script off the result shows inside the section the rows were hidden from (at=), where
@@ -3013,7 +3014,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ids_ = [v for k, v in got if k == "id"]
             ar_ = ids_[0].split(":", 1)[0] if ids_ and ids_[0].split(":", 1)[0] in FIX_AREAS else ""
             loc = flash_to(back, "msg", self.service.flash_error(words, undo=None if shows else (
-                "bulk", getattr(self.service, "bulk_undo_last", ""), back)))
+                "bulk", tok, back)))
             return self._send(303, "ok", extra={"Location": loc[:-len("#msg")] + (f"&at={ar_}" if ar_ else "")
                                                 + "#msg"})
         if path == BULK_RENAME_POST:

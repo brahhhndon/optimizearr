@@ -2,7 +2,7 @@
 the Changes page showed, shows a confirm page every time (login once), never passes --confirm-deletes, never runs beside the
 upgrade search, and runs apply and verify as subprocesses (a fake runner here). Run from the tool folder:
     python3 -m unittest discover -s tests -v"""
-import json, os, re, shutil, sys, threading, time, unittest
+import datetime, json, os, re, shutil, sys, threading, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1086,6 +1086,26 @@ class ApplyPage(D.HttpBase):
         self.assertIn("hevc_webdl_untouched", self.read(os.path.join(at, bad[0], "instances.json")))      # what was staged
         self.assertEqual(self.read(os.path.join(at, bad[1], "pending.json")), '{"edits": [')
         self.assertIn(f"Kept in the state folder as {bad[1]}", self.read(self.svc.log("service").path))
+
+    def test_changes_says_what_was_set_aside(self):
+        """1.3.1 (W8): only the log said that a staged change was left out"""
+        self.start()
+        self.set_password()
+        note = lambda: S.set_aside_html(self.svc.changes_status()["set_aside"])                     # noqa: E731
+        self.assertEqual(note(), "")
+        self.cut_stage()
+        self.make_plan(stage=False)
+        name = next(f for f in os.listdir(self.svc.state_dir) if f.startswith("pending.bad-"))
+        self.assertIn("A staged change was left out on ", note())
+        self.assertIn(name, note())
+        self.assertIn("id=set-aside", S.render_changes(self.svc.changes_status(), self.svc.change_choices()))
+        at = self.svc.clock()
+        with mock.patch.object(self.svc, "clock", lambda: at + datetime.timedelta(days=S.UNLISTED_SAID, minutes=5)):
+            self.assertEqual(note(), "")                                      # a week later
+        with mock.patch.object(self.svc, "apply_result", {"at": S.iso(at + datetime.timedelta(minutes=1))}):
+            self.assertEqual(note(), "")                                      # an Apply since
+        self.svc.stage({"kind": "decision", "key": "hevc_webdl_untouched", "enabled": True})
+        self.assertEqual(note(), "")                                          # staged again
 
     def test_only_the_newest_set_aside_are_kept_and_none_is_lost_when_it_cant_move(self):
         self.start()
