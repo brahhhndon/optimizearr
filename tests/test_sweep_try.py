@@ -67,7 +67,7 @@ class Run(SB._Sweep):
                 mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "lossless_now", lambda *a: ""), \
                 mock.patch.object(T, "search_cost", lambda *a: 1), mock.patch.object(T, "repair_recent_imports", self.repairs), \
                 mock.patch.object(T, "sweep_guards", guards), mock.patch.object(T, "nap", nap), \
-                mock.patch.object(time, "time", lambda: clock[0]):
+                mock.patch.object(time, "time", lambda: clock[0]), mock.patch.object(T, "running_timer", lambda: clock[0]):
             rc, self.out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=40,
                                         trial=[f"radarr:{i}:" for i in tries])
         self.assertEqual(rc, 0, self.out[-2000:])

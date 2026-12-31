@@ -114,7 +114,7 @@ class Run(SB._Sweep):
                 mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "lossless_now", lambda *a: ""), \
                 mock.patch.object(T, "search_cost", lambda m, c, a, r: cost(r["id"])), \
                 mock.patch.object(T, "sweep_guards", SB.CostlySearches.only_caps), mock.patch.object(T, "nap", nap), \
-                mock.patch.object(time, "time", lambda: clock[0]):
+                mock.patch.object(time, "time", lambda: clock[0]), mock.patch.object(T, "running_timer", lambda: clock[0]):
             rc, self.out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
         self.assertEqual(rc, 0, self.out[-2000:])
         self.now = clock[0]

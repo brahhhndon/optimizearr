@@ -231,7 +231,7 @@ class RetryAfterRelease(_Sweep):
                 mock.patch.object(T, "wanted_targets", wanted), mock.patch.object(T, "files_changed", lambda *a: ""), \
                 mock.patch.object(T, "lossless_now", lambda *a: ""), mock.patch.object(T, "nap", pause), \
                 mock.patch.object(T, "sweep_guards", CostlySearches.only_caps), \
-                mock.patch.object(time, "time", lambda: clock[0]):
+                mock.patch.object(time, "time", lambda: clock[0]), mock.patch.object(T, "running_timer", lambda: clock[0]):
             rc, self.out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
         self.assertEqual(rc, 0, self.out[-2000:])
         for t, _i, _l in sent:
@@ -477,6 +477,7 @@ class ClockRanAhead(_Sweep):
         for h in range(hours):
             before = len(self.calls)
             with mock.patch.object(T.time, "time", lambda _h=h: start + _h * 3600), \
+                    mock.patch.object(T, "running_timer", lambda _h=h: start + _h * 3600), \
                     mock.patch.object(T, "search_target", self.search), \
                     mock.patch.object(T, "sweep_guards", lambda *a: ""), mock.patch.object(T, "settle_results_quietly", lambda *a, **k: None):
                 rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
@@ -870,14 +871,14 @@ class CostlySearches(_Sweep):
                     T, "lossless_now", lambda *a: ""), mock.patch.object(          # the made-up titles aren't in the arr
                     T, "queued_targets", lambda clients, failed, stuck=(): failed.update(unread) or set()), \
                 mock.patch.object(T, "sweep_guards", self.only_caps), mock.patch.object(T, "nap", pause), \
-                mock.patch.object(time, "time", lambda: clock[0]):
+                mock.patch.object(time, "time", lambda: clock[0]), mock.patch.object(T, "running_timer", lambda: clock[0]):
             rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=max_batches or hours * 4)
         self.assertEqual(rc, 0, out[-2000:])
         return sent, out
 
     @staticmethod
-    def only_caps(model, clients, sw, state=None):
-        room, words = T.cap_room(state, sw, 1)
+    def only_caps(model, clients, sw, state=None, when=None):
+        room, words = T.cap_room(state, sw, 1, when)
         return words if room == "full" else None
 
     def assert_within(self, sent, cap, span):

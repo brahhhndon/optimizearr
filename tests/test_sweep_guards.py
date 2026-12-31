@@ -606,7 +606,8 @@ class HeldSeason(MissingSeasonGuarded):
 
         def run(day):
             before = len(self.sonarr.writes), len(self.sonarr.commands)
-            with mock.patch.object(T.time, "time", lambda: t0 + day * self.DAY):
+            with mock.patch.object(T.time, "time", lambda: t0 + day * self.DAY), \
+                    mock.patch.object(T, "running_timer", lambda: t0 + day * self.DAY):
                 rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1, only=["sonarr"])
             self.assertEqual(rc, 0, out)
             self.assertTrue(all(tuple(w[:2]) == ("POST", "/command") for w in self.sonarr.writes[before[0]:]), out)
