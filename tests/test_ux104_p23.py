@@ -399,10 +399,18 @@ class Words(unittest.TestCase):
     """1.F25, 1.35, 1.F22, 1.F20, 1.F23, 1.F26"""
     def test_rules_lead_and_its_jobs(self):
         lead = S.settings_tab_lead("rules")
-        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app.</span><span class=ln>Queue rules "
-                      "sort the Queue page right away.</span><span class=ln>Removals and Leaving Soon act once their job "
+        self.assertIn("Saving here changes nothing in Radarr, Sonarr or any other app. Queue rules "
+                      "sort the Queue page right away. Removals and Leaving Soon act once their job "
                       "is on.", lead)
         self.assertNotIn("Saving changes nothing", lead)
+        for tab in S.SETTINGS_TAB_LEAD:                          # opt-1026: one paragraph, no line for each sentence
+            got = S.settings_tab_lead(tab)
+            self.assertEqual((got.count("<p"), got.count("<span"), got.count("<br"), got.count("\n")), (1, 0, 0, 0), tab)
+
+    def test_a_result_box_has_even_room_around_its_button(self):
+        """opt-1026: div.pline's margin came later and won over .flashfix alone, so the button sat 6 px from the words"""
+        self.assertIn("<div class='pline flashfix'>", S.flash_html(S.flash_text("Saved. " + S.BACKUP_KEPT_WORDS)))
+        self.assertRegex(S.css_bytes()[0].decode(), r"div\.pline\.flashfix\{margin:12px 0 10px\}")
         h = S.render_integration_forms({"blocks": {}}, rules=True)
         self.assertIn(f"<a href='{S.schedule_href('queue-clean')}'>Queue cleaning</a>", h)
         self.assertIn(f"<a href='{S.schedule_href('leaving-soon')}'>Leaving Soon</a>", h)

@@ -464,6 +464,17 @@ def download_ignored(c, h=None, t=None, client=None):
     return ""
 
 
+def availability_text(v):
+    """a torrent's availability (copies of it the swarm holds, a float like 49.98699951171875) in two decimals, rounded
+    down: 0.996 is not a full copy, so it must never read as 1.00. Text only: every rule compares the number itself"""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    text = f"{v:.2f}"
+    return f"{float(text) - 0.01:.2f}" if float(text) > v else text
+
+
 def queue_torrent_rule(t, cat, cfg, r):
     """rules from what qBittorrent says: stuck fetching metadata (only when that category is on: otherwise
     it stays "stalled", as before) and availability below 1 (reported whether on or not). -> (category, detail)"""
@@ -478,7 +489,7 @@ def queue_torrent_rule(t, cat, cfg, r):
     if cat is None and _qb_num(a) and 0 <= a < 1 and state not in (
             "pausedDL", "stoppedDL", "queuedDL", "checkingDL", "checkingResumeData", "moving", "metaDL",
             "forcedMetaDL", "allocating"):
-        return "low_availability", f"availability {a:.2f}: no peer has a full copy"
+        return "low_availability", f"availability {availability_text(a)}: no peer has a full copy"
     return None, ""
 
 

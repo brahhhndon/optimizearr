@@ -799,6 +799,10 @@ class LidarrReadOnly(F.RV.Base):
         self.assertNotIn("availability", h)                      # it isn't known: left out, not "None"
         r = dict(r, qb=dict(r["qb"], availability=0.5))
         self.assertIn("availability 0.50</div>", S.render_queue({"rows": [r], "at": "2026-12-28T10:00:00"}, None, "cmd"))
+        r = dict(r, qb=dict(r["qb"], availability=0.997))        # opt-1028: under a full copy never reads as one
+        nearly = S.render_queue({"rows": [r], "at": "2026-12-28T10:00:00"}, None, "cmd")
+        self.assertIn("availability 0.99</div>", nearly)
+        self.assertNotIn("availability 1.00", nearly)
         self.assertNotIn(S._e(S.REPORT_ONLY_WORDS), h)           # one reason, not two
         for word in ("DeezerDownloadProtocol", "", None, "torrentdownloadprotocolx", "UsenetDownloadProtocol"):
             self.assertEqual(self.torrent_runs([self.stalled(1, protocol=word)], tor, runs=1)[0], {}, word)

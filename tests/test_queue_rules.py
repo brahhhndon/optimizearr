@@ -61,6 +61,18 @@ class Rules(RV.Base):
         rows, _ = self.run_qc([P2.torrent("h1", state="pausedDL", availability=0.2)], self.cfg())
         self.assertEqual(rows, {})                                             # paused: left alone
 
+    def test_nearly_a_full_copy_is_not_logged_as_one(self):
+        """opt-1028: the log said "availability 1.00: no peer has a full copy". The number is rounded down; what counts
+        as stuck stays the same (anything below 1)"""
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1")]
+        for v in (0.995, 0.999999):
+            rows, _ = self.run_qc([P2.torrent("h1", state="downloading", availability=v)], self.cfg())
+            self.assertEqual(rows[1]["category"], "low_availability", v)
+            self.assertIn("availability 0.99: no peer has a full copy", str(rows[1]), v)
+            self.assertNotIn("availability 1.00", str(rows[1]), v)
+        rows, _ = self.run_qc([P2.torrent("h1", state="downloading", availability=1.0)], self.cfg())
+        self.assertEqual(rows, {})
+
     def test_ignore_lists(self):
         self.radarr.queue = [F.blocked(i, "Caution: Found executable file with extension: '.exe'", downloadId=f"H{i}")
                              for i in (1, 2, 3, 4)]

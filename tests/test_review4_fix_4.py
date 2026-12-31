@@ -15,10 +15,10 @@ def text(h):
 
 
 class SplitJoins(unittest.TestCase):
-    def test_settings_intros_are_lines(self):
+    def test_settings_intros_are_sentences(self):
         for tab in ("schedule", "rules", "general"):
             h = S.settings_tab_lead(tab)
-            self.assertIn("<span class=ln>", h)
+            self.assertNotIn("<span class=ln>", h)              # opt-1026: one paragraph since 1.3.1
             self.assertNotIn("; ", text(h))
         self.assertIn("Choose the theme and how Optimizearr finds your apps.", S.settings_tab_lead("general"))
         self.assertNotIn("Theme, how Optimizearr", S.settings_tab_lead("general"))

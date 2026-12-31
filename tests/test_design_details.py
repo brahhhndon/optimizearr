@@ -9,11 +9,12 @@ import service as S  # noqa: E402
 
 
 class DesignFixes(unittest.TestCase):
-    def test_availability_reads_like_the_client(self):
-        self.assertEqual(S.availability_text(49.98699951171875), "49.99")
-        self.assertEqual(S.availability_text(2), "2.00")
-        self.assertEqual(S.availability_text(None), "None")
-        self.assertEqual(S.availability_text("n/a"), "n/a")
+    def test_availability_is_rounded_down(self):
+        """opt-1028: 0.995 and above read as 1.00, a full copy, beside "no peer has a full copy\""""
+        for v, text in ((0.995, "0.99"), (0.9999999, "0.99"), (1, "1.00"), (1.0, "1.00"), (0.29, "0.29"), (0, "0.00"),
+                        (0.004, "0.00"), (0.5, "0.50"), (1.999, "1.99"), (2, "2.00"), (49.98699951171875, "49.98"),
+                        (None, "None"), ("n/a", "n/a"), (float("inf"), "inf"), (float("nan"), "nan")):
+            self.assertEqual(S.arrtool.availability_text(v), text, v)
 
     def test_about_chip_has_no_bright_left_edge(self):
         css = S.css_bytes()[0].decode()
