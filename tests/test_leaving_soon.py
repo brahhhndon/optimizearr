@@ -871,6 +871,209 @@ class Sync(Base):
         self.run_ls(apply=True)
         self.assertIn("12", self.plex.members("Leaving Soon", "1"))
 
+    def put(self, k="tmdb:101", inst=None, **kw):
+        """change one entry of the state (None takes a field out), and the library's own fields"""
+        st = self.state()
+        v = st["instances"]["radarr"]
+        v.update(inst or {})
+        for f, x in kw.items():
+            v["entries"][k].pop(f, None) if x is None else v["entries"][k].update({f: x})
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+
+    def got(self, k="tmdb:101"):
+        return self.state()["instances"]["radarr"]["entries"].get(k) or {}
+
+    def by_tag(self):
+        """Alpha is in by a tag's schedule and Bravo as never played: neither rule looks at requests, the first not at plays"""
+        self.cfg["leaving_soon"]["libraries"]["radarr"] = {"section": "Movies", "tag_schedules": {"7d": 7},
+                                                           "never_played_added_more_than_days": 180}
+        self.write_cfg()
+        p = mock.patch.object(T, "ls_tag_schedule", lambda it, lib, extra: ("7d", 7.0) if it.get("tmdbId") == 101 else None)
+        p.start()
+        self.addCleanup(p.stop)
+        self.plex.items["13"]["lastViewedAt"] = NOW - 900 * DAY          # so that Plex's history goes back far enough
+        self.run_ls(apply=True)
+        self.assertLessEqual({"11", "12"}, self.plex.members())
+
+    def test_a_play_or_a_request_counts_for_a_title_that_entered_while_the_clock_was_ahead(self):
+        """1.3.1 (state-2): its entry date is later than every real play, so none counted"""
+        self.by_tag()
+        for k in ("tmdb:101", "tmdb:102"):
+            self.put(k, entered=NOW + 60 * DAY, deadline=NOW + 74 * DAY)
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.got()["status"], self.got("tmdb:102")["status"]), (0, "in", "in"), out)     # nothing new: both stay
+        self.assertEqual(self.got()["deadline"], NOW + 74 * DAY)         # and the date isn't brought forward
+        self.assertTrue(NOW <= self.got()["ahead"] < NOW + 3600)         # a play before this run doesn't count at the next one
+        self.put(ahead=NOW - 2 * DAY)                                    # that run looked two days ago
+        self.put("tmdb:102", ahead=NOW - 2 * DAY)
+        self.plex.items["11"]["lastViewedAt"] = NOW - 3 * DAY            # before that: already looked at
+        self.run_ls(apply=True)
+        self.assertEqual(self.got()["status"], "in")
+        for k in ("tmdb:101", "tmdb:102"):
+            self.put(k, ahead=NOW - 2 * DAY)
+        self.plex.items["11"]["lastViewedAt"] = NOW - DAY
+        self.seerr[("movie", 102)] = {"last": NOW - DAY, "by": {"bob"}}
+        self.run_ls(apply=True)
+        self.assertEqual([(self.got(k)["status"], self.got(k)["left_why"].split(",")[0]) for k in ("tmdb:101", "tmdb:102")],
+                         [("removed", "played recently"), ("removed", "requested in Seerr recently")])
+        self.run_ls(apply=True)                                          # held, not put straight back
+        self.assertFalse({"11", "12"} & self.plex.members())
+
+    def test_the_first_run_after_the_clock_was_ahead_looks_one_grace_period_back(self):
+        for days, status in ((13, "removed"), (15, "in")):
+            with self.subTest(days):
+                self.assertEqual(T.ls_saved_since({"entered": NOW + 60 * DAY}, {"last": NOW - days * DAY}, NOW, 14 * DAY) != "",
+                                 status == "removed")
+        # a clock that is behind now (every date looks later than now) takes nothing out
+        self.assertEqual(T.ls_saved_since({"entered": NOW}, {"last": NOW - 800 * DAY}, NOW - 2000 * DAY, 14 * DAY), "")
+
+    def test_a_play_between_the_last_look_and_the_entry_date_still_counts(self):
+        self.by_tag()
+        self.put(entered=NOW - DAY, deadline=NOW + 13 * DAY, ahead=NOW - 3 * DAY)      # the wrong date has passed since
+        self.plex.items["11"]["lastViewedAt"] = NOW - 2 * DAY
+        self.run_ls(apply=True)
+        self.assertEqual(self.got()["status"], "removed")
+
+    def test_a_grace_period_that_passed_between_two_runs_starts_again_once(self):
+        """1.3.1 (state-3): it entered while the server had an old date, and was due on its first real day"""
+        self.run_ls(apply=True)
+        old = NOW - 400 * DAY
+        # last played before that date too, or the play alone would take it out
+        self.put(entered=old, deadline=old + 14 * DAY, inst={"ran_at": old + 3600, "synced_at": old + 3600})
+        self.put("tmdb:102", entered=old - 15 * DAY, deadline=old - DAY)                         # due before that run: it had its days
+        live = {"items": self.radarr.get("/movie")}
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("The whole grace period of 1 title passed since the last run", out)
+        self.assertIn("Alpha", out.split("LEAVING SOON NEW:")[1])        # said again, with its new date
+        self.assertGreater(self.got()["deadline"], NOW + 13 * DAY)
+        self.assertEqual(self.got("tmdb:102")["deadline"], old - DAY)
+        self.assertEqual([r["key"] for r in T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", live)[0]], ["tmdb:102"])
+        self.put(deadline=NOW - DAY, inst={"ran_at": NOW - 40 * DAY, "synced_at": NOW - 40 * DAY})      # a job that runs once a month
+        self.run_ls(apply=True)
+        self.assertEqual(self.got()["deadline"], NOW - DAY)              # only once
+
+    def test_a_run_every_day_never_starts_the_days_again(self):
+        for grace, gap, want in ((14, 1, False), (14, 13, False), (1, 1, False), (14, 14, True), (1, 3, True)):
+            e = {"entered": NOW - 90 * DAY, "deadline": NOW - 60}
+            self.assertEqual(T.ls_jumped(e, {"ran_at": NOW - gap * DAY}, NOW, grace * DAY), want, (grace, gap))
+        # a run with a title that failed counts as a run; with no run on record the entry date does
+        self.assertFalse(T.ls_jumped(e, {"ran_at": NOW - DAY, "synced_at": NOW - 90 * DAY}, NOW, 14 * DAY))
+        self.assertTrue(T.ls_jumped(e, {}, NOW, 14 * DAY))
+
+    def test_a_run_with_the_clock_ahead_leaves_the_real_date(self):
+        self.run_ls(apply=True)
+        date = self.got()["deadline"]
+        with mock.patch.object(T.time, "time", lambda: NOW + 100 * DAY):
+            self.run_ls(apply=True)
+            self.assertEqual(self.got()["deadline"], NOW + 114 * DAY)    # not due at once under that clock either
+        self.run_ls(apply=True)
+        self.assertNotIn("jumped", self.got())
+        self.assertTrue(date <= self.got()["deadline"] < date + 3600, self.got())
+
+    def test_a_stopped_run_under_an_old_date_is_a_run_too(self):
+        """what it saved after its first title says when it ran, or that title would be due at once"""
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY
+        self.run_ls(apply=True, only=["radarr"])                         # a whole run at the right time: Alpha
+        self.plex.items["12"]["lastViewedAt"] = None
+        for i in self.radarr.items:
+            i["added"] = iso(NOW - 3000 * DAY)
+        real, n, old = T.ls_find_collection, [], NOW - 400 * DAY
+
+        def stop(*a):
+            n.append(1)
+            if len(n) == 2:                                              # the read-back after Bravo's add
+                raise KeyboardInterrupt
+            return real(*a)
+        with mock.patch.object(T.time, "time", lambda: old), mock.patch.object(T, "ls_find_collection", stop), \
+                self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual((self.got("tmdb:102")["entered"], self.got("tmdb:102")["status"]), (old, "in"))
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertGreater(self.got("tmdb:102")["deadline"], NOW + 13 * DAY)
+
+    def test_a_run_stopped_before_it_gave_the_new_days_is_no_run(self):
+        """a title it took out first was saved as "ran today", and the others would be due at once at the next one"""
+        self.run_ls(apply=True)
+        old = NOW - 40 * DAY
+        self.put(entered=old, deadline=NOW - 26 * DAY, inst={"ran_at": old, "synced_at": old})
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY                # Bravo leaves
+        with mock.patch.object(T, "ls_note_gone", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_ls(apply=True)
+        self.assertEqual((self.got("tmdb:102")["status"], self.got()["deadline"]), ("removed", NOW - 26 * DAY))
+        self.assertTrue(T.ls_jumped(self.got(), self.state()["instances"]["radarr"], NOW, 14 * DAY))       # Delete refuses it still
+        self.run_ls(apply=True)
+        self.assertGreater(self.got()["deadline"], NOW + 13 * DAY)
+
+    def test_a_request_without_a_date_never_lets_a_title_in(self):
+        """1.3.1 (state-5): it entered with a notice, the next run took it out for 30 days, and then it entered again"""
+        self.cfg["leaving_soon"]["libraries"]["radarr"] = {"section": "Movies", "watched_more_than_days": 365,
+                                                           "never_played_added_more_than_days": 180}
+        self.write_cfg()
+        self.seerr[("movie", 101)] = {"last": 0, "by": {"bob"}}
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("11", self.plex.members())
+        self.assertIn("12", self.plex.members())
+        self.assertEqual((self.got(), self.state()["instances"]["radarr"]["held"]), ({}, {}))
+        self.assertIn("requested in Seerr, date unknown",
+                      next(x for x in self.report()["libraries"] if x["instance"] == "radarr")["skipped"])
+        self.plex.collections[next(iter(self.plex.collections))]["members"].append("11")       # the owner puts it in by hand
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual((self.got()["status"], "11" in self.plex.members()), ("owner", True))
+
+    def test_an_empty_library_stops_the_run(self):
+        """1.3.1 (state-6): each title counted as taken out by hand, and stayed out for 30 days after the disk was back"""
+        self.run_ls(apply=True)
+        before, items, cols = self.state(), dict(self.plex.items), copy.deepcopy(self.plex.collections)
+        self.plex.items = {k: v for k, v in items.items() if v["_s"] != "1"}
+        for c in self.plex.collections.values():
+            c["members"] = [] if c["section"] == "1" else c["members"]
+        for apply in (False, True):
+            rc, out = self.run_ls(apply=apply)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("stopped, nothing changed: Plex's library Movies lists no title this tool knows by id, and 2 titles of radarr", out)
+            self.assertEqual(self.state(), before)
+        self.plex.items, self.plex.collections = items, cols
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.got()["status"], self.plex.members()), (0, "in", {"11", "12"}), out)
+
+    def test_an_empty_library_with_nothing_in_the_collection_stops_nothing(self):
+        self.plex.items = {k: v for k, v in self.plex.items.items() if v["_s"] != "1"}
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members("Leaving Soon", "2"), {"51"})
+
+    def test_the_id_saved_at_entry_is_another_title_now(self):
+        """opt-152: Plex matched item 11 to another film. Alpha is item 77, which isn't in the collection"""
+        self.run_ls(apply=True)
+        self.plex.items.pop("11")
+        self.plex.movie(77, "m77", 101, NOW - 800 * DAY)
+        self.plex.movie(11, "Someone Else", 999, NOW - DAY)
+        self.plex.items["12"]["lastViewedAt"] = NOW - 700 * DAY
+        self.plex.writes.clear()
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual((rc, self.got()["status"]), (0, "removed"), out)
+        self.assertIn("tmdb:101", self.state()["instances"]["radarr"]["held"])
+        self.assertFalse([w for w in self.plex.writes if w[0] == "DELETE"])                    # never that other film's place in it
+        self.assertIn("11", self.plex.members())
+        # not listed at all, or listed twice: the saved id is all there is, unless another title has it
+        for plex, want in (({}, "5"), ({"b": {"rk": "5"}}, None), ({"b": {"ambiguous": 2, "rks": ["5", "6"]}}, None),
+                           ({"a": {"ambiguous": 2, "rks": ["5", "6"]}}, "5"), ({"a": {"rk": "7"}}, None)):
+            self.assertEqual(T.ls_rk_in({"plex": plex}, "a", {"rk": "5"}, {"5"}), want, plex)
+
+    def test_a_removal_with_no_clear_answer_keeps_the_title(self):
+        """opt-152: Leaving Soon unmonitored it and took it out, and nobody can tell whether that was by hand. So it isn't offered"""
+        self.run_ls(apply=True, only=["radarr"])
+        self.put(entered=NOW - 20 * DAY, deadline=NOW - 6 * DAY, unmonitored_at=NOW - DAY)
+        self.radarr.items[0]["monitored"] = False
+        self.later()
+        self.stopped("DELETE")
+        self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(self.got()["status"], "removed")
+        self.assertNotIn("tmdb:101", [x["key"] for x in next(
+            r for r in self.report()["libraries"] if r["instance"] == "radarr")["past_grace"]])
+
     def stopped(self, method):
         """a run --apply that dies right after Plex applied its first collection write of this method"""
         with mock.patch.object(T, "ls_plex_write", self.dying(T.ls_plex_write, method)):
@@ -1095,6 +1298,31 @@ class Unmonitor(Base):
         self.assertEqual(rows, [])
         self.assertIn("run leaving-soon --apply first", notes[0])
 
+    def test_one_taken_out_by_hand_is_not_offered_before_the_next_sync(self):
+        """opt-152: plan went by the state file alone"""
+        self.due_state()
+        offer = lambda: T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live())     # noqa: E731
+        self.assertEqual(([r["key"] for r in offer()[0]], offer()[1]), (["tmdb:101"], []))
+        col = next(c for c in self.plex.collections.values() if c["section"] == "1")
+        col["members"].remove("11")
+        self.assertEqual(offer(), ([], ["leaving soon: 1 title past the grace deadline not offered: no longer in the 'Leaving Soon' "
+                                        "collection"]))
+        col["members"].append("11")
+        real = self.plex.handle
+        for part in ("/children", "/library/sections"):                 # not read is never "still in it"
+            self.plex.handle = lambda m, p, q, t: (500, {}) if p.endswith(part) else real(m, p, q, t)        # noqa: B023
+            rows, notes = offer()
+            self.assertEqual((rows, len(notes)), ([], 1), part)
+            self.assertIn("couldn't be read just now", notes[0])
+        self.plex.handle = real
+        self.plex.collections.clear()
+        self.assertEqual(offer()[0], [])
+
+    def test_the_media_server_is_read_only_for_a_title_that_is_due(self):
+        self.due_state(deadline=NOW + DAY)
+        with mock.patch.object(T, "ls_client", side_effect=AssertionError):
+            self.assertEqual(T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", self.live()), ([], []))
+
     def test_keep_now_or_unmonitored_or_off_offers_nothing(self):
         self.due_state()
         I.wjson(self.overlay, {"schema": 1, "instances": {"radarr": {"variants": {
@@ -1128,6 +1356,10 @@ class PlanApply(I.Integration):
                          "deadline": NOW - 6 * DAY, "status": "in", "reason": "last played 900 d ago"}}, "held": {}}}}
         for m in self.radarr.items:
             m["tmdbId"] = 500 + m["id"]
+        # no media server here: each title is still in its collection (Unmonitor has the read itself)
+        p = mock.patch.object(T, "ls_rows_in_collection", lambda model, conf, name, rows, entries: (rows, []))
+        p.start()
+        self.addCleanup(p.stop)
         os.makedirs(self.model.state_dir, exist_ok=True)
         I.wjson(os.path.join(self.model.state_dir, T.LEAVING_SOON_STATE), st)
 

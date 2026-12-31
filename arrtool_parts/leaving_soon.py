@@ -498,15 +498,71 @@ def _ls_seerr(seerr, app, it):
     return a or b
 
 
-def ls_saved_since(e, d):
+def ls_saved_since(e, d, now_ts=None, grace=0):
     """why an entry leaves although it still matches the rules ('' when it doesn't): someone played it, or requested it in
-    Seerr, after it entered (1.3.0, F13-2). d: its candidate row; "asked" is None without a request, 0 for one with no date"""
+    Seerr, after it entered (1.3.0, F13-2). d: its candidate row; "asked" is None without a request, 0 for one with no date.
+    now_ts, grace: 1.3.1 (state-2): an entry date later than now was written by a clock that ran ahead, and nobody knows the
+    real one. So a play or a request since the last run that looked ("ahead"), at most one grace period back, keeps it too"""
     at = _ts(e.get("entered"))
+    if now_ts and at and (at > now_ts or e.get("ahead")):
+        seen = _ts(e.get("ahead")) or 0
+        since = max(seen if seen <= now_ts else 0, now_ts - grace)
+        for x, w in ((d.get("last"), "played"), (d.get("asked"), "requested in Seerr")):
+            if x and since < x <= min(at, now_ts):
+                return f"{w} recently, and its entry date is from a clock that ran ahead"
     if at and d.get("last") and d["last"] > at:
         return "played since it entered Leaving Soon"
     if d.get("asked") == 0:
         return "requested in Seerr, date unknown"
     return "requested in Seerr since it entered Leaving Soon" if at and d.get("asked") and d["asked"] > at else ""
+
+
+def ls_jumped(e, inst, now_ts, grace):
+    """1.3.1 (state-3): did an entry's whole grace period pass between two runs? A server that started with an old date and got
+    the right one later looks like that, and so does a job that was off: in both nobody was warned. It gets new days, once
+    ("jumped"), and until a run gave it those nothing of it is deleted. inst: the library's state as the last run left it"""
+    last, end = _ts(inst.get("ran_at")) or _ts(inst.get("synced_at")) or _ts(e.get("entered")), _ts(e.get("deadline"))
+    return bool(last and end and not e.get("jumped") and last < end <= now_ts and now_ts - last >= max(grace, LS_SYNC_FRESH))
+
+
+def ls_note_jumped(e, inst, now_ts, grace):
+    """ls_jumped for the sync, which writes down that the entry gets its new days -> bool"""
+    j = e.get("jumped")
+    if isinstance(j, dict) and (_ts(j.get("at")) or 0) > now_ts + LS_SYNC_FRESH:
+        # given by a clock that ran ahead: the date it had, but never less than a whole grace period from now
+        e.pop("jumped")
+        e["deadline"] = max(_ts(j.get("deadline")) or 0, int(now_ts + grace))
+    jumped = ls_jumped(e, inst, now_ts, grace)
+    if jumped:
+        e["jumped"] = {"at": int(now_ts), "deadline": e["deadline"]}
+    return jumped
+
+
+def ls_jumped_words(n):
+    """what the run says about n titles that got new days (ls_note_jumped)"""
+    return (f"The whole grace period of {plural_n(n, 'title')} passed since the last run: the job was off, or the server's clock "
+            f"was wrong. {'It gets' if n == 1 else 'They get'} new days, once.")
+
+
+def ls_drop_undated(c, entries, there, mine):
+    """1.3.1 (state-5): a request with no date takes a title out (ls_saved_since), so with one it doesn't enter either. One in
+    the collection that isn't this tool's (there: the ids in it, without another library's) stays a candidate: the sync
+    notes it as the owner's"""
+    for k in [k for k, r in c["cands"].items() if r.get("asked") == 0 and (entries.get(k) or {}).get("status") not in ("in", "owner")]:
+        rk = c["cands"][k]["rk"]
+        if rk not in there or mine.get(k, ())[1:] == ("add", rk):
+            c["cands"].pop(k)
+            c["why"][k] = "requested in Seerr, date unknown"
+
+
+def ls_rk_in(c, k, e, members):
+    """the id by which entry k of a library is in the collection, or None. By the id its media server gives the title now; the one
+    saved when it entered counts only for a title that isn't listed, and never once another title has that id (1.3.1)"""
+    row = (c.get("plex") or {}).get(k) or {}
+    cur = row.get("rk")
+    if not cur and e.get("rk") and not any(e["rk"] in (x.get("rks") or [x.get("rk")]) for j, x in (c.get("plex") or {}).items() if j != k):
+        cur = e["rk"]
+    return cur if cur and cur in members else None
 
 
 def ls_plex_section(pc, sec):
@@ -1490,9 +1546,9 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             mine = {k: w for (i, k, t), w in sorted(own.items(), key=lambda x: x[1][0])      # the newest one last
                     if i == n and t in (title, None) and w[0] > (_ts(old.get("synced_at")) or 0)}
             shared = ls_wanted_elsewhere(model, pc, conf, comp, st, updates, own, n, isec)
-            stays = 0                     # titles that leave this library's list but not the collection
-            keep = lambda: save and apply and save(n, dict(old, section=isec["key"], section_title=isec["title"],  # noqa: E731
-                                                           entries=entries, held=held))
+            stays, n_jumped = 0, None     # titles that leave this library's list but not the collection; None: new days not given yet
+            keep = lambda: save and apply and save(n, dict(old, section=isec["key"], section_title=isec["title"], entries=entries, held=held,  # noqa: E731
+                                                           **({} if n_jumped is None else {"ran_at": int(now_ts)})))
             rep = {"instance": n, "section": isec["title"], "added": [], "removed": [], "kept": [], "waiting": 0,
                    "failed": [], "outside": [], "new_lines": [], "due_lines": []}
             # 1.2.10 (L3-10): another Plex library than at the last run has a collection of its own. The old one isn't
@@ -1516,7 +1572,11 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # played or requested since it entered: out, whatever the rules say, and held, or a rule that doesn't look at
             # plays or requests would put it straight back
             for k, e in entries.items():
-                w = ls_saved_since(e, c["cands"][k]) if e.get("status") == "in" and k in c["cands"] else ""
+                w = ls_saved_since(e, c["cands"][k], now_ts, grace) if e.get("status") == "in" and k in c["cands"] else ""
+                if (_ts(e.get("entered")) or 0) > now_ts:
+                    e["ahead"] = int(now_ts)                # looked at until now (ls_saved_since)
+                else:
+                    e.pop("ahead", None)
                 if w:
                     c["cands"].pop(k)
                     c["why"][k] = w
@@ -1525,8 +1585,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             for k, e in entries.items():
                 if e.get("status") != "in":
                     continue
-                cur = (c["plex"].get(k) or {}).get("rk")
-                if not ({e.get("rk"), cur} & members):
+                if not ls_rk_in(c, k, e, members):
                     if other_lib:
                         e.update(status="removed", left_at=int(now_ts), left_why="another Plex library was chosen")
                         left_there += 1
@@ -1557,6 +1616,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     f"The Plex library is {isec['title']} now, not {old.get('section_title') or 'the one before'}. The collection "
                     f"{title!r} there had {plural_n(left_there, 'title')} from this tool at its last run, and it no longer changes it: "
                     "delete that collection in Plex if you don't want it. A title that still matches starts again with new days.")
+            ls_drop_undated(c, entries, members - shared, mine)
             # in the collection by this tool's own add that was never confirmed, and no longer a candidate: taken over
             # first, so that it leaves like any other (without it, the title would stay there and nobody would know)
             for k, (at, op, rk) in mine.items():
@@ -1571,7 +1631,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if e.get("status") != "in" or k in c["cands"]:
                     continue
                 why = c["why"].get(k) or "no longer in Radarr/Sonarr"
-                rk = next((x for x in (e.get("rk"), (c["plex"].get(k) or {}).get("rk")) if x and x in members), None)
+                rk = ls_rk_in(c, k, e, members)
                 stays += rk in shared
                 if rk and rk not in shared:
                     if apply:
@@ -1595,6 +1655,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     f"{'it stays' if n_wait == 1 else 'they stay'} in the collection with the same date, and that part isn't "
                     "unmonitored or deleted.")
             # stay
+            n_jumped = 0
             for k, e in entries.items():
                 if e.get("status") == "in" and k in c["cands"]:
                     e["reason"] = c["cands"][k]["reason"]
@@ -1604,7 +1665,9 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     again = e.get("unmonitored_at") and ("seasons" not in e or ls_monitored_seasons(
                         (c.get("items") or {}).get(k) or {}, e["unmonitored_seasons"] if isinstance(e.get("unmonitored_seasons"), list)
                         else e["seasons"]))
-                    if ls_stay_seasons(e, c["cands"][k]) or again:
+                    jumped = ls_note_jumped(e, old, now_ts, grace)
+                    n_jumped += jumped
+                    if ls_stay_seasons(e, c["cands"][k]) or again or jumped:
                         # 1.2.8 (H1-4): a season was announced, the whole series leaves now. A whole new grace period, said
                         # again. "entered" stays: a play since then still keeps it
                         # and what the tool unmonitored of it was the season's own round: this one is offered as new
@@ -1614,6 +1677,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         if shrink is not None:
                             e["shrink_at"] = int(now_ts + shrink)
                     rep["kept"].append(k)
+            if n_jumped:
+                c.setdefault("notes", []).append(ls_jumped_words(n_jumped))
             # enter: new candidates, oldest activity first, at most max_per_run
             new = [r for k, r in c["cands"].items() if (entries.get(k) or {}).get("status") not in ("in", "owner")
                    and not (k in held and held[k].get("rules") == rh and not ls_hold_over(held[k], now_ts))]
@@ -1732,6 +1797,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             counts.update(added=len(rep["added"]), removed=len(rep["removed"]), failed=len(rep["failed"]),
                           due=sum(1 for x in rep["in"] if x["due"]), inside=len(rep["in"]))
             updates[n] = {"synced_at": int(now_ts) if apply and not rep["failed"] else old.get("synced_at"),
+                          "ran_at": int(now_ts) if apply else old.get("ran_at"),        # also of a run with a failed title (ls_jumped)
                           "section": isec["key"], "section_title": isec["title"], "entries": entries, "held": held}
             report[n] = rep
             if done is not None and apply:
@@ -1912,9 +1978,13 @@ def _leaving_soon_inputs(model, conf, names, now_ts, fresh=False):
     if any(conf["libraries"][n].get("not_requested_within_days") or conf["libraries"][n].get("keep_requested_by")
            or conf["libraries"][n].get("keep_until_requester_watched") for n in names) or \
             model.c.get("seerr"):
-        sc = SideClient("Seerr", model.c["seerr"], header="X-Api-Key")
-        seerr = ls_seerr_index(sc)
+        seerr = ls_seerr_now(model)
     return watch, seerr
+
+
+def ls_seerr_now(model):
+    """every Seerr request, read now (ls_seerr_index)"""
+    return ls_seerr_index(SideClient("Seerr", model.c["seerr"], header="X-Api-Key"))
 
 
 def ls_requester_names(model):
@@ -2218,6 +2288,14 @@ def _leaving_soon_run(model, args, conf, names):
         comps = collections.OrderedDict((srv, leaving_soon_compute(model, clients, pcs[srv], conf, ns, now_ts, watch,
                                                                    seerr, {"deletable": dkeys, "more": more, "entries": inside}))
                                         for srv, ns in groups.items())
+        for comp in comps.values():
+            for n, c in comp.items():
+                if not c["plex"] and inside[n] and str((was["instances"].get(n) or {}).get("section") or c["section"]["key"]) == \
+                        str(c["section"]["key"]):
+                    # 1.3.1 (state-6): or every title would count as taken out by hand, and stay out for LS_HOLD_DAYS
+                    raise RuntimeError(f"{LS_LABEL[ls_server(conf, n)]}'s library {str(c['section'].get('title'))[:60]} lists no title "
+                                       f"this tool knows by id, and {plural_n(len(inside[n]), 'title')} of {n} should be in its collection (its "
+                                       "disk may be away). If it is empty on purpose, take it out of Leaving Soon")
     except RuntimeError as e:
         print(f"LEAVING SOON: stopped, nothing changed: {redact(e)}")
         write_ls_report(model, args, now_ts, conf, {}, error=f"stopped, nothing changed: {e}")
@@ -2659,10 +2737,31 @@ def _ls_undo_run(model, args, conf, rows):
     return 1 if failed else 0
 
 
+def ls_rows_in_collection(model, conf, name, rows, entries):
+    """1.3.1: of the titles plan would unmonitor, those that are in the collection now -> (rows, notes). One taken out by hand
+    is kept from that moment, as the delete has it (ls_not_in_collection), not from the next sync. A collection that can't be
+    read offers none. Reads the media server, and only when there is a title to look for"""
+    if not rows:
+        return [], []
+    try:
+        pc = ls_client(model, ls_server(conf, name))
+        sec = ls_sections(pc, model, conf, [name])[name]
+        comp, read = {"section": sec, "plex": ls_plex_section(pc, sec)}, {}
+        why = {r["key"]: ls_not_in_collection(model, conf, name, r["key"], entries[r["key"]], comp, read) for r in rows}
+        unread = next((x for x in read.values() if isinstance(x, str)), "")
+    except (RuntimeError, Abort, OSError, ValueError, AttributeError, KeyError, TypeError) as e:
+        why, unread = {}, f"the {conf['collection']!r} collection couldn't be read just now ({redact(str(e))[:100]})"
+    if unread:
+        return [], [f"leaving soon: {plural_n(len(rows), 'title')} past the grace deadline not offered: {unread}"]
+    out = [r for r in rows if why[r["key"]]]
+    return [r for r in rows if not why[r["key"]]], [f"leaving soon: {plural_n(len(out), 'title')} past the grace deadline not offered: "
+                                                   f"no longer in the {conf['collection']!r} collection"] if out else []
+
+
 def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
     """plan's "unmonitor" op for one instance -> (rows, notes): titles whose grace deadline passed while in the
-    collection, still monitored, with the same external id, not in Keep now. Only from a collection sync newer than
-    LS_SYNC_FRESH (it re-checked the rules and watch history). Reads the state file and live items only."""
+    collection, still monitored, with the same external id, not in Keep now, and still in the collection now (1.3.1). Only
+    from a collection sync newer than LS_SYNC_FRESH (it re-checked the rules and watch history)."""
     conf = leaving_soon_conf(model)
     if not conf["enabled"] or not conf["unmonitor"] or name not in conf["libraries"] or model.protected(name):
         return [], []
@@ -2704,7 +2803,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
             if not row["seasons"]:
                 continue
         rows.append(row)
-    return rows, []
+    return ls_rows_in_collection(model, conf, name, rows, entries)
 
 
 def ls_mark_unmonitored(model, name, rows, now_ts=None):
@@ -3518,9 +3617,10 @@ def ls_entry_seasons(e, d):
     return None
 
 
-def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
+def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts, inst=None):
     """why Leaving Soon's delete must not touch this title now ('' when it may): past the grace period, still a
-    candidate, not played or requested since it entered, not Keep, not held out, not the owner's, not a protected library"""
+    candidate, not played or requested since it entered, not Keep, not held out, not the owner's, not a protected library.
+    inst: the library's whole state, for ls_jumped"""
     if model.protected(n) and not conf["delete"]["allow_protected"]:
         return "a protected (Read only) library: Leaving Soon never deletes there"
     if not isinstance(e, dict):
@@ -3533,6 +3633,8 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
         return "not in Leaving Soon now"
     if not _ts(e.get("deadline")) or e["deadline"] > now_ts:
         return f"still in its grace period (until {_day(e.get('deadline'))})"
+    if ls_jumped(e, inst or {"ran_at": now_ts}, now_ts, ls_grace_secs(conf)):
+        return "its whole grace period passed since the last Leaving Soon run, so nobody was warned: run Leaving Soon first"
     h = held.get(k) or {}
     if h.get("keep"):
         return "kept (Keep on the Leaving Soon page)"
@@ -3546,7 +3648,7 @@ def ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts):
         return f"no longer matches the rules ({w})" if w and w != "not monitored" else "no longer matches the rules"
     if e.get("id") is not None and d.get("id") != e.get("id"):
         return "Radarr/Sonarr's id for it changed"
-    w = ls_saved_since(e, d)
+    w = ls_saved_since(e, d, now_ts, ls_grace_secs(conf))
     if w:
         return w
     if ls_entry_seasons(e, d) == []:
@@ -3563,7 +3665,7 @@ def ls_report_extras(model, conf, n, upd, comp, now_ts):
         if not isinstance(e, dict) or e.get("status") not in ("in", "unmonitored") or e.get("deleted_at") or \
                 not _ts(e.get("deadline")) or e["deadline"] > now_ts:
             continue
-        why = ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts)
+        why = ls_delete_refusal(model, conf, n, k, e, held, comp, now_ts, upd)
         d = (comp.get("del_cands") or {}).get(k) or {}
         rows.append({"key": k, "id": e.get("id"), "title": e.get("title"), "year": e.get("year"),
                      "status": e.get("status"), "entered": e.get("entered"), "deadline": e.get("deadline"),
@@ -3965,7 +4067,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     for n, k in sels:
         inst = st["instances"].get(n) or {}
         e = (inst.get("entries") or {}).get(k)
-        why = ls_delete_refusal(model, conf, n, k, e, inst.get("held") or {}, comps[n], now_ts) if e else \
+        why = ls_delete_refusal(model, conf, n, k, e, inst.get("held") or {}, comps[n], now_ts, inst) if e else \
             "not in Leaving Soon"
         why = why or ls_not_in_collection(model, conf, n, k, e, comps[n], cols)
         title = (e or {}).get("title") or k
@@ -4282,7 +4384,7 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
     e = inst["entries"].get(k)
     if os.path.exists(model.overlay_path):
         model.o = load_overlay(model.overlay_path)
-    why = ls_delete_refusal(model, conf, n, k, e, inst.get("held") or {}, c, now_ts) if e else "not in Leaving Soon"
+    why = ls_delete_refusal(model, conf, n, k, e, inst.get("held") or {}, c, now_ts, inst) if e else "not in Leaving Soon"
     if why:
         return False, f"{r['title']}: {why}; not deleted"
     ipath = f"/{'movie' if app == 'radarr' else 'series'}/{int(r['id'])}"
@@ -4333,6 +4435,15 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         return False, f"{r['title']}: its last play could not be read again ({redact(err)[:100]}); not deleted"
     if last2 and _ts(e.get("entered")) and last2 > e["entered"]:
         return False, f"{r['title']}: played since it entered Leaving Soon (read again just now); not deleted"
+    if seerr is not None:
+        # 1.3.1 (state-4): the requests too, for each title: one made while the titles before it were deleted keeps it
+        try:
+            seerr = ls_seerr_now(model)
+        except (RuntimeError, Abort, OSError) as err:
+            return False, f"{r['title']}: its requests in Seerr could not be read again ({redact(err)[:100]}); not deleted"
+        why = ls_saved_since(e, {"asked": (_ls_seerr(seerr, app, cur) or {}).get("last")}, time.time(), ls_grace_secs(conf))
+        if why:
+            return False, f"{r['title']}: {why}; not deleted"
     # that read asks for the media server's own item: a play the lists above missed (another title there) counts too
     extra["last_now"] = last2
     ok, why, _ = ls_judge(model, n, app, cur, c["profiles"], c["lib"], c["plex"], watch, seerr, now_ts, window, extra)
