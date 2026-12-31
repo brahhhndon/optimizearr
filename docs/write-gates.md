@@ -3091,6 +3091,9 @@ Its heading and tick box then promise a replacement only for the files no guard 
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
 
+`relabel-replace` and `relabel-real` (next section) share one loop for the writes and one for the undos (`low_label_write`,
+`low_label_undo`, 1.3.1). Each command keeps its own checks, switch, caps, journal kind and the groups its undo may put back.
+
 ### Give a file with a real release group a low score (To fix → Dubbed, Foreign-language and Audio language, 1.0.8)
 
 A gate of its own beside **Let the upgrade search replace…** above, which stays legacy labels only. It gives a file
