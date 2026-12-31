@@ -684,7 +684,55 @@ class Relabel(Live):
         said = []
         self.assertEqual(len(T.legacy_finish_open(self.model, {}, said.append, needs={"radarr"})), 1)
         self.assertEqual(T.legacy_finish_open(self.model, {}, said.append, needs={"radarr-4k"}), [])
-        self.assertIn("doesn't answer now. It is finished later", said[-1])
+        self.assertIn("doesn't answer now). It is finished later", said[-1])
+
+    def open_elsewhere(self, needs="radarr-4k"):
+        said, was = [], len(self.sent)
+        bad = T.legacy_finish_open(self.model, {"radarr": (self.radarr, "radarr", None)}, said.append, needs={needs})
+        return bad, " ".join(said), len(self.sent) - was
+
+    def test_a_title_left_open_elsewhere_waits_while_its_app_is_busy_or_answers_with_an_error(self):
+        self.cut()
+
+        def broken(*_a):
+            raise RuntimeError("GET: HTTP 500 no")
+        for where, stand_in, why in (("_legacy_busy", lambda _c: "RssSync", "the app is busy (RssSync)"), ("_legacy_busy", broken, "HTTP 500"),
+                                     ("_legacy_files", broken, "HTTP 500"), ("_legacy_waiting", broken, "HTTP 500")):
+            with mock.patch.object(T, where, stand_in):
+                bad, said, sent = self.open_elsewhere()
+                self.assertEqual((bad, sent), ([], 0), why)
+                self.assertIn(why, said)
+                self.assertIn("It is finished later", said)
+                bad = self.open_elsewhere(needs="radarr")[0]                      # its own library still waits for it
+                self.assertIn(why, " ".join(bad))
+            self.assertEqual(len(T.legacy_open_titles(self.model.state_dir)), 1, why)
+        self.assertEqual(self.open_elsewhere()[2], 1)                             # idle again: it is finished on the way
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+
+    def test_a_title_elsewhere_that_was_just_written_to_without_an_answer_still_stops_the_run(self):
+        self.cut()
+        self.odd_name = True
+        with mock.patch.object(self.radarr, "put", side_effect=RuntimeError("PUT: HTTP 500 no")):
+            bad = self.open_elsewhere()[0]
+        self.assertEqual(len(bad), 1)
+        self.assertIn("Paper Lantern (radarr)", bad[0])
+
+    def test_a_damaged_journal_stops_every_run_and_says_what_to_do(self):
+        d = self.go()[1]
+        p = self.journal(d)
+        with open(p, "a") as fh:
+            fh.write("\0\0\0\n")
+        self.sent.clear()
+        for kw in ({"files": "72", "list": "lower", "checked": True}, {"finish": True, "library": None}):
+            try:
+                said = " ".join((self.go(**kw)[1] or {}).get("summary") or [])
+            except T.Abort as e:
+                said = str(e)
+            for w in (d["journal"], "(Paper Lantern (radarr))", "move that journal out of the journals folder"):
+                self.assertIn(w, said)
+        self.assertEqual(self.sent, [])
+        os.rename(p, os.path.join(self.model.state_dir, d["journal"]))            # what it says to do ends it
+        self.assertTrue(self.go(files="72", list="lower", checked=True)[1]["ok"])
 
     def test_the_clean_up_keeps_the_journal_of_an_open_title(self):
         import datetime
@@ -751,6 +799,28 @@ class Relabel(Live):
         self.new_name = real
         self.assertTrue(self.go(files="72", list="lower", checked=True)[1]["ok"])               # no other run is held up
         self.assertTrue(self.undo(d)[1]["ok"])
+        self.as_it_was()
+
+    def test_a_press_put_back_after_the_naming_changed_can_be_undone_once_it_is_back(self):
+        """the score is lower than said, and the naming format changed just then: the old name can't come back"""
+        real, post = self.new_name, self.radarr.post
+
+        def changes(path, body):
+            r = post(path, body)
+            self.scores["Vialle"] = 1
+            self.new_name = lambda f: ("Other " if f["releaseGroup"] == "LEGACY265" else "") + real(f)
+            return r
+        with mock.patch.object(self.radarr, "post", changes):
+            rc, d, out = self.go()
+        self.assertEqual((rc, d["ok"]), (1, False), out)
+        self.assertIn("it keeps its new label and name", d["summary"][-1])
+        self.assertIn("back as it was, then undo this run (Activity log → Undo)", d["summary"][-1])
+        self.assertEqual((self.file()["releaseGroup"], self.file()["relativePath"]), ("Vialle", SAFE_NAME))
+        self.assertEqual(T.legacy_open_titles(self.model.state_dir), [])
+        self.new_name = real
+        self.assertEqual(len(self.undo(d, apply=False, understood=False)[1]["rows"]), 1)
+        rc, u, out = self.undo(d)
+        self.assertEqual((rc, u["ok"], len(u["rows"])), (0, True, 1), out)
         self.as_it_was()
 
     def test_an_undo_that_was_cut_off_holds_up_nothing_after_the_naming_changed(self):

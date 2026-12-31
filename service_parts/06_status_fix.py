@@ -2636,7 +2636,8 @@ def render_legacygroup_confirm(p):
     if fin:
         return render_confirm(
             "Finish a run that was cut off", f"<h2>Finish {plural(n, 'title')} that a run left halfway?</h2><ul>" + "".join(
-                f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {plural(_int(x.get('files')), 'file')}</li>" for x in rows)
+                f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {plural(_int(x.get('files')), 'file')}</li>" if x.get("library") else
+                f"<li><b>{_e(x.get('title'))}</b> can't be read whole: To fix says what to do with it</li>" for x in rows)
             + "</ul>", LEGACYGROUP_POST, keep, "Finish it" if n else None, back, tone="warn", check=LEGACYGROUP_UNDERSTOOD,
             inputs=ids, does="Each file with its new group gets its new name. Where that doesn't work out, the old group goes back.",
             keeps="Every other file.", undo="a title that is finished is undone with the run it belongs to.")

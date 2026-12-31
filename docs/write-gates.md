@@ -2266,7 +2266,11 @@ write. The owner approved it on 2026-12-29, for exactly this:
   anything is off, that title gets its old label back (and its old name, when it was renamed), and the run stops. It says
   what it couldn't put back.
 - **A run that was cut off** between the two is found in the journal by the next one, and finished or put back before anything
-  new. The page shows it until then.
+  new. The page shows it until then. In another library than the press's, it waits while that app is busy, doesn't answer or
+  answers with an error, as long as nothing was sent for it on this press. A journal with a damaged line stops every run and
+  undo of this kind: the refusal and To fix name its titles and say to move the file away.
+- **A put-back that the naming format no longer allows** leaves the title with its new label and name, which belong together. The
+  journal says `kept`, and the Undo of that run takes it once the format is back.
 - **Subtitles:** the app renames the ones it knows. This tool can't see the others, and the confirm says so.
 - **Journal:** `journals/legacy-group-….jsonl`, `kind: legacy-group`: the library, the file ids, the title, and the label and
   the name before and after. Never a record, never a history row (a grab's holds download links with keys).
