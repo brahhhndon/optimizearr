@@ -75,7 +75,7 @@ class P1LiveCounts(unittest.TestCase):
             self.assertFalse(S.fix_row_live({k: True}))
 
     def test_review_all_hidden_under_a_filter(self):
-        self.assertIn("fix_row_live", src(S._render_fix))
+        self.assertIn("fix_row_live", src(S._fix_page_numbers))
         self.assertIn("fix_row_live", src(S.fix_review_rows))
 
 

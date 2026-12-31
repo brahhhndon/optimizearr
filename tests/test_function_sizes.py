@@ -14,7 +14,6 @@ MOST = 300
 # the functions that were longer when this test was made, and their lines then
 CEILING = {
     "20_handler.py Handler._get": 1092,
-    "06_status_fix.py _render_fix": 692,
     "20_handler.py Handler._settings_post": 677,
     "14_settings.py _render_config_tab": 561,
     "sweep.py _cmd_sweep": 545,
