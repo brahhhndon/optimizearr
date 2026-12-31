@@ -191,6 +191,14 @@ class DeployTests(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertNotIn("current one", said)
 
+    def test_a_build_takes_in_the_base_images_newer_packages(self):
+        """1.3.1 (opt-1027): apk add alone leaves the base image's own packages as they are, so the weekly job would stay red"""
+        runs = re.findall(r"(?m)^RUN (.*(?:\\\n.*)*)", read(ROOT, "Dockerfile"))
+        apk = [r for r in runs if "apk " in r]
+        self.assertEqual(len(apk), 1, apk)                                         # one layer: both read the same list
+        self.assertRegex(apk[0], r"^apk upgrade --no-cache && apk add --no-cache ")
+        self.assertNotRegex(apk[0], r"--repository|-X |/etc/apk|edge")              # never another Alpine line
+
     def test_values_schema_covers_every_value(self):
         """values.schema.json refuses a misspelled key; every top-level and nested key of values.yaml must be in it,
         or the chart's own defaults would fail to install"""
