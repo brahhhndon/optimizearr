@@ -17225,9 +17225,39 @@ class Service(PushRetry):
         return items
 
     def _fix_items_build(self):
-        """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped"""
+        """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped. Each kind of
+        row has a method of its own (_fix_rows_*): they run in the order the rows are listed in, and put them in with add"""
         items = []
+        add = self._fix_adder(items)
+        self._fix_rows_down(add, items)
+        self._fix_rows_queue(add)
+        self._fix_rows_drift(add)
+        self._fix_rows_apps(add)
+        remuxl = self._fix_rows_misscored(add, items)
+        legacy_ = self.legacy_group_fix_rows(add)
+        self.file_only_fix_rows(add)
+        self.monitor_review_fix_rows(add)
+        self.efficient_refuse_fix_rows(add)
+        self.held_fix_rows(add)
+        self.config_review_rows(add)
+        audio_relabel, audio_realow = self._fix_rows_language(add, items)
+        reslabel = self._fix_rows_picture(add, items)
+        self._fix_rows_groups(add, items, audio_relabel)
+        self._fix_rows_loops(add)
+        self._fix_rows_newgroups(add, items)
+        self._fix_rows_media(add)
+        self._fix_rows_datefix(add)
+        self._fix_rows_guides(add)
+        self._fix_rows_search(add, items)
+        self._side_fix_items(add)
+        self._storage_fix_items(add)
+        self._client_fix_items(add)
+        return self._fix_items_close(items, {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl,
+                                             "reslabel": reslabel, "legacygroup": legacy_})
 
+    @staticmethod
+    def _fix_adder(items):
+        """-> add(area, lib, ident, what, ...): it puts one row into items and gives it back"""
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
                 gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None, lines=None,
@@ -17245,6 +17275,10 @@ class Service(PushRetry):
                 if v_:
                     items[-1][k_] = v_
             return items[-1]
+        return add
+
+    def _fix_rows_down(self, add, items):
+        """the open problems: a library that is down, what failed because of it, then every other one"""
         jobs_now = self.jobs_now()
         probs_now = self.problems_now()
         # one library that is down is one row, as on Status → Broken now (round 26, R2): the Apps check's "not
@@ -17354,6 +17388,9 @@ class Service(PushRetry):
                 lines=[lead_] * bool(lead_) + [f"{n}: {w}" if n else w for n, w in lines_] if lines_ else None)
             if job:
                 items[-1]["run"] = job
+
+    def _fix_rows_queue(self, add):
+        """downloads that need you, early fakes, finished ones never imported, and what queue cleaning would remove"""
         q = self.report("queue") or {}
         qmarks = self.queue_marks(q.get("at"))
 
@@ -17434,6 +17471,9 @@ class Service(PushRetry):
                     "reports for now. For a torrent, Remove and blocklist… under More also stops Radarr/Sonarr grabbing it "
                     "again, and Radarr/Sonarr searches for another copy.",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))["qcat"] = cat
+
+    def _fix_rows_drift(self, add):
+        """scores and formats that differ from the config's, by the last drift check"""
         dj = self.jobs.get("drift") or {}
         # exit 1 with drift's own "DRIFT:" heading only: exit 1 without it is a failed job (said as one), never
         # "changed by hand" (code review 3, item 4)
@@ -17458,6 +17498,9 @@ class Service(PushRetry):
                     "Decide which to keep: to put the config's version back, Plan it on Changes, then Apply. To keep "
                     "Radarr/Sonarr's edit, put it in config/overlay.json or stage a score override instead. Nothing is "
                     "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")["hide_for"] = hide_set(found)
+
+    def _fix_rows_apps(self, add):
+        """the Apps check's errors and dangers, a download client's own too"""
         fl = self.report("fleet") or {}
         for n, v in sorted((fl.get("instances") or {}).items()):
             for h in v.get("health") or []:
@@ -17495,6 +17538,9 @@ class Service(PushRetry):
                         ck or "finding", msg if msg.startswith(f"{r.get('client')}: ") else f"{r.get('client')}: {msg}",
                         str(f.get("fix") or ""), link="/apps#clients",
                         means=CHECK_MEANS.get(ck))
+
+    def _fix_rows_misscored(self, add, items):
+        """mis-scored files by cause, and encodes labeled Remux. -> remuxlabel_rows, for the closing pass"""
         mm = self.mismatches() or {}
         remuxl, first_ = self.remuxlabel_rows(), self.first_day()
         for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
@@ -17571,17 +17617,15 @@ class Service(PushRetry):
                 if _int(v.get("remux_mislabeled")) > len(_lst(v["remux"])):
                     items[-1]["cut_note"] = (f"{n}: showing the first {len(v['remux']):,} of "
                                              f"{_int(v['remux_mislabeled']):,}.")
-        legacy_ = self.legacy_group_fix_rows(add)
-        self.file_only_fix_rows(add)
-        self.monitor_review_fix_rows(add)
-        self.efficient_refuse_fix_rows(add)
-        self.held_fix_rows(add)
-        self.config_review_rows(add)
+        return remuxl
+
+    def _fix_rows_language(self, add, items):
+        """audio languages, then imports. -> (replabel_rows, realow_rows), which later rows and the closing pass read"""
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
         groups = language_fix_groups(ic, wanted, self.libs(), broken)
-        audio_relabel = replace = self.replabel_rows(groups)
+        audio_relabel = self.replabel_rows(groups)
         audio_realow = self.realow_rows(groups)
         for n, app, key, kind, grp, has_missing in groups:
             kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel, audio_realow)
@@ -17619,6 +17663,10 @@ class Service(PushRetry):
             items[-1].update({k_: v_ for k_, v_ in own_.items() if v_})
             if gs_:
                 items[-1]["gspec"] = gs_
+        return audio_relabel, audio_realow
+
+    def _fix_rows_picture(self, add, items):
+        """HDR and resolution findings, and their notes. -> reslabel_rows, for the closing pass"""
         reslabel = self.reslabel_rows()
         hdr_rows = hdr_fix_groups(self.report("hdr"))
         hdr_was = hdr_fix_was(hdr_rows)
@@ -17651,6 +17699,10 @@ class Service(PushRetry):
                     it_ = add("hdr", n, f"note-{k}", f"{plural(c, 'file')} {what}", ", ".join(ts[:5]) + (" …" if len(ts) > 5 else ""),
                               fix, files=ts)
                     it_["info"], it_["hide_for"] = True, hide_set([str(i) for i in _lst(x.get("ids"))])
+        return reslabel
+
+    def _fix_rows_groups(self, add, items, replace):
+        """release groups stored wrong, and files of an odd size for their group. replace: replabel_rows"""
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):
@@ -17718,6 +17770,9 @@ class Service(PushRetry):
                                                     f"{'legacy' if legacy else 'plain'}", "kind": "episodes",
                                               "title": title_words(re.sub(r"\s*S\d{1,4}E\d{1,4}\Z", "",
                                                                          str(r.get("title") or "")), None, sn_)}
+
+    def _fix_rows_loops(self, add):
+        """titles whose file scores lower than one they had, and Replaced with worse"""
         up = self.report("upgrades") or {}
         # 1.3.0 (M2-5): titles whose file scores lower than one they had before (arrtool best_copies)
         for n, r in ((n, r) for n, v in sorted((up.get("instances") or {}).items()) if isinstance(v, dict)
@@ -17816,6 +17871,9 @@ class Service(PushRetry):
                 # A1: the one fact the row needs, what replaced what, as Upgrades says it
                 if ch_:
                     it_["chain"] = ch_
+
+    def _fix_rows_newgroups(self, add, items):
+        """groups no rank holds, and the scorecard's candidates for LQ"""
         g = self.groups() or {}
         detail = {str(r.get("group") or "").lower(): r for r in g.get("groups") or []
                   if isinstance(g.get("groups"), list) and isinstance(r, dict)}
@@ -17861,6 +17919,9 @@ class Service(PushRetry):
                 if str(r["group"]).lower() in moves:
                     items[-1]["staged"] = staged_rank_words(moves[str(r["group"]).lower()])
                     items[-1].pop("stage", None)
+
+    def _fix_rows_media(self, add):
+        """what Plex, Jellyfin and Emby hold that the libraries don't, and the other way round"""
         srcs = [("plex", "Plex", self.report("plex") or {})]
         mc = read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
         for kind in arrtool.MS_KINDS:            # media-check.json: Jellyfin and Emby, one report each
@@ -17982,6 +18043,9 @@ class Service(PushRetry):
                     go="Open the title" if lib and item_ > 0 else None)
                 if isinstance(it, dict) and lib and item_ > 0:
                     it["ref"] = (lib, item_)
+
+    def _fix_rows_datefix(self, add):
+        """media-server libraries the date fix leaves out"""
         # 1.0.7: a library an arr feeds that the date fix's saved list leaves out: offered, never ticked for the owner
         for srv, title, feeds in datefix_unticked(self.cfg, media_known_libraries(getattr(self, "state_dir", None))):
             sv_ = INTEGRATION_EDITORS[srv][0]
@@ -17991,6 +18055,9 @@ class Service(PushRetry):
                 "and this one isn't.", "Tick it on the card and press Save libraries…, or leave it out on "
                 "purpose and hide this row.",
                 link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
+
+    def _fix_rows_guides(self, add):
+        """where TRaSH and Dictionarry rank a group differently"""
         tr = self.report("trash") or {}
         dw = self.report("dict") or {}
         view = self.guide_views(tr, dw)
@@ -18031,6 +18098,9 @@ class Service(PushRetry):
                            "and apply it on Changes), or Hide it here.",
                            link="/changes" if vw["staged"] else "/dict", go="Open Changes" if vw["staged"] else None,
                            stage=guide_stage(r, vw)), vw)
+
+    def _fix_rows_search(self, add, items):
+        """titles the upgrade search has given up on for now"""
         sr = self.report("search") or {}
         names = None
         for r in sr.get("give_up") or []:
@@ -18059,9 +18129,10 @@ class Service(PushRetry):
                     else None)
                 items[-1]["id"] = f"search:-:{r.get('key')}"     # the id it always had: a Hide stays hidden
                 items[-1]["parts"] = [(_int(season) if re.match(r"^\d{1,4}\Z", season) else None, None)]
-        self._side_fix_items(add)
-        self._storage_fix_items(add)
-        self._client_fix_items(add)
+
+    def _fix_items_close(self, items, tables):
+        """the pass over all rows at the end: what is hidden, new, resolved or waiting, and which rows are one group row.
+        tables: {bar button: its rows}, asked why a row takes no such button"""
         now = self.clock()
         imports, libs_ = self.import_parts(), self.libs()
         report_at, unread_of = {}, {}
@@ -18105,8 +18176,6 @@ class Service(PushRetry):
             it["id"].split(":", 2)[2]) in has)]
         self._fold_dubbed_into_language(items)
         # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
-        tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel,
-                  "legacygroup": legacy_}
         for it in items:
             if it["area"] in FIX_AREA_GATES:
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}

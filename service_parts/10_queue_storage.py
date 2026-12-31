@@ -3328,7 +3328,7 @@ def upgrades_legend_html(yields=(), lane_tip=False, moves=False):
 # ---- round 16 (action pages): plain one-line answers at the top of a page ----
 
 def upgrade_loop_fix_id(n, it):
-    """the id To fix gives a flagged title's Replaced with worse row (Service._fix_items_build's "loops" row: the
+    """the id To fix gives a flagged title's Replaced with worse row (Service._fix_rows_loops's "loops" row: the
     report's key, else the arr's id, else the title's words)"""
     lid = it.get("key") or (f"{n}:{_int(it.get('item'))}" if _int(it.get("item")) > 0 else _title(it))
     return f"loops:{n or '-'}:{lid}"
