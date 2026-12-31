@@ -1417,14 +1417,17 @@ def cmd_apply(model, args):
         now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
         now_mv = {(m["id"], m["from"], m["to"]) for m in now_ops.get("moves") or []}
         # Leaving Soon unmonitors are outside the fingerprint too: only those plan would offer now are written
-        now_rows = {u["id"]: u for u in leaving_soon_unmonitor(model, n, app, live)[0]}
+        now_rows, ls_notes = leaving_soon_unmonitor(model, n, app, live)
+        for x in ls_notes if ops_f.get("unmonitor") else ():
+            print(f"  note: {x}")
+        now_rows = {u["id"]: u for u in now_rows}
         now_un = set(now_rows)
         planned_un = ops_f.get("unmonitor") or []
         ops_f["unmonitor"] = [x for x in (ls_unmonitor_now(u, now_rows) for u in planned_un
                                           if isinstance(u, dict) and u.get("id") in now_un) if x]
         if len(ops_f["unmonitor"]) < len(planned_un):
             print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
-                  "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
+                  "offered (watched or requested since, taken out of the collection, back in Keep, already unmonitored, or edited by hand)")
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
         # name), so they never count as a difference. held_moves is words too: how many titles a move was held for.
         # overlay_gone is read by the page alone, and counts the titles with a file: every first download changes it

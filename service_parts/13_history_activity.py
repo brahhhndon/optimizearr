@@ -1735,6 +1735,7 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"played .+", "played recently"),
     (r"requested in Seerr, date unknown", "requested in Seerr, but the date isn't known"),
     (r"requested in Seerr N d ago", "requested recently"),
+    (r"requested in Seerr recently, .+", "requested recently"),
     (r"requested in Seerr since it entered Leaving Soon", "requested after it entered"),
     (r"requested by .+", "requested by someone whose requests stay"),
     (r"size unknown \(min_size_gb\)", "its size isn't known"),
