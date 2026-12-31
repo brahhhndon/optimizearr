@@ -2582,18 +2582,21 @@ def restore_titles_words(n):
             f"{n} titles go back to the profile they had then")
 
 
-# arrtool restore's dry-run line of what it monitors again (RESTORE_AGAIN): the count, as restore_again_words has it
-RESTORE_AGAIN_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_AGAIN) + r"((?:\d{1,7} titles?|seasons of \d{1,7} series"
-                              r"|\d{1,7} titles? and seasons of \d{1,7} series)) an Apply unmonitored", re.M)
+# arrtool restore's dry-run lines of what it monitors again (RESTORE_AGAIN), and of what stays off because its file is
+# gone (RESTORE_STAY): the count, as restore_again_words has it
+_RESTORE_COUNT = r"((?:\d{1,7} titles?|seasons of \d{1,7} series|\d{1,7} titles? and seasons of \d{1,7} series))"
+RESTORE_AGAIN_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_AGAIN) + _RESTORE_COUNT + " an Apply unmonitored", re.M)
+RESTORE_STAY_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_STAY) + _RESTORE_COUNT + "$", re.M)
 
 
-def restore_again(text):
-    """what the dry run says is monitored again -> (its words or "", the names, None when they aren't all there)"""
-    m = RESTORE_AGAIN_RX.search(str(text or ""))
+def restore_again(text, rx=RESTORE_AGAIN_RX, head=arrtool.RESTORE_AGAIN_HEAD):
+    """what the dry run says is monitored again (or, with RESTORE_STAY's rx and head, what stays off) -> (its words or
+    "", the names, None when they aren't all there)"""
+    m = rx.search(str(text or ""))
     if not m:
         return "", []
     lines = str(text).splitlines()
-    i = next((k for k, x in enumerate(lines) if x.strip() == arrtool.RESTORE_AGAIN_HEAD), None)
+    i = next((k for k, x in enumerate(lines) if x.strip() == head), None)
     if i is None or RESTORE_CUT in lines:
         return m.group(1), None
     out = []
@@ -2605,18 +2608,19 @@ def restore_again(text):
 
 
 def restore_again_html(text):
-    """the Restore… confirm's paragraph of the titles it monitors again: how many, what follows, their names in a fold"""
+    """the Restore… confirm's paragraph of the titles it monitors again: how many, what follows, their names in a fold.
+    Then the same of those that stay off because their file is gone, their names in sight while they are few"""
+    def which(names):
+        return ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
+                f"<details{' open' if names is stay and len(names) <= 20 else ''}><summary>Which ones</summary><ul class=rvals>"
+                + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>")
     words, names = restore_again(text)
-    if not words:
-        return ""
-    m = re.search(r"^  " + re.escape(arrtool.RESTORE_NO_FILE) + r"(\d{1,7})$", str(text), re.M)
-    n = _int(m.group(1)) if m else 0
-    bare = f" <b>{n} of them {'has' if n == 1 else 'have'} no file now</b>, so a new copy is downloaded once one is found." if n else ""
-    return (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
-            f"them again and may download.{bare} To undo that later: Unmonitor… on the title.</p>"
-            + ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
-               "<details><summary>Which ones</summary><ul class=rvals>"
-               + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"))
+    off, stay = restore_again(text, RESTORE_STAY_RX, arrtool.RESTORE_STAY_HEAD)
+    out = (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
+           f"them again and may download. To undo that later: Unmonitor… on the title.</p>{which(names)}") if words else ""
+    return out + ((f"<p><b>Stays unmonitored:</b> {_e(off)} an Apply unmonitored (Leaving Soon) without a file now. "
+                   "Monitored, the app would download a new copy. If you want one: Monitor… on the title.</p>"
+                   f"{which(stay)}") if off else "")
 
 
 def restore_understood(text):

@@ -1941,6 +1941,12 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     app has the same tmdb or tvdb id under that number and still has the title (or season) off. One only "planned" (the
     Apply was cut off) is named and left alone, and so is one that is gone or replaced. An Apply made before 1.2.6 has no
     list: the restore says how many titles stay unmonitored, as before.
+  - **A title without a file now stays off** (1.3.1; approved by the owner on 2026-12-30): its file was deleted since, and
+    monitored the app would download it again. For a movie, a season and a whole series, each by the app's own answer at
+    that moment (`restore_no_file`): only a plain "no file" or a count of 0 counts. An answer without the field, or one
+    that contradicts itself, is monitored again as before; a library that can't be read turns nothing on. The confirm and
+    the result name them. A whole series that still has some files is monitored again, also when one of its seasons has
+    none. The cost: a file lost by accident isn't fetched again until **Monitor…** is pressed on the title.
   - **A season with an episode that was off before the Apply stays off.** Sonarr turns on every episode of a season with
     it, and that one could then be downloaded. The confirm and the result name the season and the episodes: turn the
     season on in Sonarr, then those off again. The same when the list doesn't say which were off.
