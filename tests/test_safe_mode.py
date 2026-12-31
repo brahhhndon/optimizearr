@@ -207,7 +207,10 @@ class SafeModePage(SafeBase, D.HttpBase):
         self.assertIn(self.backup, self.req("GET", "/settings?tab=general", self.html(ck))[1].decode())
         st = json.loads(self.req("GET", "/api/status", ck)[1])
         self.assertIn("sweep", st["safe_mode"])
-        self.assertEqual(self.req("GET", "/healthz")[0], 503)
+        code, body, _ = self.req("GET", "/healthz")
+        self.assertEqual((code, body.decode()), (503, "safe mode: the config was refused at start\n"))
+        with open(os.path.join(os.path.dirname(HERE), "docs", "diagnostics.md"), encoding="utf-8") as fh:
+            self.assertIn(f"`{body.decode().strip()}`", fh.read())        # opt-1045: the docs say what it answers
 
     def test_every_write_post_is_refused(self):
         ck = self.login()

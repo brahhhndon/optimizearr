@@ -107,7 +107,8 @@ such as `"25:99"`, `"sweep": "x"`, `"notify": []`), when the service starts, it 
   login, proxy, URL base, theme) are kept from your file, each only if it passes on its own;
 - the page still takes a login, the first password (Roll back… needs a login), **Settings → General → Config
   backups → Roll back…** and Discard on Changes (a staged change blocks a roll back);
-- `/healthz` answers 503 with the reason; `/healthz?live=1` (the image's healthcheck) stays 200, so a restart policy
+- `/healthz` answers 503 with only `safe mode: the config was refused at start` (it needs no login, so the error itself
+  is on the page and in the container log); `/healthz?live=1` (the image's healthcheck) stays 200, so a restart policy
   doesn't loop on it.
 
 To leave it, roll back to a good backup on the page, or fix the named key in the file by hand (the backups are in

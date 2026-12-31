@@ -2429,7 +2429,8 @@ a login, with a new setup code.
    `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
 2. Remove the whole `"page": {…}` entry, and the comma before or after it so the file is still valid JSON; leave every
    other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it; the login page then says so and why
-   (not valid JSON, or an owner other than the container's user), as do service.log and `/healthz`.
+   (not valid JSON, or an owner other than the container's user), as does service.log. `/healthz` says only that it can't
+   be read.
 3. Save the file and start the container.
 4. Open the page: it is locked and asks for the setup code. It is in the container log (`docker logs optimizearr`, or the
    Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.
