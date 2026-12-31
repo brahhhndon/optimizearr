@@ -86,26 +86,27 @@ def indexer_guard(clients, share=0.5, when=None):
     return None
 
 
-def note_searches(state, key, t, n=1):
+def note_searches(state, key, t, n=1, when=None):
     """n searches just sent for one target. state[key] stays the time it was last searched; the searches past the first
     of the last 24 h get entries of their own ("key@time"), so searches_last_hour and searches_today (and an older
-    version reading the file) count searches, not titles. Those entries go once they are over a day old"""
-    prev = state.get(key)
-    if isinstance(prev, (int, float)) and prev >= t - 86400:
+    version reading the file) count searches, not titles. Those entries go after 8 days (1.3.1, S7: a clock that runs ahead
+    must not delete them, they count again once it is right). when: SweepDay.now(), when the clock can't be trusted"""
+    prev, day = state.get(key), (when or t) - 86400
+    if isinstance(prev, (int, float)) and prev >= day:
         state[f"{key}@{prev:.3f}"] = prev
     for i in range(1, n):
         state[f"{key}@{t:.3f}#{i}"] = t
     state[key] = t
-    for k in [k for k, v in state.items() if "@" in k and isinstance(v, (int, float)) and v < t - 90000]:
+    for k in [k for k, v in state.items() if "@" in k and isinstance(v, (int, float)) and v < day - 7 * 86400]:
         del state[k]
 
 
-def note_turn(m, lane, t, hot=None):
+def note_turn(m, lane, t, hot=None, when=None):
     """a target's sweep-meta.json entry after a search in `lane`: when, and the earlier searches of the last 24 h
     ("earlier": [time, lane, a retry after release]), so a lane's daily share and the retries count each one"""
-    last = m.get("last")
-    was = [e for e in m.get("earlier") or [] if isinstance(e, list) and len(e) == 3 and e[0] >= t - 86400]
-    if isinstance(last, (int, float)) and last >= t - 86400:
+    last, day = m.get("last"), (when or t) - 86400
+    was = [e for e in m.get("earlier") or [] if isinstance(e, list) and len(e) == 3 and e[0] >= day]
+    if isinstance(last, (int, float)) and last >= day:
         was.append([last, m.get("lane"), m.get("hot_last") == last])
     m.pop("earlier", None)
     if was:
@@ -153,10 +154,134 @@ def stamps_to_now(state, meta, when=None):
     return bool(n)
 
 
+SEARCH_COMMANDS = ("MoviesSearch", "SeriesSearch", "SeasonSearch", "EpisodeSearch")
+
+
+def page_searches(state_dir, since, cache=None):
+    """1.3.1 (S5): the searches the page's buttons sent since then, from their attempt rows in journals/actions-*.jsonl: [time],
+    or a str: which file can't be read, so that nobody knows how many. One whose row has no time, or is damaged, counts as sent
+    now. cache: a dict, for a caller that asks again and again: a file that didn't change isn't read again"""
+    d, out, cache = os.path.join(state_dir, "journals"), [], {} if cache is None else cache
+    try:
+        names = sorted(f for f in os.listdir(d) if re.match(r"actions-\d{8}\.jsonl\Z", f))
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return "the journals folder can't be read"
+    first = f"actions-{datetime.datetime.fromtimestamp(since):%Y%m%d}.jsonl"
+    for f in (f for f in names if f >= first):
+        try:
+            st = os.stat(os.path.join(d, f))
+            if cache.get(f, (0, 0))[:2] != (st.st_size, st.st_mtime_ns):
+                with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                    cache[f] = (st.st_size, st.st_mtime_ns, [t for x in fh for t in _page_search(x)])
+        except OSError:
+            return f"journals/{f} can't be read"
+        out += [time.time() if t is None else t for t in cache[f][2] if t is None or t >= since]
+    return out
+
+
+def _page_search(line):
+    """a journal line that is a search command sent from the page: [when, None when it doesn't say], any other: []"""
+    if '"/command"' not in line or not any(f'"{c}"' in line for c in SEARCH_COMMANDS):
+        return []
+    try:
+        x = json.loads(line)
+    except ValueError:
+        return [None]
+    if not isinstance(x, dict) or x.get("path") != "/command" or x.get("phase") != "attempt" or \
+            not isinstance(x.get("body"), dict) or x["body"].get("name") not in SEARCH_COMMANDS:
+        return []
+    try:
+        return [datetime.datetime.fromisoformat(x["at"]).timestamp()]
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return [None]
+
+
+PAGE_KEY = "@page"              # + a number, for a search sent from the page: only in memory
+
+
+def page_searches_said(state, since):
+    """", 3 from the page": how many of the searches since then the page's buttons sent, or \"\""""
+    n = sum(1 for k, v in state.items() if k.startswith(PAGE_KEY) and v >= since)
+    return f", {n} from the page" if n else ""
+
+
+def with_page_searches(model, state, when=None, cache=None):
+    """1.3.1 (S5): the search's state with the page's own searches of the last day in it, for its limits and for what is shown of
+    them (never saved), or a str: why they can't be counted"""
+    got = page_searches(model.state_dir, (when or time.time()) - 86400, cache)
+    if isinstance(got, str):
+        return f"the searches sent from the page can't be counted, so the limit can't be kept ({got})"
+    return {**state, **{f"{PAGE_KEY}{i}": t for i, t in enumerate(got)}}
+
+
+CLOCK_JUMP = 600                # the clock gained this many seconds on the running timer: a jump, not a small correction
+CLOCK_KEY = "_clock_"           # + wall, timer, boot, jump:N in sweep-state.json
+
+
+def running_timer():
+    """seconds that no change of the clock moves, a sleeping server's too where the system counts them (Linux)"""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) if hasattr(time, "CLOCK_BOOTTIME") else time.monotonic()
+
+
+def boot_number():
+    """a number for this start of the machine: the timer above says nothing about another one. None: not known"""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as fh:
+            return int(fh.read().replace("-", "")[:12], 16)
+    except (OSError, ValueError):
+        return None
+
+
+class SweepDay:
+    """1.3.1: what counts against the search's limits: its own searches and the page's (S5), and since when (S7). When the
+    server's clock jumps ahead, the searches really sent today look over a day old. For a day of the running timer each jump
+    is taken off again, unless the clock goes back before. So more searches count than by the clock alone, never fewer.
+    Kept in the state for the next run, as long as the machine isn't started again"""
+
+    def __init__(self, model, state):
+        self.model, self.state, self.cache, self.boot = model, state, {}, boot_number()
+        self.wall, self.timer, self.jumps = time.time(), running_timer(), []        # jumps: [timer when seen, seconds]
+        if self.boot is not None and state.get(CLOCK_KEY + "boot") == self.boot and CLOCK_KEY + "timer" in state:
+            self.wall, self.timer = state.get(CLOCK_KEY + "wall", self.wall), state[CLOCK_KEY + "timer"]
+            self.jumps = [[float(k.rsplit(":", 1)[1]), v] for k, v in sorted(state.items()) if k.startswith(CLOCK_KEY + "jump:")]
+        self.now()
+
+    def now(self):
+        """the time to count the last day and hour from"""
+        wall, timer = time.time(), running_timer()
+        gain = (wall - self.wall) - (timer - self.timer)
+        self.wall, self.timer = wall, timer
+        if gain > CLOCK_JUMP:
+            self.jumps.append([timer, gain])
+            print(f"  the server's clock jumped ahead by {gain / 3600:.1f} hours: the searches of the last day still count "
+                  "until they are a day old", flush=True)
+        while gain < -CLOCK_JUMP and self.jumps:                    # it was set back: the last jump is undone first
+            last = self.jumps.pop()
+            gain += last[1]
+            if gain > CLOCK_JUMP:
+                self.jumps.append([last[0], gain])
+        self.jumps = [j for j in self.jumps if timer - j[0] < 86400]
+        if self.boot is not None:
+            for k in [k for k in self.state if k.startswith(CLOCK_KEY)]:
+                del self.state[k]
+            self.state.update({CLOCK_KEY + "boot": self.boot, CLOCK_KEY + "wall": wall, CLOCK_KEY + "timer": timer,
+                               **{f"{CLOCK_KEY}jump:{at:.3f}": n for at, n in self.jumps}})
+        return wall - sum(n for _at, n in self.jumps)
+
+    def sent(self):
+        """with_page_searches, for cap_room, may_go and sweep_guards"""
+        return with_page_searches(self.model, self.state, self.now(), self.cache)
+
+
 def cap_room(state, sw, cost, when=None):
     """whether the hourly and daily caps leave room for a target that costs `cost` searches -> ("ok", ""), ("full",
     words) when not even one search fits, ("aside", words) when only this one doesn't, or ("over", words) when it costs
-    more than a whole cap: that one goes only when nothing else counts against the cap (it would never fit)"""
+    more than a whole cap: that one goes only when nothing else counts against the cap (it would never fit).
+    state: also a str, why the searches can't be counted (with_page_searches): then no cap has room"""
+    if isinstance(state, str):
+        return ("full", state) if sw.get("max_searches_per_day") or sw.get("max_searches_per_hour") else ("ok", "")
     out = ("ok", "")
     for cap, used, span in ((sw.get("max_searches_per_day") or 0, searches_today(state, when), "24 h"),
                             (sw.get("max_searches_per_hour") or 0, searches_last_hour(state, when), "hour")):
@@ -366,16 +491,20 @@ def watching_guard(model, sw, now_ts=None):
     return f"{plural_n(n, 'stream')} playing (sweep.wait_while_watching)"
 
 
-def sweep_guards(model, clients, sw, state=None):
-    """-> reason to skip this batch, or None"""
+def sweep_guards(model, clients, sw, state=None, when=None):
+    """-> reason to skip this batch, or None. state, when: SweepDay.sent() and .now()"""
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
         return f"quiet hours ({sw['quiet_hours']})"
     cap = sw.get("max_searches_per_day") or 0
-    if cap and state is not None and searches_today(state) >= cap:
-        return f"{searches_today(state)} searches in the last 24 h (limit {cap})"
+    if isinstance(state, str):
+        state, why = None, cap_room(state, sw, 1)[1]
+        if why:
+            return why
+    if cap and state is not None and searches_today(state, when) >= cap:
+        return f"{searches_today(state, when)} searches in the last 24 h (limit {cap}{page_searches_said(state, (when or time.time()) - 86400)})"
     hcap = sw.get("max_searches_per_hour") or 0
-    if hcap and state is not None and searches_last_hour(state) >= hcap:
-        return f"{searches_last_hour(state)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour)"
+    if hcap and state is not None and searches_last_hour(state, when) >= hcap:
+        return f"{searches_last_hour(state, when)} searches in the last hour (limit {hcap}, sweep.max_searches_per_hour{page_searches_said(state, (when or time.time()) - 3600)})"
     why = watching_guard(model, sw) or week_gb_guard({**week_readers(model, sw), **clients}, sw)
     if why:
         return why
@@ -2954,7 +3083,7 @@ def extra_lanes(sw):
 
 def note_extra(state, lane, t, n):
     """n extra searches just sent for one title: its turn, and an entry for each search past the first ("#"). note_searches
-    takes them out once they are over a day old"""
+    takes them out after 8 days"""
     key, i = f"{EXTRA_KEY}{lane}@{t:.3f}", 0
     while key in state:
         i += 1
@@ -5179,7 +5308,7 @@ def _cmd_sweep(model, args):
     except (OSError, ValueError):
         near = {}
     if getattr(args, "preview", None) is not None:
-        why = sweep_guards(model, clients, sw, state)
+        why = sweep_guards(model, clients, sw, SweepDay(model, state).sent())
         print_preview(plan, lanes, args.preview or 10, why, fix_listed, file_only_flagged(model), fo_skipped,
                       sweep_priority(sw))
         return 0
@@ -5275,7 +5404,7 @@ def _cmd_sweep(model, args):
           f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
-    batches = unclear = 0
+    batches, unclear, day = 0, 0, SweepDay(model, state)
     libs, missing_at = {r["instance"] for rs in plan.values() for r in rs}, plan_ts
     built = {}                                      # built_once: a library's formats for the check before each search
     extra, too_dear = False, {}                     # M6-4: this batch is of extra searches; what cost more than were left
@@ -5287,13 +5416,13 @@ def _cmd_sweep(model, args):
         t = time.time()
         out_now.append(key)
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
-        note_searches(state, key, t, cost - unsent)
+        note_searches(state, key, t, cost - unsent, day.now())
         if extra:
             note_extra(state, r["lane"], t, cost - unsent)
         state.pop(SWEEP_WAIT_KEY + key, None)
         if r.get("oldest"):
             state[OLDEST_KEY] = t
-        note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
+        note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"), day.now())
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)
         if r["lane"] == OWN_SCORE:
@@ -5319,10 +5448,10 @@ def _cmd_sweep(model, args):
             # a lane whose share for the last 24 h is spent: its targets wait aside (parked), not one batch (and one
             # pause) at a time, and come back when its window frees a search (a CLI run can outlast a day)
             spent = {L for L in {r["lane"] for r in todo}
-                     if lanes.get(L) is not None and lane_share_today(state, meta, L) >= lanes[L]}
+                     if lanes.get(L) is not None and lane_share_today(state, meta, L, day.now()) >= lanes[L]}
             ready = [r for r in todo if r["lane"] not in spent]
             parked = [r for r in todo if r["lane"] in spent]
-            extra, free = False, extra_per_day(sw) - extra_used(state)[0]
+            extra, free = False, extra_per_day(sw) - extra_used(state, day.now())[0]
             more = extra_lanes(sw)                      # M6-4: only when no title of another kind is left, also none that waits
             if not ready and free > 0 and not tries and all(r["lane"] in more for r in todo):       # for its kind's next day
                 ready = [r for r in todo if r["lane"] in more and too_dear.get(target_key(r), 1) <= free]
@@ -5332,7 +5461,7 @@ def _cmd_sweep(model, args):
                     parked = [r for r in todo if id(r) not in ids]
             if not ready:
                 print(f"  every lane left has spent its share for today ({', '.join(sorted(spent))}"
-                      + (f"; {extra_used(state)[0]} of {extra_per_day(sw)} extra searches used" if extra_lanes(sw) else "") + "); ending")
+                      + (f"; {extra_used(state, day.now())[0]} of {extra_per_day(sw)} extra searches used" if extra_lanes(sw) else "") + "); ending")
                 ended = "the daily number of its kind of search is used up"
                 done = True
                 break
@@ -5351,7 +5480,7 @@ def _cmd_sweep(model, args):
             settle()
             if settle_snoozes(model, meta, sw):         # also while it waits
                 save_meta(model, meta)
-            why = sweep_guards(model, clients, sw, state)
+            why = sweep_guards(model, clients, sw, day.sent(), day.now())
             if why:
                 print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
                 g = why.split(":")[0][:60]
@@ -5449,14 +5578,14 @@ def _cmd_sweep(model, args):
                     print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
                     continue
-                room, words = cap_room(state, sw, 1)
+                room, words = cap_room(day.sent(), sw, 1, day.now())
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
                     ended = words
                     left = [r] + left
                     break
                 # whether it may be searched at all comes before its cost: one that may not never makes others wait
-                if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
+                if r.get("hot") and hot_retries_today(meta, day.now()) >= recent_retry_conf(sw)["max_per_day"]:
                     continue                            # the retry window's own cap for today is spent
                 if r["instance"] in q_failed:           # its queue wasn't read: it may be downloading already
                     print(f"  {now():%m-%d %H:%M} queue not readable, skipped for now: {r['instance']} {r['title']} "
@@ -5468,17 +5597,17 @@ def _cmd_sweep(model, args):
                                                    own_score_ok(model, r["instance"], sw)):
                     continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
-                spent_n = lane_share_today(state, meta, r["lane"]) if cap is not None else 0
+                spent_n = lane_share_today(state, meta, r["lane"], day.now()) if cap is not None else 0
                 if cap is not None and spent_n >= cap and not extra:
                     parked.append(r)                    # this lane's share for today is spent: parked, not dropped
                     continue
                 cost = search_cost(model, cli, app, r)
-                free = extra_per_day(sw) - extra_used(state)[0]
+                free = extra_per_day(sw) - extra_used(state, day.now())[0]
                 if extra and cost > free:               # it waits until enough of them are free again
                     too_dear[key] = cost
                     parked.append(r)
                     continue
-                room, words = may_go(state, sw, cost, held_cost, held_at)
+                room, words = may_go(day.sent(), sw, cost, held_cost, held_at, day.now())
                 if room == "over":                      # left out of this run, and the page says so: it holds up nobody
                     r["skip"], r["over"] = over_cap_words(cost, words), True
                     print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
@@ -5489,7 +5618,7 @@ def _cmd_sweep(model, args):
                 last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap
                                       and not extra) or (extra and cost + held_cost > free) or (
                     held.get("hot") and r.get("hot") and
-                    hot_retries_today(meta) + 1 >= recent_retry_conf(sw)["max_per_day"]))
+                    hot_retries_today(meta, day.now()) + 1 >= recent_retry_conf(sw)["max_per_day"]))
                 if room != "ok" or last_one:            # it keeps its place, and the batch looks further
                     taken -= 1
                     front.append(r)
@@ -5501,7 +5630,7 @@ def _cmd_sweep(model, args):
                     if room == "aside" and not held and all(
                             not c or cost <= c for c in (sw.get("max_searches_per_day"), sw.get("max_searches_per_hour"))):
                         held, held_cost, held_at = r, cost, wait_began(state, key)
-                    if held and may_go(state, sw, 1, held_cost, held_at)[0] != "ok":
+                    if held and may_go(day.sent(), sw, 1, held_cost, held_at, day.now())[0] != "ok":
                         break                           # not even one search fits beside it
                     continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
@@ -5586,7 +5715,7 @@ def _cmd_sweep(model, args):
                 save_meta(model, meta)
                 last_wait = None
             todo = front + left + parked
-            room, words = cap_room(state, sw, held_cost) if held else ("ok", "")
+            room, words = cap_room(day.sent(), sw, held_cost, day.now()) if held else ("ok", "")
             if room == "aside" and not out_now:         # nothing went out for it: said, on the page too
                 name = f"{held['instance']} {held['title']} {held['season']}".strip()
                 why = f"room for {held_cost} searches at once, {words}, for {name}"

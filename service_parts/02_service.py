@@ -16966,7 +16966,7 @@ class Service(PushRetry):
         except (OSError, ValueError):
             ss = None
         wk = time.time() - 7 * 86400
-        searched = sum(1 for k, v in ss.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= wk) \
+        searched = sum(1 for k, v in ss.items() if not k.startswith("_") and "@" not in k and isinstance(v, (int, float)) and v >= wk) \
             if isinstance(ss, dict) else None                      # 1.3.1 (P6): it can't be read: not known, never 0
         qrows = q.get("rows") if isinstance(q, dict) and isinstance(q.get("rows"), list) else []
         removals = collections.Counter(str(r.get("category"))[:40] for r in qrows
@@ -21308,6 +21308,7 @@ class Service(PushRetry):
             "recent_upgrades_total": len(recent_upgrades_feed(self.report("upgrades"), n=None)),
             "recent_searches": recent_searches(self.state_dir, ended=True),
             "sweep_day": sweep_day_counts(self.state_dir, self.clock()),
+            "sweep_page": len(sp) if isinstance(sp := arrtool.page_searches(self.state_dir, self.clock().timestamp() - 86400), list) else None,
             "sweep_quiet": str((self.cfg.get("sweep") or {}).get("quiet_hours") or "")[:20],
             "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg"), "libs": p.get("libs")} for k, p in sorted(self.problems_now().items())],
             "digest_waiting": len(self.digest),

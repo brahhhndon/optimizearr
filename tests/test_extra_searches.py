@@ -44,7 +44,7 @@ class Which(unittest.TestCase):
         self.assertEqual(T.extra_used(state, t + 10), (4, {"missing": 2}))
         self.assertTrue(all(isinstance(v, float) for v in state.values()))        # an older version reads this file too
         self.assertEqual((T.searches_today(state, t), T.searches_last_hour(state, t)), (0, 0))     # counted once, under their title
-        T.note_searches(state, "radarr:1:", t + 2 * DAY)                          # and taken out when they are old
+        T.note_searches(state, "radarr:1:", t + 9 * DAY)                          # and taken out when they are old
         self.assertEqual([k for k in state if k.startswith(T.EXTRA_KEY)], [])
         ahead = {f"{T.EXTRA_KEY}missing@1": t + 9 * DAY}                           # the clock ran ahead
         self.assertTrue(T.stamps_to_now(ahead, {}, t))

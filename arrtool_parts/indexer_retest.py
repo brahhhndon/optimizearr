@@ -53,6 +53,9 @@ def indexer_retest_search_rests(model, sw):
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
         return f"the upgrade search rests in its quiet hours ({sw['quiet_hours']})"
     state = read_json_quiet(state_path(model, "sweep-state.json"))
+    state = with_page_searches(model, state) if isinstance(state, dict) else state
+    if cap_room(state, sw, 1)[0] == "full" and isinstance(state, str):
+        return state
     for k, used, span in (("max_searches_per_day", searches_today, "24 hours"), ("max_searches_per_hour", searches_last_hour, "hour")):
         cap = sw.get(k) or 0
         if cap and isinstance(state, dict) and used(state) >= cap:

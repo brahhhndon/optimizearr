@@ -3708,10 +3708,11 @@ def sweep_reason_words(state, reason):
         m = re.fullmatch(r"quiet hours \((\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})\)", raw)
         if m:
             return "quiet hours", f"Quiet hours until {m.group(2)}: it goes on by itself then.", ""
-        m = re.fullmatch(r"(\d+) searches in the last (24 h|hour) \(limit (\d+)(?:, [\w.]+)?\)", raw)
+        m = re.fullmatch(r"(\d+) searches in the last (24 h|hour) \(limit (\d+)(?:, [a-z_.]+)?(?:, (\d+) from the page)?\)", raw)
         if m:
             per = "a day" if m.group(2) == "24 h" else "an hour"
-            return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
+            own = f", with the {_int(m.group(4)):,} sent from the page" if m.group(4) else ""
+            return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}{own}. It goes on by itself as "
                     "older searches age out.", "")
         m = re.fullmatch(r"([\d,]+) GB grabbed by searches in the last 7 days \(limit ([\d,]+) GB, sweep\.max_gb_per_week\)", raw)
         if m:
@@ -4314,7 +4315,8 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     out.append(f"<p class=mut>{next_}<span class=ln>The searches of the last 24 h can't be counted: their list can't be read.</span></p>" if lost
                else f"<p class=mut>{next_}<span class=ln>{n24:,}" + (f" of {cap_:,}" if cap_ else "")
                + f" {'search' if n24 == 1 and not cap_ else 'searches'} in the last 24 h"
-               + ("" if cap_ else " (no daily cap)" if cap is not None else "") + ".</span></p>")
+               + ("" if cap_ else " (no daily cap)" if cap is not None else "")
+               + (f", and {_int(st['sweep_page']):,} sent from the page" if _int(st.get("sweep_page")) else "") + ".</span></p>")
     # a check that can't be read holds it until the owner acts: no pace or estimate then either
     held_by_unset = shown == "waiting" and sweep_wait_unset(sw.get("reason")) and not sweep_report_only_now(sw)
     if sw.get("targets") is not None and not stopped_now(word) and not held_by_unset:

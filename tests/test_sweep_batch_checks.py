@@ -691,7 +691,7 @@ class CountsSearches(_Sweep):
         self.assertEqual((T.lane_count_today(meta, "missing"), T.lane_count_today(meta, "x264")), (3, 0))
         self.assertEqual(T.hot_retries_today(meta), 2)
         self.assertEqual(st["radarr:1:"], t - 60)
-        T.note_searches(st, "radarr:1:", t + 2 * 86400)               # two days on: the old ones are gone
+        T.note_searches(st, "radarr:1:", t + 9 * 86400)               # nine days on: the old ones are gone
         self.assertEqual(list(st), ["radarr:1:"])
         p = os.path.join(self.tmp, "s.json")
         T.write_json_atomic(p, dict(st, **{"radarr:1:@5.000": 5.0}))
