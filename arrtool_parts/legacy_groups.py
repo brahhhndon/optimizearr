@@ -564,10 +564,10 @@ def _legacy_put_back(cli, app, journal, n, it, rows):
     return bad
 
 
-def _legacy_keep_new(cli, app, journal, n, it, rows, bad):
+def _legacy_keep_new(cli, app, journal, n, it, rows, bad, undo):
     """files whose old name the app doesn't give any more (its naming settings changed): their new label goes back beside
     their new name, so that none is left half undone and holds up later runs. Nothing was sent for their names.
-    -> bad, with those said for good and the setting named"""
+    -> bad, with those said for good and the setting named. undo: the title of an undo, not of a press"""
     ids = {b[0] for b in bad if not b[3] and b[2].endswith(LEGACY_OTHER_NAME)}
     mine = [r for r in rows if r["file"] in ids]
     if not mine:
@@ -579,10 +579,12 @@ def _legacy_keep_new(cli, app, journal, n, it, rows, bad):
         if f.get("relativePath") == r["new_rel"] and write_label(cli, app, journal, n, f, r["to"], r["from_raw"], it):
             kept.add(r["file"])
     why = legacy_naming_refusal(cli, app) or "its naming format gives another name than the old one"
-    return [(b[0], b[1], f"it keeps its new label and name: {n}: {why}. Set {LEGACY_NAMING_SETTING} back as it was, then undo this "
-             "run again", True) if b[0] in kept else b for b in bad]
+    then = "undo this run again" if undo else "undo this run (Activity log → Undo)"
+    return [(b[0], b[1], f"{LEGACY_KEPT}: {n}: {why}. Set {LEGACY_NAMING_SETTING} back as it was, then {then}", True)
+            if b[0] in kept else b for b in bad]
 
 
+LEGACY_KEPT = "it keeps its new label and name"
 LEGACY_NAMING_SETTING = "Rename files and the naming format (Settings → Media Management)"
 
 
@@ -612,25 +614,27 @@ def _legacy_finish(cli, app, journal, n, it, rows, renamed=False):
     return ""
 
 
-def _legacy_undo_step(cli, app, journal, n, it, rows, off):
+def _legacy_undo_step(cli, app, journal, n, it, rows, off, undo=False):
     """put a title back and say how it went: ("stuck" | "back", off, [(name, why)])"""
-    bad = _legacy_put_back_said(cli, app, journal, n, it, rows)
+    bad = _legacy_put_back_said(cli, app, journal, n, it, rows, undo)
     return ("stuck" if bad else "back"), off, [(b[1], b[2]) for b in bad]
 
 
-def _legacy_put_back_said(cli, app, journal, n, it, rows):
+def _legacy_put_back_said(cli, app, journal, n, it, rows, undo):
     """put a title back, its journal rows closed -> [(file id, name, why, for good)] not put back. A file another try may still put
-    back stays open in the journal"""
+    back stays open in the journal. One of a press that keeps its new label and name is closed as "kept": that run's Undo takes it"""
     try:
         busy = _legacy_busy(cli)
         if busy.startswith("Rename"):          # its answer was late: a file it renames after the put-back would keep the wrong name
             raise RuntimeError("the app is still renaming files. Finish it… on To fix does the rest once it is done")
-        bad = _legacy_keep_new(cli, app, journal, n, it, rows, _legacy_put_back(cli, app, journal, n, it, rows))
+        bad = _legacy_keep_new(cli, app, journal, n, it, rows, _legacy_put_back(cli, app, journal, n, it, rows), undo)
     except (RuntimeError, Abort, *NO_ANSWER_ERRORS) as e:
         return [(r["file"], r["name"], change_stopped(e), False) for r in rows]
     left, tries = {b[0] for b in bad}, {b[0] for b in bad if not b[3]}
     _legacy_close(journal, n, [r for r in rows if r["file"] not in left], "back")
-    _legacy_close(journal, n, [r for r in rows if r["file"] in left - tries], "left")
+    kept = {b[0] for b in bad if b[3] and b[2].startswith(LEGACY_KEPT)} if not undo else set()
+    _legacy_close(journal, n, [r for r in rows if r["file"] in kept], "kept")
+    _legacy_close(journal, n, [r for r in rows if r["file"] in left - tries - kept], "left")
     return bad
 
 
@@ -673,14 +677,15 @@ def legacy_relabel_title(model, n, cli, app, it, rows, journal):
 
 def legacy_open_titles(state_dir):
     """the titles a relabel run began and didn't end (it was cut off, or couldn't put one back), from its journals:
-    [{"library", "item", "title", "files": [row], "journal"}]. A journal that can't be read is one too ("unread")"""
+    [{"library", "item", "title", "files": [row], "journal"}]. A journal that can't be read whole is one too ("unread"), with the
+    titles its good lines name ("names")"""
     out, d = [], os.path.join(state_dir, "journals")
     try:
         names = sorted(f for f in os.listdir(d) if re.match(r"legacy-group-(?:undo-)?\d{8}-\d{6}\.jsonl\Z", f))
     except FileNotFoundError:
         return []
     for f in names:
-        plans, ends = {}, set()
+        plans, ends, whole = {}, set(), True
         try:
             with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
                 for x in fh:
@@ -688,7 +693,7 @@ def legacy_open_titles(state_dir):
                         r = json.loads(x)
                     except ValueError:
                         if x.endswith("\n") and x.strip() and not cut_row(x):
-                            raise                    # damaged any other way: it may have been a plan
+                            whole = False            # damaged any other way: it may have been a plan
                         continue                     # a line a stop cut short: a plan is whole before its first write
                     if not isinstance(r, dict) or r.get("kind") != LEGACY_RELABEL_KIND:
                         continue
@@ -698,7 +703,10 @@ def legacy_open_titles(state_dir):
                     elif r.get("method") == "RENAME" and r.get("result"):
                         ends.add((r.get("instance"), r.get("file")))
         except (OSError, ValueError):
-            out.append({"library": "", "item": 0, "title": "", "files": [], "journal": f, "unread": True})
+            whole = False
+        if not whole:
+            out.append({"library": "", "item": 0, "title": "", "files": [], "journal": f, "unread": True,
+                        "names": sorted({f"{r.get('title') or '?'} ({n})" for (n, _item), r in plans.items()})})
             continue
         for (n, item), r in plans.items():
             left = [x for x in r["body"]["files"] if (n, x["file"]) not in ends]
@@ -708,31 +716,49 @@ def legacy_open_titles(state_dir):
     return out
 
 
+def legacy_unread_words(o):
+    """what to do about a journal that can't be read whole (legacy_open_titles "unread"): it stops every run until it is moved"""
+    names = o.get("names") or []
+    return (f"the journal {o['journal']} can't be read whole, so a run that was cut off can't be ruled out. Look at its titles in "
+            "Radarr/Sonarr" + (f" ({', '.join(names[:5])}{f' and {len(names) - 5} more' if len(names) > 5 else ''})" if names else "") +
+            ": each file's name must end in the release group stored for it. Then move that journal out of the journals folder in "
+            "Optimizearr's state folder and try again. The run in it can't be undone any more")
+
+
 def legacy_finish_open(model, clients, log=print, needs=None):
     """finish, or put back, each title an earlier run left between its label and its name. -> [why one is still open]. needs: the
-    libraries the run writes to; a title left open in another one whose app doesn't answer is said, and holds up nothing"""
+    libraries the run writes to; a title left open in another one, whose app doesn't answer, is busy or answers with an error, is said
+    and holds up nothing, as long as nothing was sent for it just now"""
     bad = []
+
+    def hold(o, why, sent=False):
+        words = f"{o['title']} ({o['library']})"
+        if sent or needs is None or o["library"] in needs:
+            bad.append(f"{words}: {why}")
+        else:
+            log(f"  {words}: an earlier run was cut off here, and it can't be finished now ({why}). It is finished later")
     for o in legacy_open_titles(state_path(model)):
         n = o["library"]
         words = f"{o['title']} ({n})"
         if o.get("unread"):
-            bad.append(f"the journal {o['journal']} can't be read, so a run that was cut off can't be ruled out")
+            bad.append(legacy_unread_words(o))
             continue
         if legacy_library_refusal(model, n):
             log(f"  {words}: an earlier run was cut off here, and its library can't be changed from here now. Look at it in the app")
             continue
         if n not in clients:
-            if needs is None or n in needs:
-                bad.append(f"{words}: its library doesn't answer now")
-            else:
-                log(f"  {words}: an earlier run was cut off here, and its library doesn't answer now. It is finished later")
+            hold(o, "its library doesn't answer now")
             continue
         cli, app, _ver = clients[n]
         journal = LegacyJournal(state_path(model, "journals", o["journal"]))
-        lock = _legacy_lock(model, cli)
+        try:
+            lock = _legacy_lock(model, cli)
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+            lock = redact(str(e) or type(e).__name__)[:160]
         if isinstance(lock, str):
-            bad.append(f"{words}: {lock}")
+            hold(o, lock)
             continue
+        was = os.path.getsize(journal.path)              # every write is journaled first: the same size, nothing was sent
         try:
             journal.about = {"kind": LEGACY_RELABEL_KIND, "item": o["item"]}
             rows = o["files"]
@@ -750,15 +776,15 @@ def legacy_finish_open(model, clients, log=print, needs=None):
                         _legacy_close(journal, n, rows, "done")
                         log(f"  {words}: an earlier run was cut off here; it is finished now")
                         continue
-                res, _w, left = _legacy_undo_step(cli, app, journal, n, it, rows, why)
+                res, _w, left = _legacy_undo_step(cli, app, journal, n, it, rows, why, o["undo"])
             except (RuntimeError, Abort, *NO_ANSWER_ERRORS) as e:
-                bad.append(f"{words}: {redact(str(e))[:160]}")
+                hold(o, redact(str(e) or type(e).__name__)[:160], os.path.getsize(journal.path) != was)
                 continue
             log(f"  {words}: an earlier run was cut off here; " + ("it is put back as it was" if res == "back" else
                 "not put back: " + "; ".join(f"{a} ({b})" for a, b in left)))
             still = [x for x in legacy_open_titles(state_path(model)) if (x["library"], x["item"], x["journal"]) == (n, o["item"], o["journal"])]
             if still:
-                bad.append(f"{words}: {left[0][1] if left else 'not put back'}")
+                hold(o, left[0][1] if left else "not put back", os.path.getsize(journal.path) != was)
         finally:
             cli.legacy_group = None
             lock.release()
@@ -955,7 +981,7 @@ def legacy_undo_titles(model, clients, rows):
         k = (r.get("instance"), r.get("item"))
         if r.get("method") == "PLAN":
             plans.setdefault(k, {}).update({x["file"]: x for x in r["body"]["files"]})
-        elif r.get("method") == "RENAME" and r.get("result") == "done":
+        elif r.get("method") == "RENAME" and r.get("result") in ("done", "kept"):
             done.add((k[0], r.get("file")))
         elif r.get("method") == "PUT":
             sent[(k[0], str(r.get("path") or "").rsplit("/", 1)[-1])] = r
@@ -1079,7 +1105,7 @@ def _legacy_undo_title(model, n, cli, app, it, files, journal):
             return "another rename waits for its files"
         journal.about = {"kind": LEGACY_RELABEL_KIND, "item": item}
         journal.write(n, "PLAN", f"title/{item}", {"files": files, "undo": True}, title=str(it.get("title") or "?")[:200])
-        return _legacy_put_back_said(cli, app, journal, n, it, files)
+        return _legacy_put_back_said(cli, app, journal, n, it, files, True)
     except (RuntimeError, *NO_ANSWER_ERRORS) as e:
         return read_stopped(e)
     finally:

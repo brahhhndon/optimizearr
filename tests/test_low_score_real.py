@@ -174,6 +174,28 @@ class Command(G.Command):
         rc, out = self.run_cmd(T.cmd_relabel_replace, **dict(G.Command.args(self), undo=j))
         self.assertEqual(self.last(out)["rows"], [])
 
+    def test_both_jobs_share_one_write_and_one_undo_with_their_own_kind_cap_and_groups(self):
+        """1.3.1 (I7-1): relabel-replace and relabel-real differ only in what each hands to the shared loops"""
+        self.plan_apply()
+        self.on()
+        G.hin_eng(self.file(11))
+        legacy = dict(G.Command.args(self), apply=True, understood=True)
+        for cmd, args, fid, kind, cap, takes, never in (
+                (T.cmd_relabel_replace, dict(legacy, file=["radarr:11:LEGACY264:first-track"]), 11, "replace-label", 200, "LEGACY264", "Silence"),
+                (T.cmd_relabel_real, self.args(file=[self.DUB], apply=True, understood=True), 12, "replace-real", 200, "Silence", "LEGACY264")):
+            with mock.patch.object(T, "low_label_write", wraps=T.low_label_write) as write, \
+                    mock.patch.object(T, "low_label_undo", wraps=T.low_label_undo) as undo:
+                res = self.last(self.run_cmd(cmd, **args)[1])
+                self.assertEqual([(c.args[3], [r["file"] for r in c.args[4]], c.args[-1]) for c in write.call_args_list],
+                                 [("radarr", [fid], kind)])
+                self.assertEqual({r["kind"] for r in self.journal_rows(res["journal"])}, {kind})
+                j = os.path.join(self.model.state_dir, "journals", res["journal"])
+                self.run_cmd(cmd, **dict(args, file=None, undo=j))
+            (_model, _args, k, most, from_ok), = [c.args for c in undo.call_args_list]
+            self.assertEqual((k, most, bool(from_ok(takes)), bool(from_ok(never)), bool(from_ok(LABEL))), (kind, cap, True, False, False))
+            self.assertEqual(self.file(fid)["releaseGroup"], takes)
+        self.assertEqual((T.REPLABEL_MAX, T.REALLOW_MAX, T.REALLOW_UNDO_MAX), (200, 50, 200))
+
     def test_the_cap(self):
         with self.assertRaises(T.Abort):
             self.run_real(file=[f"radarr:{i}:dubbed:Silence" for i in range(1, T.REALLOW_MAX + 2)])

@@ -13949,8 +13949,14 @@ class Service(PushRetry):
                 by[(i.split(":", 1)[0], r["library"])].append(r)
         fin = rows.get("legacy-group:-:finish")
         opens = [o for o in fin["opens"] if not self._legacy_running(o["journal"])] if fin else []
+        for o in [o for o in opens if o.get("unread")]:           # Finish it… can't help here: only moving the file does
+            w = arrtool.legacy_unread_words(o)
+            add("legacy-group", None, o["journal"], f"The record of a run is damaged: {o['journal']}",
+                "Until it is moved, no run of this kind starts, is finished or is undone, in any library.", w[:1].upper() + w[1:] + ".",
+                needs_you=True)
+        opens = [o for o in opens if not o.get("unread")]
         if opens:
-            names = [f"{o['title']} ({o['library']})" if o.get("title") else o["journal"] for o in opens]
+            names = [f"{o['title']} ({o['library']})" for o in opens]
             it_ = add("legacy-group", None, "finish", f"A run was cut off at {names[0]}",
                       "Its files may have their new group, but not their new name yet. Until then they score far too low.",
                       "Press Finish it…: it gives them the new name, or puts the old group back.", files=names, needs_you=True,

@@ -2559,6 +2559,110 @@ def replabel_why_not(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps=No
     return replabel_why_not_code(model, app, f, it, prof, pscore, fmt_id, label_fmts, eps)[1]
 
 
+def low_label_write(cli, app, journal, n, rows, items, judge, label, kind):
+    """1.3.1 (I7-1): the one loop that gives files the low score's label, for relabel-replace and relabel-real. Each has its own
+    gate, switch and cap, all checked before this; judge: its own check of one file, asked again right before the write. rows:
+    one library's, each gets its "result". Journaled first, as kind. -> (set, changed since, gone, why it stopped or None)"""
+    ep, done, changed, gone, stopped = "/episodefile" if app == "sonarr" else "/moviefile", 0, 0, 0, None
+    for r in rows:
+        try:
+            f = _reslabel_read(cli, app, r["file"])      # right before the write: still as listed?
+            if f is None:
+                gone += 1
+                r["result"] = "gone"
+                continue
+            it = _replabel_item(cli, app, f, items)
+            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+            stopped = read_stopped(e)
+            break
+        if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
+            changed += 1
+            r["result"] = "changed"
+            continue
+        f["releaseGroup"] = label
+        try:
+            journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
+                            {"releaseGroup": r["from"]}, file=r["file"], **{"title": r["title"], **journal_who(app, it, f)},
+                            kind=kind, reason=r["reason"])
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+            stopped = change_stopped(e)
+            r["result"] = "error"
+            break
+        r["result"] = "set"
+        done += 1
+    return done, changed, gone, stopped
+
+
+def low_label_undo(model, args, kind, cap, from_ok):
+    """1.3.1 (I7-1): the one undo of the low score's label. Only rows of this kind, only back to a group from_ok takes, at most cap
+    files a run"""
+    rows = before_rebuild(model, undo_journal(args.undo))
+    _, label = replace_label(model)
+    rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == kind and r.get("method") == "PUT"
+            and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
+            and isinstance(r.get("body"), dict) and from_ok(r["old"].get("releaseGroup"))
+            and r["body"].get("releaseGroup") == label
+            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
+            and (not args.only or r.get("instance") in args.only)]
+    if not rows:
+        print("nothing to undo in this journal (no label this command set)")
+        return 0
+    clients, lost = undo_connect(model, rows)
+    journal = Journal(state_path(model, "journals", f"{kind}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
+        else None
+    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
+    for r in reversed(rows):                 # a file the journal holds twice is looked at once: its last row
+        n, path = r["instance"], r["path"]
+        if n not in clients or (n, path) in seen:
+            continue
+        seen.add((n, path))
+        cli, app, ver = clients[n]
+        if path.startswith("/episodefile/") != (app == "sonarr"):
+            continue
+        try:
+            f = cli.get(path) or {}
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):
+                raise
+            gone += 1                        # replaced (an upgrade gives a new id) or deleted: nothing to put back
+            continue
+        if (f.get("releaseGroup") or "").strip() != label:
+            changed += 1
+            continue
+        why = undo_other_title(cli, app, r, f, its[n])
+        if why:
+            other += 1
+            print(f"  {n}: {r.get('title') or path}: left alone: {why}")
+            continue
+        old = r["old"]["releaseGroup"]
+        if model.protected(n):
+            ronly += 1
+            continue
+        if k >= cap:
+            over += 1
+            continue
+        k += 1
+        title = str(r.get("title") or "")[:200]
+        if not getattr(args, "page", False):
+            print(f"  {n}: {title[:40]:40} {os.path.basename(str(f.get('relativePath') or ''))[-50:]}  {label} -> {old}")
+        undo_row(title, f"release group ({n}; {r.get('reason') or '?'})", label, old)
+        if args.apply:
+            f["releaseGroup"] = old
+            journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": label},
+                            file=r.get("file"), title=title, kind=kind + "-undo",
+                            undo_of=os.path.basename(args.undo))
+    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
+          + lost
+          + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
+          + (f"; {over} more than this run's cap of {cap}: undo again for the rest" if over else "")
+          + (f"; {changed} left alone (their label changed since)" if changed else "")
+          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
+          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
+          + (f"; journal: {journal.path}" if journal else ""))
+    return 0
+
+
 def cmd_relabel_replace(model, args):
     """legacy-labeled files with a problem a new copy fixes (REPLABEL_REASONS: the first audio track isn't a wanted
     language while one is in the file; no wanted audio language at all; a LEGACY265 file far smaller than its band)
@@ -2704,34 +2808,8 @@ def cmd_relabel_replace(model, args):
             # the size band read again, so the reason is checked against the library as it is now
             small = small_legacy265(list(iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series")
                                                     or [])), small_file_profiles(model, n, profs.values()))
-        ep = "/episodefile" if app == "sonarr" else "/moviefile"
-        for r in [x for x in rows if x["library"] == n]:
-            try:
-                f = _reslabel_read(cli, app, r["file"])      # right before the write: still as listed?
-                if f is None:
-                    gone += 1
-                    r["result"] = "gone"
-                    continue
-                it = _replabel_item(cli, app, f, items)
-                prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
-            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                stopped = read_stopped(e)
-                break
-            if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
-                changed += 1
-                r["result"] = "changed"
-                continue
-            f["releaseGroup"] = label
-            try:
-                journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
-                                {"releaseGroup": r["from"]}, file=r["file"], **{"title": r["title"], **journal_who(app, it, f)}, kind=REPLABEL_KIND,
-                                reason=r["reason"])
-            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                stopped = change_stopped(e)
-                r["result"] = "error"
-                break
-            r["result"] = "set"
-            done += 1
+        k, c, g, stopped = low_label_write(cli, app, journal, n, [x for x in rows if x["library"] == n], items, judge, label, REPLABEL_KIND)
+        done, changed, gone = done + k, changed + c, gone + g
     summary = [f"{len(rows) + more} legacy-labeled file(s) can get {label}"
                + (f"; {len(refused)} left as they are (said why)" if refused else "")]
     if missing_fmt:
@@ -2778,70 +2856,7 @@ def replabel_undo(model, args):
     """put back the label a relabel-replace run replaced, for each file still at LEGACYREPLACE (one upgraded or changed
     since stays): write_label's shape, journaled first (replace-label-undo-….jsonl). Only that run's own rows (kind
     REPLABEL_KIND), only back to a legacy label. At most REPLABEL_MAX files a run; the rest are counted"""
-    rows = before_rebuild(model, undo_journal(args.undo))
-    _, label = replace_label(model)
-    rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REPLABEL_KIND and r.get("method") == "PUT"
-            and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
-            and isinstance(r.get("body"), dict) and r["old"].get("releaseGroup") in REPLABEL_FROM
-            and r["body"].get("releaseGroup") == label
-            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
-            and (not args.only or r.get("instance") in args.only)]
-    if not rows:
-        print("nothing to undo in this journal (no label this command set)")
-        return 0
-    clients, lost = undo_connect(model, rows)
-    journal = Journal(state_path(model, "journals", f"replace-label-undo-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply \
-        else None
-    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
-    for r in reversed(rows):                 # a file the journal holds twice is looked at once: its last row
-        n, path = r["instance"], r["path"]
-        if n not in clients or (n, path) in seen:
-            continue
-        seen.add((n, path))
-        cli, app, ver = clients[n]
-        if path.startswith("/episodefile/") != (app == "sonarr"):
-            continue
-        try:
-            f = cli.get(path) or {}
-        except RuntimeError as e:
-            if "HTTP 404" not in str(e):
-                raise
-            gone += 1                        # replaced (an upgrade gives a new id) or deleted: nothing to put back
-            continue
-        if (f.get("releaseGroup") or "").strip() != label:
-            changed += 1
-            continue
-        why = undo_other_title(cli, app, r, f, its[n])
-        if why:
-            other += 1
-            print(f"  {n}: {r.get('title') or path}: left alone: {why}")
-            continue
-        old = r["old"]["releaseGroup"]
-        if model.protected(n):
-            ronly += 1
-            continue
-        if k >= REPLABEL_MAX:
-            over += 1
-            continue
-        k += 1
-        title = str(r.get("title") or "")[:200]
-        if not getattr(args, "page", False):
-            print(f"  {n}: {title[:40]:40} {os.path.basename(str(f.get('relativePath') or ''))[-50:]}  {label} -> {old}")
-        undo_row(title, f"release group ({n}; {r.get('reason') or '?'})", label, old)
-        if args.apply:
-            f["releaseGroup"] = old
-            journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": label},
-                            file=r.get("file"), title=title, kind=REPLABEL_KIND + "-undo",
-                            undo_of=os.path.basename(args.undo))
-    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
-          + lost
-          + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
-          + (f"; {over} more than this run's cap of {REPLABEL_MAX}: undo again for the rest" if over else "")
-          + (f"; {changed} left alone (their label changed since)" if changed else "")
-          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
-          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
-          + (f"; journal: {journal.path}" if journal else ""))
-    return 0
+    return low_label_undo(model, args, REPLABEL_KIND, REPLABEL_MAX, lambda g: g in REPLABEL_FROM)
 
 
 # ================================================================= relabel-real (To fix → Dubbed / Foreign-language
@@ -3167,35 +3182,9 @@ def cmd_relabel_real(model, args):
             rows.append(row)
         if not args.apply or stopped or fmt_id is None:
             continue
-        ep = "/episodefile" if app == "sonarr" else "/moviefile"
         side_cache.clear()                   # Bazarr read again for the apply's own re-check
-        for r in [x for x in rows if x["library"] == n]:
-            try:
-                f = _reslabel_read(cli, app, r["file"])      # right before the write: still as listed?
-                if f is None:
-                    gone += 1
-                    r["result"] = "gone"
-                    continue
-                it = _replabel_item(cli, app, f, items)
-                prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
-            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                stopped = read_stopped(e)
-                break
-            if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
-                changed += 1
-                r["result"] = "changed"
-                continue
-            f["releaseGroup"] = label
-            try:
-                journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
-                                {"releaseGroup": r["from"]}, file=r["file"], **{"title": r["title"], **journal_who(app, it, f)}, kind=REALLOW_KIND,
-                                reason=r["reason"])
-            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                stopped = change_stopped(e)
-                r["result"] = "error"
-                break
-            r["result"] = "set"
-            done += 1
+        k, c, g, stopped = low_label_write(cli, app, journal, n, [x for x in rows if x["library"] == n], items, judge, label, REALLOW_KIND)
+        done, changed, gone = done + k, changed + c, gone + g
     summary = [f"{len(rows) + more} file(s) with a real release group can get {label}"
                + (f"; {len(refused)} left as they are (said why)" if refused else "")]
     if missing_fmt:
@@ -3242,70 +3231,7 @@ def realow_undo(model, args):
     LEGACYREPLACE (one upgraded or changed since stays): write_label's shape, journaled first
     (replace-real-undo-….jsonl). Only that run's own rows (kind REALLOW_KIND). At most REALLOW_UNDO_MAX files a run;
     the rest are counted. A protected library is left as it is"""
-    rows = before_rebuild(model, undo_journal(args.undo))
-    _, label = replace_label(model)
-    rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == REALLOW_KIND and r.get("method") == "PUT"
-            and r.get("phase") in ("ok", "unknown") and isinstance(r.get("old"), dict)
-            and isinstance(r.get("body"), dict) and realow_group_ok(model, r["old"].get("releaseGroup"))
-            and r["body"].get("releaseGroup") == label
-            and re.match(r"^/(movie|episode)file/[1-9]\d{0,9}\Z", str(r.get("path") or ""))
-            and (not args.only or r.get("instance") in args.only)]
-    if not rows:
-        print("nothing to undo in this journal (no label this command set)")
-        return 0
-    clients, lost = undo_connect(model, rows)
-    journal = Journal(state_path(model, "journals", f"{REALLOW_KIND}-undo-{now():%Y%m%d-%H%M%S}.jsonl")) \
-        if args.apply else None
-    k, changed, gone, ronly, over, other, seen, its = 0, 0, 0, 0, 0, 0, set(), collections.defaultdict(dict)
-    for r in reversed(rows):
-        n, path = r["instance"], r["path"]
-        if n not in clients or (n, path) in seen:
-            continue
-        seen.add((n, path))
-        cli, app, ver = clients[n]
-        if path.startswith("/episodefile/") != (app == "sonarr"):
-            continue
-        try:
-            f = cli.get(path) or {}
-        except RuntimeError as e:
-            if "HTTP 404" not in str(e):
-                raise
-            gone += 1
-            continue
-        if (f.get("releaseGroup") or "").strip() != label:
-            changed += 1
-            continue
-        why = undo_other_title(cli, app, r, f, its[n])
-        if why:
-            other += 1
-            print(f"  {n}: {r.get('title') or path}: left alone: {why}")
-            continue
-        old = r["old"]["releaseGroup"]
-        if model.protected(n):
-            ronly += 1
-            continue
-        if k >= REALLOW_UNDO_MAX:
-            over += 1
-            continue
-        k += 1
-        title = str(r.get("title") or "")[:200]
-        if not getattr(args, "page", False):
-            print(f"  {n}: {title[:40]:40} {os.path.basename(str(f.get('relativePath') or ''))[-50:]}  {label} -> {old}")
-        undo_row(title, f"release group ({n}; {r.get('reason') or '?'})", label, old)
-        if args.apply:
-            f["releaseGroup"] = old
-            journaled_write(cli, journal, n, "PUT", path, f, {"releaseGroup": old}, {"releaseGroup": label},
-                            file=r.get("file"), title=title, kind=REALLOW_KIND + "-undo",
-                            undo_of=os.path.basename(args.undo))
-    print(f"{k} file(s) {'put back' if args.apply else 'would be put back (dry run; add --apply)'}"
-          + lost
-          + (f"; {ronly} left as they are (the library is Read only now)" if ronly else "")
-          + (f"; {over} more than this run's cap of {REALLOW_UNDO_MAX}: undo again for the rest" if over else "")
-          + (f"; {changed} left alone (their label changed since)" if changed else "")
-          + (f"; {other} {OTHER_TITLE_WORDS}" if other else "")
-          + (f"; {gone} no longer exist (replaced or deleted)" if gone else "")
-          + (f"; journal: {journal.path}" if journal else ""))
-    return 0
+    return low_label_undo(model, args, REALLOW_KIND, REALLOW_UNDO_MAX, lambda g: realow_group_ok(model, g))
 
 
 def cmd_label_imports(model, args):

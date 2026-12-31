@@ -169,6 +169,25 @@ class Page(D.HttpBase):
         self.post(ck, ("id", it["id"]), ("confirmed", "1"), ("understood", "1"))
         self.assertEqual(self.argv(1), ["legacy-relabel", "--page", "--finish", "--apply", "--understood"])
 
+    def test_a_damaged_journal_says_what_to_do_and_offers_no_finish(self):
+        self.start()
+        j = T.LegacyJournal(os.path.join(self.svc.state_dir, "journals", "legacy-group-20261214-101010.jsonl"))
+        j.about = {"kind": T.LEGACY_RELABEL_KIND, "item": 12}
+        j.write("radarr", "PLAN", "title/12", {"files": [{"file": 12}]}, title="Made Up Half")
+        with open(j.path, "a") as fh:
+            fh.write("\0\0\n")
+        os.utime(j.path, (1, 1))
+        rows = {i["id"]: i for i in self.svc.fix_items() if i["library"] is None and i["area"] == "legacy-group"}
+        self.assertEqual(list(rows), ["legacy-group:-:legacy-group-20261214-101010.jsonl"])
+        it = rows.popitem()[1]
+        self.assertIn("(Made Up Half (radarr))", it["fix"])
+        self.assertIn("move that journal out of the journals folder", it["fix"])
+        self.assertNotIn("gate", it)
+        self.assertTrue(S.fix_row_live(it))
+        self.assertIn("move that journal", S.render_fix([it], area="legacy-group"))
+        h = S.render_legacygroup_confirm({"list": "finish", "rows": [{"title": "legacy-group-20261214-101010.jsonl", "library": "", "files": 0}]})
+        self.assertIn("can't be read whole", h)
+
     def test_run_now_takes_the_look_while_its_schedule_is_off(self):
         self.start()
         ck = self.login()

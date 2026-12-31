@@ -2276,7 +2276,11 @@ write. The owner approved it on 2026-12-29, for exactly this:
   anything is off, that title gets its old label back (and its old name, when it was renamed), and the run stops. It says
   what it couldn't put back.
 - **A run that was cut off** between the two is found in the journal by the next one, and finished or put back before anything
-  new. The page shows it until then.
+  new. The page shows it until then. In another library than the press's, it waits while that app is busy, doesn't answer or
+  answers with an error, as long as nothing was sent for it on this press. A journal with a damaged line stops every run and
+  undo of this kind: the refusal and To fix name its titles and say to move the file away.
+- **A put-back that the naming format no longer allows** leaves the title with its new label and name, which belong together. The
+  journal says `kept`, and the Undo of that run takes it once the format is back.
 - **Subtitles:** the app renames the ones it knows. This tool can't see the others, and the confirm says so.
 - **Journal:** `journals/legacy-group-….jsonl`, `kind: legacy-group`: the library, the file ids, the title, and the label and
   the name before and after. Never a record, never a history row (a grab's holds download links with keys).
@@ -3096,6 +3100,9 @@ Its heading and tick box then promise a replacement only for the files no guard 
   `replace-label-undo-….jsonl`. On the command line: `relabel-replace --undo JOURNAL` (dry run), then `--apply`;
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
+
+`relabel-replace` and `relabel-real` (next section) share one loop for the writes and one for the undos (`low_label_write`,
+`low_label_undo`, 1.3.1). Each command keeps its own checks, switch, caps, journal kind and the groups its undo may put back.
 
 ### Give a file with a real release group a low score (To fix → Dubbed, Foreign-language and Audio language, 1.0.8)
 
