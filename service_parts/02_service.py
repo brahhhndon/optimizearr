@@ -16705,6 +16705,7 @@ class Service(PushRetry):
             s = self.summary()
             out = {k: s.get(k) for k in ("ok", "verify_age_h", "searches_today", "x265_pct", "saved_gb_30d")}
             ro = set(read_only_libs(self.cfg)[0])           # those are never in the share: nothing is missing
+            out["saved_without"] = upgrades_read(self.report("upgrades") or {})[1]
             out["x265_without"] = old_readings({n: v for n, v in self.trends(30)[0].items() if n not in ro}, self.clock())
             return out
         except Exception:
@@ -16720,7 +16721,7 @@ class Service(PushRetry):
         # the same 24 h count as Status' tile and Tasks (sweep-history), not the lanes' calendar-day tally
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
-        up = self.report("upgrades") or {}
+        up, up_old = upgrades_read(self.report("upgrades") or {})        # 1.3.1: an older reading isn't these 7 or 30 days
         known = [v for v in (up.get("instances") or {}).values() if isinstance(v, dict) and (
             isinstance(v.get("counts_7d"), dict) or isinstance(v.get("space"), dict))]       # else no 7 days are in it
         ups = sum(upgrades_in_week(v) for v in known) if known else None
@@ -16747,7 +16748,7 @@ class Service(PushRetry):
             vals = [v[k] for v in scored.values() if v[k] is not None]
             return sum(vals) if vals else None
         looked = bool(tf) or any(isinstance(j, dict) and j.get("last") for n, j in self.jobs.items() if n in FIX_SOURCES)
-        gaps = summary_gaps(read_only_libs(self.cfg)[1], scored, up)
+        gaps = summary_gaps(read_only_libs(self.cfg)[1], scored, up, up_old)
         out = {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
                 "misscored": total("misscored_now"),
@@ -16937,7 +16938,9 @@ class Service(PushRetry):
                 libs[n]["low"] = v.get("low")
         _ro_now, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in libs.items() if n not in set(_ro_now)}       # not checked, never a share
-        up = self.report("upgrades") or {}
+        up, up_old = upgrades_read(self.report("upgrades") or {})        # 1.3.1: an older reading isn't this week's
+        no_up = bool(up_old) and not up["instances"]                     # none was read: not known, never 0
+        less = f", without {plural(len(up_old), 'library', 'libraries')} not read by the last check" if up_old else ""
         q = self.report("queue") or {}
         cnt = collections.Counter()
         for v in (up.get("instances") or {}).values() if isinstance(up.get("instances"), dict) else []:
@@ -17004,8 +17007,9 @@ class Service(PushRetry):
         def kinds(c):
             return ", ".join(f"{c[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS if c.get(k)) or "nothing imported"
         robots = [f"titles searched by the upgrade search in 7 days: {'not known' if searched is None else f'{searched:,}'}",
-                  f"upgrades imported in {up_days} days: {kinds(cnt)}" if cnt7 is None else
-                  f"upgrades imported in 7 days: {kinds(cnt7)} (in {up_days} days {kinds(cnt)})"]
+                  "upgrades imported in 7 days: not known, no library was read by the last check" if no_up else
+                  (f"upgrades imported in {up_days} days: {kinds(cnt)}" if cnt7 is None else
+                   f"upgrades imported in 7 days: {kinds(cnt7)} (in {up_days} days {kinds(cnt)})") + less]
         links = ["/search", "/upgrades"]
         if removals:
             robots.append(f"queue clean-up, last run ({'removed' if q.get('applied') else 'report only, would remove'}): "
@@ -17029,9 +17033,9 @@ class Service(PushRetry):
             # the same days and the Recycle Bins
             split = week_space_split(up)
             sb = self.space_beside((7,))
-            robots[1:1] = [(f"space saved by replacements in 7 days{split}: {arrtool.fmt_bytes_signed(sum(wsaved))}"
+            robots[1:1] = [(f"space saved by replacements in 7 days{split}: {arrtool.fmt_bytes_signed(sum(wsaved))}{less}"
                             if sum(wsaved) >= 0 else
-                            f"more space replacements used in 7 days{split}: {arrtool.fmt_bytes_signed(-sum(wsaved))}"),
+                            f"more space replacements used in 7 days{split}: {arrtool.fmt_bytes_signed(-sum(wsaved))}{less}"),
                            f"free space over the same 7 days: {free_change_words(sb['free']['7'])}",
                            f"in the Recycle Bins: {recycle_bins_words(sb['bins'])}"]
             links[1:1] = ["/upgrades", "/trends", "/storage"]
@@ -17103,8 +17107,8 @@ class Service(PushRetry):
                 "no library read this week" if libs else "no audit history yet")
         if fresh and len(fresh) < len(libs):
             head += f" · {plural(len(libs) - len(fresh), 'library', 'libraries')} not read lately"     # no name: a push's headline
-        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days" if cnt7 is None else
-                 f" · {plural(cnt7['up'], 'upgrade')} in 7 days") + (
+        head += (" · upgrades not known" if no_up else f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days{less}" if cnt7 is None else
+                 f" · {plural(cnt7['up'], 'upgrade')} in 7 days{less}") + (
                  (f" · {split_words((broken, more))}" if broken or more else " · no problems")
                  + f" · {decide_words(decide)}")
         return {"week": week_name(now), "at": iso(now), "made_at": iso(cur), "headline": head, "x265_pct": share, "x265_pct_4w": then,
@@ -17113,7 +17117,7 @@ class Service(PushRetry):
                 "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
                 "old_problem_areas": sorted(old_prob),
                 "robots": robots,
-                "upgrades": dict(cnt), "upgrades_7d": None if cnt7 is None else dict(cnt7),
+                "upgrades": None if no_up else dict(cnt), "upgrades_7d": None if cnt7 is None else dict(cnt7),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
                 "weeks_back": history_weeks_back(self.state_dir, cur, skip=_ro_now, only=self.history_libs())}
 
@@ -21624,9 +21628,17 @@ def first_apply_split(v):
                       marks={k: m for k, m in marks.items() if k != cause} if isinstance(marks, dict) else marks)
 
 
-def summary_gaps(managed, scored, up):
+def upgrades_read(up):
+    """1.3.1: the upgrade report with only the libraries its run read -> (report, [the others]). One that didn't answer keeps its
+    last results there, with their own time (kept_at): the 7 and 30 days they count ended then, so no total of today has them"""
+    ins = up.get("instances") if isinstance(up.get("instances"), dict) else {}
+    old = [n for n, v in ins.items() if isinstance(v, dict) and (v.get("kept_at") or v.get("not_read"))]
+    return (dict(up, instances={n: v for n, v in ins.items() if n not in old}) if old else up), old
+
+
+def summary_gaps(managed, scored, up, up_old=()):
     """1.3.1 (P5): {total in /api/summary: [the managed libraries it leaves out]}: no number of their own, or none read lately. A
-    total that has them all isn't in it. scored: {library: its latest numbers}, up: the upgrade report"""
+    total that has them all isn't in it. scored: {library: its latest numbers}, up, up_old: the upgrade report (upgrades_read)"""
     ups = up.get("instances") if isinstance(up.get("instances"), dict) else {}
     ups = {n: v for n, v in ups.items() if isinstance(v, dict)}
 
@@ -21638,7 +21650,7 @@ def summary_gaps(managed, scored, up):
     out = {k: [n for n in managed if (scored.get(n) or {}).get(f) is None]
            for k, f in (("misscored", "misscored_now"), ("cutoff_unmet", "cutoff_now"), ("x265_pct", "x265_now"))}
     # a Read only library is in the upgrade report too, so one without a number there is named as well
-    names = list(dict.fromkeys([*managed, *ups]))
+    names = list(dict.fromkeys([*managed, *ups, *up_old]))
     out.update({k: [n for n in names if not has(ups.get(n) or {})] for k, has in (("upgrades_7d", week), ("saved_gb_30d", saved))})
     return {k: v for k, v in out.items() if v}
 

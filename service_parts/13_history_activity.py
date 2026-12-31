@@ -770,7 +770,8 @@ def render_weekly(d, ago=0):
                 need_n = ftc["problems"] + dec_
                 sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
             span = _int(d.get("upgrades_days")) or 30
-            tiles += [(f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
+            tiles += [("Upgrades, 7 days", "not known", "couldn't be counted") if d.get("upgrades", 0) is None else
+                      (f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
                       ("Upgrades, 7 days", f"{_int(ups7.get('up')):,}", f"better copies imported; {ups:,} in {span} days"),
                       ("Needed you" if kept else "Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,

@@ -69,6 +69,8 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
 `not_checked` lists them (as `/api/weekly`'s does). A library whose last audit is over two days older than the newest one
 keeps its last numbers in `libraries`, and the totals leave it out (since 1.2.7); `not_counted` names it (since 1.3.1).
+A library that didn't answer the last upgrade check is left out of `upgrades_7d` and `saved_gb_30d` the same way: its
+last results count other days.
 
 Titles and release groups are never in it. Library names are.
 

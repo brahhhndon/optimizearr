@@ -9,5 +9,7 @@
 - **A past weekly report says when it was really made**, and an earlier week without a report says so.
 - **Upgrades: "scored lower or went back and forth".** The count always had both, but its name said only the first.
 - **`/api/summary` names the libraries a total leaves out**, in the new field `not_counted`.
+- **Upgrades and space saved leave out a library the last check couldn't read**, and say so. Its older numbers counted as
+  this week's.
 - **Searches that can't be counted are "not known", not 0**, on the pages and in the weekly report. `searches_today` in
   `/api/summary` is null then.

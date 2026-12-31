@@ -2959,8 +2959,9 @@ def needs_you_html(st, hide=False):
         ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
-            ["{} saved in 30 days (change in free space: {}, Recycle Bins: {})".format(
-                saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
+            ["{} saved in 30 days{} (change in free space: {}, Recycle Bins: {})".format(
+                saved_words(strip["saved_gb_30d"]), f" without {plural(len(gone), 'library', 'libraries')} not read by the last check"
+                if (gone := _strs(strip.get("saved_without"))) else "", *arrtool.space_beside_short(st.get("space_beside"), 30))]
             if strip.get("saved_gb_30d") else [])
         # 1.2.9 (X1-2): last night in one sentence, with Last night's words; the space saved has its own tile
         verdict = "<b>All good.</b> <span class=vsub>" + (str(st.get("last_night") or "") or _e(
@@ -3372,6 +3373,8 @@ def status_tiles(st):
         # 1.3.0 (U8-8): "Free space: not known" stood beside Disk's "4.1 TB free": it is the change that isn't known
         sub_ = "in the last 30 days. " + (f"Free space: {free_}" if free_[:3] != "not" else
                                           "Change in free space: not known yet") + f". Recycle Bins: {bins_}"
+        if gone := _strs(s.get("saved_without")):        # 1.3.1: the last check didn't read these
+            sub_ = f"without {plural(len(gone), 'library', 'libraries')} not read by the last check, " + sub_
         hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
         tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), sub_, "", hint_, whole=True)
     return "<div class=tiles>" + "".join(tiles) + "</div>"

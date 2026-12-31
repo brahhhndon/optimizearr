@@ -2649,11 +2649,13 @@ def render_search_caps(caps, day=None, extra=None):
         return ""
     if isinstance(day, dict) and isinstance(day.get("lanes"), dict):
         caps = dict(caps, last_24h=_int(day.get("searches")), last_hour=_int(day.get("hour")))
+    # 1.3.1: their list can't be read: not known, never the report's older numbers
+    lost = isinstance(day, dict) and day.get("searches", 0) is None
 
     def cap_row(label, key, used, cap, where, none):
         c = _int(cap)
         return (f"<tr><td><span title='Config file: sweep.{_e(key)}'>{_e(label)}</span></td>"
-                f"<td class=num>{_int(used)}</td>"
+                f"<td class=num>{'not known' if lost and not key.startswith('extra') else _int(used)}</td>"
                 f"<td>{none if not c else _e(f'{c:,}')}</td>"
                 f"<td class=mut>{where}</td></tr>")
     rows = [cap_row("Searches in the last hour", "max_searches_per_hour", caps.get("last_hour"), caps.get("per_hour"),
@@ -2858,7 +2860,9 @@ def lanes_count_note(rep, lanes_, st):
     total = sum(_int((v or {}).get("today")) for v in lanes_.values() if isinstance(v, dict))
     out = [f"These count titles searched in the 24 h before the search report ({when_text(rep.get('at'))})."]
     day = (st or {}).get("sweep_day") if isinstance(st, dict) else None
-    if isinstance(day, dict) and day.get("searches") is not None and _int(day.get("searches")) != total:
+    if isinstance(day, dict) and day.get("searches", 0) is None:                     # 1.3.1
+        out.append("The searches of the last 24 h aren't known: their list can't be read.")
+    elif isinstance(day, dict) and day.get("searches") is not None and _int(day.get("searches")) != total:
         n = _int(day.get("searches"))
         out.append(f"Status says {_e(plural(n, 'search', 'searches'))}: it counts searches in the 24 h before now, "
                    "so the two can differ.")
@@ -3023,7 +3027,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     own_ = render_own_scores(rep, libs)
     out.append(search_fold(own_, plural(len(own_score_rows(rep)), "library", "libraries")))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
-    out.append(search_fold(render_search_caps(rep.get("caps"), day, extra),
+    out.append(search_fold(render_search_caps(rep.get("caps"), day or (st or {}).get("sweep_day"), extra),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
                            (f"up to {_int(cp_.get('per_day')):,} searches a day" if _int(cp_.get("per_day"))
                             else "no daily cap") if cp_ else ""))
