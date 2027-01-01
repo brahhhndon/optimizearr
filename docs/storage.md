@@ -125,7 +125,8 @@ already makes.
   same title that isn't there, nothing of that title is deleted in any library**, because it may be this very file, renamed or moved. The
   page names the library and the missing file. Look for the file first, and check that its disk is there. Then set the right folder in that library (Edit →
   Path). **Press Refresh & Scan on the title only after that**, or when you are sure that the file is gone for good: a scan that
-  doesn't find the file makes the library forget it, and then the delete goes ahead. A Radarr or Sonarr on Windows gives paths such as
+  doesn't find the file makes the library forget it, and then the delete goes ahead. Radarr and Sonarr also scan by themselves (every 24 and 12 hours, unless Rescan after refresh was changed there), so
+  this holds a delete only until such a scan. A Radarr or Sonarr on Windows gives paths such as
   `D:\Movies`, which no storage folder can cover, so a title it shares with another library is always refused here: delete that file in
   Radarr or Sonarr. That holds for **Replace file…**, Replace corrupt file…, Remove this fake… and
   Leaving Soon too, so also for a title in an HD and a 4K library, and for a whole series when one of its episodes is missing. When the

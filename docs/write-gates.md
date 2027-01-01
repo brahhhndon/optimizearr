@@ -1395,7 +1395,8 @@ These may act on any library in the config, protect mode included, unless noted.
     listed one), when nobody can look (no storage folder covers it, or its disk doesn't answer), and when this title or that one has no id. The
     refusal names the library, the missing file and what to do. Another title's missing file stops nothing. `same_file` only says how sure it is. What gets
     it going again: the right folder in that library and then Refresh & Scan there, or for a movie `renamed_home` (below). A scan
-    that doesn't find the file makes the app forget it, and then nothing refuses: each refusal that asks for a scan says so (`SCAN_LAST`). For a
+    that doesn't find the file makes the app forget it, and then nothing refuses: each refusal that asks for a scan says so (`SCAN_LAST`).
+    **The limit:** Radarr and Sonarr also scan by themselves (every 24 and 12 hours, unless Rescan after refresh was changed there), and after such a scan this gate no longer knows of the file. For a
     library on Windows, whose paths no storage folder can cover, it says to delete the file in Radarr or Sonarr.
     **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
     the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage

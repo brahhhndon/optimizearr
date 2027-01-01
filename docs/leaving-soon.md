@@ -237,7 +237,8 @@ Radarr or Sonarr is read; one that doesn't answer stops the title). When another
 the title stays too: it can be this one, renamed or moved. That holds for every file of the same title, wherever its folder is
 (1.3.2), so a missing HD file also holds the 4K one. The page names the library and the file. Look for it first; when the title's folder got a new
 name or place, set that there (Edit → Path). Rescan it there only after that, or when you are sure that the file is gone for good: a scan
-that doesn't find the file makes that library forget it, and then the delete goes ahead.
+that doesn't find the file makes that library forget it, and then the delete goes ahead. Radarr and Sonarr also scan by themselves (every 24 and 12 hours, unless Rescan after refresh was changed there),
+so this keeps a title only until such a scan.
 If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
 (`storage.path_map`) for both libraries nobody can look, so a title that another library has too is kept.
 A whole title whose size changed while the confirm page was open

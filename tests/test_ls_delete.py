@@ -167,7 +167,8 @@ class Delete(F.LsBase):
         self.assertEqual(res["preview"]["rows"], [])
         os.remove(os.path.join(d, "Alpha", "Alpha.2160p.mkv"))
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
-        self.assertIn("Rescan it there first", res["preview"]["refused"][0]["why"])
+        self.assertIn("Check its folder there first", res["preview"]["refused"][0]["why"])
+        self.assertIn(T.SCAN_LAST, res["preview"]["refused"][0]["why"])
         self.assertIn("If radarr-4k means another folder by this path, delete the title in Radarr", res["preview"]["refused"][0]["why"])
         # 1.2.8 (L4-1): its title folder has another name, and is still there: only the title's id tells
         os.makedirs(os.path.join(d, "Alpha (2010)"))
@@ -176,6 +177,14 @@ class Delete(F.LsBase):
         self.assertIn("Set its new folder there first", res["preview"]["refused"][0]["why"])
         rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
         self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
+        # 1.3.2 (P2): the answer to a press isn't cut before it says what an early scan does, whatever the title's length
+        long = "A Very Long Made Up Title " * 4
+        self.entries["radarr"]["tmdb:101"]["title"] = uhd.items[0]["title"] = long.strip()
+        self.save_state()
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
+        self.assertIn(T.SCAN_LAST, why)
+        self.assertIn("The missing file: Old.mkv", why)
         uhd.items = []
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(len(res["preview"]["rows"]), 1)

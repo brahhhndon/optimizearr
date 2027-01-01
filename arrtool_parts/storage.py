@@ -395,7 +395,7 @@ def _read_again(here, top):
     """what makes the other library find its files again: here is the folder they can be in, top its title's folder as this
     machine sees it. A scan looks only in the title's own folder: with a new name for that one it would find nothing, forget the
     files, and the next delete would take them (1.2.8, L4-1)"""
-    return "Rescan it there first" if _lies_in(here, top) else f"Set its new folder there first (Edit → Path). {SCAN_LAST}"
+    return f"{'Check its' if _lies_in(here, top) else 'Set its new'} folder there first (Edit → Path). {SCAN_LAST}"
 
 
 def same_file(sc, a, b, top=None):
@@ -639,8 +639,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
                f"(Edit → Path): {', '.join(dict.fromkeys(homes.values()))}. Then press Refresh & Scan on the title there.")
     elif found["refiled"] or found["moved"]:
         why = (f"{', '.join(found['refiled'] or found['moved'])} still lists another name for it, and that file isn't there, so this may be its "
-               "file, renamed. " + (f"Set its new folder there first (Edit → Path). {SCAN_LAST}." if found["refiled"] else
-                                    "Rescan it there first (Refresh & Scan on the title).") + f" {_missing_names(lost[(found['refiled'] or found['moved'])[0]])}.")
+               "file, renamed. " + f"{'Set its new' if found['refiled'] else 'Check its'} folder there first (Edit → Path). {SCAN_LAST}. {_missing_names(lost[(found['refiled'] or found['moved'])[0]])}.")
     elif found["gone"] and (kept or not copy):
         why = (f"{', '.join(found['gone'])} lists a file of it that isn't there, so this may be that file, renamed or moved. " +
                _missing_words({x: lost[x] for x in found["gone"]}))
@@ -813,7 +812,7 @@ def folder_delete_refusal(model, path, others, unread, key=None):
             if fs:
                 return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name. "
                         # 1.2.8 (L4-4): two apps can each call a folder of their own by this path; no scan ever ends that
-                        f"{_read_again(lp, lo) if lo else 'Rescan it there first'}. {_missing_names(fs)}" +
+                        f"{_read_again(lp, lo) if lo else f'Check its folder there first (Edit → Path). {SCAN_LAST}'}. {_missing_names(fs)}" +
                         (f". If {x} means another folder by this path, delete the title in Radarr/Sonarr instead"
                          if _paths_meet({str(path)}, {str(o['path'])}) else ""))
     return _same_title_lost(sc, path, lp, others, key)

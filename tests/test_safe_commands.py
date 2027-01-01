@@ -905,7 +905,8 @@ class ActConfirmed(Act):
                     self.assertIn(want, pv["refused"] or "")
                     if want == moved:                # 1.2.8 (L4-1): a scan can't find it when the title's folder has a new name
                         self.assertEqual("Set its new folder there first" in pv["refused"], "(2015)" in b, case)
-                        self.assertEqual("Rescan it there first" in pv["refused"], "(2015)" not in b, case)
+                        self.assertEqual("Check its folder there first" in pv["refused"], "(2015)" not in b, case)
+                        self.assertIn(T.SCAN_LAST, pv["refused"])
                     with self.assertRaises(T.Abort):
                         self.run_act(libs, do="delete-file", file=7, after=after)
                     self.assertTrue(x.file)
@@ -1085,9 +1086,7 @@ class ActConfirmed(Act):
                     cli = mock.Mock(get=lambda p, rec=rec: [rec])
                     it = {"id": 12, "title": "Made Up", key + "Id": 5, "path": "/m/" + mine}
                     f = {"id": 7, "path": f"/m/{mine}/{sub}new.mkv", "size": 9}
-                    # a Mac's disk can take both spellings for one folder: then a scan there finds the file, and nothing is forgotten
-                    one = os.path.isdir(f"{d}/{old}") and os.path.samefile(f"{d}/{old}", f"{d}/{mine}")
-                    warned = "Rescan it there first" if one else "forget the file, and then this delete goes ahead"      # S1: what an early scan does
+                    warned = "forget the file, and then this delete goes ahead"      # S1: what an early scan does
                     with self.subTest(app=app, mine=mine, left=left):
                         for other, want in ((o, True), (dict(o, **{key + "Id": 0}), True)):      # without an id it can be the same title
                             with mock.patch.object(T, "others_now", lambda *a, other=other: ({"b": (cli, app, [other])}, [])):
@@ -1312,8 +1311,9 @@ class ActConfirmed(Act):
                 other = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key="tmdb:6")
             self.assertEqual("may keep its files" in other, want and "(2015)" not in path, path)     # another title's lost folder
             # 1.2.8 (L4-1): a scan of the title's old folder finds nothing, and then nothing refuses any more
-            self.assertEqual("Rescan it there first" in got, want and "(2015)" not in path and "nowhere" not in path, (path, got))
-            self.assertEqual("Check its folder there first (Edit → Path). Press" in got, want and "nowhere" in path, (path, got))     # 1.3.2: not seen from here
+            self.assertEqual("Check its folder there first (Edit → Path). Press" in got, want and "(2015)" not in path, (path, got))
+            if want:                         # 1.3.2 (P1): in this very folder too, a scan doesn't always find it
+                self.assertIn(T.SCAN_LAST, got, path)
             self.assertEqual("Set its new folder there first (Edit → Path). Press" in got, want and "(2015)" in path, (path, got))
             self.assertEqual("If b means another folder by this path, delete the title in Radarr" in got, path == "/m/kr/P", (path, got))
             self.assertEqual("may keep its files of P in the same folder" in got, want, (path, size, got))
@@ -1332,7 +1332,7 @@ class ActConfirmed(Act):
                                              ("/disk1/uhd/P (2015)", "old.mkv", "tmdb:5", far, set_it),   # nothing tells on two disks
                                              ("/m/kr/P/Old P", "old.mkv", "tmdb:5", None, set_it),        # a scan in there finds nothing
                                              ("/m/kr/P/Gone", "old.mkv", "tmdb:5", None, set_it),
-                                             ("/m/kr", "P/old.mkv", "tmdb:5", None, "Rescan it there first")):
+                                             ("/m/kr", "P/old.mkv", "tmdb:5", None, "Check its folder there first (Edit → Path). Press Refresh & Scan on the title there only once")):
             o = {"id": 3, "title": "P", "tmdbId": 5, "path": path, "hasFile": True, "movieFile": {"id": 1, "path": f"{path}/{name}", "size": 9}}
             with patch or mock.patch.object(os, "getpid", os.getpid):
                 got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key=key)
