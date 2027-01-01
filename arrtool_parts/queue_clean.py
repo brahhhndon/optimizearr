@@ -464,6 +464,17 @@ def download_ignored(c, h=None, t=None, client=None):
     return ""
 
 
+def availability_text(v):
+    """a torrent's availability (copies of it the swarm holds, a float like 49.98699951171875) in two decimals, rounded
+    down: 0.996 is not a full copy, so it must never read as 1.00. Text only: every rule compares the number itself"""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    text = f"{v:.2f}"
+    return f"{float(text) - 0.01:.2f}" if float(text) > v else text
+
+
 def queue_torrent_rule(t, cat, cfg, r):
     """rules from what qBittorrent says: stuck fetching metadata (only when that category is on: otherwise
     it stays "stalled", as before) and availability below 1 (reported whether on or not). -> (category, detail)"""
@@ -478,7 +489,7 @@ def queue_torrent_rule(t, cat, cfg, r):
     if cat is None and _qb_num(a) and 0 <= a < 1 and state not in (
             "pausedDL", "stoppedDL", "queuedDL", "checkingDL", "checkingResumeData", "moving", "metaDL",
             "forcedMetaDL", "allocating"):
-        return "low_availability", f"availability {a:.2f}: no peer has a full copy"
+        return "low_availability", f"availability {availability_text(a)}: no peer has a full copy"
     return None, ""
 
 
@@ -2854,7 +2865,7 @@ NOT_UPGRADE_LIB_WHY = {
     "update": "this version of Optimizearr has changes to apply in {lib}, so 'not an upgrade' can't be trusted there "
               "until you apply them",
     "setup": "{lib} isn't set up yet, so its formats may be wrong: 'not an upgrade' can't be trusted there until you apply its plan",
-    "move": "a movie in {lib} waits to move to its Lossless copy, so 'not an upgrade' can't be trusted there until you apply it",
+    "move": "a movie in {lib} waits to move to its Lossless copy, or to leave it, so 'not an upgrade' can't be trusted there until you apply it",
     "keep": "a title in {lib} can't move to Keep, so 'not an upgrade' can't be trusted there until that is fixed (the plan says "
             "what to change)",
     "down": "the last Edits in Radarr or Sonarr check couldn't reach {lib}, so its formats weren't checked",
@@ -3046,15 +3057,18 @@ def _cmd_queue_clean(model, args):
     try:
         with open(state_path(model, "verified.json")) as fh:
             vh = json.load(fh) or {}
-        vh, was_empty, to_move, to_keep = (vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ()),
-                                           set(vh.get("to_keep") or ()))
+        vh, was_empty, to_move, to_leave, to_keep = (vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ()),
+                                                     set(vh.get("from_lossless") or ()), set(vh.get("to_keep") or ()))
     except (OSError, ValueError, AttributeError, TypeError):
-        vh, was_empty, to_move, to_keep = None, set(), set(), set()
+        vh, was_empty, to_move, to_leave, to_keep = None, set(), set(), set(), set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
                    if vh != desired_hash(model) else
                    # 1.2.7: the check passes while a movie waits, and this hold covers every library, as it did before that
                    f"a movie in {', '.join(sorted(map(str, to_move)))} waits to move to its Lossless copy, so 'not an upgrade' is "
                    "held in every library until you apply it" if to_move else
+                   # 1.3.1: and while one waits to leave it: the owner's yes is for the upgrade search alone
+                   f"a movie in {', '.join(sorted(map(str, to_leave)))} waits to leave its Lossless copy, so 'not an upgrade' is "
+                   "held in every library until you apply it" if to_leave else
                    # 1.2.8: so does a title whose move to Keep is held: a removal could have it searched where it is
                    f"a title in {', '.join(sorted(map(str, to_keep)))} can't move to Keep, so 'not an upgrade' is held in every "
                    "library until that is fixed (the plan says what to change)" if to_keep else "")

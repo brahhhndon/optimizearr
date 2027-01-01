@@ -77,6 +77,7 @@ Leaving Soon leaves a title alone that any `Keep` entry names. `overlay-pin` lea
 A new movie with lossless sound waits in its base profile until your next Apply. The config check still passes, and says how
 many wait. The upgrade search leaves those movies alone until then, so no upgrade search replaces it. Radarr itself still
 can, when a better release turns up in its feeds before you apply.
+A movie in a Lossless copy whose file is no longer lossless x264 waits the same way to go back to the base profile (1.3.1).
 Queue cleaning removes nothing by itself meanwhile.
 
 ## Styles of your own (1.1.1)

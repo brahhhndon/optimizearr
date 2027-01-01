@@ -916,6 +916,9 @@ Settings' Save buttons are off, with links to review or discard them.
    decided formats stay one line (*all decided, kept as they are*). Each choice is a staged change: Run plan again shows it,
    Apply saves it. Step 2 only links up here while some are undecided.
 
+   A note at the top says when a staged change was left out because it was only half saved (a full disk, or a stop in
+   between). It goes away when you stage or apply something, or after a week (1.3.1).
+
    **The steps** below fold to one line when they are finished or empty: **Staged changes · Nothing staged · Add a
    change**, **✓ Plan · run 5 min ago, nothing to change**, **✓ Apply · applied yesterday and checked · Undo on Undo
    an apply**. A step that needs you stays open: staged changes, an out-of-date or failed plan, changes to apply, a
@@ -2429,7 +2432,8 @@ a login, with a new setup code.
    `secrets.json` in the config folder (Unraid: `/mnt/user/appdata/optimizearr/secrets.json`) in a text editor.
 2. Remove the whole `"page": {…}` entry, and the comma before or after it so the file is still valid JSON; leave every
    other line (your saved keys and the session entries). A file that can't be read locks the page instead of opening it; the login page then says so and why
-   (not valid JSON, or an owner other than the container's user), as do service.log and `/healthz`.
+   (not valid JSON, or an owner other than the container's user), as does service.log. `/healthz` says only that it can't
+   be read.
 3. Save the file and start the container.
 4. Open the page: it is locked and asks for the setup code. It is in the container log (`docker logs optimizearr`, or the
    Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.

@@ -721,13 +721,13 @@ def render_weekly(d, ago=0):
     back = ((d["weeks_back"] if d["weeks_back"] is not None else 0) if "weeks_back" in d else None)
     # one heading (the page's own: "Week of …"); the headline line only where the tiles don't already say it
     out = [weekly_pager(ago, d.get("week"), back), zone_note("The week and its days")]
-    kept = d.get("past") and parse_iso(d.get("kept_at"))          # 1.3.0 (F1-6): what that week's own report said besides
+    kept = d.get("past") and d.get("kept")          # 1.3.0 (F1-6): what that week's own report said besides
     if kept:
-        out.append(f"<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said "
-                   f"on {_e(when_plain(d['kept_at']))}.</p>")
+        out.append("<p class=mut>The library numbers are from the end of this week. The rest is what this week's report said"
+                   + (f" on {_e(when_plain(d['kept_at']))}" if d.get("kept_at") else "") + ".</p>")
     elif d.get("past"):
-        out.append("<p class=mut>An earlier week shows the library numbers from the audit history only: what needed "
-                   "you and what the jobs did are kept for the current week.</p>")
+        out.append("<p class=mut>These are the library numbers from the audit history. This week's report wasn't kept, or can't be read, so "
+                   "what needed you and what the jobs did isn't here. It is kept when a weekly report is sent.</p>")
     elif d.get("headline") and not d["libraries"]:
         out.append(f"<section><p>{_e(d['headline'])}</p></section>")
     fresh = read_lately(d["libraries"])
@@ -770,7 +770,8 @@ def render_weekly(d, ago=0):
                 need_n = ftc["problems"] + dec_
                 sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
             span = _int(d.get("upgrades_days")) or 30
-            tiles += [(f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
+            tiles += [("Upgrades, 7 days", "not known", "couldn't be counted") if d.get("upgrades", 0) is None else
+                      (f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
                       ("Upgrades, 7 days", f"{_int(ups7.get('up')):,}", f"better copies imported; {ups:,} in {span} days"),
                       ("Needed you" if kept else "Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
@@ -1735,6 +1736,7 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"played .+", "played recently"),
     (r"requested in Seerr, date unknown", "requested in Seerr, but the date isn't known"),
     (r"requested in Seerr N d ago", "requested recently"),
+    (r"requested in Seerr recently, .+", "requested recently"),
     (r"requested in Seerr since it entered Leaving Soon", "requested after it entered"),
     (r"requested by .+", "requested by someone whose requests stay"),
     (r"size unknown \(min_size_gb\)", "its size isn't known"),
@@ -2582,18 +2584,21 @@ def restore_titles_words(n):
             f"{n} titles go back to the profile they had then")
 
 
-# arrtool restore's dry-run line of what it monitors again (RESTORE_AGAIN): the count, as restore_again_words has it
-RESTORE_AGAIN_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_AGAIN) + r"((?:\d{1,7} titles?|seasons of \d{1,7} series"
-                              r"|\d{1,7} titles? and seasons of \d{1,7} series)) an Apply unmonitored", re.M)
+# arrtool restore's dry-run lines of what it monitors again (RESTORE_AGAIN), and of what stays off because its file is
+# gone (RESTORE_STAY): the count, as restore_again_words has it
+_RESTORE_COUNT = r"((?:\d{1,7} titles?|seasons of \d{1,7} series|\d{1,7} titles? and seasons of \d{1,7} series))"
+RESTORE_AGAIN_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_AGAIN) + _RESTORE_COUNT + " an Apply unmonitored", re.M)
+RESTORE_STAY_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_STAY) + _RESTORE_COUNT + "$", re.M)
 
 
-def restore_again(text):
-    """what the dry run says is monitored again -> (its words or "", the names, None when they aren't all there)"""
-    m = RESTORE_AGAIN_RX.search(str(text or ""))
+def restore_again(text, rx=RESTORE_AGAIN_RX, head=arrtool.RESTORE_AGAIN_HEAD):
+    """what the dry run says is monitored again (or, with RESTORE_STAY's rx and head, what stays off) -> (its words or
+    "", the names, None when they aren't all there)"""
+    m = rx.search(str(text or ""))
     if not m:
         return "", []
     lines = str(text).splitlines()
-    i = next((k for k, x in enumerate(lines) if x.strip() == arrtool.RESTORE_AGAIN_HEAD), None)
+    i = next((k for k, x in enumerate(lines) if x.strip() == head), None)
     if i is None or RESTORE_CUT in lines:
         return m.group(1), None
     out = []
@@ -2605,18 +2610,19 @@ def restore_again(text):
 
 
 def restore_again_html(text):
-    """the Restore… confirm's paragraph of the titles it monitors again: how many, what follows, their names in a fold"""
+    """the Restore… confirm's paragraph of the titles it monitors again: how many, what follows, their names in a fold.
+    Then the same of those that stay off because their file is gone, their names in sight while they are few"""
+    def which(names):
+        return ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
+                f"<details{' open' if names is stay and len(names) <= 20 else ''}><summary>Which ones</summary><ul class=rvals>"
+                + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>")
     words, names = restore_again(text)
-    if not words:
-        return ""
-    m = re.search(r"^  " + re.escape(arrtool.RESTORE_NO_FILE) + r"(\d{1,7})$", str(text), re.M)
-    n = _int(m.group(1)) if m else 0
-    bare = f" <b>{n} of them {'has' if n == 1 else 'have'} no file now</b>, so a new copy is downloaded once one is found." if n else ""
-    return (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
-            f"them again and may download.{bare} To undo that later: Unmonitor… on the title.</p>"
-            + ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
-               "<details><summary>Which ones</summary><ul class=rvals>"
-               + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"))
+    off, stay = restore_again(text, RESTORE_STAY_RX, arrtool.RESTORE_STAY_HEAD)
+    out = (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
+           f"them again and may download. To undo that later: Unmonitor… on the title.</p>{which(names)}") if words else ""
+    return out + ((f"<p><b>Stays unmonitored:</b> {_e(off)} an Apply unmonitored (Leaving Soon) without a file now. "
+                   "Monitored, the app would download a new copy. If you want one: Monitor… on the title.</p>"
+                   f"{which(stay)}") if off else "")
 
 
 def restore_understood(text):

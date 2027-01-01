@@ -422,7 +422,7 @@ class LoopsAndFiled(Base):
         h = S.render_upgrades(rep, q={})
         self.assertIn("replaced a legacy label</span>", h)
         self.assertLess(h.index("Made Up Real"), h.index("Made Up Old"))   # real downgrades first
-        self.assertIn("Scored lower (1)", h)
+        self.assertIn("Lower or back and forth (1)", h)
         self.assertIn("Replaced a legacy label (1)", h)
         only = S.render_upgrades(rep, q={"kind": "real"})
         self.assertIn("Made Up Real", only)
@@ -1666,7 +1666,7 @@ class Words(unittest.TestCase):
     def test_the_funnel_splits_scored_lower(self):
         h = text_fix113c_prob(S.upgrade_funnel_html(150, 150, 49, {"open": 13, "filed": 137}, split={"worse": 13, "gone": 51, "fine": 37}))
         self.assertNotIn("really worse", h)
-        self.assertIn("101 scored lower: 13 still worse or looping, 51 with no file any more, 37 better now or no real drop",
+        self.assertIn("Of those 101: 13 still worse or looping, 51 with no file any more, 37 better now or no real drop",
                       h)
 
     def test_a_reencode_suspect_says_what_is_true_of_it(self):
@@ -2104,8 +2104,7 @@ class BulkHideAndBack(Base):
     def test_the_undo_puts_back_what_was(self):
         svc, ids = self.three()
         svc.ignore_fix(ids[0], "forever")                     # hidden before the press: it stays hidden after the Undo
-        svc.ignore_fix_bulk(ids, "30")
-        tok = svc.bulk_undo_last
+        _n, tok = svc.hide_fix_bulk(ids, "30")
         self.assertRegex(tok, S.BULK_UNDO_RX)
         svc.ignore_fix(ids[1], "forever")                     # hidden again since, its own way: kept
         self.assertEqual(svc.undo_fix_bulk(tok), 3)
@@ -2118,9 +2117,9 @@ class BulkHideAndBack(Base):
         svc, ids = self.three()
         svc.ignore_fix(ids[0], "forever")
         svc.rebuilt_hides = {"radarr": {"ids": [ids[0]]}}
-        svc.ignore_fix_bulk(ids, "forever")
+        _n, tok = svc.hide_fix_bulk(ids, "forever")
         self.assertTrue(all(i["ignored"] for i in self.items(svc, "import")))
-        svc.undo_fix_bulk(svc.bulk_undo_last)
+        svc.undo_fix_bulk(tok)
         self.assertEqual([i["ignored"] for i in self.items(svc, "import")], [False] * 3)
 
     def test_show_the_ticked_again(self):

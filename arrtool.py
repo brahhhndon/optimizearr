@@ -99,7 +99,7 @@ import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
 import signal
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -133,7 +133,7 @@ PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "executio
          "extras", "monitor_review", "config_review", "setup_preview", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "399d32e0d22645ca19055acb8c3d72ce28eb88465a6000ab32182261b28d7186"
+PARTS_SHA256 = "b76ecf3780a166c802113cd4be262fe67fba31482bc2fa293a0c443e2b0148b2"
 
 
 def parts_sha256():

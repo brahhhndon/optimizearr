@@ -206,7 +206,8 @@ again instead).
   backup, restores, then reads the library back and says what isn't as in the backup. An older backup also takes back the
   later Applies in that library: the page names them first. Last, and only when the library reads back right, it
   monitors the titles again that those Applies unmonitored (Leaving Soon); the confirm names them, because the app looks
-  for them again and may download. After an Apply made before 1.2.6 they stay unmonitored, and the restore says how
+  for them again and may download. One without a file now stays unmonitored and is named too (1.3.1): Monitor… on the
+  title has a new copy looked for. After an Apply made before 1.2.6 they stay unmonitored, and the restore says how
   many. From a terminal:
   `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
   backup is left and listed.

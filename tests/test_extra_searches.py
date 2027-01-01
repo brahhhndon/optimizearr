@@ -44,7 +44,7 @@ class Which(unittest.TestCase):
         self.assertEqual(T.extra_used(state, t + 10), (4, {"missing": 2}))
         self.assertTrue(all(isinstance(v, float) for v in state.values()))        # an older version reads this file too
         self.assertEqual((T.searches_today(state, t), T.searches_last_hour(state, t)), (0, 0))     # counted once, under their title
-        T.note_searches(state, "radarr:1:", t + 2 * DAY)                          # and taken out when they are old
+        T.note_searches(state, "radarr:1:", t + 9 * DAY)                          # and taken out when they are old
         self.assertEqual([k for k in state if k.startswith(T.EXTRA_KEY)], [])
         ahead = {f"{T.EXTRA_KEY}missing@1": t + 9 * DAY}                           # the clock ran ahead
         self.assertTrue(T.stamps_to_now(ahead, {}, t))
@@ -114,7 +114,7 @@ class Run(SB._Sweep):
                 mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "lossless_now", lambda *a: ""), \
                 mock.patch.object(T, "search_cost", lambda m, c, a, r: cost(r["id"])), \
                 mock.patch.object(T, "sweep_guards", SB.CostlySearches.only_caps), mock.patch.object(T, "nap", nap), \
-                mock.patch.object(time, "time", lambda: clock[0]):
+                mock.patch.object(time, "time", lambda: clock[0]), mock.patch.object(T, "running_timer", lambda: clock[0]):
             rc, self.out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
         self.assertEqual(rc, 0, self.out[-2000:])
         self.now = clock[0]

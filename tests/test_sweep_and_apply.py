@@ -853,6 +853,7 @@ class RestoreMonitorsAgain(RV.Base):
     def test_201_titles_go_in_two_requests(self):
         self.radarr.items += [{"id": i, "title": f"M{i}", "tmdbId": 500 + i, "qualityProfileId": 1, "monitored": True}
                               for i in range(4, 202)]
+        self.radarr.files = [{"id": 900 + i, "movieId": i} for i in range(1, 202)]
         self.unmonitor("radarr", list(range(1, 202)))
         rc, out = self.restore(only=["radarr"])
         self.assertEqual(rc, 0, out)
@@ -1074,24 +1075,94 @@ class RestoreMonitorsAgain(RV.Base):
         rc, out = self.restore()                                    # run again: it is still in the list
         self.assertEqual((rc, self.on(self.radarr)[1], self.on(self.sonarr)[2]), (0, True, True), out)
 
-    def test_the_confirm_counts_those_without_a_file(self):
-        """1.2.8 (H4-1): turned on as before, and the confirm says how many have none now"""
+    def no_file(self, rows, **more):
+        """Sonarr's own counts: {series id: {season number: files}}"""
+        for m in self.sonarr.items:
+            if m["id"] in rows:
+                m["statistics"] = {"episodeFileCount": sum(rows[m["id"]].values()), **more}
+                for s in m.get("seasons") or []:
+                    if s["seasonNumber"] in rows[m["id"]]:
+                        s["statistics"] = {"episodeFileCount": rows[m["id"]][s["seasonNumber"]]}
+
+    def test_a_movie_whose_file_is_gone_stays_off(self):
+        """1.3.1 (H4-1): turned on, the app would download it again. The confirm and the result name it"""
+        self.radarr.items[0]["title"] = "Fast <b>Five"
         self.unmonitor("radarr", [1, 2])
-        files = self.radarr.files = [{"id": 900 + i, "movieId": i} for i in (1, 2)]
-        self.radarr.files = files[:1]
+        self.radarr.files = [{"id": 902, "movieId": 2}]
         out = self.restore(False, ["radarr"])[1]
-        self.assertIn("<b>1 of them has no file now</b>, so a new copy", S.restore_dry_run_html(out, "radarr"))
-        self.radarr.files = files
+        self.assertIn(self.HEAD + "1 title an Apply unmonitored", out)
+        h = S.restore_dry_run_html(out, "radarr")
+        self.assertIn("<b>Monitored again:</b> 1 title an Apply unmonitored", h)
+        self.assertIn("<ul class=rvals><li>Hacksaw Ridge</li></ul>", h)
+        self.assertIn("<b>Stays unmonitored:</b> 1 title an Apply unmonitored (Leaving Soon) without a file now", h)
+        self.assertIn("<details open><summary>Which ones</summary><ul class=rvals><li>Fast &lt;b&gt;Five</li></ul>", h)
+        self.assertTrue(S.restore_understood(out).endswith(", and 1 title is monitored again"))
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.monitoring()), (0, [("radarr", "/movie/editor", {"movieIds": [2], "monitored": True})]), out)
+        self.assertEqual((self.on(self.radarr)[1], self.on(self.radarr)[2]), (False, True))
+        self.assertIn("  " + T.RESTORE_STAY + "1 title ('Fast <b>Five'). To have a new copy looked for: Monitor… on the title", out)
+        self.assertIn("radarr: restored and checked", out)
+
+    def test_with_every_file_gone_nothing_is_turned_on(self):
+        self.unmonitor("radarr", [1, 2])
+        self.radarr.files = []
         out = self.restore(False, ["radarr"])[1]
-        self.assertNotIn("no file now", S.restore_dry_run_html(out, "radarr"))
-        for it, part, want in (({"hasFile": False}, None, True), ({"hasFile": False, "movieFile": {"id": 1}}, None, False), ({}, None, False),
+        h = S.restore_dry_run_html(out, "radarr")
+        self.assertIn("<b>Stays unmonitored:</b> 2 titles", h)
+        self.assertNotIn("onitored again", h + S.restore_understood(out))
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.monitoring()), (0, []), out)
+        cut = self.restore(False, ["radarr"])[1].partition(T.RESTORE_STAY_HEAD)[0] + "\n\n" + S.RESTORE_CUT
+        self.assertIn("too many to show here", S.restore_dry_run_html(cut, "radarr"))
+
+    def test_a_series_and_a_season_whose_files_are_gone_stay_off(self):
+        self.unmonitor("sonarr", [2, 3, (1, [0, 1])])
+        self.no_file({1: {0: 3, 1: 0}, 2: {}, 3: {1: 4}})
+        out = self.restore(False, ["sonarr"])[1]
+        h = S.restore_dry_run_html(out, "sonarr")
+        self.assertIn("<b>Monitored again:</b> 1 title and seasons of 1 series", h)
+        self.assertIn("<b>Stays unmonitored:</b> 1 title and seasons of 1 series", h)
+        self.assertIn("<li>Example Sitcom</li><li>Example Keep Show: season 1</li></ul>", h)
+        rc, out = self.restore(only=["sonarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.on(self.sonarr), {1: True, 2: False, 3: True})
+        self.assertEqual([s["monitored"] for s in self.sonarr.items[0]["seasons"]], [True, False])
+        self.assertEqual([x[1] for x in self.monitoring()], ["/series/1", "/series/editor"])
+
+    def test_a_season_without_a_file_says_so_and_not_to_turn_it_on(self):
+        """it had an episode off before the Apply too: the missing file is the reason that is said"""
+        self.sonarr.episodes[4]["monitored"] = False
+        self.unmonitor("sonarr", [(1, [1])])
+        self.no_file({1: {0: 3, 1: 0}})
+        out = self.restore(False, ["sonarr"])[1]
+        self.assertIn("    + Example Keep Show: season 1\n", out)
+        self.assertNotIn("Turn the season on in Sonarr", out)
+
+    def test_only_a_clear_no_file_counts(self):
+        gone = {"hasFile": False}
+        season = lambda **st: {"seasons": [{"seasonNumber": 1, "statistics": st}]}  # noqa: E731
+        for it, part, want in ((gone, None, True), ({**gone, "statistics": {"movieFileCount": 0, "sizeOnDisk": 0}}, None, True),
+                               ({**gone, "movieFile": {"id": 1}}, None, False), ({**gone, "movieFileId": 7}, None, False),
+                               ({**gone, "statistics": {"movieFileCount": 1}}, None, False), ({}, None, False), ({"hasFile": None}, None, False),
                                ({"statistics": {"episodeFileCount": 0}}, None, True), ({"statistics": {}}, None, False),
-                               ({"seasons": [{"seasonNumber": 1, "statistics": {"episodeFileCount": 0}}]}, 1, True),
-                               ({"seasons": [{"seasonNumber": 1, "statistics": {"episodeFileCount": 3}}]}, 1, False),
-                               ({"seasons": []}, 1, False)):
-            self.assertEqual(T.restore_no_file(it, part), want, it)
-        self.assertEqual(self.restore(True, ["radarr"])[0], 0)
-        self.assertEqual((self.on(self.radarr)[1], self.on(self.radarr)[2]), (True, True))
+                               ({"statistics": {"episodeFileCount": 0, "sizeOnDisk": 9}}, None, False), ({"statistics": None}, None, False),
+                               ({"statistics": {"episodeFileCount": False}}, None, False),
+                               (season(episodeFileCount=0), 1, True), (season(episodeFileCount=3), 1, False),
+                               (season(), 1, False), ({"seasons": []}, 1, False)):
+            with self.subTest(it=it, part=part):
+                self.assertIs(bool(T.restore_no_file(it, part)), want)
+        self.unmonitor("radarr", [1])                               # the app doesn't say: on again, as before
+        get = self.radarr.get
+        with mock.patch.object(self.radarr, "get", lambda p: [
+                {k: v for k, v in m.items() if k not in ("hasFile", "movieFile")} for m in get(p)] if p == "/movie" else get(p)):
+            self.assertEqual(self.restore(only=["radarr"])[0], 0)
+        self.assertTrue(self.on(self.radarr)[1])
+
+    def test_an_app_that_cannot_be_read_turns_nothing_on(self):
+        self.unmonitor("radarr", [1])
+        with mock.patch.object(T, "restore_again", side_effect=RuntimeError("GET /movie: HTTP 502")):
+            rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.monitoring(), self.on(self.radarr)[1]), (1, [], False), out)
 
     def test_the_confirm_names_them(self):
         self.radarr.items[0]["title"] = "Fast <b>Five"

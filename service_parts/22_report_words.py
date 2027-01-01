@@ -9,7 +9,6 @@ SETTINGS_TAB_LEAD = {
     # 5.14: what saves at once and what waits for Apply is said once, under the table (LIBRARIES_SAVE_WORDS)
     "libraries": "Which Radarr/Sonarr libraries Optimizearr reads, and which it may manage. Saving here changes "
                  "nothing in Radarr or Sonarr.",
-    # round 4 (D4): one fact a line ("\n" starts a new line)
     # live review (system-22): one line; what asks first is said once, in the card under it
     "schedule": "When each job runs. Jobs that only read are safe to leave on.",
     "notifications": "Where alerts go (Discord, ntfy, email and others). Saving changes nothing in your apps.",
@@ -17,18 +16,19 @@ SETTINGS_TAB_LEAD = {
                     "only what is read. Buttons that change an app (a torrent client's, for one) stay off until you "
                     "turn them on, each on its own card.",
     # live review (system-21): every section the tab holds
-    "rules": "Rules for queue cleaning, Leaving Soon, the file checks, Keep it fixed, the torrent jobs and ignored "
-             "downloads.\nSaving here changes nothing in Radarr, Sonarr or any other "
-             "app.\nQueue rules sort the Queue page right away.\nRemovals and Leaving Soon act once their job is on.",
-    "general": "Choose the theme and how Optimizearr finds your apps.\nFolders and config backups are set here too.",
+    "rules": "Rules for queue cleaning, Leaving Soon, file checks, Keep it fixed, torrent jobs and ignored "
+             "downloads. Saving here changes nothing in Radarr, Sonarr or any other "
+             "app. Queue rules sort the Queue page right away. Removals and Leaving Soon act once their job is on.",
+    "general": "Choose the theme and how Optimizearr finds your apps. Folders and config backups are here.",
     "import": "Bring settings over from Recyclarr, Decluttarr and others. Nothing changes until you stage and Apply.",
 }
 
 
 def settings_tab_lead(tab):
-    """a Settings tab's plain answer, its first line"""
+    """a Settings tab's plain answer, at its top: one short paragraph on every tab (opt-1026: a line for each sentence
+    left "downloads." alone on one)"""
     t = SETTINGS_TAB_LEAD.get(tab)
-    return "<p class=pans>" + "".join(f"<span class=ln>{_e(x)}</span>" for x in t.split("\n")) + "</p>" if t else ""
+    return f"<p class=pans>{_e(t)}</p>" if t else ""
 
 
 _IMPORT_UNIT_RX = re.compile(r"^[A-Za-z%]{1,8}(/[A-Za-z]{1,6})?\Z")

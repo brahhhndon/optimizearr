@@ -64,9 +64,63 @@ class Known(C.ServiceBase):
             json.dump({"at": now, "instances": {"radarr": {"counts": {"up": 5}}}}, fh)
         self.assertIsNone(svc.summary()["upgrades_7d"])
 
+    def test_a_total_names_the_libraries_it_leaves_out(self):
+        """1.3.1 (P5): a sum over one of two libraries looked like the sum of both"""
+        svc = self.service(jobs={})
+        svc.cfg["instances"] = {n: {"app": "radarr", "mode": "tiered", "url": "http://x"} for n in ("radarr", "movies-b")}
+        svc.cfg["instances"]["old"] = {"app": "radarr", "mode": "protect", "url": "http://x"}
+        now = self.fill(svc, up=3)
+        s = svc.summary()
+        self.assertEqual({k: v for k, v in s["not_counted"].items() if k != "saved_gb_30d"},
+                         dict.fromkeys(("misscored", "cutoff_unmet", "x265_pct", "upgrades_7d"), ["movies-b"]))
+        self.assertEqual((s["misscored"], s["upgrades_7d"]), (0, 3))                     # the numbers stay what they were
+        with mock.patch.object(svc, "read_verified", lambda: {"at": now}):
+            self.assertEqual(svc.summary()["say"], "No open problems. 1 library has no recent score check. 3 upgrades in 7 days, without 1 library "
+                                                   "that couldn't be counted.")
+        del svc.cfg["instances"]["movies-b"]
+        self.assertFalse(set(svc.summary()["not_counted"]) - {"saved_gb_30d"})
+
+    def test_an_older_reading_of_the_upgrades_is_left_out_and_named(self):
+        """1.3.1: a library that didn't answer the last upgrade check keeps its older results in the report: other days' numbers"""
+        svc = self.service(jobs={})
+        svc.cfg["instances"] = {n: {"app": "radarr", "mode": "tiered", "url": "http://x"} for n in ("radarr", "movies-b")}
+        now = self.fill(svc)
+        one = {"counts_7d": {"up": 3}, "counts": {"up": 9}, "space": {k: {"saved": 5 * 10 ** 9, "sized": 1} for k in ("7", "30")}}
+        path = os.path.join(self.cfg["state_dir"], "upgrades.json")
+
+        def report(**libs):
+            with open(path, "w") as fh:
+                json.dump({"at": now, "days": 30, "instances": libs}, fh)
+        old = dict(one, kept_at="2026-11-01T05:00:00", not_read=True)
+        report(radarr=one, **{"movies-b": old})
+        s, w = svc.summary(), svc.weekly_data()
+        self.assertEqual((s["upgrades_7d"], s["saved_gb_30d"]), (3, 5.0))
+        self.assertEqual([s["not_counted"][k] for k in ("upgrades_7d", "saved_gb_30d")], [["movies-b"]] * 2)
+        self.assertEqual((w["upgrades_7d"]["up"], w["upgrades"]["up"], w["saved_7d"]), (3, 9, 5 * 10 ** 9))
+        self.assertIn("3 upgrades in 7 days, without 1 library not read by the last check", w["headline"])
+        self.assertEqual(sum("without 1 library not read by the last check" in x for x in w["robots"]), 2, w["robots"])
+        tile = S.status_tiles({"strip": svc._safe_summary(), "jobs": {}})
+        self.assertIn("without 1 library not read by the last check", tile)
+        report(radarr=old, **{"movies-b": old})                                     # none was read: not known, never 0
+        s, w = svc.summary(), svc.weekly_data()
+        self.assertEqual((s["upgrades_7d"], s["saved_gb_30d"], w["upgrades"], w["saved_7d"]), (None,) * 4)
+        self.assertIn("upgrades not known", w["headline"])
+        self.assertRegex(S.render_weekly(w), r"Upgrades, 7 days</span><b>not known<")
+        report(radarr=one, **{"movies-b": one})
+        self.assertEqual((svc.summary()["upgrades_7d"], svc.summary()["not_counted"].get("upgrades_7d")), (6, None))
+
+    def test_searches_today_is_null_when_not_known(self):
+        """1.3.1 (P6)"""
+        svc = self.service(jobs={})
+        self.assertEqual(svc.summary()["searches_today"], 0)
+        os.mkdir(os.path.join(self.cfg["state_dir"], "sweep-history.jsonl"))
+        self.assertIsNone(svc.summary()["searches_today"])
+        self.assertNotIn("\noptimizearr_searches_24h ", svc.metrics())
+
     def test_say(self):
         """M4-2: problems first, then what needs the owner, then the week; "all fine" only when it knows"""
         svc = self.service(jobs={})
+        svc.cfg["instances"] = {"radarr": svc.cfg["instances"]["radarr"]}      # fill() writes numbers for this one only (1.3.1, P5)
         said = lambda: svc.summary()["say"]                                                         # noqa: E731
         self.assertEqual(said(), "No config check has passed yet.")
         with mock.patch.object(svc, "read_verified", lambda: {"at": S.iso(svc.clock())}):
@@ -94,7 +148,7 @@ class Known(C.ServiceBase):
 
     def test_the_docs_say_which_can_be_null(self):
         d = doc("dashboards.md")
-        for k in ("misscored", "cutoff_unmet", "queue_needs_you", "upgrades_7d", "to_fix"):
+        for k in ("misscored", "cutoff_unmet", "queue_needs_you", "upgrades_7d", "to_fix", "searches_today"):
             self.assertIn(f"| `{k}` | number or null |", d)
         for k in ("queue_needs_you", "upgrades_7d", "to_fix", "x265_pct"):
             self.assertIn(f'availability: "{{{{ value_json.{k} is not none }}}}"', d)

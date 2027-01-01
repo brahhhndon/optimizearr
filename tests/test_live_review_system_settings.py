@@ -86,7 +86,7 @@ class Rules(unittest.TestCase):
         "Set" / "Defaults" beside "On" / "Off"; a "Keep it fixed" heading over a card of the same name"""
         h = page("/settings?tab=rules")
         for w in ("queue cleaning", "Leaving Soon", "Keep it fixed", "torrent jobs", "ignored downloads"):
-            self.assertIn(w, S.SETTINGS_TAB_LEAD["rules"].split("\n")[0])
+            self.assertIn(w, S.SETTINGS_TAB_LEAD["rules"].split(". ")[0])
         idx = re.search(r"<div class=sidx role=navigation aria-label='On this page'>(.*?)</div>", h).group(1)
         for a in ("#int-queue_clean", "#int-leaving_soon", "#int-quarantine", "#int-keep_fixed", "#int-torrent_jobs",
                   "#ignored-downloads"):

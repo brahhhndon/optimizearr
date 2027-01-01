@@ -1417,14 +1417,17 @@ def cmd_apply(model, args):
         now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
         now_mv = {(m["id"], m["from"], m["to"]) for m in now_ops.get("moves") or []}
         # Leaving Soon unmonitors are outside the fingerprint too: only those plan would offer now are written
-        now_rows = {u["id"]: u for u in leaving_soon_unmonitor(model, n, app, live)[0]}
+        now_rows, ls_notes = leaving_soon_unmonitor(model, n, app, live)
+        for x in ls_notes if ops_f.get("unmonitor") else ():
+            print(f"  note: {x}")
+        now_rows = {u["id"]: u for u in now_rows}
         now_un = set(now_rows)
         planned_un = ops_f.get("unmonitor") or []
         ops_f["unmonitor"] = [x for x in (ls_unmonitor_now(u, now_rows) for u in planned_un
                                           if isinstance(u, dict) and u.get("id") in now_un) if x]
         if len(ops_f["unmonitor"]) < len(planned_un):
             print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
-                  "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
+                  "offered (watched or requested since, taken out of the collection, back in Keep, already unmonitored, or edited by hand)")
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
         # name), so they never count as a difference. held_moves is words too: how many titles a move was held for.
         # overlay_gone is read by the page alone, and counts the titles with a file: every first download changes it
@@ -2000,7 +2003,7 @@ def verify_run(model, args, fails, at):
     inconclusive, checks, untested, warns = [], 0, [], []
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
-    rollout_pending, lives, waiting, updating, to_lossless, to_keep = [], {}, {}, {}, {}, {}
+    rollout_pending, lives, waiting, updating, to_lossless, from_lossless, to_keep = [], {}, {}, {}, {}, {}, {}
     rank_hits = {}                  # what rank_notes matched, for the next library with the same formats
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
@@ -2026,6 +2029,9 @@ def verify_run(model, args, fails, at):
         moving = [] if wait else lossless_waiting(model, n, app, live, ops)
         if moving:                      # 1.2.7: counted apart; whatever else differs still fails below
             to_lossless[n], ops = len(moving), ops_without_moves(ops, moving)
+        leaving = [] if wait else lossless_leaving(model, n, app, live, ops)
+        if leaving:                     # 1.3.1: the way back, the same
+            from_lossless[n], ops = len(leaving), ops_without_moves(ops, leaving)
         # 1.2.8: a move that is held is no change to apply, but the title is where its file can be replaced all the same: it
         # waits like the others (queue cleaning's pause), and one that belongs in Keep is said in the result
         held = ops.get("held_kinds") or {}
@@ -2208,6 +2214,8 @@ def verify_run(model, args, fails, at):
         print("  note  " + f)
     for n, c in sorted(to_lossless.items()):
         print(f"  note  {n}: {lossless_waiting_words({n: c})}. The upgrade search leaves {'it' if c == 1 else 'them'} alone until then")
+    for n, c in sorted(from_lossless.items()):
+        print(f"  note  {n}: {lossless_leaving_words({n: c})}. The upgrade search leaves {'it' if c == 1 else 'them'} alone until then")
     for f in warns:
         # 1.0.8: the profile's own order, not a format, ranks resolution: a warning that never fails verify
         print("  warn  " + f)
@@ -2255,12 +2263,14 @@ def verify_run(model, args, fails, at):
                             "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {}),
                            **({"to_lossless": to_lossless} if to_lossless else {}),
+                           **({"from_lossless": from_lossless} if from_lossless else {}),
                            **({"to_keep": to_keep} if to_keep else {}),
                            **({"empty": sorted(empty)} if empty else {})))
     setup_done_mark(model, [n for n in checked if n not in rollout_pending])
     # an empty library's formats and scores matched too: its next update can be said as an update
     last_match_mark(model, {n: lives[n] for n in checked + sorted(empty) if n not in rollout_pending})
     but = (f" ({lossless_waiting_words(to_lossless)})" if to_lossless else "") + \
+        (f" ({lossless_leaving_words(from_lossless)})" if from_lossless else "") + \
         (f" ({keep_held_words(sum(to_keep.values()))})" if to_keep else "") + \
         (f" (empty, not searched yet: {', '.join(sorted(empty))})" if empty else "")
     if rollout_pending:
@@ -2382,7 +2392,7 @@ def writer_suspect_line(n, app, back, times, guards=()):
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
-    problems, waiting, updating, matched, to_lossless = [], {}, {}, {}, {}
+    problems, waiting, updating, matched, to_lossless, from_lossless = [], {}, {}, {}, {}, {}
     hp = state_path(model, "drift-history.json")
     try:
         with open(hp) as fh:
@@ -2420,6 +2430,9 @@ def cmd_drift(model, args):
         moving = lossless_waiting(model, n, app, live, ops)
         if moving:                      # 1.2.7: nobody edited anything; whatever else differs is said below
             to_lossless[n], ops = len(moving), ops_without_moves(ops, moving)
+        leaving = lossless_leaving(model, n, app, live, ops)
+        if leaving:                     # 1.3.1: the way back, the same
+            from_lossless[n], ops = len(leaving), ops_without_moves(ops, leaving)
         held = (ops.get("held_kinds") or {}).get("Lossless")
         if held:                        # 1.2.8: its move is held, and the movie waits all the same (verify counts it too)
             to_lossless[n] = to_lossless.get(n, 0) + held
@@ -2458,7 +2471,7 @@ def cmd_drift(model, args):
                        or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
-            if n in to_lossless:            # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
+            if n in to_lossless or n in from_lossless:    # queue cleaning's "not an upgrade" stays held there, as before 1.2.7
                 by_lib[n] = "a move waits"
             elif (ops.get("held_kinds") or {}).get("Keep"):              # 1.3.0 (opt-1000 c): never said as a move to Lossless
                 by_lib[n] = "a move to Keep is held"
@@ -2508,7 +2521,8 @@ def cmd_drift(model, args):
               "Next: plan, then apply")
         return 1
     print("no drift: live matches desired state and all invariants hold"
-          + (f". {lossless_waiting_words(to_lossless)}" if to_lossless else ""))
+          + (f". {lossless_waiting_words(to_lossless)}" if to_lossless else "")
+          + (f". {lossless_leaving_words(from_lossless)}" if from_lossless else ""))
     return 0
 
 

@@ -130,7 +130,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
     movie alone that belongs in a Lossless copy, and a title of the Keep list that can't move to its Keep copy (`keep_held_ids`,
     asked again right before each search): both stay where their file can be replaced. The check passes and names them in its
-    result, amber on the page. Either one pauses queue cleaning, like a movie that waits for Apply (`to_lossless`, `to_keep`);
+    result, amber on the page. Either one pauses queue cleaning, like a movie that waits for Apply (`to_lossless`, `from_lossless`, `to_keep`);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
@@ -415,16 +415,20 @@ everywhere.
   copy's profile, when only such a move needs it) is counted apart: `verify` passes with `(1 movie waits to move to its
   Lossless copy: plan, then Apply)`, and `drift` ends clean with the same words. `lossless_waiting` proves each move again on
   what was read. A title in a profile that isn't in the list, a movie listed twice or two profiles with one name count as
-  before. Every other difference still fails, also beside such a movie: a move out of Lossless, into Keep or Efficient, a
+  before. Every other difference still fails, also beside such a movie: a move into Keep or Efficient, a
   score, a format. The move itself is still only made by Apply.
-  The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
+  **1.3.1, the way back** (the owner's yes of 2026-12-30): a planned move out of a Lossless copy into its own base profile, which
+  has to be there already, is counted apart the same way (`lossless_leaving`): `(1 movie waits to leave its Lossless copy: plan,
+  then Apply)`. Proven again: the file's video and audio were read, and it is no x264 file with a lossless track. A move out of
+  Lossless into Keep or Efficient still fails the check.
+  The upgrade search never sends such a movie, whichever way it waits, in any lane (`hold_lossless`), and asks again right before each search
   (`lossless_now`). `left_alone_now` (1.2.8) asks the same way whether the title, its season and its episodes are still
   monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`,
   whether it is a Keep one. 1.3.0: a Keep one whose Upgrades Allowed is on is left alone with `skip_keep` off too
   (`keep_left_alone`), and a title whose profile allows no upgrades now is searched for a missing file only. A library or a
   movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
-  waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
+  waits, either way (`lossless_hold`, from the check's line and `verified.json` `to_lossless` and `from_lossless`), since a removal can make Radarr search
   for that movie. A title of the Keep list whose move there is held pauses them the same way (`keep_hold`, `to_keep`, 1.2.8).
   "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
 - **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
@@ -1441,6 +1445,8 @@ These may act on any library in the config, protect mode included, unless noted.
   - `POST /command` `{"name": "ManualImport", "importMode": "copy", "files": [...]}`: each entry exactly `LIDARR_IMPORT_KEYS`, one
     download id, one track a file, that album and that edition, at most `LIDARR_EDITION_FILES_MAX` (100) files
     (`lidarr_import_body_ok`). Not sent when Lidarr, asked again after the first write, refuses a file or matches it otherwise.
+    When it isn't sent, fails or brings in too little, the button can't be pressed for it again: the result says to finish it in
+    Lidarr, Activity → Queue → Manual Import (1.3.1).
 
   Both are bound in `Client.lidarr_edition` by `act_lidarr_edition` alone, each once, in that order; every other write to a
   Lidarr but the queue removal stays refused. Refused: an album Lidarr has files for (they would no longer count), a file with any
@@ -1941,6 +1947,12 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     app has the same tmdb or tvdb id under that number and still has the title (or season) off. One only "planned" (the
     Apply was cut off) is named and left alone, and so is one that is gone or replaced. An Apply made before 1.2.6 has no
     list: the restore says how many titles stay unmonitored, as before.
+  - **A title without a file now stays off** (1.3.1; approved by the owner on 2026-12-30): its file was deleted since, and
+    monitored the app would download it again. For a movie, a season and a whole series, each by the app's own answer at
+    that moment (`restore_no_file`): only a plain "no file" or a count of 0 counts. An answer without the field, or one
+    that contradicts itself, is monitored again as before; a library that can't be read turns nothing on. The confirm and
+    the result name them. A whole series that still has some files is monitored again, also when one of its seasons has
+    none. The cost: a file lost by accident isn't fetched again until **Monitor…** is pressed on the title.
   - **A season with an episode that was off before the Apply stays off.** Sonarr turns on every episode of a season with
     it, and that one could then be downloaded. The confirm and the result name the season and the episodes: turn the
     season on in Sonarr, then those off again. The same when the list doesn't say which were off.
@@ -2029,8 +2041,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   The endpoint is unverified against a live server and may need Plex Pass; the docs say so.
 - **Unmonitor** after the grace period goes only through plan → apply (**UNMONITOR** rows). Never unmonitor by any
   other path, never add an unmonitor to a plan file by hand (apply drops it), and never shorten `grace_days` or lift
-  an exclusion (Keep, recent plays or requests, `keep_requested_by`, protected libraries) for the owner. A
-  `per_season` row keeps its seasons; apply refuses a row whose seasons the current offer no longer has, so an
+  an exclusion (Keep, recent plays or requests, `keep_requested_by`, protected libraries) for the owner.
+  Plan and apply read the collection again (1.3.1, `ls_rows_in_collection`): a title taken out by hand isn't offered, and none is when
+  it can't be read. A `per_season` row keeps its seasons; apply refuses a row whose seasons the current offer no longer has, so an
   unmonitor never widens to the whole series.
 - **Delete ticked…** (`POST /leaving-soon/delete`, `op=delete`; the same route also takes `op=seerr` for **Clear in
   Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
@@ -2049,10 +2062,13 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), not requested in Seerr since it entered (1.3.0, `ls_saved_since`: with a `seerr` block, whatever
-    the rules look at; a request without a date counts, and a Seerr that can't be read stops the sync and the delete), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
-    unmonitored it (until the next sync, which gives it a new grace period; after that it can be deleted though it is monitored, 1.2.11. Press
-    Keep to hold it for good), and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
-    effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
+    the rules look at; a request without a date counts, and a Seerr that can't be read stops the sync and the delete. Since 1.3.1
+    Seerr is read again for each title, and one that can't be read then refuses the title), its grace period not passed whole between
+    two runs (1.3.1, `ls_jumped`: the next sync gives it new days, once), still in the collection, not Keep or keep-tagged, not held,
+    not owner-added, not monitored again after Leaving Soon unmonitored it (until the next sync, which gives it a new grace period;
+    after that it can be deleted though it is monitored, 1.2.11. Press Keep to hold it for good), and never on a protected library
+    (one can't be in Leaving Soon, so `allow_protected` has no effect). The plays that last read finds are judged
+    too (1.1.4): one from before it entered can also end a match.
     An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
     read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
     comes from the 6-hour cache (1.1.6). A session list or history that can't be read refuses the title.
@@ -2266,7 +2282,11 @@ write. The owner approved it on 2026-12-29, for exactly this:
   anything is off, that title gets its old label back (and its old name, when it was renamed), and the run stops. It says
   what it couldn't put back.
 - **A run that was cut off** between the two is found in the journal by the next one, and finished or put back before anything
-  new. The page shows it until then.
+  new. The page shows it until then. In another library than the press's, it waits while that app is busy, doesn't answer or
+  answers with an error, as long as nothing was sent for it on this press. A journal with a damaged line stops every run and
+  undo of this kind: the refusal and To fix name its titles and say to move the file away.
+- **A put-back that the naming format no longer allows** leaves the title with its new label and name, which belong together. The
+  journal says `kept`, and the Undo of that run takes it once the format is back.
 - **Subtitles:** the app renames the ones it knows. This tool can't see the others, and the confirm says so.
 - **Journal:** `journals/legacy-group-….jsonl`, `kind: legacy-group`: the library, the file ids, the title, and the label and
   the name before and after. Never a record, never a history row (a grab's holds download links with keys).
@@ -3086,6 +3106,9 @@ Its heading and tick box then promise a replacement only for the files no guard 
   `replace-label-undo-….jsonl`. On the command line: `relabel-replace --undo JOURNAL` (dry run), then `--apply`;
   `undo-labels JOURNAL --apply` reads the same rows. A file already replaced stays replaced (the arr deleted the old
   one on import, into its Recycle Bin if one is set).
+
+`relabel-replace` and `relabel-real` (next section) share one loop for the writes and one for the undos (`low_label_write`,
+`low_label_undo`, 1.3.1). Each command keeps its own checks, switch, caps, journal kind and the groups its undo may put back.
 
 ### Give a file with a real release group a low score (To fix → Dubbed, Foreign-language and Audio language, 1.0.8)
 

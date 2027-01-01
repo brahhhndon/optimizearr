@@ -3,7 +3,7 @@ mode: the page comes up with a red banner on every page, every scheduled job, we
 changes something is off, no arrtool write runs, and Settings → General → Roll back… still works. Once the file
 loads again the service restarts on it. Offline: a real page server on 127.0.0.1, fake runners.
 Run: python3 -m unittest discover -s tests -v"""
-import contextlib, io, json, os, re, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, re, shutil, socket, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -207,7 +207,10 @@ class SafeModePage(SafeBase, D.HttpBase):
         self.assertIn(self.backup, self.req("GET", "/settings?tab=general", self.html(ck))[1].decode())
         st = json.loads(self.req("GET", "/api/status", ck)[1])
         self.assertIn("sweep", st["safe_mode"])
-        self.assertEqual(self.req("GET", "/healthz")[0], 503)
+        code, body, _ = self.req("GET", "/healthz")
+        self.assertEqual((code, body.decode()), (503, "safe mode: the config was refused at start\n"))
+        with open(os.path.join(os.path.dirname(HERE), "docs", "diagnostics.md"), encoding="utf-8") as fh:
+            self.assertIn(f"`{body.decode().strip()}`", fh.read())        # opt-1045: the docs say what it answers
 
     def test_every_write_post_is_refused(self):
         ck = self.login()
@@ -283,12 +286,15 @@ class Restart(SafeBase):
                 with open(self.cpath, "w") as fh:
                     fh.write(good)
         err = io.StringIO()
+        with socket.socket() as one:               # a free port: --port 0 means the config's own, 8484, which another run may hold
+            one.bind(("", 0))
+            port = one.getsockname()[1]
         with mock.patch.object(S, "restart_service", return_value=0) as rs, \
                 mock.patch.object(S.time, "sleep", fake_sleep), mock.patch.object(S, "start_cfcache") as cf, \
                 mock.patch.object(S, "PORT_FILE", os.path.join(self.tmp, "port")), \
                 mock.patch.object(S.signal, "signal"), mock.patch.object(S, "ANNOUNCE_SETUP_CODE", False), \
                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            rc = S.main(["--config", self.cpath, "--port", "0"])
+            rc = S.main(["--config", self.cpath, "--port", str(port)])
         self.assertEqual(rc, 0)
         self.assertIn("SAFE MODE", err.getvalue())
         self.assertNotIn("STOP:", err.getvalue())

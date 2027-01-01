@@ -457,10 +457,40 @@ class Weekly(C.ServiceBase):
         for bad in ("", "[" * 100000, "[]", '{"week": "2026-W01"}', json.dumps(dict(w, needs_you="x")), json.dumps(dict(w, at=5))):
             with open(path, "w") as fh:
                 fh.write(bad)
-            self.assertIn("are kept for the current week", S.render_weekly(svc.weekly_past(1), 1), bad[:40])
+            self.assertIn("This week's report wasn't kept, or can't be read", S.render_weekly(svc.weekly_past(1), 1), bad[:40])
         with open(path, "w") as fh:
             json.dump(dict(w, needs_you=["<b>x", 5], to_fix={"a": "b"}, needs_split=[], upgrades=3, saved_7d="x"), fh)
         self.assertIn("&lt;b&gt;x", S.render_weekly(svc.weekly_past(1), 1))
+
+    def test_a_week_reported_after_it_ended_says_when_that_was(self):
+        """1.3.1 (P3): the report of Monday 09:00 about the week before said it was made on Sunday at 23:59"""
+        svc = self.service(jobs={})
+        now = svc.clock()
+        mon = (now + datetime.timedelta(days=7 - now.weekday())).replace(hour=9, minute=0, second=0, microsecond=0)
+        self.clock.advance(seconds=(mon - now).total_seconds())
+        self.write(mon, [("radarr", 2, 60, 40, 5e12)])
+        w = svc.weekly_report(mon, mon)
+        sunday = mon - datetime.timedelta(hours=9, seconds=1)
+        self.assertEqual((w["at"], w["made_at"]), (S.iso(sunday), S.iso(mon)))
+        said = lambda: S.render_weekly(svc.weekly_past(1), 1)                                       # noqa: E731
+        self.assertIn(f"what this week's report said on {S.when_plain(S.iso(mon))}.", said())
+        self.assertNotIn("23:59", said())
+        path = os.path.join(self.state, "reports", f"{w['week']}.json")
+        with open(path, "w") as fh:
+            json.dump({k: v for k, v in w.items() if k != "made_at"}, fh)                          # one that 1.3.0 kept
+        self.assertIn("what this week's report said.", said())
+        self.assertIn("<h2>Needed you</h2>", said())
+        self.assertNotIn("23:59", said())
+
+    def test_the_searches_of_a_week_are_not_known_when_their_list_cant_be_read(self):
+        """1.3.1 (P6)"""
+        svc = self.service(jobs={})
+        line = lambda: next(x for x in svc.weekly_data()["robots"] if x.startswith("titles searched"))     # noqa: E731
+        self.assertTrue(line().endswith("in 7 days: 0"), line())                                    # none yet
+        for bad in ("{", "[]"):
+            with open(os.path.join(self.state, "sweep-state.json"), "w") as fh:
+                fh.write(bad)
+            self.assertTrue(line().endswith("in 7 days: not known"), line())
 
     def write(self, now, rows):
         """rows: (library, days ago, x265 files, x264 files, free bytes)"""

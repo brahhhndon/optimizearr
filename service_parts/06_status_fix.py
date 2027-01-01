@@ -2636,7 +2636,8 @@ def render_legacygroup_confirm(p):
     if fin:
         return render_confirm(
             "Finish a run that was cut off", f"<h2>Finish {plural(n, 'title')} that a run left halfway?</h2><ul>" + "".join(
-                f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {plural(_int(x.get('files')), 'file')}</li>" for x in rows)
+                f"<li><b>{_e(x.get('title'))}</b> ({_e(x.get('library'))}): {plural(_int(x.get('files')), 'file')}</li>" if x.get("library") else
+                f"<li><b>{_e(x.get('title'))}</b> can't be read whole: To fix says what to do with it</li>" for x in rows)
             + "</ul>", LEGACYGROUP_POST, keep, "Finish it" if n else None, back, tone="warn", check=LEGACYGROUP_UNDERSTOOD,
             inputs=ids, does="Each file with its new group gets its new name. Where that doesn't work out, the old group goes back.",
             keeps="Every other file.", undo="a title that is finished is undone with the run it belongs to.")
@@ -6652,6 +6653,37 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 d="asc", libs=None, sent=None, lib=None, select_all=False, at=None, bad_area=None, checked=True, q="",
                 mis_all=None, split=None, all_n=None, broken=None, lib_remembered=False, report_at=None,
                 row=None, gone_all=None):
+    """To fix's page. v: what was asked for, and what its parts work out for the ones after them. Each part adds its piece to
+    out; the order they run in is the order on the page"""
+    v = types.SimpleNamespace(**locals())
+    _fix_page_numbers(v)
+    bar, links, more = _fix_page_tabs(v)
+    out, rv_phone = _fix_page_tools(v, bar)
+    flash_at, top_flash = _fix_page_notices(v, out, rv_phone, links, more)
+    _fix_page_list(v, out)
+    flash_at = _fix_page_sections(v, out, flash_at)
+    in_tab, bulk_at, tab = v.in_tab, v.bulk_at, v.tab
+    if flash_at:                         # its area is empty now (the last row was hidden): the result above the list
+        out.insert(bulk_at, flash_html(note))
+    fback = page_url("/fix", area=area) if area else page_url("/fix", tab=tab)
+    if not area or area == "watch":
+        forms = rule_stage_forms([i for i in in_tab if i["area"] == "watch"], ov,
+                                 fback)
+        if forms:
+            out.insert(bulk_at, forms)
+    if in_tab:
+        # review 6: the rows' help and the download links only under rows (an empty list showed both)
+        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = first seen in the last two days. Every "
+                   "button is logged in the <a href='/activity'>Activity log</a>.</p>")
+        out.append(export_links("/fix/export", tab=None if area else tab, area=area))
+    # the browser tab names the tab or area showing ("Storage ideas · To fix")
+    view = FIX_AREAS.get(area, area) if area else (FIX_TABS.get(tab) or ("",))[0]
+    return page("To fix", one_primary(top_flash + "".join(out)), doc_title=f"{view} · To fix" if view else None)
+
+
+def _fix_page_numbers(v):
+    """the numbers per tab and area, the tab and areas shown, and Status' Broken now rows on this page"""
+    items, area, tab, broken, all_n, gone_all = v.items, v.area, v.tab, v.broken, v.all_n, v.gone_all
     # a row a later import has made stale ("resolved since the scan") is shown but no longer counted
     # a row marked info (a summary with nothing to do yet, a file listed in another area too) is shown, not counted
     live = [i for i in items if fix_row_live(i)]
@@ -6696,6 +6728,17 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         counts["problem"] = len((broken or {}).get("red") or [])
         counts["health"] = 0
         notes_n["problem"] = notes_n["health"] = 0
+    v.tab, v.areas, v.counts, v.tabs, v.shown_n, v.all_n = tab, areas, counts, tabs, shown_n, all_n
+    v.old_areas, v.old_by_tab, v.old_secs, v.new_n, v.live = old_areas, old_by_tab, old_secs, new_n, live
+    v.hidden, v.notes_n, v.tab_notes, v.facts_n, v.bk_on, v.bk_red = hidden, notes_n, tab_notes, facts_n, bk_on, bk_red
+    v.bk_amber, v.bk_drop = bk_amber, bk_drop
+
+
+def _fix_page_tabs(v):
+    """-> the tab bar, the links to its sections, and the link to the hidden rows"""
+    area, tab, areas, counts, tabs, shown_n, all_n = v.area, v.tab, v.areas, v.counts, v.tabs, v.shown_n, v.all_n
+    old_areas, old_by_tab, new_n, notes_n, tab_notes = v.old_areas, v.old_by_tab, v.new_n, v.notes_n, v.tab_notes
+    facts_n, bk_amber, hidden, show_ignored = v.facts_n, v.bk_amber, v.hidden, v.show_ignored
     bar = "<div class=tabs>" + "".join(
         f"<a href='{_e(page_url('/fix', tab=t))}'{' aria-current=page' if t == tab else ''}>{_e(lbl)}<span class=sr> </span><span class={fix_count_cls(shown_n[t])}>{shown_n[t]}</span>"
         + (f"<span class=mut> of {all_n[t]}</span>" if all_n and all_n.get(t, 0) != shown_n[t] else "")
@@ -6725,6 +6768,17 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                     if not show_ignored else
                     f"Showing hidden rows · <a href='{_e(page_url('/fix', **here_))}'>"
                     "Hide them again</a>")
+    return bar, links, more
+
+
+def _fix_page_tools(v, bar):
+    """the tab bar and what folds away on a phone: the filter, the plain answer, Review all, Check all again and the sort.
+    -> (the page's pieces so far, a phone's Review button)"""
+    items, area, tab, areas, counts, tabs, shown_n = v.items, v.area, v.tab, v.areas, v.counts, v.tabs, v.shown_n
+    all_n, old_areas, live, bk_red, bk_amber, broken = v.all_n, v.old_areas, v.live, v.bk_red, v.bk_amber, v.broken
+    split = v.split
+    q, lib, libs, lib_remembered, bad_area, sort = v.q, v.lib, v.libs, v.lib_remembered, v.bad_area, v.sort
+    show_ignored = v.show_ignored
     # 1.0.8 (A27, F22): on a phone the filter, the plain answer, Review all, Check all again and the sort sit behind one
     # line (a tick box and its label, no JS), so the first screen shows rows; open while a filter or a note is on
     tools_open = bool(q or lib or bad_area)
@@ -6782,6 +6836,16 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         out.append(f"<p class=warn>No area called “{_e(str(bad_area)[:40])}”: here is everything instead.</p>")
     if area:
         out.append(f"<p class=arealinks2><a href='{_e(page_url('/fix', tab=tab))}'>← all {_e(FIX_TABS[tab][0].lower())}</a></p>")
+    v.items, v.tab_sort = items, tab_sort
+    return out, rv_phone
+
+
+def _fix_page_notices(v, out, rv_phone, links, more):
+    """what a filter leaves out, a press's result, the jump links and Storage's lines. -> (the section the result goes in,
+    the result shown above the tabs)"""
+    items, area, tab, areas, counts, shown_n, all_n = v.items, v.area, v.tab, v.areas, v.counts, v.shown_n, v.all_n
+    old_areas, live, q, lib, lib_remembered, note, err = v.old_areas, v.live, v.q, v.lib, v.lib_remembered, v.note, v.err
+    at, row = v.at, v.row
     if all_n and any(all_n.get(t, 0) != shown_n[t] for t in FIX_TABS) and not (lib and lib_remembered and not q):
         by = " and ".join(x for x in ((f"to {_e(lib)}" if lib else ""), (f"by “{_e(q)}”" if q else "")) if x)
         out.append(f"<p class='mut fxfilt'>Filtered {by}: each tab says how many of all the rows it shows. The sidebar "
@@ -6821,6 +6885,13 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                    "hour, files not in x265 yet, <a href='/storage?view=space'>what could free up space</a>, "
                    "<a href='/storage?view=copies'>copies side by side</a> and the "
                    "<a href='/storage?view=quarantine'>quarantine</a>.</p>")
+    return flash_at, top_flash
+
+
+def _fix_page_list(v, out):
+    """the rows of this tab or area, and what is said when there are none"""
+    items, area, tab, areas, tabs, show_ignored, bk_on = v.items, v.area, v.tab, v.areas, v.tabs, v.show_ignored, v.bk_on
+    bk_red, bk_amber, bk_drop, broken, q, lib, checked = v.bk_red, v.bk_amber, v.bk_drop, v.broken, v.q, v.lib, v.checked
     in_tab = [i for i in items if i["area"] in areas and (show_ignored or not i["ignored"]) and
               (tab != FIX_NEW_TAB or (i.get("new") and not i.get("resolved") and not fix_row_fact(i))) and i["area"] not in bk_drop]
     bulk_at = len(out)
@@ -6890,6 +6961,12 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}"
                        # a "New on To fix" message opens this tab: its rows may have left it since
                        + (" <a href='/fix'>See all of To fix →</a>" if tab == FIX_NEW_TAB else "") + "</section>")
+    v.in_tab, v.bulk_at, v.has_bk = in_tab, bulk_at, has_bk
+
+
+def _fix_page_sections(v, out, flash_at):
+    """every section with rows. -> the area a press's result is still to be shown for ("" once a section showed it)"""
+    items, areas, in_tab, old_secs = v.items, v.areas, v.in_tab, v.old_secs
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
     # shown) goes with it; a member whose group row a filter left out is a row of its own
     grp_rows = {i["id"] for i in in_tab if i.get("members")}
@@ -6904,442 +6981,488 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             in_tab_.append(i)
     in_tab = in_tab_
     n_sections = sum(1 for a in areas if a not in old_secs and any(i["area"] == a for i in in_tab))
-    sec_no = 0
-    fact_said = False
-    first_open = None                    # 1.1.2 (F1-11): the Problems tab opens Broken now and its first area only
+    v.in_tab, v.members_of, v.n_sections = in_tab, members_of, n_sections
+    # what one section leaves for the next. first_open, 1.1.2 (F1-11): the Problems tab opens Broken now and its first area only
+    st = types.SimpleNamespace(sec_no=0, fact_said=False, first_open=None, flash_at=flash_at)
     for a in areas:
-        lbl = FIX_AREAS[a]
-        if area and a != area:
-            continue
-        if a == "problem" and bk_on:
-            if has_bk:
-                out.append(fix_broken_section(bk_red, bk_amber))
-            continue
-        rows = [i for i in in_tab if i["area"] == a]
-        if not rows:
-            continue
-        # 1.0.7: the rows a check filed as fine on its own go into one fold under the table, each with its reason
-        # (shown, never counted; a hidden one stays with the hidden rows)
-        filed_ = [i for i in rows if i.get("filed") and not i["ignored"]]
-        rows = [i for i in rows if not (i.get("filed") and not i["ignored"])]
-        fold_ = filed_fold(filed_, libs, a)
-        if not rows:
-            out.append(f"<section class=fold id='{_e(a)}'><h2>{_e(lbl)} <span class=mut>(0 to do)</span></h2>"
-                       f"{fold_}</section>")
-            continue
-        sec_no += 1
-        # a tab with many sections opens the first three; the rest fold to their heading and count. A9: Suggestions
-        # opens the sections that wait on a decision instead (the bulk information lists start folded)
-        dec_ = tab == "suggestions" and any(any(i["area"] == x for i in in_tab) for x in FIX_DECISION_AREAS
-                                            if x not in old_secs)
-        fact_sec = a in FIX_FACT_AREAS and not any(fix_row_live(i) for i in rows)
-        if fact_sec and not area and not fact_said:
-            # 1.1.3: one plain line before the lists that need nothing from you
-            fact_said = True
-            out.append(f"<p class='mut fxfacts' id=not-counted><b>{_e(FIX_FACT_LABEL)}.</b> True of your library, and "
-                       "nothing to do. The buttons work if you want to change one.</p>")
-        if tab == "problems" and not area:
-            if first_open is None and a != "problem" and a not in old_secs:
-                first_open = a
-            open_ = a in ("problem", first_open, at)
+        _fix_section(v, st, out, a)
+    return st.flash_at
+
+
+def _fix_section(v, st, out, a):
+    """one area's section, when it has rows. st: what one section leaves for the next (_fix_page_sections)"""
+    area, tab, in_tab, old_secs, n_sections, at, libs = v.area, v.tab, v.in_tab, v.old_secs, v.n_sections, v.at, v.libs
+    bk_on, bk_red, bk_amber, has_bk = v.bk_on, v.bk_red, v.bk_amber, v.has_bk
+    lbl = FIX_AREAS[a]
+    if area and a != area:
+        return
+    if a == "problem" and bk_on:
+        if has_bk:
+            out.append(fix_broken_section(bk_red, bk_amber))
+        return
+    rows = [i for i in in_tab if i["area"] == a]
+    if not rows:
+        return
+    # 1.0.7: the rows a check filed as fine on its own go into one fold under the table, each with its reason
+    # (shown, never counted; a hidden one stays with the hidden rows)
+    filed_ = [i for i in rows if i.get("filed") and not i["ignored"]]
+    rows = [i for i in rows if not (i.get("filed") and not i["ignored"])]
+    fold_ = filed_fold(filed_, libs, a)
+    if not rows:
+        out.append(f"<section class=fold id='{_e(a)}'><h2>{_e(lbl)} <span class=mut>(0 to do)</span></h2>"
+                   f"{fold_}</section>")
+        return
+    st.sec_no += 1
+    # a tab with many sections opens the first three; the rest fold to their heading and count. A9: Suggestions
+    # opens the sections that wait on a decision instead (the bulk information lists start folded)
+    dec_ = tab == "suggestions" and any(any(i["area"] == x for i in in_tab) for x in FIX_DECISION_AREAS
+                                        if x not in old_secs)
+    fact_sec = a in FIX_FACT_AREAS and not any(fix_row_live(i) for i in rows)
+    if fact_sec and not area and not st.fact_said:
+        # 1.1.3: one plain line before the lists that need nothing from you
+        st.fact_said = True
+        out.append(f"<p class='mut fxfacts' id=not-counted><b>{_e(FIX_FACT_LABEL)}.</b> True of your library, and "
+                   "nothing to do. The buttons work if you want to change one.</p>")
+    if tab == "problems" and not area:
+        if st.first_open is None and a != "problem" and a not in old_secs:
+            st.first_open = a
+        open_ = a in ("problem", st.first_open, at)
+    else:
+        # 1.1.3 (STATUS-5): a list from before the update starts closed: it isn't counted, and may not hold any more
+        open_ = bool(area) or a == at or a not in old_secs and not fact_sec and n_sections <= 4 or a not in old_secs and not fact_sec and (
+            a in FIX_DECISION_AREAS if dec_ and not area else st.sec_no <= 3)
+    s = _fix_section_order(v, a, rows)
+    _fix_section_top(v, st, s, out, open_)
+    whole_at = _fix_section_rows(v, s, out)
+    _fix_section_foot(v, s, out, whole_at, fold_)
+
+
+def _fix_section_order(v, a, rows):
+    """which of a section's rows are shown, in what order, and what is said once for all of them. -> s, what the parts of
+    the section share"""
+    area, ov, libs, show_ignored, select_all, sort = v.area, v.ov, v.libs, v.show_ignored, v.select_all, v.sort
+    tab_sort, d, pg = v.tab_sort, v.d, v.pg
+    stageable = set()                # libraries of this section's rows with a Stage-as tick box
+    hideable = False                 # a row of this section with a "Hide selected" tick box
+    ticks_n = 0                      # rows of this section with a tick box (its bar's "Select all N")
+    # the rows with a tick box: a note (counted elsewhere) or a hidden row has none, so no button is there for it
+    bar_rows = [i for i in rows if not i["ignored"] and (
+        not i.get("info") or (isinstance(i.get("overlay"), dict) and i["overlay"].get("instance") in (ov or {})))]
+    takes = BarTakes(a, bar_rows, ov, libs, only=FIX_STAGE_ONLY.get(a))      # 1.1.3 (G-01): who takes which button
+    hid_sec = show_ignored and a != "problem" and any(i["ignored"] for i in rows)     # its bar shows rows again
+    fid = "bh-" + re.sub(r"[^a-z0-9_-]", "", a.lower())       # this section's own bulk form
+    sa = select_all in (True, "1") or select_all == a
+    cls = " class='fold bad'" if a == "problem" else " class=fold"
+    # one area on its own page shows 200 rows a page, sortable; the tab a few per area, with a link to the rest
+    # review 6 (F1-4): Broken now shows every row on the tab too, as Status does (it is never long, and a row
+    # it would cut, such as the failed config check that holds the upgrade search, is the one to see)
+    cap = max(1, len(rows)) if a == "problem" else fix_page_size(a) if area else FIX_PREVIEW
+    if not area and len(rows) == FIX_PREVIEW + 1:
+        # live review core-4: a tab never cuts one row ("Showing 4 of 5"): the heading, the bar's Select all and
+        # the rows then count the same N
+        cap = len(rows)
+    # rows with the same advice are grouped under it, so it is printed once: above the table when the whole
+    # area shares it, else as a heading row per group (in the order the advice first appears)
+    order = list(dict.fromkeys(i["fix"] for i in rows))
+    shared = order[0] if len(order) == 1 else None
+    srt = (sort if sort in FIX_SORTS else None) if area else (tab_sort if tab_sort in FIX_SORTS else None)
+    dd = "desc" if srt and d == "desc" else "asc"
+    # A6: biggest saving first keeps the advice bands (said once each): the band with the biggest row first, and
+    # the biggest first inside each band
+    banded = srt == "saving" and dd == "asc"
+    ordered = (fix_advice_order(sorted(rows, key=FIX_SORTS[srt])) if banded else
+               sorted(rows, key=FIX_SORTS[srt], reverse=dd == "desc") if srt else fix_advice_order(rows))
+    pages = max(1, -(-len(rows) // cap)) if area else 1
+    p = min(max(1, pg), pages)
+    shown = ordered[(p - 1) * cap:p * cap]
+    per_row = bool(srt) and not shared and not banded    # sorted rows can't sit under advice headings
+    # the same "What it means" and command on every row: said once, above the rows
+    means_all = {i.get("means") for i in rows}
+    one_means = next(iter(means_all)) if len(rows) > 1 and len(means_all) == 1 else None
+    # the same steps on every row (loops of one kind of library): said once, above the rows
+    steps_all = {json.dumps(i.get("steps"), sort_keys=True) for i in rows}
+    one_steps = rows[0].get("steps") if len(rows) > 1 and len(steps_all) == 1 else None
+    if a == "loops" and len(rows) > 1:
+        # A1: Replaced with worse's help is said once above the rows (each row says what replaced what instead)
+        one_steps = loop_steps_once(rows)
+    cmd_all = {i.get("cmd") for i in rows}
+    one_cmd = next(iter(cmd_all)) if len(rows) > 1 and len(cmd_all) == 1 else None
+    ig = "1" if show_ignored else ""
+    return types.SimpleNamespace(
+        a=a, rows=rows, bar_rows=bar_rows, takes=takes, hid_sec=hid_sec, fid=fid, sa=sa, cls=cls, cap=cap, shared=shared, srt=srt,
+        dd=dd, ordered=ordered, pages=pages, p=p, shown=shown, per_row=per_row, one_means=one_means,
+        one_steps=one_steps, one_cmd=one_cmd, ig=ig, stageable=stageable, hideable=hideable, ticks_n=ticks_n)
+
+
+def _fix_section_sorts(v, s):
+    """-> the heading of a section's item column, with an area page's sort links"""
+    area = v.area
+    a, rows, srt, dd, ig = s.a, s.rows, s.srt, s.dd, s.ig
+
+    def fhref(k, nd, a=a, ig=ig):
+        return page_url("/fix", area=a, ignored=ig, sort=k, dir=nd if nd == "desc" else "")
+    if area:
+        # clickable headings (?sort=&dir=): the item column sorts by name; library, new first and the default
+        # (grouped by advice) sit beside it
+        def other(k, lbl_):
+            if not k:
+                return f"<a class='{'on' if not srt else ''}' href='{_e(fhref('', ''))}'>{lbl_}</a>"
+            cur = k == srt
+            return (f"<a class='srt{' on ' + dd if cur else ''}' href='"
+                    f"{_e(fhref(k, 'desc' if cur and dd == 'asc' else 'asc'))}'>{lbl_}</a>")
+        # sort by library only where the rows' libraries differ
+        many = len({str(r.get("library") or "") for r in rows}) > 1
+        # one label on both widths: "Sort: Title · Library · Newest · Suggested order" (round 26, D10)
+        th_ = sort_th("title", "what", srt, dd, fhref)
+        th_ = th_.replace(">", "><span class=srts>Sort:</span> ", 1)       # (a card label leaves it out)
+        head = (th_[:-len("</th>")] + " <span class=srts>· " +
+                " · ".join(other(k, lbl_) for k, lbl_ in ((("library", "Library"),) if many else ()) +
+                           (("new", "Newest"),) +
+                           ((("saving", "Biggest saving"),) if any(fix_row_gb(r) is not None for r in rows)
+                            else ()) + (("", "Suggested order"),)) + "</span></th>")
+    else:
+        head = "<th>item</th>"
+    return head
+
+
+def _fix_section_top(v, st, s, out, open_):
+    """a section's heading row, its counts, its advice and the head of its table"""
+    area, tab, tabs, tab_sort, lib, q, note, mis_all = v.area, v.tab, v.tabs, v.tab_sort, v.lib, v.q, v.note, v.mis_all
+    report_at = v.report_at
+    a, rows, ordered, cap, cls, p, srt, dd, ig = s.a, s.rows, s.ordered, s.cap, s.cls, s.p, s.srt, s.dd, s.ig
+    shared, one_means, one_steps, one_cmd = s.shared, s.one_means, s.one_steps, s.one_cmd
+    lbl, head = FIX_AREAS[a], _fix_section_sorts(v, s)
+    back = page_url("/fix", area=a) if area else page_url("/fix", tab=tab)
+    # Hide comes back to this very page: its area or tab, sort, direction and page
+    hide_url = page_url("/fix", area=a, ignored=ig, sort=srt, dir="desc" if srt and dd == "desc" else "",
+                        page=p if p > 1 else "") if area else \
+        page_url("/fix", tab=tab, ignored=ig,          # R2 S05-14: the tab's own order kept, as its sort bar says it
+                 sort=tab_sort if tab_sort and tab_sort != fix_tab_sort(tab, None) else "")
+    live_n = sum(1 for r in rows if fix_row_open(r))
+    review = (f"<span><a href='/fix/review?area={_e(a)}'>Review one by one →</a> <span class=mut>one "
+              "card at a time, with Next and Hide</span></span>") if live_n >= FIX_REVIEW_MIN and not lib \
+        and not q and not (tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN) else ""
+    # the advice box when there is advice, then Review one by one on its own line. Review 2 (13): "checked …"
+    # and Check again are in the section's heading row in every section (below), never in the box or this line
+    howto = fix_howto(a, shared, back, one_means, one_cmd) if fix_has_howto(a, shared, one_means, one_cmd) else ""
+    review = f"<p class=rv>{review}</p>" if review else ""
+    here = flash_html(note) if a == st.flash_at else ""
+    if here:
+        st.flash_at = ""                                 # shown: not again at the end
+    # a staged row is counted apart (head_n), as Status and the area link count only the rows to place
+    # mis-scored rows stand for files: the same "N files in M groups" Status and Mis-scored files say
+    # (a note that stands for no files, such as 1.2.3's wait for the first Apply, is no group)
+    shown_ = {"files": sum(_int(r.get("nfiles")) for r in rows), "groups": sum(1 for r in rows if r.get("nfiles"))}
+    # a filter, Hide or Stage that leaves rows out says so: the count then differs from Status's
+    part_ = (f" shown ({mismatch_count_words(mis_all)} in all)" if mis_all and mis_all.get("files") and
+             (mis_all["files"], mis_all["groups"]) != (shown_["files"], shown_["groups"]) else "")
+    mis_n = (f"<p class=mut{data_counts(files=shown_['files'], groups=shown_['groups'])}>"
+             f"{_e(mismatch_count_words(shown_) + part_)}"
+             ". <a href='/mismatches'>Mis-scored files</a> lists every file.</p>"
+             if a == "misscored" and any(r.get("nfiles") for r in rows) else "")
+    # review 2 (13): one place for "checked … Check again" in every section: the right of its heading row (G1 S8).
+    # A summary holds phrasing content only, so the button sits there and its form (hidden, the same fixed
+    # fields) in the section (form=); a check running now says so there as a pill
+    when_, btn_, _j = fix_check_parts(a, back, "small", report_at)
+    sum_chk, chk_form = fix_check_in_summary(a, when_, btn_) if when_ or btn_ else ("", "")
+    review = chk_form + review
+    # review 5 (A3): Downloads that need you holds Queue's Needs you rows and the ones queue cleaning would
+    # remove; Queue counts them in groups of their own, so the head's number says how it splits there
+    if a == "queue":
+        mis_n += fix_queue_split_line(rows)
+    mis_n += section_cut_notes(rows)
+    if a == "held":
+        mis_n += held_moved_line(rows, q, lib)
+    kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
+        "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
+    out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "
+               f"<span class=mut>({head_n(rows)})</span></h2>{sum_chk}</summary>" + here + mis_n + kinds_
+               + ("<p class=mut>Each row clears itself when its check passes.</p>" if a == "problem" else "")
+               + fix_guide_fold(a, howto, (f"<div class=stepsall>{fix_steps_first(one_steps)}</div>"
+                                           if one_steps else "")) + review
+               + f"<table class=fixt><tr><th class=pk><span class=sr>Select</span></th>{head}"
+                 "<th class=act>actions</th></tr>")
+    s.back, s.hide_url, s.live_n = back, hide_url, live_n
+
+
+def _fix_section_rows(v, s, out):
+    """a section's rows, under their advice. -> where in out the box is that takes 4K HDR's Set all N button, or None"""
+    area, tab, sort, d, pg, members_of = v.area, v.tab, v.sort, v.d, v.pg, v.members_of
+    a, rows, shown, ig, shared, per_row = s.a, s.rows, s.shown, s.ig, s.shared, s.per_row
+    last = None
+    # R4: a band only over two or more rows that share it; a row alone with its advice says it in the row
+    band_n = collections.Counter(i["fix"] for i in shown)
+    band_all = collections.Counter(i["fix"] for i in rows)
+    # N9: "Select all N in this group" under each band ticks that band's rows on this page, for the section's bar
+    sel_base = page_url("/fix", area=area or "", tab="" if area else tab, ignored=ig, sort=sort or "",
+                        dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "")
+    s.band_n, s.band_all, s.sel_base = band_n, band_all, sel_base
+    # G1 S9: once a section has a band over two or more rows, a row alone with its advice gets a band too
+    # (without Select all), so one section shows one kind of guidance and "Select all 3" counts what it heads
+    any_band = any(v >= 2 for k, v in band_n.items() if k)
+    said = set()          # review 4 (B1): first sentences a band of this section already said
+    # review 5 (B2): 4K HDR's Set all N to …p… goes in the What to do box of the first group with rows it sets
+    # (a marker here, filled in once the loop knows whether the section has its bar)
+    whole_at, whole_fix = None, None
+    if a == "hdr":
+        whole_fix = next((r["fix"] for r in shown if isinstance(r.get("gate"), dict)
+                          and r["gate"].get("action") == RESLABEL_POST and r.get("fix")), None)
+    said_wtd = []         # review 5 (C4): "What to do:" is said once a section; later blocks are just the words
+
+    def wtd_label():
+        return "" if said_wtd else (said_wtd.append(1) or "<b>What to do:</b> ")
+    # 1.1.2 (F1-03): on an area's own page a band of more than FIX_BAND_SHOWN rows shows that many, the rest behind
+    # "Show N more in this group" (a link to the fold's own row: CSS :target opens it, no script). A band whose
+    # later rows hold a group row is shown whole (a group's own fold can't sit inside another)
+    bands_ = collections.defaultdict(list)
+    for r in shown:
+        bands_[r["fix"]].append(r)
+    fold_bands = {k for k, v in bands_.items() if area and a != "problem" and not per_row
+                  and len(v) > FIX_BAND_SHOWN and not any(r.get("members") and r["id"] in members_of
+                                                          for r in v[FIX_BAND_SHOWN:])}
+    band_pos = collections.Counter()
+    for i in shown:
+        bk_ = i["fix"] if i["fix"] in fold_bands else None
+        bpos = band_pos[bk_] if bk_ is not None else 0
+        if bk_ is not None:
+            band_pos[bk_] += 1
+            if bpos == 0:
+                out.append("</tbody><tbody class=fxband>")
+        alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
+        if not shared and not per_row and not alone and i["fix"] != last:
+            # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
+            # review 3 (B1): a band is a sub-heading row over its rows (not a second boxed What to do), its
+            # "Select all N in this group" at its right, the same place in every group
+            # review 4 (B1): a band that opens with the sentence an earlier band of this section opened with
+            # (4K HDR's "The arr counts this smaller video as 4K.") says only what differs
+            btxt = band_words(i["fix"], said)
+            whole_here = whole_at is None and whole_fix is not None and i["fix"] == whole_fix
+            if whole_here:
+                whole_at = len(out)
+            out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx>"
+                       f"{fix_advice_first(btxt, wtd_label(), wrap=False)}{fix_area_cmd(a, i['fix'])}</div>"
+                       + ("\x00whole\x00" if whole_here else "") + f"{_fix_band_select(v, s, i)}</div></td></tr>")
+            last = i["fix"]
+        # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
+        advice = f"<div class='mut fxadv'>{wtd_label()}{advice_lines_html(i['fix'])}</div>" if per_row else ""
+        if alone and i["fix"]:
+            acmd = fix_area_cmd(a, i["fix"])
+            # Read more folds the words only: a row whose box holds a command fold too shows it whole
+            advice = (f"<div class=fxone>{wtd_label()}{fix_advice_html(i['fix'])}{acmd}</div>" if acmd
+                      else fix_advice_block(i["fix"], f"<div class=fxone>{wtd_label()}", "</div>"))
+            last = None
+        xcls = ""
+        if bk_ is not None and bpos >= FIX_BAND_SHOWN:
+            xcls = "bx"
+            if bpos == FIX_BAND_SHOWN:
+                bid = row_id("bm", f"{a}:{len(out)}")
+                more_n = len(bands_[bk_]) - FIX_BAND_SHOWN
+                out.append(f"<tr class=bmorer id='{bid}'><td colspan=3><a class='btn small bmore' href='#{bid}'>"
+                           f"Show {more_n:,} more in this group</a></td></tr>")
+        if i.get("members") and i["id"] in members_of:
+            ms_ = members_of[i["id"]]
+            out.append(f"</tbody><tbody class=grp id='{row_id('grp', i['id'])}'>")
+            out.append(_fix_row_html(v, s, i, advice, group=ms_))
+            for m in ms_[:FIX_GROUP_SHOWN]:
+                # a member whose advice differs from its group's says its own
+                madv = (fix_advice_block(m["fix"], f"<div class=fxone>{wtd_label()}", "</div>")
+                        if m.get("fix") and m["fix"] not in (i["fix"], i.get("fix_each")) else "")
+                out.append(_fix_row_html(v, s, m, madv, member=True))
+            if len(ms_) > FIX_GROUP_SHOWN:
+                out.append(f"<tr class=gm><td></td><td colspan=2 class=mut>… and {len(ms_) - FIX_GROUP_SHOWN} "
+                           "more</td></tr>")
+            out.append("</tbody><tbody>")
         else:
-            # 1.1.3 (STATUS-5): a list from before the update starts closed: it isn't counted, and may not hold any more
-            open_ = bool(area) or a == at or a not in old_secs and not fact_sec and n_sections <= 4 or a not in old_secs and not fact_sec and (
-                a in FIX_DECISION_AREAS if dec_ and not area else sec_no <= 3)
-        stageable = set()                # libraries of this section's rows with a Stage-as tick box
-        hideable = False                 # a row of this section with a "Hide selected" tick box
-        ticks_n = 0                      # rows of this section with a tick box (its bar's "Select all N")
-        # the rows with a tick box: a note (counted elsewhere) or a hidden row has none, so no button is there for it
-        bar_rows = [i for i in rows if not i["ignored"] and (
-            not i.get("info") or (isinstance(i.get("overlay"), dict) and i["overlay"].get("instance") in (ov or {})))]
-        takes = BarTakes(a, bar_rows, ov, libs, only=FIX_STAGE_ONLY.get(a))      # 1.1.3 (G-01): who takes which button
-        hid_sec = show_ignored and a != "problem" and any(i["ignored"] for i in rows)     # its bar shows rows again
-        fid = "bh-" + re.sub(r"[^a-z0-9_-]", "", a.lower())       # this section's own bulk form
-        sa = select_all in (True, "1") or select_all == a
-        cls = " class='fold bad'" if a == "problem" else " class=fold"
-        # one area on its own page shows 200 rows a page, sortable; the tab a few per area, with a link to the rest
-        # review 6 (F1-4): Broken now shows every row on the tab too, as Status does (it is never long, and a row
-        # it would cut, such as the failed config check that holds the upgrade search, is the one to see)
-        cap = max(1, len(rows)) if a == "problem" else fix_page_size(a) if area else FIX_PREVIEW
-        if not area and len(rows) == FIX_PREVIEW + 1:
-            # live review core-4: a tab never cuts one row ("Showing 4 of 5"): the heading, the bar's Select all and
-            # the rows then count the same N
-            cap = len(rows)
-        # rows with the same advice are grouped under it, so it is printed once: above the table when the whole
-        # area shares it, else as a heading row per group (in the order the advice first appears)
-        order = list(dict.fromkeys(i["fix"] for i in rows))
-        shared = order[0] if len(order) == 1 else None
-        srt = (sort if sort in FIX_SORTS else None) if area else (tab_sort if tab_sort in FIX_SORTS else None)
-        dd = "desc" if srt and d == "desc" else "asc"
-        # A6: biggest saving first keeps the advice bands (said once each): the band with the biggest row first, and
-        # the biggest first inside each band
-        banded = srt == "saving" and dd == "asc"
-        ordered = (fix_advice_order(sorted(rows, key=FIX_SORTS[srt])) if banded else
-                   sorted(rows, key=FIX_SORTS[srt], reverse=dd == "desc") if srt else fix_advice_order(rows))
-        pages = max(1, -(-len(rows) // cap)) if area else 1
-        p = min(max(1, pg), pages)
-        shown = ordered[(p - 1) * cap:p * cap]
-        per_row = bool(srt) and not shared and not banded    # sorted rows can't sit under advice headings
-        # the same "What it means" and command on every row: said once, above the rows
-        means_all = {i.get("means") for i in rows}
-        one_means = next(iter(means_all)) if len(rows) > 1 and len(means_all) == 1 else None
-        # the same steps on every row (loops of one kind of library): said once, above the rows
-        steps_all = {json.dumps(i.get("steps"), sort_keys=True) for i in rows}
-        one_steps = rows[0].get("steps") if len(rows) > 1 and len(steps_all) == 1 else None
-        if a == "loops" and len(rows) > 1:
-            # A1: Replaced with worse's help is said once above the rows (each row says what replaced what instead)
-            one_steps = loop_steps_once(rows)
-        cmd_all = {i.get("cmd") for i in rows}
-        one_cmd = next(iter(cmd_all)) if len(rows) > 1 and len(cmd_all) == 1 else None
-        ig = "1" if show_ignored else ""
+            out.append(_fix_row_html(v, s, i, advice, xcls=xcls))
+        if bk_ is not None and bpos == len(bands_[bk_]) - 1:
+            out.append("</tbody><tbody>")
+    return whole_at
 
-        def fhref(k, nd, a=a, ig=ig):
-            return page_url("/fix", area=a, ignored=ig, sort=k, dir=nd if nd == "desc" else "")
-        if area:
-            # clickable headings (?sort=&dir=): the item column sorts by name; library, new first and the default
-            # (grouped by advice) sit beside it
-            def other(k, lbl_):
-                if not k:
-                    return f"<a class='{'on' if not srt else ''}' href='{_e(fhref('', ''))}'>{lbl_}</a>"
-                cur = k == srt
-                return (f"<a class='srt{' on ' + dd if cur else ''}' href='"
-                        f"{_e(fhref(k, 'desc' if cur and dd == 'asc' else 'asc'))}'>{lbl_}</a>")
-            # sort by library only where the rows' libraries differ
-            many = len({str(r.get("library") or "") for r in rows}) > 1
-            # one label on both widths: "Sort: Title · Library · Newest · Suggested order" (round 26, D10)
-            th_ = sort_th("title", "what", srt, dd, fhref)
-            th_ = th_.replace(">", "><span class=srts>Sort:</span> ", 1)       # (a card label leaves it out)
-            head = (th_[:-len("</th>")] + " <span class=srts>· " +
-                    " · ".join(other(k, lbl_) for k, lbl_ in ((("library", "Library"),) if many else ()) +
-                               (("new", "Newest"),) +
-                               ((("saving", "Biggest saving"),) if any(fix_row_gb(r) is not None for r in rows)
-                                else ()) + (("", "Suggested order"),)) + "</span></th>")
+
+def _fix_band_select(v, s, i):
+    """the "Select these N" link of the band row i heads"""
+    area, select_all = v.area, v.select_all
+    a, shown, live_n, sel_base, band_n, band_all = s.a, s.shown, s.live_n, s.sel_base, s.band_n, s.band_all
+    if a == "problem" or not all(len(r["id"]) <= 400 and not r["ignored"] for r in shown
+                                 if r["fix"] == i["fix"]):
+        return ""
+    gk = i.get("gkey") or fix_group_key(i)
+    n_ = band_n[i["fix"]]
+    if n_ < 2:
+        return ""                       # a band over one row: nothing to select all of
+    if all(r.get("info") and not r.get("overlay") for r in shown if r["fix"] == i["fix"]):
+        return ""                       # 1.1.3: a band of notes has no tick boxes (A29)
+    if select_all == f"{a}:{gk}":
+        return (f"<a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
+                f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")
+    sep_ = "&" if "?" in sel_base else "?"
+    more_ = " on this page" if band_all[i["fix"]] > n_ else ""
+    if not area and not more_ and len(band_all) > 1 and n_ < live_n:
+        # live review core-4: on a tab, a group's count is said as part of the section's one number
+        # ("Select these 3 of 5"), the heading's
+        more_ = f" of {live_n}"
+    # review 4 (B1): "Select these N" for a group's rows, so it never reads as a second "Select all" beside
+    # the section's own "Select all N in this section" at the bar's foot
+    return (f"<a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"
+            f"Select these {n_}{more_}</a>")
+
+
+def _fix_row_html(v, s, i, advice, member=False, group=None, xcls=""):
+    """one row of the section's table (a group row's members too, in its fold)"""
+    libs, sent, ov, arrs, select_all = v.libs, v.sent, v.ov, v.arrs, v.select_all
+    a, back, hide_url, fid, sa, hid_sec, takes = s.a, s.back, s.hide_url, s.fid, s.sa, s.hid_sec, s.takes
+    stageable, one_means, one_steps, one_cmd = s.stageable, s.one_means, s.one_steps, s.one_cmd
+    src_ = i                         # as fix_items lists it: what the bar's buttons are asked about
+    # item 10: a Replaced with worse row says its verdict and its Was / Now pair (the finding card's), not its flags
+    lkind = loop_row_kind(i) if a == "loops" else ""        # before loop_row_item empties the flags
+    i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
+    sa_row = sa or (not member and isinstance(select_all, str) and
+                    select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
+    new = " <span class='pill p-find'>new</span>" if i.get("new") else ""
+    # a list in the row's words (an open problem naming several libraries): one line each, never one sentence
+    lines = [str(x) for x in i.get("lines") or [] if str(x).strip()] if isinstance(i.get("lines"), list) else []
+    lines = ("<ul class=fxlines>" + "".join(f"<li class=lh>{_e(x)}</li>" if x.endswith(":") else f"<li>{_e(x)}</li>"
+                                       for x in lines[:30]) + "</ul>") if lines else ""
+    if i.get("resolved"):
+        new += (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(i['resolved']))}, "
+                "after the report that found this; the next run of its check drops it'>resolved since the "
+                "scan</span> <span class=mut>A newer file arrived.<br>This row goes at the next check.</span>")
+    if i.get("staged"):
+        new += (f" <a class='pill p-ok' href='/changes' title='Staged on Changes: it is placed when that change "
+                f"is applied'>Staged: move {'' if i['staged'] == STAGED_BACK_WORDS else 'to '}{_e(i['staged'])}</a>")
+    ign, hide = "", ""
+    if i["ignored"]:
+        until = i.get("ignored_until")
+        new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
+                                                     f" {HIDE_UNTIL[fix_tied(i)]}" if i.get("ignored_forever")
+                                                     and fix_tied(i) else
+                                                     " for good" if i.get("ignored_forever") else "")
+                + "</span>")
+    if a != "problem":
+        if i["ignored"]:
+            ign = post_form("/fix/ignore", {"id": i["id"], "days": "0", "back": hide_url}, "Show again",
+                            "small")
         else:
-            head = "<th>item</th>"
-        back = page_url("/fix", area=a) if area else page_url("/fix", tab=tab)
-        # Hide comes back to this very page: its area or tab, sort, direction and page
-        hide_url = page_url("/fix", area=a, ignored=ig, sort=srt, dir="desc" if srt and dd == "desc" else "",
-                            page=p if p > 1 else "") if area else \
-            page_url("/fix", tab=tab, ignored=ig,          # R2 S05-14: the tab's own order kept, as its sort bar says it
-                     sort=tab_sort if tab_sort and tab_sort != fix_tab_sort(tab, None) else "")
-        live_n = sum(1 for r in rows if fix_row_open(r))
-        review = (f"<span><a href='/fix/review?area={_e(a)}'>Review one by one →</a> <span class=mut>one "
-                  "card at a time, with Next and Hide</span></span>") if live_n >= FIX_REVIEW_MIN and not lib \
-            and not q and not (tab in FIX_TABS and not area and tabs[tab] >= FIX_REVIEW_MIN) else ""
-        # the advice box when there is advice, then Review one by one on its own line. Review 2 (13): "checked …"
-        # and Check again are in the section's heading row in every section (below), never in the box or this line
-        howto = fix_howto(a, shared, back, one_means, one_cmd) if fix_has_howto(a, shared, one_means, one_cmd) else ""
-        review = f"<p class=rv>{review}</p>" if review else ""
-        here = flash_html(note) if a == flash_at else ""
-        if here:
-            flash_at = ""                                    # shown: not again at the end
-        # a staged row is counted apart (head_n), as Status and the area link count only the rows to place
-        # mis-scored rows stand for files: the same "N files in M groups" Status and Mis-scored files say
-        # (a note that stands for no files, such as 1.2.3's wait for the first Apply, is no group)
-        shown_ = {"files": sum(_int(r.get("nfiles")) for r in rows), "groups": sum(1 for r in rows if r.get("nfiles"))}
-        # a filter, Hide or Stage that leaves rows out says so: the count then differs from Status's
-        part_ = (f" shown ({mismatch_count_words(mis_all)} in all)" if mis_all and mis_all.get("files") and
-                 (mis_all["files"], mis_all["groups"]) != (shown_["files"], shown_["groups"]) else "")
-        mis_n = (f"<p class=mut{data_counts(files=shown_['files'], groups=shown_['groups'])}>"
-                 f"{_e(mismatch_count_words(shown_) + part_)}"
-                 ". <a href='/mismatches'>Mis-scored files</a> lists every file.</p>"
-                 if a == "misscored" and any(r.get("nfiles") for r in rows) else "")
-        # review 2 (13): one place for "checked … Check again" in every section: the right of its heading row (G1 S8).
-        # A summary holds phrasing content only, so the button sits there and its form (hidden, the same fixed
-        # fields) in the section (form=); a check running now says so there as a pill
-        when_, btn_, _j = fix_check_parts(a, back, "small", report_at)
-        sum_chk, chk_form = fix_check_in_summary(a, when_, btn_) if when_ or btn_ else ("", "")
-        review = chk_form + review
-        # review 5 (A3): Downloads that need you holds Queue's Needs you rows and the ones queue cleaning would
-        # remove; Queue counts them in groups of their own, so the head's number says how it splits there
-        if a == "queue":
-            mis_n += fix_queue_split_line(rows)
-        mis_n += section_cut_notes(rows)
-        if a == "held":
-            mis_n += held_moved_line(rows, q, lib)
-        kinds_ = fix_kinds_line(a, ordered, cap, p, srt, lambda n, a=a, ig=ig: page_url(
-            "/fix", area=a, ignored=ig, page=n if n > 1 else "")) if area else fix_kinds_line(a, ordered, 0, 1, srt)
-        out.append(f"<section{cls} id='{_e(a)}'><details{' open' if open_ else ''}><summary><h2>{_e(lbl)} "
-                   f"<span class=mut>({head_n(rows)})</span></h2>{sum_chk}</summary>" + here + mis_n + kinds_
-                   + ("<p class=mut>Each row clears itself when its check passes.</p>" if a == "problem" else "")
-                   + fix_guide_fold(a, howto, (f"<div class=stepsall>{fix_steps_first(one_steps)}</div>"
-                                               if one_steps else "")) + review
-                   + f"<table class=fixt><tr><th class=pk><span class=sr>Select</span></th>{head}"
-                     "<th class=act>actions</th></tr>")
-        last = None
-        # R4: a band only over two or more rows that share it; a row alone with its advice says it in the row
-        band_n = collections.Counter(i["fix"] for i in shown)
-        band_all = collections.Counter(i["fix"] for i in rows)
-        # N9: "Select all N in this group" under each band ticks that band's rows on this page, for the section's bar
-        sel_base = page_url("/fix", area=area or "", tab="" if area else tab, ignored=ig, sort=sort or "",
-                            dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "")
+            # R18-05: the row rides along (&row=), so the keys go on from the next row after the page loads
+            hide = fix_hide_row(i["id"], f"{hide_url}&row={row_id('fix', i['id'])}", i["what"],
+                                tied=fix_tied(i), loop=lkind == "loop")
+    rid = row_id("fix", i["id"])
+    files = ""
+    if isinstance(i.get("files"), list) and i["files"]:
+        fl = i["files"]
+        noun = i.get("files_noun") if i.get("files_noun") in FILES_NOUNS else "file"
+        files = (f"<details><summary>{plural(len(fl), noun, FILES_NOUNS[noun])}</summary><ul>" +
+                 "".join(f"<li>{fix_file_li(f)}</li>" for f in fl[:FILES_SHOWN]) +
+                 (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
+                 "</ul></details>")
+    kind = f" {kind_tag(i)}" if i.get("kind") else ""
+    kind += legacy_tag() if i.get("legacy") else ""
+    path = f"<div class=path>{wbr_path(i['path'])}</div>" if i.get("path") else ""
+    ref = fix_ref(i)
+    # the title page's crumb comes back to this row of this area
+    what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}", row=rid) if ref else _e(i["what"])
+    what += fix_done_html(i, sent)[0]
+    o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
+    cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa_row, i["what"]) if not i["ignored"] \
+        else ""
+    stageable.update([o.get("instance")] if cb else [])
+    pick = ""
+    if hid_sec:
+        # 1.3.0 (F2-5): on the Hidden view the tick boxes are the hidden rows' own, for Show the ticked again
+        cb = ""
+        if i["ignored"] and len(i["id"]) <= 400:
+            pick = hide_cb(i["id"], sa_row, i["what"], fid=fid).replace("Hide selected", "Show the ticked again")
+    elif i.get("info") and not cb:
+        # A29: a note ("17 requests aren't released yet") has nothing to tick for: Hide is under More
+        pass
+    elif a != "problem" and not i["ignored"] and len(i["id"]) <= 400:
+        s.hideable = True
+        pick, cb = hide_cb(i["id"], sa_row, i["what"], stage=bool(cb), fid=fid,
+                           no=takes.box(src_, group or ())), ""
+    elif cb:
+        cb = f"<label class='mut pick'>{cb}<span class=sr>Select</span></label> "
+    means = f"<div class=means>What it means: {_e(i['means'])}</div>" if i.get("means") and not one_means else ""
+    if i.get("why"):
+        means = "".join(f"<div class=mut>{wb_text(w)}</div>" for w in i["why"]) + means
+    if isinstance(i.get("also"), str) and i["also"].startswith("/fix?"):
+        means += f"<div class=mut><a href='{_e(i['also'])}'>See it under Audio language →</a></div>"
+    means += "" if one_steps else fix_steps_html(i.get("steps"))
+    means += loop_card
+    ttl = fix_titles_html(i, libs, f"fix-{a}")
+    if i.get("arr_says"):
+        means += f"<div class='mut arrsays'>{_e(i.get('arr_app') or arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
+    if i.get("exact"):
+        # 1.0.8: the plain words first, the exact text the check wrote kept in a fold (round 18)
+        means += (f"<details class=errd><summary>The exact change</summary><code>{_e(str(i['exact'])[:400])}"
+                  "</code></details>")
+    see = ""
+    if group is not None:
+        # the group row's fold opens when its link is followed (CSS :target, no script) and closes from the
+        # row's own link (it targets the row, not the fold)
+        nn = plural(len(group), i.get("members_noun") or "title", FILES_NOUNS.get(i.get("members_noun"))
+                    if i.get("members_noun") in FILES_NOUNS else None)
+        gan = row_id("grp", i["id"])
+        see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
+               f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
+    acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see,
+                       fine=looks_fine_form(i, {"back": f"{hide_url}&row={rid}"}))
+    # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
+    # review 6: a detail that is only the exact error (no plain words before it) is split the same way
+    det_plain, _sep, det_exact = (" " + plural_fix(i["detail"] or "")[:400]).partition(" The exact error: ")
+    det_plain = det_plain.strip()
+    # (a row with lines keeps its exact error too, under them, as Status → Broken now shows it)
+    det_exact = f"<div>{error_detail_html(det_exact)}</div>" if det_exact else ""
+    s.ticks_n += 1 if pick or cb else 0
+    cls_ = " ".join(x for x in (("ign" if i["ignored"] else ""), ("gm" if member else ""),
+                                ("grow" if group is not None else ""), xcls) if x)
+    return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
+            f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
+            f"{' · ' if i['library'] and det_plain and not lines else ''}"
+            f"{'' if lines else semi_lines(det_plain)}{' · ' + play_links_html(i) if i.get('play') else ''}"
+            f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{stage_hint_html(i)}{means}"
+            f"{path}{advice}"
+            f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
+            f"<td class='act fx'><div class=acts>{acts}{ign}</div></td></tr>")
 
-        def band_select(i, a=a, sel_base=sel_base, live_n=live_n):
-            if a == "problem" or not all(len(r["id"]) <= 400 and not r["ignored"] for r in shown
-                                         if r["fix"] == i["fix"]):
-                return ""
-            gk = i.get("gkey") or fix_group_key(i)
-            n_ = band_n[i["fix"]]
-            if n_ < 2:
-                return ""                       # a band over one row: nothing to select all of
-            if all(r.get("info") and not r.get("overlay") for r in shown if r["fix"] == i["fix"]):
-                return ""                       # 1.1.3: a band of notes has no tick boxes (A29)
-            if select_all == f"{a}:{gk}":
-                return (f"<a class=bsel-g href='{_e(sel_base + '#' + a)}' aria-label='Clear the ticks: "
-                        f"{_e(FIX_AREAS.get(a, a))}'>Clear the ticks</a>")
-            sep_ = "&" if "?" in sel_base else "?"
-            more_ = " on this page" if band_all[i["fix"]] > n_ else ""
-            if not area and not more_ and len(band_all) > 1 and n_ < live_n:
-                # live review core-4: on a tab, a group's count is said as part of the section's one number
-                # ("Select these 3 of 5"), the heading's
-                more_ = f" of {live_n}"
-            # review 4 (B1): "Select these N" for a group's rows, so it never reads as a second "Select all" beside
-            # the section's own "Select all N in this section" at the bar's foot
-            return (f"<a class=bsel-g href='{_e(sel_base + sep_ + 'select_all=' + urllib.parse.quote(a + ':' + gk) + '#' + a)}'>"
-                    f"Select these {n_}{more_}</a>")
 
-        def row_html(i, advice, member=False, group=None, a=a, back=back, hide_url=hide_url, fid=fid, xcls=""):
-            """one row of the section's table (a group row's members too, in its fold)"""
-            nonlocal hideable, ticks_n
-            src_ = i                         # as fix_items lists it: what the bar's buttons are asked about
-            # item 10: a Replaced with worse row says its verdict and its Was / Now pair (the finding card's), not its flags
-            lkind = loop_row_kind(i) if a == "loops" else ""        # before loop_row_item empties the flags
-            i, loop_card = loop_row_item(i) if a == "loops" else (i, "")
-            sa_row = sa or (not member and isinstance(select_all, str) and
-                            select_all == f"{a}:{i.get('gkey') or fix_group_key(i)}")
-            new = " <span class='pill p-find'>new</span>" if i.get("new") else ""
-            # a list in the row's words (an open problem naming several libraries): one line each, never one sentence
-            lines = [str(x) for x in i.get("lines") or [] if str(x).strip()] if isinstance(i.get("lines"), list) else []
-            lines = ("<ul class=fxlines>" + "".join(f"<li class=lh>{_e(x)}</li>" if x.endswith(":") else f"<li>{_e(x)}</li>"
-                                               for x in lines[:30]) + "</ul>") if lines else ""
-            if i.get("resolved"):
-                new += (f" <span class='pill p-ok' title='A newer file was imported {_e(when_plain(i['resolved']))}, "
-                        "after the report that found this; the next run of its check drops it'>resolved since the "
-                        "scan</span> <span class=mut>A newer file arrived.<br>This row goes at the next check.</span>")
-            if i.get("staged"):
-                new += (f" <a class='pill p-ok' href='/changes' title='Staged on Changes: it is placed when that change "
-                        f"is applied'>Staged: move {'' if i['staged'] == STAGED_BACK_WORDS else 'to '}{_e(i['staged'])}</a>")
-            ign, hide = "", ""
-            if i["ignored"]:
-                until = i.get("ignored_until")
-                new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
-                                                             f" {HIDE_UNTIL[fix_tied(i)]}" if i.get("ignored_forever")
-                                                             and fix_tied(i) else
-                                                             " for good" if i.get("ignored_forever") else "")
-                        + "</span>")
-            if a != "problem":
-                if i["ignored"]:
-                    ign = post_form("/fix/ignore", {"id": i["id"], "days": "0", "back": hide_url}, "Show again",
-                                    "small")
-                else:
-                    # R18-05: the row rides along (&row=), so the keys go on from the next row after the page loads
-                    hide = fix_hide_row(i["id"], f"{hide_url}&row={row_id('fix', i['id'])}", i["what"],
-                                        tied=fix_tied(i), loop=lkind == "loop")
-            rid = row_id("fix", i["id"])
-            files = ""
-            if isinstance(i.get("files"), list) and i["files"]:
-                fl = i["files"]
-                noun = i.get("files_noun") if i.get("files_noun") in FILES_NOUNS else "file"
-                files = (f"<details><summary>{plural(len(fl), noun, FILES_NOUNS[noun])}</summary><ul>" +
-                         "".join(f"<li>{fix_file_li(f)}</li>" for f in fl[:FILES_SHOWN]) +
-                         (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
-                         "</ul></details>")
-            kind = f" {kind_tag(i)}" if i.get("kind") else ""
-            kind += legacy_tag() if i.get("legacy") else ""
-            path = f"<div class=path>{wbr_path(i['path'])}</div>" if i.get("path") else ""
-            ref = fix_ref(i)
-            # the title page's crumb comes back to this row of this area
-            what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}", row=rid) if ref else _e(i["what"])
-            what += fix_done_html(i, sent)[0]
-            o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
-            cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa_row, i["what"]) if not i["ignored"] \
-                else ""
-            stageable.update([o.get("instance")] if cb else [])
-            pick = ""
-            if hid_sec:
-                # 1.3.0 (F2-5): on the Hidden view the tick boxes are the hidden rows' own, for Show the ticked again
-                cb = ""
-                if i["ignored"] and len(i["id"]) <= 400:
-                    pick = hide_cb(i["id"], sa_row, i["what"], fid=fid).replace("Hide selected", "Show the ticked again")
-            elif i.get("info") and not cb:
-                # A29: a note ("17 requests aren't released yet") has nothing to tick for: Hide is under More
-                pass
-            elif a != "problem" and not i["ignored"] and len(i["id"]) <= 400:
-                hideable = True
-                pick, cb = hide_cb(i["id"], sa_row, i["what"], stage=bool(cb), fid=fid,
-                                   no=takes.box(src_, group or ())), ""
-            elif cb:
-                cb = f"<label class='mut pick'>{cb}<span class=sr>Select</span></label> "
-            means = f"<div class=means>What it means: {_e(i['means'])}</div>" if i.get("means") and not one_means else ""
-            if i.get("why"):
-                means = "".join(f"<div class=mut>{wb_text(w)}</div>" for w in i["why"]) + means
-            if isinstance(i.get("also"), str) and i["also"].startswith("/fix?"):
-                means += f"<div class=mut><a href='{_e(i['also'])}'>See it under Audio language →</a></div>"
-            means += "" if one_steps else fix_steps_html(i.get("steps"))
-            means += loop_card
-            ttl = fix_titles_html(i, libs, f"fix-{a}")
-            if i.get("arr_says"):
-                means += f"<div class='mut arrsays'>{_e(i.get('arr_app') or arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
-            if i.get("exact"):
-                # 1.0.8: the plain words first, the exact text the check wrote kept in a fold (round 18)
-                means += (f"<details class=errd><summary>The exact change</summary><code>{_e(str(i['exact'])[:400])}"
-                          "</code></details>")
-            see = ""
-            if group is not None:
-                # the group row's fold opens when its link is followed (CSS :target, no script) and closes from the
-                # row's own link (it targets the row, not the fold)
-                nn = plural(len(group), i.get("members_noun") or "title", FILES_NOUNS.get(i.get("members_noun"))
-                            if i.get("members_noun") in FILES_NOUNS else None)
-                gan = row_id("grp", i["id"])
-                see = (f"<a class='btn gopen' href='#{gan}' aria-controls='{gan}'>See the {_e(nn)}</a>"
-                       f"<a class='btn gclose' href='#{rid}'>Hide the {_e(nn)}</a>")
-            acts = fix_actions(i, ov, arrs, row_back(back, rid), hide, see=see,
-                               fine=looks_fine_form(i, {"back": f"{hide_url}&row={rid}"}))
-            # 1.0.10 (36): a long exact error is its own line (or fold) under the plain words, never run on after them
-            # review 6: a detail that is only the exact error (no plain words before it) is split the same way
-            det_plain, _sep, det_exact = (" " + plural_fix(i["detail"] or "")[:400]).partition(" The exact error: ")
-            det_plain = det_plain.strip()
-            # (a row with lines keeps its exact error too, under them, as Status → Broken now shows it)
-            det_exact = f"<div>{error_detail_html(det_exact)}</div>" if det_exact else ""
-            ticks_n += 1 if pick or cb else 0
-            cls_ = " ".join(x for x in (("ign" if i["ignored"] else ""), ("gm" if member else ""),
-                                        ("grow" if group is not None else ""), xcls) if x)
-            return (f"<tr id='{rid}'{(' class=' + chr(39) + cls_ + chr(39)) if cls_ else ''}><td class=pk>{pick}{cb}</td><td>"
-                    f"{mon_icon(i.get('monitored'))}<span class=t>{what}</span>{kind}{new}<div class=mut>{_e(i['library'] or '')}"
-                    f"{' · ' if i['library'] and det_plain and not lines else ''}"
-                    f"{'' if lines else semi_lines(det_plain)}{' · ' + play_links_html(i) if i.get('play') else ''}"
-                    f"{' · ' if ttl and (i['library'] or det_plain) else ''}{ttl}</div>{lines}{det_exact}{stage_hint_html(i)}{means}"
-                    f"{path}{advice}"
-                    f"{files}{fix_cmd_html(a, i['cmd']) if i.get('cmd') and not one_cmd else ''}</td>"
-                    f"<td class='act fx'><div class=acts>{acts}{ign}</div></td></tr>")
-
-        # G1 S9: once a section has a band over two or more rows, a row alone with its advice gets a band too
-        # (without Select all), so one section shows one kind of guidance and "Select all 3" counts what it heads
-        any_band = any(v >= 2 for k, v in band_n.items() if k)
-        said = set()          # review 4 (B1): first sentences a band of this section already said
-        # review 5 (B2): 4K HDR's Set all N to …p… goes in the What to do box of the first group with rows it sets
-        # (a marker here, filled in once the loop knows whether the section has its bar)
-        whole_at, whole_fix = None, None
-        if a == "hdr":
-            whole_fix = next((r["fix"] for r in shown if isinstance(r.get("gate"), dict)
-                              and r["gate"].get("action") == RESLABEL_POST and r.get("fix")), None)
-        said_wtd = []         # review 5 (C4): "What to do:" is said once a section; later blocks are just the words
-
-        def wtd_label():
-            return "" if said_wtd else (said_wtd.append(1) or "<b>What to do:</b> ")
-        # 1.1.2 (F1-03): on an area's own page a band of more than FIX_BAND_SHOWN rows shows that many, the rest behind
-        # "Show N more in this group" (a link to the fold's own row: CSS :target opens it, no script). A band whose
-        # later rows hold a group row is shown whole (a group's own fold can't sit inside another)
-        bands_ = collections.defaultdict(list)
-        for r in shown:
-            bands_[r["fix"]].append(r)
-        fold_bands = {k for k, v in bands_.items() if area and a != "problem" and not per_row
-                      and len(v) > FIX_BAND_SHOWN and not any(r.get("members") and r["id"] in members_of
-                                                              for r in v[FIX_BAND_SHOWN:])}
-        band_pos = collections.Counter()
-        for i in shown:
-            bk_ = i["fix"] if i["fix"] in fold_bands else None
-            bpos = band_pos[bk_] if bk_ is not None else 0
-            if bk_ is not None:
-                band_pos[bk_] += 1
-                if bpos == 0:
-                    out.append("</tbody><tbody class=fxband>")
-            alone = not shared and not per_row and band_n[i["fix"]] < 2 and not (any_band and i["fix"])
-            if not shared and not per_row and not alone and i["fix"] != last:
-                # no count in the band: it would be only the first band's, and say nothing the rows don't (R9)
-                # review 3 (B1): a band is a sub-heading row over its rows (not a second boxed What to do), its
-                # "Select all N in this group" at its right, the same place in every group
-                # review 4 (B1): a band that opens with the sentence an earlier band of this section opened with
-                # (4K HDR's "The arr counts this smaller video as 4K.") says only what differs
-                btxt = band_words(i["fix"], said)
-                whole_here = whole_at is None and whole_fix is not None and i["fix"] == whole_fix
-                if whole_here:
-                    whole_at = len(out)
-                out.append(f"<tr class=grp><td colspan=3><div class=bgrp><div class=bgtx>"
-                           f"{fix_advice_first(btxt, wtd_label(), wrap=False)}{fix_area_cmd(a, i['fix'])}</div>"
-                           + ("\x00whole\x00" if whole_here else "") + f"{band_select(i)}</div></td></tr>")
-                last = i["fix"]
-            # 1.0.10 (36): a long one a sentence a line (steps), never one block in the row
-            advice = f"<div class='mut fxadv'>{wtd_label()}{advice_lines_html(i['fix'])}</div>" if per_row else ""
-            if alone and i["fix"]:
-                acmd = fix_area_cmd(a, i["fix"])
-                # Read more folds the words only: a row whose box holds a command fold too shows it whole
-                advice = (f"<div class=fxone>{wtd_label()}{fix_advice_html(i['fix'])}{acmd}</div>" if acmd
-                          else fix_advice_block(i["fix"], f"<div class=fxone>{wtd_label()}", "</div>"))
-                last = None
-            xcls = ""
-            if bk_ is not None and bpos >= FIX_BAND_SHOWN:
-                xcls = "bx"
-                if bpos == FIX_BAND_SHOWN:
-                    bid = row_id("bm", f"{a}:{len(out)}")
-                    more_n = len(bands_[bk_]) - FIX_BAND_SHOWN
-                    out.append(f"<tr class=bmorer id='{bid}'><td colspan=3><a class='btn small bmore' href='#{bid}'>"
-                               f"Show {more_n:,} more in this group</a></td></tr>")
-            if i.get("members") and i["id"] in members_of:
-                ms_ = members_of[i["id"]]
-                out.append(f"</tbody><tbody class=grp id='{row_id('grp', i['id'])}'>")
-                out.append(row_html(i, advice, group=ms_))
-                for m in ms_[:FIX_GROUP_SHOWN]:
-                    # a member whose advice differs from its group's says its own
-                    madv = (fix_advice_block(m["fix"], f"<div class=fxone>{wtd_label()}", "</div>")
-                            if m.get("fix") and m["fix"] not in (i["fix"], i.get("fix_each")) else "")
-                    out.append(row_html(m, madv, member=True))
-                if len(ms_) > FIX_GROUP_SHOWN:
-                    out.append(f"<tr class=gm><td></td><td colspan=2 class=mut>… and {len(ms_) - FIX_GROUP_SHOWN} "
-                               "more</td></tr>")
-                out.append("</tbody><tbody>")
-            else:
-                out.append(row_html(i, advice, xcls=xcls))
-            if bk_ is not None and bpos == len(bands_[bk_]) - 1:
-                out.append("</tbody><tbody>")
-        if not area and len(rows) > cap:
-            # A20: the one "show more" wording: how many are shown, and where the rest are (in the same order).
-            # R04-8: it counts what the heading counts (the rows to do), the others said apart
-            out.append(f"<tr><td colspan=3 class=mut>{fix_more_todo(shown, rows, page_url('/fix', area=a, ignored='1' if show_ignored else '', sort=srt or ''))}"
-                       "</td></tr>")
-        out.append("</table>")
-        pager_ = pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
-            "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages) if area else ""
-        whole_ = reslabel_whole_buttons(rows, fid) if whole_at is not None and (hideable or stageable) else ""
-        if whole_at is not None:
-            out[whole_at] = out[whole_at].replace("\x00whole\x00", whole_)
-        if hid_sec:
-            sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1", sort=sort or "",
-                               dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "") + f"#{a}"
-            out.append("" if not ticks_n else show_again_bar(fid, page_url("/fix", area=area, ignored="1") if area else
-                                      page_url("/fix", tab=tab, ignored="1"), sel_url, sa, a, ticks_n,
-                                      len(shown) < len(rows)))
-        elif hideable or stageable:
-            # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
-            # name its form), and sticks to the bottom of the window only while this section is on screen
-            fback = page_url("/fix", area=area) if area else page_url("/fix", tab=tab)
-            sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1" if show_ignored else "",
-                               sort=sort or "", dir="desc" if d == "desc" else "",
-                               page=str(pg) if pg and pg > 1 else "") + f"#{a}"
-            out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
-                                 only=FIX_STAGE_ONLY.get(a), part=len(shown) < len(rows), takes=takes,
-                                 extra=fix_bulk_extra(a, bar_rows, whole=not whole_), caps=fix_bulk_caps(a, bar_rows),
-                                 stage_note=bool(area) or tab != "suggestions"))
-        # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
-        out.append(pager_)
-        out.append(fold_)
-        out.append("</details></section>")
-    if flash_at:                         # its area is empty now (the last row was hidden): the result above the list
-        out.insert(bulk_at, flash_html(note))
-    fback = page_url("/fix", area=area) if area else page_url("/fix", tab=tab)
-    if not area or area == "watch":
-        forms = rule_stage_forms([i for i in in_tab if i["area"] == "watch"], ov,
-                                 fback)
-        if forms:
-            out.insert(bulk_at, forms)
-    if in_tab:
-        # review 6: the rows' help and the download links only under rows (an empty list showed both)
-        out.append("<p class='mut endnote'>Hide only hides a row here. <b>new</b> = first seen in the last two days. Every "
-                   "button is logged in the <a href='/activity'>Activity log</a>.</p>")
-        out.append(export_links("/fix/export", tab=None if area else tab, area=area))
-    # the browser tab names the tab or area showing ("Storage ideas · To fix")
-    view = FIX_AREAS.get(area, area) if area else (FIX_TABS.get(tab) or ("",))[0]
-    return page("To fix", one_primary(top_flash + "".join(out)), doc_title=f"{view} · To fix" if view else None)
+def _fix_section_foot(v, s, out, whole_at, fold_):
+    """what comes after a section's rows: how many more there are, its bar, its pages and the rows filed as fine"""
+    area, tab, sort, d, pg, ov, show_ignored = v.area, v.tab, v.sort, v.d, v.pg, v.ov, v.show_ignored
+    a, rows, bar_rows, shown, cap, srt, dd, ig, p = s.a, s.rows, s.bar_rows, s.shown, s.cap, s.srt, s.dd, s.ig, s.p
+    pages, fid, sa, hid_sec, takes, stageable = s.pages, s.fid, s.sa, s.hid_sec, s.takes, s.stageable
+    hideable, ticks_n = s.hideable, s.ticks_n
+    if not area and len(rows) > cap:
+        # A20: the one "show more" wording: how many are shown, and where the rest are (in the same order).
+        # R04-8: it counts what the heading counts (the rows to do), the others said apart
+        out.append(f"<tr><td colspan=3 class=mut>{fix_more_todo(shown, rows, page_url('/fix', area=a, ignored='1' if show_ignored else '', sort=srt or ''))}"
+                   "</td></tr>")
+    out.append("</table>")
+    pager_ = pager(lambda n, a=a, ig=ig, srt=srt, dd=dd: page_url(
+        "/fix", area=a, ignored=ig, sort=srt, dir="desc" if dd == "desc" else "", page=n), p, pages) if area else ""
+    whole_ = reslabel_whole_buttons(rows, fid) if whole_at is not None and (hideable or stageable) else ""
+    if whole_at is not None:
+        out[whole_at] = out[whole_at].replace("\x00whole\x00", whole_)
+    if hid_sec:
+        sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1", sort=sort or "",
+                           dir="desc" if d == "desc" else "", page=str(pg) if pg and pg > 1 else "") + f"#{a}"
+        out.append("" if not ticks_n else show_again_bar(fid, page_url("/fix", area=area, ignored="1") if area else
+                                  page_url("/fix", tab=tab, ignored="1"), sel_url, sa, a, ticks_n,
+                                  len(shown) < len(rows)))
+    elif hideable or stageable:
+        # the section's own bar, inside its card: it acts only on this section's ticked rows (their tick boxes
+        # name its form), and sticks to the bottom of the window only while this section is on screen
+        fback = page_url("/fix", area=area) if area else page_url("/fix", tab=tab)
+        sel_url = page_url("/fix", area=area or "", tab="" if area else tab, ignored="1" if show_ignored else "",
+                           sort=sort or "", dir="desc" if d == "desc" else "",
+                           page=str(pg) if pg and pg > 1 else "") + f"#{a}"
+        out.append(hide_form(fback, sel_url, sa, ov, stageable, hide=hideable, fid=fid, area=a, n=ticks_n,
+                             only=FIX_STAGE_ONLY.get(a), part=len(shown) < len(rows), takes=takes,
+                             extra=fix_bulk_extra(a, bar_rows, whole=not whole_), caps=fix_bulk_caps(a, bar_rows),
+                             stage_note=bool(area) or tab != "suggestions"))
+    # A4: the bar sits right under the rows it acts on; the pager and Filed as fine come after it
+    out.append(pager_)
+    out.append(fold_)
+    out.append("</details></section>")
 
 
 # /help: the words this app uses, once each, in plain language. Each entry has an id (/help#<id>) that pages link

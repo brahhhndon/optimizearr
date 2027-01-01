@@ -93,7 +93,7 @@ class BulkRename(Base):
 class BulkHide(Base):
     def test_for_30_days_or_for_good_only(self):
         got = []
-        self.svc.ignore_fix_bulk = lambda ids, days: (got.append((ids, days)) or len(ids))
+        self.svc.hide_fix_bulk = lambda ids, days: (got.append((ids, days)) or len(ids), "tok")
         code, _, h = self.post(S.BULK_HIDE_POST, [("id", "a"), ("id", "b"), ("days", "30")])
         self.assertEqual(code, 303)
         self.assertEqual(got, [(["a", "b"], "30")])

@@ -3,6 +3,88 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.3.1 (2027-01-01)
+
+Fixes only: Leaving Soon, the upgrade search's limits, Undo and the reports are more careful, and the image has the newest system packages. Nothing that is off comes on, and there is no new setting.
+
+After the update: nothing to apply. No score, format or profile changed.
+
+- **The image has Alpine's current system packages.** Every build now takes in the fixes for the packages that come with
+  the base image too, among them security fixes for musl, busybox and SQLite. Python and Alpine stay on the same version.
+
+**Dashboards**
+
+- **What `/healthz` answers.** The docs now say that it gives a fixed sentence when the config can't be read or safe mode
+  is on. The exact error is on the page and in the logs.
+
+**Real groups of legacy files**
+
+- **A damaged journal says what to do.** One damaged line in the journal of an earlier run still stops new runs and Undo, but the
+  message and To fix now name its titles and say to move that file out of the journals folder.
+- **A busy app holds up only its own library.** A title left halfway in another library no longer stops a press while that app is
+  busy or answers with an error. It is finished later.
+- **Undo works after a changed naming format.** If the format changes while a title is being put back, the title keeps its new
+  group and name, and Undo this run… now finds it once the format is back.
+
+**Queue**
+
+- **An almost complete torrent no longer reads as complete.** Availability is rounded down, so 0.997 shows as 0.99 in the
+  queue cleaning log and on Queue, not as 1.00 beside "no peer has a full copy". What counts as stuck is the same.
+- **Import this edition… says how to finish.** When Lidarr took the new edition but not the files, the result now says where to
+  import them by hand in Lidarr.
+
+**Pages**
+
+- **Changes says when a staged change was left out.** One that was only half saved, because the disk was full or
+  Optimizearr stopped, was named only in the log.
+- **Hide selected: Undo always takes back your own press**, also when two tabs press at the same moment.
+
+**Reports**
+
+- **A past weekly report says when it was really made**, and an earlier week without a report says so.
+- **Upgrades: "scored lower or went back and forth".** The count always had both, but its name said only the first.
+- **`/api/summary` names the libraries a total leaves out**, in the new field `not_counted`.
+- **Upgrades and space saved leave out a library the last check couldn't read**, and say so. Its older numbers counted as
+  this week's.
+- **Searches that can't be counted are "not known", not 0**, on the pages and in the weekly report. `searches_today` in
+  `/api/summary` is null then.
+
+**Upgrade search**
+
+- **Searches you send from the page count in its daily and hourly limit.** So it may search a little less on a day you search a lot.
+  If their record can't be read, the search waits and says why.
+- **A clock that jumps ahead starts no new day.** The searches really sent in the last day still count. One case stays open: a server
+  that starts with its clock already more than a day ahead can send one more day's number, once.
+- **One movie that waits to leave its Lossless copy no longer stops the upgrade search.** The config check passes and says
+  how many wait. The search leaves those movies alone until your next Apply moves them. Queue cleaning's own removals stay
+  paused until then, as before.
+
+**Settings**
+
+- **Tidier tops.** The words at the top of Rules and General are one short paragraph, and the box that says "Saved" has
+  even room around its button, on every page.
+
+**Leaving Soon**
+
+- **A wrong server clock no longer costs a title its days.** One that entered while the clock ran ahead is saved by a play or a request
+  again. One whose whole grace period passed between two runs gets new days and a new notice, once.
+- **A job that was off for a whole grace period** gives the titles that ran out meanwhile new days too, once. So one that always runs
+  less often than the grace period gives each title one extra period. Delete refuses such a title until Leaving Soon has run.
+- **Delete reads Seerr again before each title.** A request made while other titles are being deleted keeps its title.
+- **A title whose Seerr request has no date doesn't enter any more.** It used to enter, leave the next day, and enter again a month later.
+- **An empty library stops the run, for all libraries.** With its disk away, every title counted as taken out by hand and stayed out for
+  30 days. If a library is empty on purpose, take it out of Leaving Soon.
+- **After a disk was away, titles keep their date.** So they can be deleted sooner than in 1.3.0, which held them back for 30 days by
+  accident.
+- **Plan no longer offers a title you took out of the collection.** Plan and Apply look at the collection first. If it can't be read, no
+  title is unmonitored, and the plan says so.
+
+**Undo and backups**
+
+- **Undoing an Apply no longer brings back what you deleted.** A movie, season or series that Leaving Soon was done with
+  and that has no file now stays unmonitored. The confirm page names each one. If a file was lost by accident, press
+  Monitor… on the title to have it downloaded again.
+
 ## Version 1.3.0 (2026-12-30)
 
 More control over what is searched, clearer lists and safer clean-ups. The upgrade search can use up to 20 extra searches a day, try ten titles first and stay under a limit in GB a week. Fake episodes are found sooner, and one that was imported has a button. Queue says what each download waits for. Leaving Soon keeps every title that somebody watched or requested. The database's second copy of the logs is gone. New rules for release names are in the next plan.

@@ -41,7 +41,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `ok` | true / false | the config check (`verify`) passed in the last 48 hours and no job is failing. It says nothing about `open_problems`: read both |
 | `verify_age_h` | number or null | hours since the config check (`verify`) last passed |
 | `sweep_state` | text | the upgrade search (`sweep`): `off`, `running`, `waiting`, `paused`, `stopping`, `stopped` or `error` |
-| `searches_today` | number | searches the upgrade search sent in the last 24 hours (the name is kept for old dashboards) |
+| `searches_today` | number or null | searches the upgrade search sent in the last 24 hours (the name is kept for old dashboards); null when its history can't be read |
 | `misscored` | number or null | files that score differently from their release (the libraries the audit scores; Read only ones aren't counted) |
 | `queue_needs_you` | number or null | downloads waiting for you to import them |
 | `upgrades_7d` | number or null | upgrades imported in the last 7 days |
@@ -53,7 +53,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `open_alerts` | number | alerts sent in the last 24 hours |
 | `open_problems` | list of text | high alerts not resolved yet, by their alert key (`verify failed`, `fleet problems`): a stable id for automations |
 | `open_problems_text` | list of text | the same problems in the page's words (`Config check failed`, `App problems`): for a message a person reads |
-| `to_fix` | number or null | rows on **To fix** (ignored ones left out) |
+| `to_fix` | number or null | rows on **To fix** (ignored ones left out); null until one of its checks has run, then the rows of the checks that have |
 | `to_fix_old` | number | rows of lists made before the last update, left out of `to_fix` until their check runs again |
 | `to_fix_by_area` | object | the same, per area (`problem`, `queue`, `misscored`, `import` …); an area with nothing in it may be missing |
 | `failing_jobs` | list of text | jobs whose last run failed, by job id (`fleet`, `plex-check`): a stable id |
@@ -64,10 +64,13 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `audit_at` | text or null | when the audit last read the libraries (`misscored`, `cutoff_unmet`) |
 | `say` | text | the above in a sentence or a few, for a voice or a tile: `All fine. 12 upgrades in 7 days.` or `1 problem: Config check failed. 2 downloads need you.` Counts and names of checks only. Never `All fine.` over a list from before the update, or one made over 2 days ago |
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
+| `not_counted` | object | which libraries a total leaves out, by the total's name: `{"misscored": ["radarr"]}`. For `misscored`, `cutoff_unmet`, `x265_pct`, `upgrades_7d` and `saved_gb_30d`; empty when each has them all |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
 `not_checked` lists them (as `/api/weekly`'s does). A library whose last audit is over two days older than the newest one
-keeps its last numbers in `libraries`, and the totals leave it out (since 1.2.7).
+keeps its last numbers in `libraries`, and the totals leave it out (since 1.2.7); `not_counted` names it (since 1.3.1).
+A library that didn't answer the last upgrade check is left out of `upgrades_7d` and `saved_gb_30d` the same way: its
+last results count other days.
 
 Titles and release groups are never in it. Library names are.
 

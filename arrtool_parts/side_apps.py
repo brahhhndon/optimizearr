@@ -241,14 +241,16 @@ def act_lidarr_edition(model, args, jpath, out):
                               {"downloadId": str(rec["downloadId"]), "old_edition": {"id": old["id"], "name": names["old"]}})
     cli.put(f"/album/{rec['albumId']}", dict(fit["album"], releases=[dict(r, monitored=r["id"] == new["id"]) for r in fit["album"]["releases"]]))
     did = f"{n}: {label} is set to {names['new']} (it was {names['old']})"
-    _ActJournal.part = did
+    # 1.3.1 (S6): the new edition is the album's own from now on, so this button isn't offered again
+    by_hand = "Finish it in Lidarr: Activity → Queue, then Manual Import at this download"
+    _ActJournal.part, _ActJournal.by_hand = did, f"If nothing was imported: {by_hand[0].lower()}{by_hand[1:]}"
     try:
         again = lidarr_edition_fit(cli, rec)              # Lidarr answers for the new edition now: it must accept every file
         same = lidarr_import_entries(rec, dict(again, fit=new), False) == entries and (again["now"] or {}).get("id") == new["id"]
     except (Abort, RuntimeError, OSError, http.client.HTTPException) as e:
-        return out(ok=False, message=f"{did}, but nothing was imported: {redact(str(e))[:200]}")
+        return out(ok=False, message=f"{did}, but nothing was imported: {redact(str(e))[:200]}. {by_hand}")
     if not same:
-        return out(ok=False, message=f"{did}, but nothing was imported: Lidarr now matches the files in another way. Import it in Lidarr")
+        return out(ok=False, message=f"{did}, but nothing was imported: Lidarr now matches the files in another way. {by_hand}")
     cmd, state = cli.post("/command", body), ""
     for _ in range(LIDARR_EDITION_WAIT // 2):
         cli._sleep(2)
@@ -266,9 +268,9 @@ def act_lidarr_edition(model, args, jpath, out):
         return out(ok=True, message=f"{did}, and {plural_n(got, 'track')} were imported. The download stays as it is")
     if state != "completed":
         return out(ok=not state or state in ("queued", "started"), message=f"{did}. Lidarr is importing the download: look there in a few minutes"
-                   if not state or state in ("queued", "started") else f"{did}, but Lidarr's import failed. Look at Lidarr's log")
+                   if not state or state in ("queued", "started") else f"{did}, but Lidarr's import failed. Its log says why. {by_hand}")
     return out(ok=False, message=f"{did}, but Lidarr brought in {got if _plain_int(got) or got == 0 else 'an unknown number'} of "
-                                 f"{plural_n(len(entries), 'track')}. Its log (System → Events) says why")
+                                 f"{plural_n(len(entries), 'track')}. Its log (System → Events) says why. {by_hand}")
 
 
 _ACT_WHO_RX = re.compile(r"(Plex|Jellyfin|Emby|qBittorrent|Transmission|Deluge|rTorrent|NZBGet|SABnzbd|Seerr|Bazarr|"
@@ -302,7 +304,7 @@ def _act_part_words(done):
         said = _ActJournal.part
         if _ActJournal.in_doubt == "POST /command":         # the search itself may have been taken: don't deny it
             said = said.split(", but nothing was searched")[0]
-        return f"Part of it went through: {said}; then "
+        return f"Part of it went through: {said}{f' ({_ActJournal.by_hand})' if _ActJournal.by_hand else ''}; then "
     return (f"Part of it went through: {plural_n(len(done), 'change')} {'was' if len(done) == 1 else 'were'} "
             f"made first (the Activity log lists {'it' if len(done) == 1 else 'them'}); then " if done else "")
 
@@ -311,7 +313,7 @@ def cmd_act(model, args):
     """cmd_act_send, with an app's refusal said as a STOP line: "{library} refused it: {its message} (POST
     /command: HTTP 400)" instead of a crash, so the page shows the app's own words. No answer at all after a write was
     sent (or to it) says so too: the file may be deleted already. Anything else is raised as it was."""
-    _ActJournal.sent_ok, _ActJournal.in_doubt, _ActJournal.part = [], "", ""
+    _ActJournal.sent_ok, _ActJournal.in_doubt, _ActJournal.part, _ActJournal.by_hand = [], "", "", ""
     try:
         return cmd_act_send(model, args)
     except Terminated:
@@ -320,7 +322,7 @@ def cmd_act(model, args):
         if done or doubt:
             PART_WAY["words"] = "(" + ", ".join(
                 ([f"{plural_n(len(done), 'change')} went through"] if done else []) +
-                (["the last request has no answer yet"] if doubt else []) + ["nothing more was sent"]) + ")"
+                (["the last request has no answer yet"] if doubt else []) + ["nothing more was sent"]) + ")" + (f". {_ActJournal.by_hand}" if _ActJournal.by_hand else "")
         raise
     except NO_ANSWER_ERRORS as e:
         done, doubt = _ActJournal.sent_ok, _ActJournal.in_doubt

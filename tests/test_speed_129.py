@@ -75,6 +75,33 @@ class Searches(unittest.TestCase):
         self.assertEqual((got["searches"], got["hour"], got["lanes"]), (48, 2, {"x264": 48}))
         self.assertLess(len(seen), 200)
 
+    def test_a_history_that_cant_be_read_is_not_zero(self):
+        """1.3.1 (P6): no file yet is 0; one that can't be read, or a damaged row of that day, is not known"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p, none = os.path.join(d, "sweep-history.jsonl"), {"searches": None, "grabs": None, "hour": None, "lanes": None}
+        self.assertEqual(S.sweep_day_counts(d, NOW)["searches"], 0)
+        row = lambda h: json.dumps({"at": S.iso(NOW - datetime.timedelta(hours=h)), "lane": "x264", "result": "searched"}) + "\n"   # noqa: E731
+
+        def got(text):
+            with open(p, "w") as fh:
+                fh.write(text)
+            return S.sweep_day_counts(d, NOW)
+        self.assertEqual(got(row(30) + row(2))["searches"], 1)
+        self.assertEqual(got("damaged\n" + row(30) + row(2))["searches"], 1)            # older than the day: no matter
+        self.assertEqual(got(row(30) + row(2) + '{"at": "20')["searches"], 1)            # a line being written right now
+        self.assertEqual(got(row(30) + "\0\0\0\n" + row(2)), none)
+        self.assertEqual(got(row(30) + row(3).replace(S.iso(NOW)[:4], "x", 1) + row(2)), none)
+        os.remove(p)
+        os.mkdir(p)
+        self.assertEqual(S.sweep_day_counts(d, NOW), none)
+
+    def test_the_pages_say_not_known(self):
+        st = {"sweep": {"enabled": True, "state": "running", "reason": ""}, "sweep_day": {"searches": None, "lanes": None}, "jobs": {}, "guards": []}
+        self.assertIn("<td class=num>not known</td>", S.render_sweep_task(st))
+        self.assertIn("can't be counted", S.render_sweep_block(st))
+        self.assertIn("searches in 24 h: not known", S.status_tiles(st))
+
 
 class Storage(unittest.TestCase):
     """P1-1: what Space hogs works out from the file list stays with that list, and goes with it"""

@@ -17,7 +17,7 @@ header.top form.find{flex:0 1 420px}/** the About this page chip: next to the he
 /** ---- the setup wizard: the step bar, a step's choices, Back / Next */
 html{scroll-padding-top:132px}@media (max-width:47.5em){html{scroll-padding-top:64px}header.top{position:relative}}tr:target>td{background:color-mix(in srgb,var(--focus) 14%,transparent)}section:target:not(#msg),section#msg:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--focus) 55%,transparent)}@media (prefers-reduced-motion:no-preference){section:target,tr:target>td{transition:background .6s}}
 /** ---- an error's next step: the fix link a flash carries, the "what to do" line after an app's error */
-.flashfix{margin:6px 0 0}.flashfix form.inline{margin-left:4px}/** a line that holds a form: a <p> can't (a browser closes it at the form), so a div with a paragraph's margins */
+div.pline.flashfix{margin:12px 0 10px}/** as much room under the button as over the words, and more between the two (opt-1026) */.flashfix form.inline{margin-left:4px}/** a line that holds a form: a <p> can't (a browser closes it at the form), so a div with a paragraph's margins */
 div.pline{margin:6px 0}.fixline{display:block;margin-top:4px;font-weight:400}details.icard:target,details.fleetlib:target{box-shadow:0 0 0 2px color-mix(in srgb,var(--focus) 55%,transparent)}
 /** ---- an untested Radarr/Sonarr version, HolyArrs or a read-only app, said under its version (Apps, Libraries) */
 .vnote{font-size:13px;margin-top:3px;max-width:42em;overflow-wrap:anywhere}.vnote code{font-size:12px}

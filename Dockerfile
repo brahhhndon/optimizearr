@@ -1,13 +1,15 @@
 # Optimizearr: arrtool.py on a schedule + its status page (service.py; it writes only when you confirm). Standard library only: no pip.
 # Python's patch release and Alpine's version are pinned, so a build never jumps to a new Python or Alpine; bump them
-# in a PR of their own. The tag itself is re-pushed with Alpine security fixes and apk takes the current package
-# versions, so two builds of one commit can still differ in those (pin a digest, @sha256:..., to stop that)
+# in a PR of their own. Alpine's fixes come in at every build (apk upgrade, below), so two builds of one commit can differ
+# in package versions, never in the Python or Alpine line
 FROM python:3.14.11-alpine3.25
 
 # tzdata: job times follow TZ. su-exec: drop from root to PUID/PGID at start. ffmpeg: its ffprobe for integrity-scan
 # (the one allowed exception to "standard library only": an external binary run as a subprocess with a
 # timeout; without it the job says "ffprobe not installed" and does nothing).
-RUN apk add --no-cache tzdata su-exec ffmpeg
+# apk upgrade first: the base image is re-pushed only now and then, and apk add leaves what it brings (musl, busybox,
+# sqlite-libs) as old as it is. It stays within this Alpine version's own list
+RUN apk upgrade --no-cache && apk add --no-cache tzdata su-exec ffmpeg
 
 WORKDIR /app
 COPY arrtool.py arrtool_main.py service.py cfcache.py statedb.py docker-entrypoint.sh ./

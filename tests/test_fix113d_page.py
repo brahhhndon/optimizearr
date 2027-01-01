@@ -305,7 +305,7 @@ class Counts(C.ServiceBase):
 
     def test_the_parts_add_up_to_the_to_do_number(self):
         h = self.funnel(self.flagged(1), self.flagged(2), self.flagged(3), self.flagged(4, now=2500), hide=(3,))
-        self.assertIn("4 scored lower: 2 still worse or looping, 1 better now or no real drop, 1 resting, hidden or handled "
+        self.assertIn("Of those 4: 2 still worse or looping, 1 better now or no real drop, 1 resting, hidden or handled "
                       "since", h)
         self.assertIn(": 2 to do", h)
 
@@ -313,7 +313,7 @@ class Counts(C.ServiceBase):
         rows = (self.flagged(1), self.flagged(2, old=120, gap=5))
         with mock.patch.object(S, "loop_rest_worse", lambda r, until: None):
             h = self.funnel(*rows, rested={"radarr:2:": 1797200000})
-        self.assertIn("2 scored lower: 1 still worse or looping, 1 resting, hidden or handled since", h)
+        self.assertIn("Of those 2: 1 still worse or looping, 1 resting, hidden or handled since", h)
         self.assertIn(": 1 to do", h)
 
     def test_the_held_link_says_its_list_is_longer(self):

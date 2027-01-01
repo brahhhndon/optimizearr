@@ -1,7 +1,7 @@
 """1.2.7 (C8-1, C8-3): in a Managed Radarr library a movie that only waits to move to its Lossless copy is no failed check
 (the owner's yes, 2026-12-28), it is in no search, and a title that arrives between plan and Apply fails neither. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import copy, json, os, sys, unittest
+import copy, itertools, json, os, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +17,7 @@ import test_file_marker_gate as FM  # noqa: E402
 
 LOSSLESS = "1080p" + T.SEP + "Lossless"
 SAID = "1 movie waits to move to its Lossless copy: plan, then Apply"
+LEAVES = "1 movie waits to leave its Lossless copy: plan, then Apply"
 
 
 class LosslessBase(RV.Base):
@@ -43,6 +44,10 @@ class LosslessBase(RV.Base):
                                        "monitored": True, "hasFile": True, "runtime": 130}, **kw))
         self.radarr.files.append({"id": i * 10, "movieId": i, "size": 14e9, "releaseGroup": "LEGACY264",
                                   "relativePath": f"Quiet Harbor {i}.mkv", "mediaInfo": RV.I.mi("x264", audio)})
+
+    def leaves(self, video="x265", audio="EAC3"):
+        """movie 1, in its Lossless copy, got a file that doesn't belong there"""
+        next(f for f in self.radarr.files if f["movieId"] == 1).update(size=5e9, releaseGroup="Silence", mediaInfo=RV.I.mi(video, audio))
 
     def no_copy(self):
         """nothing in the library needs a Lossless copy, and it has none"""
@@ -97,42 +102,79 @@ class TheCheck(LosslessBase):
         def fmt():
             next(c for c in self.radarr.cfs if c["name"].startswith("x265 "))["specifications"][0]["negate"] = True
 
-        def out_of_lossless():
-            f = next(f for f in self.radarr.files if f["movieId"] == 1)
-            f.update(size=5e9, releaseGroup="Silence", mediaInfo=RV.I.mi("x265", "EAC3"))
-
         def cutoff():
             self.radarr.profiles[0]["cutoffFormatScore"] += 7
 
         def size():
             self.radarr.qdefs[0]["minSize"] = 1
-        for fault in (score, fmt, out_of_lossless, cutoff, size):
-            with self.subTest(fault=fault.__name__):
+        for fault, which in itertools.product((score, fmt, cutoff, size), (self.arrives, self.leaves)):
+            with self.subTest(fault=fault.__name__, which=which.__name__):
                 self.setUp()
                 self.settle()
-                self.arrives()
+                which()
                 fault()
                 self.check(False, ["VERIFY FAILED"])
                 rc, out = self.run_cmd(T.cmd_drift)
                 self.assertEqual(rc, 1, out)
                 self.assertNotIn("a move waits", out)
 
-    def test_only_a_move_into_lossless_from_the_base(self):
-        """a move out of Lossless alone, and one into Keep, still lock"""
+    def test_one_that_waits_to_leave_passes_too(self):
+        """1.3.1 (opt-140): alone, and beside one that waits to move in"""
         self.settle()
-        f = next(f for f in self.radarr.files if f["movieId"] == 1)
-        f.update(size=5e9, releaseGroup="Silence", mediaInfo=RV.I.mi("x265", "EAC3"))
-        self.check(False, ["live differs from desired"])
-        live = {"profiles": [{"id": 1, "name": "1080p"}, {"id": 2, "name": LOSSLESS}, {"id": 3, "name": RV.KEEP}],
-                "items": [{"id": 5, "qualityProfileId": 3, "movieFile": {"mediaInfo": RV.I.mi("x264", "TrueHD")}}]}
-        for a, b in ((RV.KEEP, LOSSLESS), ("1080p", RV.KEEP), (LOSSLESS, "1080p")):
-            live["items"][0]["qualityProfileId"] = next(p["id"] for p in live["profiles"] if p["name"] == a)
-            self.assertEqual(T.lossless_waiting(self.model, "radarr", "radarr", live, {"moves": [
-                {"id": 5, "title": "x", "from": a, "to": b}]}), [], (a, b))
+        self.leaves()
+        out = self.check(True, ["VERIFY PASSED", LEAVES])
+        self.assertEqual((self.verified["from_lossless"], self.verified.get("to_lossless")), ({"radarr": 1}, None))
+        said = S.summary_text(out.strip().splitlines()[-1])
+        self.assertIn("1 movie waits to leave its Lossless copy: Changes, Run plan, then Apply. The upgrade search leaves it alone", said)
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(LEAVES, out)
+        self.assertIn("by library: radarr a move waits", out)
+        _path, plan, _out = self.plan()                              # only Apply moves it
+        self.assertEqual([(m["from"], m["to"]) for m in plan["instances"]["radarr"]["ops"]["moves"]], [(LOSSLESS, "1080p")])
+        self.arrives()
+        out = self.check(True, [SAID, LEAVES])
+        self.assertEqual((self.verified["from_lossless"], self.verified["to_lossless"]), ({"radarr": 1}, {"radarr": 1}))
+        self.assertIn("1 movie waits to move to its Lossless copy and 1 movie waits to leave its Lossless copy",
+                      S.summary_text(out.strip().splitlines()[-1]))
+        self.assertEqual(self.run_cmd(T.cmd_drift)[0], 0)
+        self.settle()                                                # Apply moves both, and nothing waits any more
+        self.check(True)
+        self.assertEqual((self.verified.get("from_lossless"), self.verified.get("to_lossless")), (None, None))
+
+    def test_only_a_move_between_a_base_and_its_lossless_copy(self):
+        """one into Keep still locks, and so does one the read doesn't prove"""
+        there = [{"id": 1, "name": "1080p"}, {"id": 2, "name": LOSSLESS}, {"id": 3, "name": RV.KEEP}, {"id": 4, "name": "Other"}]
+        lossless, x265, unread = RV.I.mi("x264", "TrueHD"), RV.I.mi("x265", "EAC3"), RV.I.mi("x265", "")
+
+        def found(which, a, b, mi, profiles=there):
+            pid = next(p["id"] for p in there if p["name"] == a)
+            live = {"profiles": profiles, "items": [{"id": 5, "qualityProfileId": pid, "movieFile": mi and {"mediaInfo": mi}}]}
+            return len(which(self.model, "radarr", "radarr", live, {"moves": [{"id": 5, "title": "x", "from": a, "to": b}]}))
+        for a, b in ((RV.KEEP, LOSSLESS), ("1080p", RV.KEEP), (LOSSLESS, "1080p"), (LOSSLESS, RV.KEEP), ("Other", LOSSLESS)):
+            self.assertEqual(found(T.lossless_waiting, a, b, lossless), 0, (a, b))
+        for a, b in ((LOSSLESS, RV.KEEP), (LOSSLESS, "Other"), (RV.KEEP, "1080p"), ("1080p", LOSSLESS), ("1080p", "Other")):
+            self.assertEqual(found(T.lossless_leaving, a, b, x265), 0, (a, b))
+        self.assertEqual(found(T.lossless_waiting, "1080p", LOSSLESS, lossless), 1)
+        self.assertEqual(found(T.lossless_leaving, LOSSLESS, "1080p", x265), 1)
+        for mi in (lossless, unread, {}, None):                      # still lossless, or not read
+            self.assertEqual(found(T.lossless_leaving, LOSSLESS, "1080p", mi), 0, mi)
+        self.assertEqual(found(T.lossless_leaving, LOSSLESS, "1080p", x265, there[1:]), 0)     # no base profile to go back to
+        with mock.patch.object(self.model, "protected", lambda n: True):
+            self.assertEqual(found(T.lossless_leaving, LOSSLESS, "1080p", x265), 0)
 
     def test_a_wrong_or_incomplete_read_never_opens_it(self):
         self.settle()
         self.arrives()
+        self.wrong_reads()
+
+    def test_nor_for_one_that_leaves(self):
+        self.settle()
+        self.leaves()
+        self.radarr.items.append(self.radarr.items.pop(next(i for i, m in enumerate(self.radarr.items) if m["id"] == 1)))
+        self.wrong_reads()
+
+    def wrong_reads(self):
         real = type(self.radarr).get
 
         def reads(change):
@@ -207,6 +249,21 @@ class QueueCleaning(C.ServiceBase):
         svc = self.passed(self.CLEAN, to_lossless={"radarr": 2, "kids": 1})
         self.assertIn("3 movies wait to move to their Lossless copy", svc.queue_apply_hold())
 
+    def test_and_while_one_waits_to_leave_it(self):
+        """1.3.1 (opt-140): the yes is for the search alone, so what the failed check paused stays paused"""
+        line = self.CLEAN + ". (1 movie waits to leave its Lossless copy: plan, then Apply)"
+        for said, ver in ((line, {"from_lossless": {"radarr": 1}}), (line, {}), (self.CLEAN, {"from_lossless": {"kids": 1}}),
+                          (self.CLEAN, {"from_lossless": ["odd"]})):
+            with self.subTest(line=said[-30:], ver=ver):
+                svc = self.passed(said, **ver)
+                hold = svc.queue_apply_hold()
+                self.assertTrue(hold.startswith("removals paused: 1 movie waits to leave its Lossless copy, and a removal"), hold)
+                self.assertNotIn("holds the move back", hold)
+                self.assertTrue(S.is_lossless_hold(hold))
+                self.assertFalse(self.applied(svc))
+        self.assertIn("1 movie waits to move to its Lossless copy and 2 movies wait to leave their Lossless copy",
+                      self.passed(self.WAITS, from_lossless={"radarr": 2}).queue_apply_hold())
+
     def test_and_while_a_title_cannot_move_to_keep(self):
         """1.2.8: its move is held, so it stays where a removal could have it searched. 1.2.7 paused through the failed check"""
         said = self.CLEAN + ". (1 title can't move to Keep: run plan)"
@@ -243,6 +300,7 @@ class QueueCleaning(C.ServiceBase):
         ed = [{"kind": "score", "instance": "radarr", "key": "av1", "value": -750}]
         for line, ver, drift, want in ((self.CLEAN, {}, {}, ["radarr"]), (self.WAITS, {}, {}, None),
                                        (self.CLEAN, {"to_lossless": {"kids": 1}}, {}, None),
+                                       (self.CLEAN, {"from_lossless": {"kids": 1}}, {}, None),
                                        (self.CLEAN, {}, {"rc": 0, "libraries": {"radarr": "move"}}, None),
                                        (self.CLEAN, {}, {"rc": 0, "libraries": {"radarr": "keep"}}, None)):
             with self.subTest(line=line[-30:], ver=ver, drift=drift):
@@ -275,6 +333,43 @@ class TheSearch(LosslessBase):
                 plan = T.sweep_plan(self.model, self.clients, sw, {}, {})
                 self.assertEqual({r["id"]: r["skip"] for r in plan[lane]}, {9: T.LOSSLESS_WAIT_SKIP, 10: ""})
                 self.assertEqual([r["id"] for r in T.interleave(plan)], [10])
+
+    def test_one_that_waits_to_leave_is_in_no_search_and_the_others_are(self):
+        """1.3.1 (opt-140): the whole run. One waits from the start, one gets another file after the run made its list"""
+        for late in (False, True):
+            with self.subTest(late=late):
+                self.setUp()
+                self.settle()
+                self.arrives(10, audio="AC3")
+                if not late:
+                    self.leaves()
+                    self.check(True, [LEAVES])
+                else:
+                    self.check(True)
+                rows = [self.row(1, "x264"), self.row(10, "x264")]
+                held = [r.get("to_lossless") for r in T.hold_lossless(self.model, self.clients, copy.deepcopy(rows))]
+                self.assertEqual(held, [None if late else T.LOSSLESS_LEAVE_SKIP, None])
+                real, sent = T.interleave, []
+
+                def listed(plan, *a):
+                    got = real(plan, *a)
+                    if late:
+                        self.leaves()
+                    return got
+                with mock.patch.object(T, "sweep_targets", lambda *a: rows), mock.patch.object(T, "interleave", listed), \
+                        mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(
+                        T, "search_target", lambda m, c, a, r, near: sent.append(r["id"]) or ("searched", None, True)):
+                    rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1, preview=None, probe=None)
+                self.assertEqual(sent, [10], out)
+                self.assertEqual("not searched, " + T.LOSSLESS_LEAVE_SKIP in out, late, out)
+
+    def test_a_base_profile_on_the_delete_list_is_not_what_apply_moves_it_to(self):
+        """no plan makes that move, so the search doesn't say "plan, then Apply" of it: as before 1.3.1"""
+        self.settle()
+        self.leaves()
+        self.model.c["instances"]["radarr"]["delete_profiles"] = ["1080p"]
+        cli = self.clients["radarr"][0]
+        self.assertEqual(T.lossless_waiting_ids(self.model, "radarr", cli, "radarr"), {})
 
     def test_a_copy_that_is_on_the_delete_list(self):
         """1.2.8: no plan moves it there, so "plan, then Apply" isn't the way out. It is held all the same"""
@@ -394,7 +489,7 @@ class TheSearch(LosslessBase):
         """1.2.8: a copy that is on the delete list, and one that nothing scores"""
         libs = {"radarr": {"app": "radarr"}}
         plan = "plan on <a href='/changes#plan'>Changes</a>, then press Apply."
-        for why, words in ((T.LOSSLESS_WAIT_SKIP, "Run " + plan),
+        for why, words in ((T.LOSSLESS_WAIT_SKIP, "Run " + plan), (T.LOSSLESS_LEAVE_SKIP, "Run " + plan),
                            (T.LOSSLESS_GONE_SKIP.format(to=LOSSLESS), "Take that copy off <code>delete_profiles</code>"),
                            (T.LOSSLESS_BARE_SKIP.format(to=LOSSLESS, base="1080p"), "Tick its profile under")):
             t = {"id": 9, "instance": "radarr", "title": "Quiet Harbor 9", "year": 2020, "monitored": True,
@@ -422,6 +517,8 @@ class TheSearch(LosslessBase):
         self.assertIn("2 movies wait for Apply, removals paused", tiles)
         self.assertRegex(tiles, "<a class='tile warn' href='/changes#plan'[^>]*><span>Config check<")
         self.assertEqual([sentence(x) for x in S.tasks_tally_lines([(9, 0, "verify", job, kind, pill)], {"ok": 1})], ["1 OK (Config check: 2 movies wait for Apply)"])
+        line = line[:-1] + ") (1 movie waits to leave its Lossless copy: plan, then Apply)"      # 1.3.1: both ways, counted together
+        self.assertIn(">3 movies wait<", S.job_pill("verify", dict(job, summary=line))[1])
 
 
 class TheApply(LosslessBase):

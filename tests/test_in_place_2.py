@@ -266,6 +266,27 @@ class Routes(OX.Base):
         self.assertEqual(code, 303)
         self.assertIn("msg=", hd["Location"])
 
+    def test_the_undo_is_its_own_press_with_two_tabs(self):
+        """1.3.1 (ACC-3): another tab's press between this one's save and its answer gave this answer the other one's Undo"""
+        real, other = self.svc.save, ["groups:TAoE"]
+
+        def save(*a, **k):
+            real(*a, **k)
+            if other:
+                self.svc.ignore_fix_bulk([other.pop()], "30")
+        for script in (True, False):
+            other[:] = ["groups:TAoE"]
+            with self.subTest(script), mock.patch.object(self.svc, "save", save):
+                form = [("days", "30"), ("back", "/fix"), ("id", "groups:SEV")]
+                if script:
+                    tok = self.js(S.BULK_HIDE_POST, form)[1]["undo"]["fields"]["undo"]
+                else:
+                    self.req("POST", S.BULK_HIDE_POST, dict(self.origin, Accept="text/html"), form)
+                    tok = list(self.svc.flash.values())[-1].undo[1]
+            self.svc.undo_fix_bulk(tok)
+            self.assertEqual({"groups:SEV", "groups:TAoE"} & set(self.svc.ignored), {"groups:TAoE"})
+            self.svc.show_fix_bulk(["groups:TAoE"])
+
     def test_bulk_hide_has_its_undo(self):
         """1.3.0 (F2-5): the answer's own Undo, and Show the ticked again; the filter stays in the way back"""
         ids = ["groups:SEV", "groups:TAoE"]

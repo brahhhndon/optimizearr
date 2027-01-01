@@ -321,6 +321,7 @@ def naming_pick_key(t):
 
 
 UNLISTED_DIR, UNLISTED_KEEP = "pending.bad-", 5      # staged files no list named, set aside: a folder each, the newest kept
+UNLISTED_SAID = 7      # days Changes says so
 UNLISTED_RX = re.compile(r"pending\.bad-\d{8}-\d{6}(?:-2)*\Z")
 WANTED_WHOLE_KEEP = 3  # whole lists the find box keeps
 
@@ -8511,6 +8512,21 @@ class Service(PushRetry):
             if not os.path.islink(p):
                 shutil.rmtree(p, ignore_errors=True)
 
+    def staged_set_aside(self, edits):
+        """1.3.1 (W8): {"at", "name"} of the newest staged change _set_unlisted_aside put aside, for Changes: for UNLISTED_SAID days,
+        and only while nothing is staged and nothing was applied since; None otherwise. Read from the folders' own names"""
+        if edits:
+            return None
+        try:
+            name = max((n for n in os.listdir(self.state_dir) if UNLISTED_RX.match(n)), default="")
+            at = datetime.datetime.strptime(name[len(UNLISTED_DIR):][:15], "%Y%m%d-%H%M%S")
+        except (OSError, ValueError):
+            return None
+        now, done = self.clock().replace(tzinfo=None), local_dt((self.apply_result or {}).get("at"))
+        if not at <= now <= at + datetime.timedelta(days=UNLISTED_SAID) or done and done.replace(tzinfo=None) > at:
+            return None
+        return {"at": iso(at), "name": name}
+
     def command_behind(self, block):
         """1.3.0 (S9-1): would the printed command copy staged files over a settings file that changed since the plan?
         block: apply_refusal()'s answer, which says so only when nothing else is in the way first"""
@@ -9378,7 +9394,7 @@ class Service(PushRetry):
             vjob["diffs"] = self.verify_diffs()     # S05-06: Changes says how many differences the check found
         block = self.apply_refusal() if pr else None
         return {"edits": edits, "files": sorted(self.pending_files()), "import_on": import_writers_on(self.cfg),
-                "describe": [describe_edit(e) for e in edits],
+                "describe": [describe_edit(e) for e in edits], "set_aside": self.staged_set_aside(edits),
                 "plan": dict(pr, tool_moved=moved,
                              stale=bool(pr) and (pr.get("edits") != edits or bool(pr.get("config_moved")) or bool(moved)),
                              queued="plan" in self.queue, running=self.running == "plan",
@@ -13933,8 +13949,14 @@ class Service(PushRetry):
                 by[(i.split(":", 1)[0], r["library"])].append(r)
         fin = rows.get("legacy-group:-:finish")
         opens = [o for o in fin["opens"] if not self._legacy_running(o["journal"])] if fin else []
+        for o in [o for o in opens if o.get("unread")]:           # Finish it… can't help here: only moving the file does
+            w = arrtool.legacy_unread_words(o)
+            add("legacy-group", None, o["journal"], f"The record of a run is damaged: {o['journal']}",
+                "Until it is moved, no run of this kind starts, is finished or is undone, in any library.", w[:1].upper() + w[1:] + ".",
+                needs_you=True)
+        opens = [o for o in opens if not o.get("unread")]
         if opens:
-            names = [f"{o['title']} ({o['library']})" if o.get("title") else o["journal"] for o in opens]
+            names = [f"{o['title']} ({o['library']})" for o in opens]
             it_ = add("legacy-group", None, "finish", f"A run was cut off at {names[0]}",
                       "Its files may have their new group, but not their new name yet. Until then they score far too low.",
                       "Press Finish it…: it gives them the new name, or puts the old group back.", files=names, needs_you=True,
@@ -16689,6 +16711,7 @@ class Service(PushRetry):
             s = self.summary()
             out = {k: s.get(k) for k in ("ok", "verify_age_h", "searches_today", "x265_pct", "saved_gb_30d")}
             ro = set(read_only_libs(self.cfg)[0])           # those are never in the share: nothing is missing
+            out["saved_without"] = upgrades_read(self.report("upgrades") or {})[1]
             out["x265_without"] = old_readings({n: v for n, v in self.trends(30)[0].items() if n not in ro}, self.clock())
             return out
         except Exception:
@@ -16704,7 +16727,7 @@ class Service(PushRetry):
         # the same 24 h count as Status' tile and Tasks (sweep-history), not the lanes' calendar-day tally
         today = sweep_day_counts(self.state_dir, now)["searches"]
         q = self.report("queue") or {}
-        up = self.report("upgrades") or {}
+        up, up_old = upgrades_read(self.report("upgrades") or {})        # 1.3.1: an older reading isn't these 7 or 30 days
         known = [v for v in (up.get("instances") or {}).values() if isinstance(v, dict) and (
             isinstance(v.get("counts_7d"), dict) or isinstance(v.get("space"), dict))]       # else no 7 days are in it
         ups = sum(upgrades_in_week(v) for v in known) if known else None
@@ -16731,6 +16754,7 @@ class Service(PushRetry):
             vals = [v[k] for v in scored.values() if v[k] is not None]
             return sum(vals) if vals else None
         looked = bool(tf) or any(isinstance(j, dict) and j.get("last") for n, j in self.jobs.items() if n in FIX_SOURCES)
+        gaps = summary_gaps(read_only_libs(self.cfg)[1], scored, up, up_old)
         out = {"ok": bool(va) and verify_age < 48 and not failing, "verify_age_h": verify_age,
                 "sweep_state": self.sweep.get("state"), "searches_today": today,
                 "misscored": total("misscored_now"),
@@ -16760,7 +16784,7 @@ class Service(PushRetry):
                                "days_left_pace": v.get("pace"),
                                # 1.1.8: the early estimate the pages and the alert say while it is the shorter one
                                "days_left_early": (v.get("early") or {}).get("days")} for n, v in libs.items()],
-                "not_checked": not_checked, "queue_at": q.get("at"), "upgrades_at": up.get("at"),
+                "not_checked": not_checked, "not_counted": gaps, "queue_at": q.get("at"), "upgrades_at": up.get("at"),
                 "audit_at": max((str(v["at"]) for v in scored.values() if v.get("at")), default=None)}
         return dict(out, say=self._say(out, now))
 
@@ -16786,7 +16810,7 @@ class Service(PushRetry):
             out.append("No config check has passed in the last 2 days.")
         elif None in (n_q, s["upgrades_7d"], s["audit_at"], s["to_fix"]):
             out.append("No problems found, but not every check has run yet.")
-        elif not (rows or n_q or q_old or audit_old or up_old or s["to_fix_old"]):
+        elif not (rows or n_q or q_old or audit_old or up_old or s["to_fix_old"] or s["not_counted"].get("misscored")):
             out.append("All fine.")
         else:
             out.append("No open problems.")
@@ -16800,8 +16824,13 @@ class Service(PushRetry):
             out.append(f"{plural(s['to_fix_old'], 'row')} on To fix {'is' if s['to_fix_old'] == 1 else 'are'} from before the update.")
         if audit_old:
             out.append(f"The files were last scored on {audit_old}.")
+        less = len(s["not_counted"].get("misscored") or ())
+        if less and s["misscored"] is not None and not audit_old:
+            out.append(f"{plural(less, 'library', 'libraries')} {'has' if less == 1 else 'have'} no recent score check.")
         if s["upgrades_7d"] is not None:
-            out.append(f"{plural(s['upgrades_7d'], 'upgrade')} in {f'the 7 days before {up_old}' if up_old else '7 days'}.")
+            gone = len(s["not_counted"].get("upgrades_7d") or ())
+            out.append(f"{plural(s['upgrades_7d'], 'upgrade')} in {f'the 7 days before {up_old}' if up_old else '7 days'}"
+                       + (f", without {plural(gone, 'library', 'libraries')} that couldn't be counted" if gone else "") + ".")
         return " ".join(out)
 
     def metrics(self):
@@ -16864,7 +16893,7 @@ class Service(PushRetry):
 
     def weekly_past(self, weeks_ago, now=None):
         """an earlier week of the weekly report: its library numbers, from the audit history, and what the report of that week
-        said besides, when it was kept (1.3.0, F1-6: _weekly_kept, "kept_at"). The numbers are as they stood at the end of that week (Sunday 23:59:59):
+        said besides, when it was kept (1.3.0, F1-6: _weekly_kept, "kept"). The numbers are as they stood at the end of that week (Sunday 23:59:59):
         the same Monday-to-Sunday weeks history_weeks_back counts, so "‹" never leads to a week with no history"""
         cur = now or self.clock()
         now = min(cur, week_end(cur - datetime.timedelta(weeks=weeks_ago)))
@@ -16880,7 +16909,7 @@ class Service(PushRetry):
 
     def _weekly_kept(self, week):
         """what weekly_report kept of a week beside the library numbers (state/reports/<week>.json): what needed the owner and
-        what the jobs did, with "kept_at"; {} when it wasn't kept or can't be read. Only the fields the page shows, each
+        what the jobs did, with "kept" and "kept_at" (when it was made, "" if not known); {} when it wasn't kept or can't be read. Only the fields the page shows, each
         in its own shape: it is a file someone can edit"""
         if not re.match(r"^\d{4}-W\d{2}\Z", str(week)):
             return {}
@@ -16889,10 +16918,13 @@ class Service(PushRetry):
                 raw = json.loads(fh.read(WEEKLY_KEPT_MAX))
         except (OSError, ValueError, RecursionError):
             return {}
-        if not isinstance(raw, dict) or raw.get("week") != week or parse_iso(raw.get("at")) is None or \
+        if not isinstance(raw, dict) or raw.get("week") != week or not isinstance(raw.get("at"), str) or parse_iso(raw["at"]) is None or \
                 not isinstance(raw.get("needs_you"), list) or not isinstance(raw.get("robots"), list):
             return {}
-        out = {"kept_at": str(raw["at"])}
+        # 1.3.1 (P3): "at" is the week's end in a report made after it; "made_at" is when it was made. One from 1.3.0 has only
+        # the first, so then nobody knows the hour
+        made = raw["made_at"] if isinstance(raw.get("made_at"), str) and raw["made_at"] else raw["at"]
+        out = {"kept": True, "kept_at": str(made) if parse_iso(made) and parse_iso(made) != week_end(parse_iso(made)) else ""}
         for k in ("needs_you", "robots", "old_decide_areas", "old_problem_areas"):
             out[k] = [str(x)[:400] for x in _strs(raw.get(k))][:100]
         for k in ("to_fix", "needs_split", "upgrades", "upgrades_7d"):
@@ -16912,7 +16944,9 @@ class Service(PushRetry):
                 libs[n]["low"] = v.get("low")
         _ro_now, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in libs.items() if n not in set(_ro_now)}       # not checked, never a share
-        up = self.report("upgrades") or {}
+        up, up_old = upgrades_read(self.report("upgrades") or {})        # 1.3.1: an older reading isn't this week's
+        no_up = bool(up_old) and not up["instances"]                     # none was read: not known, never 0
+        less = f", without {plural(len(up_old), 'library', 'libraries')} not read by the last check" if up_old else ""
         q = self.report("queue") or {}
         cnt = collections.Counter()
         for v in (up.get("instances") or {}).values() if isinstance(up.get("instances"), dict) else []:
@@ -16927,11 +16961,13 @@ class Service(PushRetry):
         try:
             with open(os.path.join(self.state_dir, "sweep-state.json")) as fh:
                 ss = json.load(fh)
-        except (OSError, ValueError):
+        except FileNotFoundError:
             ss = {}
+        except (OSError, ValueError):
+            ss = None
         wk = time.time() - 7 * 86400
-        searched = sum(1 for k, v in (ss.items() if isinstance(ss, dict) else [])
-                       if not k.startswith("_") and isinstance(v, (int, float)) and v >= wk)
+        searched = sum(1 for k, v in ss.items() if not k.startswith("_") and "@" not in k and isinstance(v, (int, float)) and v >= wk) \
+            if isinstance(ss, dict) else None                      # 1.3.1 (P6): it can't be read: not known, never 0
         qrows = q.get("rows") if isinstance(q, dict) and isinstance(q.get("rows"), list) else []
         removals = collections.Counter(str(r.get("category"))[:40] for r in qrows
                                        if isinstance(r, dict) and r.get("act"))
@@ -16976,9 +17012,10 @@ class Service(PushRetry):
 
         def kinds(c):
             return ", ".join(f"{c[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS if c.get(k)) or "nothing imported"
-        robots = [f"titles searched by the upgrade search in 7 days: {searched:,}",
-                  f"upgrades imported in {up_days} days: {kinds(cnt)}" if cnt7 is None else
-                  f"upgrades imported in 7 days: {kinds(cnt7)} (in {up_days} days {kinds(cnt)})"]
+        robots = [f"titles searched by the upgrade search in 7 days: {'not known' if searched is None else f'{searched:,}'}",
+                  "upgrades imported in 7 days: not known, no library was read by the last check" if no_up else
+                  (f"upgrades imported in {up_days} days: {kinds(cnt)}" if cnt7 is None else
+                   f"upgrades imported in 7 days: {kinds(cnt7)} (in {up_days} days {kinds(cnt)})") + less]
         links = ["/search", "/upgrades"]
         if removals:
             robots.append(f"queue clean-up, last run ({'removed' if q.get('applied') else 'report only, would remove'}): "
@@ -17002,9 +17039,9 @@ class Service(PushRetry):
             # the same days and the Recycle Bins
             split = week_space_split(up)
             sb = self.space_beside((7,))
-            robots[1:1] = [(f"space saved by replacements in 7 days{split}: {arrtool.fmt_bytes_signed(sum(wsaved))}"
+            robots[1:1] = [(f"space saved by replacements in 7 days{split}: {arrtool.fmt_bytes_signed(sum(wsaved))}{less}"
                             if sum(wsaved) >= 0 else
-                            f"more space replacements used in 7 days{split}: {arrtool.fmt_bytes_signed(-sum(wsaved))}"),
+                            f"more space replacements used in 7 days{split}: {arrtool.fmt_bytes_signed(-sum(wsaved))}{less}"),
                            f"free space over the same 7 days: {free_change_words(sb['free']['7'])}",
                            f"in the Recycle Bins: {recycle_bins_words(sb['bins'])}"]
             links[1:1] = ["/upgrades", "/trends", "/storage"]
@@ -17076,17 +17113,17 @@ class Service(PushRetry):
                 "no library read this week" if libs else "no audit history yet")
         if fresh and len(fresh) < len(libs):
             head += f" · {plural(len(libs) - len(fresh), 'library', 'libraries')} not read lately"     # no name: a push's headline
-        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days" if cnt7 is None else
-                 f" · {plural(cnt7['up'], 'upgrade')} in 7 days") + (
+        head += (" · upgrades not known" if no_up else f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days{less}" if cnt7 is None else
+                 f" · {plural(cnt7['up'], 'upgrade')} in 7 days{less}") + (
                  (f" · {split_words((broken, more))}" if broken or more else " · no problems")
                  + f" · {decide_words(decide)}")
-        return {"week": week_name(now), "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
+        return {"week": week_name(now), "at": iso(now), "made_at": iso(cur), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
                 "needs_split": {"broken": broken, "problems": more, "decide": decide},
                 "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
                 "old_problem_areas": sorted(old_prob),
                 "robots": robots,
-                "upgrades": dict(cnt), "upgrades_7d": None if cnt7 is None else dict(cnt7),
+                "upgrades": None if no_up else dict(cnt), "upgrades_7d": None if cnt7 is None else dict(cnt7),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
                 "weeks_back": history_weeks_back(self.state_dir, cur, skip=_ro_now, only=self.history_libs())}
 
@@ -17188,9 +17225,39 @@ class Service(PushRetry):
         return items
 
     def _fix_items_build(self):
-        """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped"""
+        """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped. Each kind of
+        row has a method of its own (_fix_rows_*): they run in the order the rows are listed in, and put them in with add"""
         items = []
+        add = self._fix_adder(items)
+        self._fix_rows_down(add, items)
+        self._fix_rows_queue(add)
+        self._fix_rows_drift(add)
+        self._fix_rows_apps(add)
+        remuxl = self._fix_rows_misscored(add, items)
+        legacy_ = self.legacy_group_fix_rows(add)
+        self.file_only_fix_rows(add)
+        self.monitor_review_fix_rows(add)
+        self.efficient_refuse_fix_rows(add)
+        self.held_fix_rows(add)
+        self.config_review_rows(add)
+        audio_relabel, audio_realow = self._fix_rows_language(add, items)
+        reslabel = self._fix_rows_picture(add, items)
+        self._fix_rows_groups(add, items, audio_relabel)
+        self._fix_rows_loops(add)
+        self._fix_rows_newgroups(add, items)
+        self._fix_rows_media(add)
+        self._fix_rows_datefix(add)
+        self._fix_rows_guides(add)
+        self._fix_rows_search(add, items)
+        self._side_fix_items(add)
+        self._storage_fix_items(add)
+        self._client_fix_items(add)
+        return self._fix_items_close(items, {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl,
+                                             "reslabel": reslabel, "legacygroup": legacy_})
 
+    @staticmethod
+    def _fix_adder(items):
+        """-> add(area, lib, ident, what, ...): it puts one row into items and gives it back"""
         def add(area, lib, ident, what, detail="", fix="", cmd=None, link=None, overlay=None, files=None, kind=None,
                 path=None, arr_path=None, ext=None, acts=None, snooze=None, means=None, stage=None, rule=None,
                 gate=None, go=None, arr_says=None, why=None, setup_variant=None, filed=None, lines=None,
@@ -17208,6 +17275,10 @@ class Service(PushRetry):
                 if v_:
                     items[-1][k_] = v_
             return items[-1]
+        return add
+
+    def _fix_rows_down(self, add, items):
+        """the open problems: a library that is down, what failed because of it, then every other one"""
         jobs_now = self.jobs_now()
         probs_now = self.problems_now()
         # one library that is down is one row, as on Status → Broken now (round 26, R2): the Apps check's "not
@@ -17317,6 +17388,9 @@ class Service(PushRetry):
                 lines=[lead_] * bool(lead_) + [f"{n}: {w}" if n else w for n, w in lines_] if lines_ else None)
             if job:
                 items[-1]["run"] = job
+
+    def _fix_rows_queue(self, add):
+        """downloads that need you, early fakes, finished ones never imported, and what queue cleaning would remove"""
         q = self.report("queue") or {}
         qmarks = self.queue_marks(q.get("at"))
 
@@ -17397,6 +17471,9 @@ class Service(PushRetry):
                     "reports for now. For a torrent, Remove and blocklist… under More also stops Radarr/Sonarr grabbing it "
                     "again, and Radarr/Sonarr searches for another copy.",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks))["qcat"] = cat
+
+    def _fix_rows_drift(self, add):
+        """scores and formats that differ from the config's, by the last drift check"""
         dj = self.jobs.get("drift") or {}
         # exit 1 with drift's own "DRIFT:" heading only: exit 1 without it is a failed job (said as one), never
         # "changed by hand" (code review 3, item 4)
@@ -17421,6 +17498,9 @@ class Service(PushRetry):
                     "Decide which to keep: to put the config's version back, Plan it on Changes, then Apply. To keep "
                     "Radarr/Sonarr's edit, put it in config/overlay.json or stage a score override instead. Nothing is "
                     "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")["hide_for"] = hide_set(found)
+
+    def _fix_rows_apps(self, add):
+        """the Apps check's errors and dangers, a download client's own too"""
         fl = self.report("fleet") or {}
         for n, v in sorted((fl.get("instances") or {}).items()):
             for h in v.get("health") or []:
@@ -17458,6 +17538,9 @@ class Service(PushRetry):
                         ck or "finding", msg if msg.startswith(f"{r.get('client')}: ") else f"{r.get('client')}: {msg}",
                         str(f.get("fix") or ""), link="/apps#clients",
                         means=CHECK_MEANS.get(ck))
+
+    def _fix_rows_misscored(self, add, items):
+        """mis-scored files by cause, and encodes labeled Remux. -> remuxlabel_rows, for the closing pass"""
         mm = self.mismatches() or {}
         remuxl, first_ = self.remuxlabel_rows(), self.first_day()
         for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
@@ -17534,17 +17617,15 @@ class Service(PushRetry):
                 if _int(v.get("remux_mislabeled")) > len(_lst(v["remux"])):
                     items[-1]["cut_note"] = (f"{n}: showing the first {len(v['remux']):,} of "
                                              f"{_int(v['remux_mislabeled']):,}.")
-        legacy_ = self.legacy_group_fix_rows(add)
-        self.file_only_fix_rows(add)
-        self.monitor_review_fix_rows(add)
-        self.efficient_refuse_fix_rows(add)
-        self.held_fix_rows(add)
-        self.config_review_rows(add)
+        return remuxl
+
+    def _fix_rows_language(self, add, items):
+        """audio languages, then imports. -> (replabel_rows, realow_rows), which later rows and the closing pass read"""
         ic = self.report("import-check") or {}
         wanted = self.import_languages()
         broken, lang_rows = [], []        # every library's rows, then added worst first (import) / missing first
         groups = language_fix_groups(ic, wanted, self.libs(), broken)
-        audio_relabel = replace = self.replabel_rows(groups)
+        audio_relabel = self.replabel_rows(groups)
         audio_realow = self.realow_rows(groups)
         for n, app, key, kind, grp, has_missing in groups:
             kw = self._language_fix_row(n, app, key, kind, grp, has_missing, wanted, audio_relabel, audio_realow)
@@ -17582,6 +17663,10 @@ class Service(PushRetry):
             items[-1].update({k_: v_ for k_, v_ in own_.items() if v_})
             if gs_:
                 items[-1]["gspec"] = gs_
+        return audio_relabel, audio_realow
+
+    def _fix_rows_picture(self, add, items):
+        """HDR and resolution findings, and their notes. -> reslabel_rows, for the closing pass"""
         reslabel = self.reslabel_rows()
         hdr_rows = hdr_fix_groups(self.report("hdr"))
         hdr_was = hdr_fix_was(hdr_rows)
@@ -17614,6 +17699,10 @@ class Service(PushRetry):
                     it_ = add("hdr", n, f"note-{k}", f"{plural(c, 'file')} {what}", ", ".join(ts[:5]) + (" …" if len(ts) > 5 else ""),
                               fix, files=ts)
                     it_["info"], it_["hide_for"] = True, hide_set([str(i) for i in _lst(x.get("ids"))])
+        return reslabel
+
+    def _fix_rows_groups(self, add, items, replace):
+        """release groups stored wrong, and files of an odd size for their group. replace: replabel_rows"""
         ga = self.report("group-audit") or {}
         relabel = self.relabel_rows()
         for n, v in sorted((ga.get("instances") or {}).items()):
@@ -17681,6 +17770,9 @@ class Service(PushRetry):
                                                     f"{'legacy' if legacy else 'plain'}", "kind": "episodes",
                                               "title": title_words(re.sub(r"\s*S\d{1,4}E\d{1,4}\Z", "",
                                                                          str(r.get("title") or "")), None, sn_)}
+
+    def _fix_rows_loops(self, add):
+        """titles whose file scores lower than one they had, and Replaced with worse"""
         up = self.report("upgrades") or {}
         # 1.3.0 (M2-5): titles whose file scores lower than one they had before (arrtool best_copies)
         for n, r in ((n, r) for n, v in sorted((up.get("instances") or {}).items()) if isinstance(v, dict)
@@ -17779,6 +17871,9 @@ class Service(PushRetry):
                 # A1: the one fact the row needs, what replaced what, as Upgrades says it
                 if ch_:
                     it_["chain"] = ch_
+
+    def _fix_rows_newgroups(self, add, items):
+        """groups no rank holds, and the scorecard's candidates for LQ"""
         g = self.groups() or {}
         detail = {str(r.get("group") or "").lower(): r for r in g.get("groups") or []
                   if isinstance(g.get("groups"), list) and isinstance(r, dict)}
@@ -17824,6 +17919,9 @@ class Service(PushRetry):
                 if str(r["group"]).lower() in moves:
                     items[-1]["staged"] = staged_rank_words(moves[str(r["group"]).lower()])
                     items[-1].pop("stage", None)
+
+    def _fix_rows_media(self, add):
+        """what Plex, Jellyfin and Emby hold that the libraries don't, and the other way round"""
         srcs = [("plex", "Plex", self.report("plex") or {})]
         mc = read_json_or_none(os.path.join(self.state_dir, arrtool.MS_CHECK_REPORT))
         for kind in arrtool.MS_KINDS:            # media-check.json: Jellyfin and Emby, one report each
@@ -17945,6 +18043,9 @@ class Service(PushRetry):
                     go="Open the title" if lib and item_ > 0 else None)
                 if isinstance(it, dict) and lib and item_ > 0:
                     it["ref"] = (lib, item_)
+
+    def _fix_rows_datefix(self, add):
+        """media-server libraries the date fix leaves out"""
         # 1.0.7: a library an arr feeds that the date fix's saved list leaves out: offered, never ticked for the owner
         for srv, title, feeds in datefix_unticked(self.cfg, media_known_libraries(getattr(self, "state_dir", None))):
             sv_ = INTEGRATION_EDITORS[srv][0]
@@ -17954,6 +18055,9 @@ class Service(PushRetry):
                 "and this one isn't.", "Tick it on the card and press Save libraries…, or leave it out on "
                 "purpose and hide this row.",
                 link=f"/settings?tab=integrations&open={srv}#int-{srv}-libs", go=f"{sv_}'s libraries")
+
+    def _fix_rows_guides(self, add):
+        """where TRaSH and Dictionarry rank a group differently"""
         tr = self.report("trash") or {}
         dw = self.report("dict") or {}
         view = self.guide_views(tr, dw)
@@ -17994,6 +18098,9 @@ class Service(PushRetry):
                            "and apply it on Changes), or Hide it here.",
                            link="/changes" if vw["staged"] else "/dict", go="Open Changes" if vw["staged"] else None,
                            stage=guide_stage(r, vw)), vw)
+
+    def _fix_rows_search(self, add, items):
+        """titles the upgrade search has given up on for now"""
         sr = self.report("search") or {}
         names = None
         for r in sr.get("give_up") or []:
@@ -18022,9 +18129,10 @@ class Service(PushRetry):
                     else None)
                 items[-1]["id"] = f"search:-:{r.get('key')}"     # the id it always had: a Hide stays hidden
                 items[-1]["parts"] = [(_int(season) if re.match(r"^\d{1,4}\Z", season) else None, None)]
-        self._side_fix_items(add)
-        self._storage_fix_items(add)
-        self._client_fix_items(add)
+
+    def _fix_items_close(self, items, tables):
+        """the pass over all rows at the end: what is hidden, new, resolved or waiting, and which rows are one group row.
+        tables: {bar button: its rows}, asked why a row takes no such button"""
         now = self.clock()
         imports, libs_ = self.import_parts(), self.libs()
         report_at, unread_of = {}, {}
@@ -18068,8 +18176,6 @@ class Service(PushRetry):
             it["id"].split(":", 2)[2]) in has)]
         self._fold_dubbed_into_language(items)
         # 1.1.3 (G-01): why each row takes no such bar button ("" when it takes it), from the tables the presses use
-        tables = {"replabel": audio_relabel, "realow": audio_realow, "remuxlabel": remuxl, "reslabel": reslabel,
-                  "legacygroup": legacy_}
         for it in items:
             if it["area"] in FIX_AREA_GATES:
                 it["refuses"] = {k: gate_refusal(it, k, tables) for k in FIX_AREA_GATES[it["area"]]}
@@ -20227,8 +20333,13 @@ class Service(PushRetry):
         return out[:BULK_HIDE_MAX]
 
     def ignore_fix_bulk(self, ids, days):
+        """hide_fix_bulk, for who needs no Undo -> how many"""
+        return self.hide_fix_bulk(ids, days)[0]
+
+    def hide_fix_bulk(self, ids, days):
         """hide several To fix rows at once (state only). Every id is checked as ignore_fix checks one; any bad id
-        refuses the whole request, so nothing is half done. -> how many"""
+        refuses the whole request, so nothing is half done. -> (how many, this press's own Undo token: 1.3.1 (ACC-3), two tabs
+        that press at the same moment never get each other's)"""
         ids = list(dict.fromkeys(i for i in ids if i))
         if not ids:
             raise ValueError("No rows ticked. Tick the rows to hide, then press Hide selected again.")
@@ -20258,13 +20369,12 @@ class Service(PushRetry):
                     self._tie_hide(m)
                 self._hidden_again({i, *(members.get(i) or ())})
             undos = self.__dict__.setdefault("bulk_undos", collections.OrderedDict())
-            self.bulk_undo_last = os.urandom(8).hex()
-            undos[self.bulk_undo_last] = (len(ids), {x: (was, self.ignored.get(x), ifor.get(x))
-                                                     for x, was in before.items()})
+            tok = os.urandom(8).hex()
+            undos[tok] = (len(ids), {x: (was, self.ignored.get(x), ifor.get(x)) for x, was in before.items()})
             while len(undos) > 10:
                 undos.popitem(last=False)
         self.save()
-        return len(ids)
+        return len(ids), tok
 
     def undo_fix_bulk(self, tok):
         """1.3.0 (F2-5): take back one Hide selected (its token, kept in memory, used once): each row is again what it was
@@ -21267,6 +21377,7 @@ class Service(PushRetry):
             "recent_upgrades_total": len(recent_upgrades_feed(self.report("upgrades"), n=None)),
             "recent_searches": recent_searches(self.state_dir, ended=True),
             "sweep_day": sweep_day_counts(self.state_dir, self.clock()),
+            "sweep_page": len(sp) if isinstance(sp := arrtool.page_searches(self.state_dir, (t := self.clock().timestamp()) - 86400, now=t), list) else None,
             "sweep_quiet": str((self.cfg.get("sweep") or {}).get("quiet_hours") or "")[:20],
             "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg"), "libs": p.get("libs")} for k, p in sorted(self.problems_now().items())],
             "digest_waiting": len(self.digest),
@@ -21591,6 +21702,33 @@ def first_apply_split(v):
     return wait, dict(v, counts=counts, rows=[x for x in v["rows"] if id(x) not in gone],
                       # the cut list's marks name the waiting files too: a Hide on the rest is never for those
                       marks={k: m for k, m in marks.items() if k != cause} if isinstance(marks, dict) else marks)
+
+
+def upgrades_read(up):
+    """1.3.1: the upgrade report with only the libraries its run read -> (report, [the others]). One that didn't answer keeps its
+    last results there, with their own time (kept_at): the 7 and 30 days they count ended then, so no total of today has them"""
+    ins = up.get("instances") if isinstance(up.get("instances"), dict) else {}
+    old = [n for n, v in ins.items() if isinstance(v, dict) and (v.get("kept_at") or v.get("not_read"))]
+    return (dict(up, instances={n: v for n, v in ins.items() if n not in old}) if old else up), old
+
+
+def summary_gaps(managed, scored, up, up_old=()):
+    """1.3.1 (P5): {total in /api/summary: [the managed libraries it leaves out]}: no number of their own, or none read lately. A
+    total that has them all isn't in it. scored: {library: its latest numbers}, up, up_old: the upgrade report (upgrades_read)"""
+    ups = up.get("instances") if isinstance(up.get("instances"), dict) else {}
+    ups = {n: v for n, v in ups.items() if isinstance(v, dict)}
+
+    def saved(v):
+        return isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)
+
+    def week(v):
+        return isinstance(v.get("counts_7d"), dict) or isinstance(v.get("space"), dict)
+    out = {k: [n for n in managed if (scored.get(n) or {}).get(f) is None]
+           for k, f in (("misscored", "misscored_now"), ("cutoff_unmet", "cutoff_now"), ("x265_pct", "x265_now"))}
+    # a Read only library is in the upgrade report too, so one without a number there is named as well
+    names = list(dict.fromkeys([*managed, *ups, *up_old]))
+    out.update({k: [n for n in names if not has(ups.get(n) or {})] for k, has in (("upgrades_7d", week), ("saved_gb_30d", saved))})
+    return {k: v for k, v in out.items() if v}
 
 
 def hide_set(things, count=0, marks=None):

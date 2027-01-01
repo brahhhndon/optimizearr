@@ -392,6 +392,8 @@ class ThreeAnswers(RV.Base, Quiet):
                     fi["score"] = 5200
         self.assertTrue(R["tier_cf"])
         self.file(2, customFormatScore=5000)
+        # not in a Lossless copy: with an x265 file it would wait to leave it, and the search leaves it alone (1.3.1)
+        next(m for m in self.radarr.items if m["id"] == 2)["qualityProfileId"] = 1
         self.sw["cf_score_min_gain"] = 100
         self.assertIn("still looks", self.answers(i=2)[2])
         self.sw["cf_score_min_gain"] = 500

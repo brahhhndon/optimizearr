@@ -45,6 +45,18 @@ class Search(unittest.TestCase):
         self.assertRegex(h[h.index("id=caps>"):], r"last 24 h</span></div></td><td[^>]*><div class=v>3<")
         self.assertRegex(h[h.index("id=caps>"):], r"last hour</span></div></td><td[^>]*><div class=v>1<")
 
+    def test_a_list_that_cant_be_read_shows_no_older_number_as_now(self):
+        """1.3.1: Caps showed the search report's own counts as the last hour and 24 h"""
+        rep = {"at": "2026-12-20T10:00:00", "lanes": {"x264": {"per_day": 100, "today": 41}},
+               "caps": {"per_day": 100, "last_24h": 41, "last_hour": 7}}
+        h = S.render_search(rep, st={"sweep_day": dict.fromkeys(("searches", "grabs", "hour", "lanes")), "sweep": {}, "jobs": {}})
+        caps = h[h.index("id=caps>"):]
+        self.assertRegex(caps, r"last 24 h</span></div></td><td[^>]*><div class=v>not known<")
+        self.assertRegex(caps, r"last hour</span></div></td><td[^>]*><div class=v>not known<")
+        lanes = h[h.index("id=lanes>"):h.index("id=caps>")]
+        self.assertIn("titles searched in the 24 h before the search report", lanes)          # with that report's time
+        self.assertIn("The searches of the last 24 h aren't known", lanes)
+
     def test_the_date_on_skipped_and_the_words_of_retry_after_release(self):
         """1.3.0 (F6-3, F6-2)"""
         t = int(time.time())

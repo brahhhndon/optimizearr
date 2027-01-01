@@ -943,7 +943,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
         undo="Restore… on <a href='/backups'>Undo an apply</a> puts each app back (each library's backup is taken "
              "right before its changes, and a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
-             "backups</a>." + (" Restore… also monitors the titles again that this Apply unmonitors (Leaving Soon)."
+             "backups</a>." + (" Restore… also monitors the titles again that this Apply unmonitors (Leaving Soon), "
+                               "except those without a file by then."
                                if any("unmonitored" in w for x in libs for w in _strs(x.get("other_words"))) else ""))]
     warn_ = [lib_health_note(n, health) for n in names if lib_health_note(n, health)]
     if warn_:
@@ -3748,13 +3749,23 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved, flash=""):
             + (f"<div class=stepflash>{flash}</div>" if flash else "") + "</div>")
 
 
+def set_aside_html(x):
+    """1.3.1 (W8): Changes' note on a staged change that was cut off while it was saved (Service.staged_set_aside), or \"\". Before,
+    only the log said it was left out"""
+    if not isinstance(x, dict):
+        return ""
+    return (f"<section class=warn id=set-aside><p><b>A staged change was left out on {_e(when_plain(x.get('at')))}.</b> It was only half saved: "
+            "the disk was full, or Optimizearr stopped in between. If you still want it, stage it again.</p>"
+            f"<p class=mut>What was saved of it is in the state folder: <code>{_e(x.get('name'))}</code>.</p></section>")
+
+
 def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, ov_pick=None):
     """pick: a decision name to preselect in the Decision form (Setup's x264 step links here with it). msg: an error,
     note: a button's result; each is shown in the step it came from (at: staged, add or plan), where the browser
     lands, else at the top. nxt: Setup's next step (setup_next_step), named by the card after a good Apply.
     ov_pick: (library, score key) to preselect in the Score override form (Organize's "your own score…", 1.1.2),
     checked against the choices by the caller"""
-    out = []
+    out = [set_aside_html(cs.get("set_aside"))]
     # a format press lands on its own row (or the formats block), with its flash right there
     fmt_at = at if isinstance(at, str) and FMT_AT_RX.match(at) and (msg or note) else None
     # the formats fold after step 3 opens for ?at=formats (the summary line's link) and for a press on its rows
@@ -5273,15 +5284,6 @@ QB_ONLY_OLD = ("Unfinished, in an app category, but in no app queue. This check 
                "each one off, so the next one says. Remove one in the download client if you don't want it")
 
 
-def availability_text(v):
-    """qBittorrent's availability (copies of the torrent the swarm holds, a float like 49.98699951171875) as the
-    client shows it: two decimals"""
-    try:
-        return f"{float(v):.2f}"
-    except (TypeError, ValueError):
-        return str(v)
-
-
 def shown_release(name):
     """1.3.0: a release or torrent name to show. Some indexers send one with HTML in it ("Don&#039;t"): decoded once, for
     the page alone (never to match, score or journal), and escaped again where it is shown"""
@@ -6282,7 +6284,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             qbs = r.get("qb") if isinstance(r.get("qb"), dict) else {}
             now_w = queue_now_words(r) if qbs.get("state") else ""
             if qbs.get("state") and (qbs.get("availability") is not None or qbs.get("private")):
-                notes.append(", ".join(([f"availability {availability_text(qbs['availability'])}"]       # not every client says it
+                notes.append(", ".join(([f"availability {arrtool.availability_text(qbs['availability'])}"]       # not every client says it
                                         if qbs.get("availability") is not None else []) + (["private"] if qbs.get("private") else [])))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
             notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)

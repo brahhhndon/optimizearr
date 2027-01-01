@@ -629,6 +629,16 @@ class Held(Base):
         self.held("used its 2 searches of the last hour")
         self.assertEqual(self.apply(after=60 * MIN)["state"], "tested")
 
+    def test_the_page_s_own_searches_count_too_also_before_the_search_ever_ran(self):
+        self.cfg["sweep"] = {"max_searches_per_day": 2}
+        p = os.path.join(self.cfg["state_dir"], "sweep-state.json")
+        if os.path.exists(p):
+            os.remove(p)
+        with mock.patch.object(T, "page_searches", lambda *a, **k: [START] * 2):
+            self.held("used its 2 searches of the last 24 hours")
+        with mock.patch.object(T, "page_searches", lambda *a, **k: "journals/actions-20260102.jsonl can't be read"):
+            self.held("the searches sent from the page can't be counted")
+
     def test_an_indexer_of_another_prowlarr(self):
         self.net.pro[1]["name"] = "Someone else's"                              # the same number, not the same indexer
         self.held("comes from another Prowlarr")
