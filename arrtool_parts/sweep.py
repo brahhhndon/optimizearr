@@ -165,7 +165,8 @@ def page_searches(state_dir, since, cache=None, now=None, note=False):
     or a str: which file can't be read, so that nobody knows how many. One whose row has no time, or is damaged, counts as sent
     now. cache: a dict, for a caller that asks again and again: a file that didn't change isn't read again.
     One stamped ahead of now (the clock ran ahead, and is right again) was sent by now at the latest, so it counts from when it
-    was first seen, for a day, and not until its date comes. note: write that time down (PAGE_AHEAD_FILE); without it, it is now"""
+    was first seen, for a day, and not all the time until its date comes (then for a day
+    again). note: write that time down (PAGE_AHEAD_FILE); without it, it is now"""
     d, out, cache = os.path.join(state_dir, "journals"), [], {} if cache is None else cache
     now = now or time.time()
     seen = read_json_quiet(os.path.join(state_dir, PAGE_AHEAD_FILE))
@@ -188,8 +189,8 @@ def page_searches(state_dir, since, cache=None, now=None, note=False):
             return f"journals/{f} can't be read"
         for t in cache[f][2]:
             k = f"{f}:{'' if t is None else t}"
-            if k in seen or (f > today if t is None else t > now + CLOCK_JUMP):
-                t = seen.setdefault(k, now) if t is None else min(t, seen.setdefault(k, now))
+            if f > today if t is None else t > now + CLOCK_JUMP:    # only while it is ahead: a clock that was behind is no reason to
+                t = seen.setdefault(k, now)                         # leave out a right one later
             t = now if t is None else t
             if t >= since:
                 out.append(t)

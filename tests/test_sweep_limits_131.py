@@ -69,7 +69,7 @@ class Page(SB._Sweep):
         self.assertEqual(len(T.page_searches(self.model.state_dir, time.time() - DAY)), 2)
 
     def test_one_stamped_by_a_clock_that_ran_ahead_counts_for_one_day_only(self):
-        """not until its date comes, and not at once as if it was never sent"""
+        """not all the time until its date comes (a day again then), and not at once as if it was never sent"""
         real, off, sd = time.time, [0], self.model.state_dir
         self.pressed(-60 * DAY, -60 * DAY)
         d = os.path.join(sd, "journals")
@@ -81,10 +81,25 @@ class Page(SB._Sweep):
             self.assertEqual(count(), 4)
             self.assertFalse(os.path.exists(os.path.join(sd, T.PAGE_AHEAD_FILE)))                  # who only looks writes nothing
             self.assertEqual(count(note=True), 4)
-            for days, n in ((0.9, 4), (1.1, 0), (30, 0), (59.5, 0), (60.5, 0), (70, 0)):
+            for days, n in ((0.9, 4), (1.1, 0), (30, 0), (58.5, 0), (60.01, 3), (70, 0)):
                 off[0] = days * DAY
                 self.assertEqual(count(note=days != 30), n, days)
             self.assertEqual(T.load_json(os.path.join(sd, T.PAGE_AHEAD_FILE), "x"), {})
+
+    def test_a_clock_that_was_behind_hides_no_search_of_today(self):
+        """every right row looked ahead then, and was noted as first seen days ago"""
+        real, off, sd = time.time, [0], self.model.state_dir
+        self.pressed(3600, 7200)
+        d = os.path.join(sd, "journals")
+        with open(os.path.join(d, sorted(os.listdir(d))[-1]), "a") as fh:        # a damaged one too
+            fh.write('{"path": "/command", "phase": "attempt", "body": {"name": "MoviesSearch"\n')
+        with mock.patch("time.time", lambda: real() + off[0]):
+            for behind in (2 * DAY, 2000 * DAY):
+                off[0] = -behind
+                self.assertEqual(S.searches_last_day(sd, time.time()), 3)
+                off[0] = 300
+                self.assertEqual(S.searches_last_day(sd, time.time()), 3, behind)
+                self.assertEqual(len(T.page_searches(sd, time.time() - DAY, note=True)), 3)
 
     def test_the_search_and_the_page_write_down_when_it_was_first_seen(self):
         self.pressed(-60 * DAY)
