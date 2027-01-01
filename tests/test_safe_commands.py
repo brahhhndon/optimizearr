@@ -853,6 +853,7 @@ class ActConfirmed(Act):
         same = mock.patch.object(os.path, "realpath", lambda p, **k: p if p.startswith(d + "-again") else real(p, **k))
         far, again, disk1 = other_mount(d, d + "-disk1"), {"/m": d, "/films": d + "-again"}, {"/m": d, "/films": d + "-disk1"}
         yes, moved, half = "b lists this same file", "b still lists another name", "b has no storage folder"
+        left = "b lists a file of it that isn't there, in a folder beside this title's own"
         for case, folders, b, bsize, tmdb, patch, want in (
                 ("two mounts", again, "/films/Film/p-kr.mkv", 9, 496243, same, yes),
                 ("two mounts, an old size", again, "/films/Film/p-kr.mkv", 8, 496243, same, yes),
@@ -865,8 +866,11 @@ class ActConfirmed(Act):
                 ("only this folder, an old name", {"/m": d}, "/films/Film/old.mkv", 8, 496243, same, half),
                 ("only the other folder, an old name", {"/films": d}, "/films/Film/old.mkv", 8, 496243, same, "kr has no storage folder"),
                 ("a real copy", again, "/films/b/p-b.mkv", 9, 496243, same, None),
-                ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, None),
-                ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, None),
+                # 1.3.2: its folder lies beside this one, so this can be its file, the folder renamed and something left in the old one
+                # (they went ahead before). Another title's file is not it
+                ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, left),
+                ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, left),
+                ("another title's file went from its folder", again, "/films/b/old.mkv", 8, 1, same, None),
                 # 1.2.8 (108): the size that app knows can be old too, so this can be the one file (it was "a real copy" before)
                 ("the same, a folder of the same name, another size", disk1, "/films/b/Film/old.mkv", 8, 496243, far, moved),
                 ("two file systems, an old name and an old size", disk1, "/films/Film/old.mkv", 5, 496243, far, moved),
@@ -994,21 +998,75 @@ class ActConfirmed(Act):
                         self.replace(libs)
                 self.assertTrue(a.file)
 
-    def test_an_old_folder_that_is_still_there_is_not_a_renamed_one(self):
-        _d, libs, _a = self.renamed(here={"Parasite (2019) {tmdb-496243}/hd.mkv": 9, "Parasite (2019)/x.nfo": 1})
-        pv = self.replace(libs, after="unmonitor", preview=True)["preview"]
-        self.assertIn("that file isn't on the disk here, so this may be your only copy", pv["refused"])
+    def test_the_other_librarys_own_file_is_found_beside_an_old_folder_that_is_still_there(self):
+        here = {"Parasite (2019) {tmdb-496243}/hd.mkv": 9, "Parasite (2019)/x.nfo": 1}
+        _d, libs, a = self.renamed(here=here)
+        pv = self.replace(libs, preview=True)["preview"]
+        self.assertEqual((pv["refused"], "Parasite (2019) {tmdb-496243}" in pv["found_words"]), (None, True))
+        self.assertIn("b doesn't know the new name of its folder yet", self.replace(libs, after="unmonitor", preview=True)["preview"]["refused"])
+        self.replace(libs)
+        self.assertIsNone(a.file)
+        # its file is where b lists it: nothing to look for, whatever lies beside it
+        d, libs, a = self.renamed(here=dict(here, **{"Parasite (2019)/hd.mkv": 9}))
+        pv = self.replace(libs, preview=True)["preview"]
+        self.assertEqual((pv["refused"], pv["found_words"]), (None, ""))
+        shutil.rmtree(d + "/Parasite (2019) {tmdb-496243}")
+        self.assertIsNone(T.renamed_home(T._storage_conf(self.model), "/m/Parasite 4K/uhd.mkv", {
+            "title": "Parasite", "year": 2019, "path": "/m/Parasite (2019)"}, ("/m/Parasite (2019)/hd.mkv", 9), [], {}))
 
     def test_the_other_librarys_file_stays_when_its_old_folder_is_not_empty(self):
         """1.3.2: one file that both list; its folder got a new name, and b's old folder still has something in it"""
-        new = "Parasite (2019) {tmdb-496243}/hd.mkv"
-        for size, want in ((9, True), (20, False)):              # another size: this library's own file
-            _d, libs, a = self.renamed(mine=new, size=size, app=size, here={"Parasite (2019)/x.nfo": 1})
-            self.assertEqual("b still lists another name for it" in (self.replace(libs, preview=True)["preview"]["refused"] or ""), want)
-            if want:
-                with self.assertRaises(T.Abort):
-                    self.replace(libs)
-                self.assertTrue(a.file)
+        new, left = "Parasite (2019) {tmdb-496243}/", "b lists a file of it that isn't there, in a folder beside this title's own"
+        for name in ("hd.mkv", "new.mkv", "Sub/new.mkv"):        # the file got a new name too, or lies deeper
+            for size in (9, 20):                                 # b can list an old size
+                with self.subTest(name, size=size):
+                    _d, libs, a = self.renamed(mine=new + name, size=size, app=size, here={"Parasite (2019)/x.nfo": 1})
+                    old, top = a._send, "/m/" + new.rstrip("/")
+                    a._send = lambda m, p, body, old=old, top=top: dict(old(m, p, body), path=top) if (m, p) == ("GET", "/movie/12") else old(m, p, body)
+                    self.assertIn(left, self.replace(libs, preview=True)["preview"]["refused"] or "")
+                    with self.assertRaises(T.Abort):
+                        self.replace(libs)
+                    self.assertTrue(a.file)
+                    with mock.patch.object(T, "connect", lambda *x, libs=libs, **k: libs):      # Replace corrupt file… asks this
+                        self.assertIn(left, T.file_delete_check(self.model, a, "kr", "radarr", a.get("/movie/12"), a.file)["refused"])
+
+    def test_the_other_librarys_episode_stays_when_its_old_folder_is_not_empty(self):
+        """1.3.2: the same for a series, whose files lie in season folders (Replace file…, Replace corrupt file…, Remove this fake…)"""
+        d = os.path.realpath(os.path.join(self.tmp, "tv"))
+        new, old = "Show (2019) {tvdb-1}", "Show (2019)"
+        for x in (f"{new}/Season 01/e1.mkv", f"{old}/Season 01/e1.nfo", "Other (2001)/Season 01/x.mkv", "far/Show 4K/Season 01/e1.mkv"):
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        self.model.c["instances"] = {"kr": {"app": "sonarr", "mode": "protect"}, "b": {"app": "sonarr", "mode": "protect"}}
+        for mine, listed, size, tvdb, want in (
+                (f"{new}/Season 01/e1.mkv", "Season 01/e1.mkv", 9, 1, True), (f"{new}/Season 01/e1.mkv", "Season 01/old.mkv", 9, 1, True),
+                (f"{new}/Season 01/e1.mkv", "Season 01/old.mkv", 5, 1, True), (f"{new}/Season 01/e1.mkv", "Season 1/old.mkv", 5, 1, True),
+                (f"{new}/Season 01/e1.mkv", "old.mkv", 5, 1, True),
+                (f"{new}/Season 01/e1.mkv", "Season 01/old.mkv", 5, 2, False),            # another series
+                ("far/Show 4K/Season 01/e1.mkv", "Season 01/old.mkv", 5, 1, False)):       # a folder of titles of its own
+            it = {"id": 12, "title": "Show", "tvdbId": 1, "path": "/m/" + mine.split("/Season")[0]}
+            o = {"id": 30, "title": "Show", "tvdbId": tvdb, "path": f"/m/{old}", "statistics": {"episodeFileCount": 1}}
+            cli = mock.Mock(get=lambda p, o=o, f={"id": 70, "seriesId": 30, "path": f"/m/{old}/{listed}", "size": size}: [o] if p == "/series" else [f])
+            with mock.patch.object(T, "connect", lambda *x, cli=cli, **k: {"b": (cli, "sonarr", "4.0")}):
+                for replace in (True, False):
+                    why = T.file_delete_check(self.model, mock.Mock(), "kr", "sonarr", it, {"id": 7, "path": "/m/" + mine, "size": 9}, replace=replace)["refused"]
+                    self.assertEqual("in a folder beside this title's own" in why if want else not why, True, (mine, listed, size, tvdb, why))
+
+    def test_leaving_soon_keeps_a_series_whose_old_folder_is_not_empty(self):
+        """its own check (folder_delete_refusal) looks at the titles' folders, so a season folder hides nothing"""
+        d = os.path.realpath(os.path.join(self.tmp, "ls"))
+        for x in ("Show (2019) {tvdb-1}/Season 01/e1.mkv", "Show (2019)/Season 01/e1.nfo"):
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        for name in ("e1.mkv", "old.mkv"):
+            for size in (9, 5):
+                o = {"id": 30, "title": "Show", "tvdbId": 1, "path": "/m/Show (2019)", "statistics": {"episodeFileCount": 1}}
+                cli = mock.Mock(get=lambda p, n=name, s=size: [{"id": 70, "seriesId": 30, "path": "/m/Show (2019)/Season 01/" + n, "size": s}])
+                self.assertIn("under a new name", T.folder_delete_refusal(self.model, "/m/Show (2019) {tvdb-1}", {"b": (cli, "sonarr", [o])}, [], key="tvdb:1"))
 
     def test_only_replace_file_looks_in_a_renamed_folder(self):
         """Replace corrupt file… and Remove this fake… ask as before, and a third library that can't be read still stops it"""

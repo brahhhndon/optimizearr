@@ -1387,9 +1387,10 @@ These may act on any library in the config, protect mode included, unless noted.
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
     name in this file's folder that isn't there (it can be this file, renamed. Since 1.2.8 whatever size that app lists, also on two file
-    systems, and when the title's folder has a new name too; since 1.3.2 also when something was left in the old folder, for a file of
-    the same name and size beside it), or can't be read (an answer that is no list, or no file for a title
-    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
+    systems, and when the title's folder has a new name too; since 1.3.2 also when the old folder is still there and lies
+    beside this title's own, whatever the file is called and its size, for a movie and a series), or can't be read
+    (an answer that is no list, or no file for a title that says it has one, counts as not read).
+    **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
     the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
     storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
@@ -1397,8 +1398,8 @@ These may act on any library in the config, protect mode included, unless noted.
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
   - **The other library's movie folder has a new name** (1.3.2, `renamed_home`, **Replace file…** of a movie only): it may go on when
     that library's own file is found beside the old folder. All of this must hold, read at the confirm and again right before the
-    delete: the old folder is gone and the one around it is there; exactly one folder beside it holds a file of that file's own name
-    and exact size, not through a link; that folder is called after the movie, with its year; it can't be another title's, in any
+    delete: that file isn't where its app lists it, and the folder around its title's is there; exactly one folder beside it holds a
+    file of that file's own name and exact size, not through a link; that folder is called after the movie, with its year; it can't be another title's, in any
     library; and the file that goes has another name and another size. Anything else, or anything that can't be looked at, is refused as
     above. The confirm names the folder. **Delete this copy…** stays refused then and names it too; the other deletes don't look.
   - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file…, Remove this fake…, Leaving Soon's delete and

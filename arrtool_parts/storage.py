@@ -393,14 +393,16 @@ def _read_again(here, top):
     return "Rescan it there first" if _lies_in(here, top) else "Set its new folder there first (Edit → Path), then rescan it"
 
 
-def same_file(sc, a, b, top=None):
+def same_file(sc, a, b, top=None, own=None):
     """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no: with storage folders for both,
     b is proven to be another file, and whole), "half" (only one of them has a storage folder, so nobody can look, and
     an app can list an old name), "unsure" (neither has one and the name is the same: an app can list
     an old size), "alike" (they can be one file
     seen through two file systems, such as a pool and one of its disks), "moved" (b isn't there, and a can be that file under
     a new name) or "refiled" (so too, in another folder than b's title has there), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
-    last read, so another size never proves another file. top: the folder of b's title, as its app writes it"""
+    last read, so another size never proves another file. top: the folder of b's title, as its app writes it. own: a's title folder:
+    "left" (1.3.2) is b's file not being there while its title's folder is, and a's lying beside that one: a can be b's file
+    in a folder that got a new name, whatever it is called and however large it is"""
     (pa, _sa), (pb, sb) = a, b
     if not pa or not pb:
         return "unsure"
@@ -413,9 +415,9 @@ def same_file(sc, a, b, top=None):
     lt = _map_path(str(top), sc["path_map"]) if sc and top else None
     if there == "gone" and _was_here(la, lb, lt):
         return "moved" if not lt or _lies_in(os.path.dirname(la), lt) else "refiled"
-    # 1.3.2: the title's folder has a new name, and something was left in the old one: a file of b's name and size beside it is b's
-    if there == "gone" and lt and _same_name(sc, pa, pb) and _beside(os.path.dirname(la), lt) and on_disk(sc, pa, sb) != "cut":
-        return "refiled"
+    lo = _map_path(str(own), sc["path_map"]) if sc and own else None
+    if there == "gone" and lt and lo and _beside(lo if _path_under(os.path.normpath(la), os.path.normpath(lo)) else os.path.dirname(la), lt):
+        return "left"
     if there in ("gone", "unread"):
         return there
     if bool(la) != bool(lb):
@@ -464,7 +466,7 @@ def renamed_home(sc, ap, o, b, titles, places):
     """1.3.2 (opt-167): the folder that holds another library's own file of a movie now, when that movie's folder got a new
     name its app doesn't know; None when that isn't certain (the callers then refuse as before). ap: the path of the file that
     would go. o: the other library's movie. b: its file, (arr path, size). titles: every other title of every library.
-    Certain means: the old folder is gone and the folder around it is there; exactly one folder beside it holds a whole file of b's
+    Certain means: b isn't where its app lists it, and the folder around its title's old one is there; exactly one folder beside it holds a whole file of b's
     own name and exact size; that folder is called after the movie, with its year; no other title can have it; and the
     file that would go has another name and another size, so it can't be b's"""
     (pb, size), (la, lb, old) = b, (_map_path(str(x), sc["path_map"]) if sc and x else None for x in (ap, b[0], o.get("path")))
@@ -477,7 +479,7 @@ def renamed_home(sc, ap, o, b, titles, places):
     rel, root, hits = os.path.relpath(lb, old), os.path.dirname(old), []
     try:
         mine = os.stat(la)
-        if os.path.lexists(old) or not stat.S_ISREG(mine.st_mode) or mine.st_size == size:
+        if os.path.lexists(lb) or not stat.S_ISREG(mine.st_mode) or mine.st_size == size:
             return None
         for x in sorted(os.listdir(root)):
             try:
@@ -532,13 +534,13 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
                                                                  _disk_name(o["path"]) in folders)):
                     continue
                 fs = _title_files(c, app, o)
-                said = [same_file(sc, (ap, f.get("size")), (p, g.get("size")), o.get("path")) for p, g in fs]
-                if twin and app == "radarr" and (copy or replace) and len(fs) == 1 and said[0] in ("refiled", "gone"):
+                said = [same_file(sc, (ap, f.get("size")), (p, g.get("size")), o.get("path"), it.get("path")) for p, g in fs]
+                if twin and app == "radarr" and (copy or replace) and len(fs) == 1 and said[0] in ("refiled", "left", "gone"):
                     home = _renamed_home_of(sc, cli, ap, o, (fs[0][0], fs[0][1].get("size")), others, x, places)
                     if home:
                         homes[x] = os.path.basename(home)
                         said = [""] if replace else said
-                found[next((w for w in ("yes", "refiled", "moved", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
+                found[next((w for w in ("yes", "refiled", "moved", "left", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
@@ -574,13 +576,16 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
         why = f"This file is {usenet}{'' if usenet.endswith(')') else ', and Optimizearr never deletes anything there'}."
     elif found["yes"]:
         why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
-    elif copy and not kept and homes and not found["moved"] and set(found["refiled"] + found["gone"]) <= set(homes):
+    elif copy and not kept and homes and not found["moved"] and set(found["refiled"] + found["left"] + found["gone"]) <= set(homes):
         why = (f"{', '.join(homes)} doesn't know the new name of its folder yet, so its copy can't be counted on. Set the folder there first "
                f"(Edit → Path): {', '.join(dict.fromkeys(homes.values()))}. Then press Refresh & Scan on the title there.")
     elif found["refiled"] or found["moved"]:
         why = (f"{', '.join(found['refiled'] or found['moved'])} still lists another name for it, and that file isn't there, so this may be its "
                "file, renamed. " + ("Set its new folder there first (Edit → Path), then press Refresh & Scan on the title there." if found["refiled"] else
                                     "Rescan it there first (Refresh & Scan on the title)."))
+    elif found["left"] and (kept or not copy):
+        why = (f"{', '.join(found['left'])} lists a file of it that isn't there, in a folder beside this title's own. So this may be its file, in a folder "
+               "that got a new name. Look for its own file first. Then set the right folder there (Edit → Path) and press Refresh & Scan on the title there.")
     elif unread:
         why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
                (" or no longer have its copy." if copy else "."))
@@ -600,8 +605,8 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
     elif copy and not kept and found["bad"]:
         why = (f"The copy in {', '.join(found['bad'])} failed the last integrity scan, so this may be your only good copy. See "
                "To fix → Files that won't play.")
-    elif copy and not kept and found["gone"]:
-        why = (f"{', '.join(found['gone'])} lists a copy of it, but that file isn't on the disk here, so this may be your only copy. "
+    elif copy and not kept and (found["gone"] or found["left"]):
+        why = (f"{', '.join(found['gone'] + found['left'])} lists a copy of it, but that file isn't on the disk here, so this may be your only copy. "
                "Check first that the disk it should be on is there.")
     elif copy and not kept and found["cut"]:
         why = (f"{', '.join(found['cut'])} lists a copy of it, but that file is empty or not the size its app gives, so "
