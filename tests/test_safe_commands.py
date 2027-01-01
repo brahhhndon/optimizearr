@@ -894,6 +894,132 @@ class ActConfirmed(Act):
                         self.run_act(libs, do="delete-file", file=7, after=after)
                     self.assertTrue(x.file)
 
+    def renamed(self, **kw):
+        """kr's 4K file and b's own file of one movie in one folder of movies; b's folder got a new name that b doesn't
+        know -> (the movies folder here, the libraries, kr's client)"""
+        d = os.path.realpath(os.path.join(self.tmp, "ren"))
+        shutil.rmtree(d, True)
+        v = dict({"mine": "Parasite 4K/uhd.mkv", "size": 20, "old": "Parasite (2019)", "file": "hd.mkv", "listed": 9, "app": 20, "year": 2019,
+                  "here": {"Parasite (2019) {tmdb-496243}/hd.mkv": 9}, "others": []}, **kw)
+        for x, n in {v["mine"]: v["size"], **v["here"]}.items():
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * n)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        a, b = self.lib("/m/" + v["mine"], v["app"]), self.lib(f"/m/{v['old']}/{v['file']}", v["listed"], fid=70, item=30)
+        for c, more in ((a, v["others"]), (b, [])):
+            old = c._send
+            c._send = lambda m, p, body, old=old, more=more: [dict(i, year=v["year"]) for i in old(m, p, body)] + more \
+                if (m, p) == ("GET", "/movie") else old(m, p, body)
+        return d, self.two(a, b), a
+
+    def replace(self, libs, **kw):
+        return self.run_act(libs, **dict({"do": "delete-file", "file": 7, "after": "search"}, **kw))
+
+    def test_replace_file_finds_the_other_librarys_file_in_its_renamed_folder(self):
+        """1.3.2 (opt-167)"""
+        d, libs, a = self.renamed()
+        pv = self.replace(libs, preview=True)["preview"]
+        self.assertIsNone(pv["refused"])
+        self.assertIn("b still lists an old folder for this movie. Its own file is there under the new name, Parasite (2019) {tmdb-496243}",
+                      pv["found_words"])
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite"}
+        for after, words, said in (("search", pv["found_words"], True), ("search", "", False), ("unmonitor", pv["found_words"], False)):
+            page = S.act_confirm_text(dict(form, after=after), dict(pv, found_words=words))
+            self.assertEqual("b still lists an old folder for this movie" in page, said, (after, words))
+        self.assertIn("&lt;b&gt;", S.act_confirm_text(dict(form, after="search"), dict(pv, found_words="<b>")))
+        self.replace(libs)
+        self.assertEqual([x[:2] for x in a.sent if x[0] != "GET"], [("DELETE", "/moviefile/7"), ("POST", "/command")])
+        # Delete this copy… would leave only a file that its app can't find: refused, and it says where that file is
+        _d, libs, a = self.renamed()
+        pv = self.replace(libs, after="unmonitor", preview=True)["preview"]
+        self.assertIn("b doesn't know the new name of its folder yet", pv["refused"])
+        self.assertIn("Parasite (2019) {tmdb-496243}", pv["refused"])
+        self.assertEqual(pv["found_words"], "")
+        with self.assertRaises(T.Abort):
+            self.replace(libs, after="unmonitor")
+        self.assertTrue(a.file)
+
+    def test_replace_file_still_refuses_when_the_renamed_folder_is_not_certain(self):
+        new, other = "Parasite (2019) {tmdb-496243}", {"id": 99, "title": "X", "tmdbId": 5, "hasFile": False}
+        for case, kw in (
+                ("nothing is there", {"here": {}}),
+                ("this file is the other library's, its folder renamed", {"mine": new + "/hd.mkv", "size": 9, "app": 9, "here": {}}),
+                ("the same, and that app knows an old size", {"mine": new + "/hd.mkv", "here": {}}),
+                ("this file has the other's size", {"size": 9, "app": 9}),
+                ("the same, its own app knows an old size", {"size": 9}),
+                ("this file has the other's name", {"mine": "Parasite 4K/hd.mkv"}),
+                ("another size there", {"here": {new + "/hd.mkv": 8}}),
+                ("another name there", {"here": {new + "/new.mkv": 9}}),
+                ("two folders have it", {"here": {new + "/hd.mkv": 9, "Parasite 2019/hd.mkv": 9}}),
+                ("a folder that isn't called after the movie", {"here": {".recycle/hd.mkv": 9}}),
+                ("the same, with the year in its name", {"here": {"Old 2019/hd.mkv": 9}}),
+                ("another year", {"here": {"Parasite (1982)/hd.mkv": 9}}),
+                ("no year known", {"year": 0}),
+                ("both files in one folder", {"mine": new + "/uhd.mkv"}),
+                ("another title has that folder", {"others": [dict(other, path="/m/" + new)]}),
+                ("one that can't be looked at has that name", {"others": [dict(other, path="/far/" + new)]}),
+                ("a title without a folder", {"others": [other]})):
+            with self.subTest(case):
+                _d, libs, a = self.renamed(**kw)
+                pv = self.replace(libs, preview=True)["preview"]
+                self.assertIn("b still lists another name for it", pv["refused"] or "")
+                self.assertEqual(pv["found_words"], "")
+                with self.assertRaises(T.Abort):
+                    self.replace(libs)
+                self.assertTrue(a.file)
+
+    def test_replace_file_still_refuses_behind_a_link_or_a_list_it_cannot_read(self):
+        new = "Parasite (2019) {tmdb-496243}"
+        for case in ("folder", "file", "disk", "list"):
+            with self.subTest(case):
+                d, libs, a = self.renamed(here={new + "/hd.mkv": 9, **({"Parasite 2019/hd.mkv": 9} if case == "disk" else {})})
+                stop, old, lst = mock.patch.object(os, "getpid", os.getpid), a._send, os.lstat
+                if case in ("folder", "file"):
+                    os.makedirs(d + "/away")
+                    x = f"{d}/{new}" + ("/hd.mkv" if case == "file" else "")
+                    os.rename(x, d + "/away/x")
+                    os.symlink(d + "/away/x", x)
+                elif case == "disk":
+                    def dead(p, *r, **k):
+                        if str(p).endswith("Parasite 2019/hd.mkv"):      # a second one, maybe: nobody knows
+                            raise OSError(5, "Input/output error")
+                        return lst(p, *r, **k)
+                    stop = mock.patch.object(os, "lstat", dead)
+                else:
+                    a._send = lambda m, p, body, old=old: None if (m, p) == ("GET", "/movie") else old(m, p, body)
+                with stop:
+                    self.assertIn("b still lists another name for it", self.replace(libs, preview=True)["preview"]["refused"] or "")
+                    with self.assertRaises(T.Abort):
+                        self.replace(libs)
+                self.assertTrue(a.file)
+
+    def test_an_old_folder_that_is_still_there_is_not_a_renamed_one(self):
+        _d, libs, _a = self.renamed(here={"Parasite (2019) {tmdb-496243}/hd.mkv": 9, "Parasite (2019)/x.nfo": 1})
+        pv = self.replace(libs, after="unmonitor", preview=True)["preview"]
+        self.assertIn("that file isn't on the disk here, so this may be your only copy", pv["refused"])
+
+    def test_the_other_librarys_file_stays_when_its_old_folder_is_not_empty(self):
+        """1.3.2: one file that both list; its folder got a new name, and b's old folder still has something in it"""
+        new = "Parasite (2019) {tmdb-496243}/hd.mkv"
+        for size, want in ((9, True), (20, False)):              # another size: this library's own file
+            _d, libs, a = self.renamed(mine=new, size=size, app=size, here={"Parasite (2019)/x.nfo": 1})
+            self.assertEqual("b still lists another name for it" in (self.replace(libs, preview=True)["preview"]["refused"] or ""), want)
+            if want:
+                with self.assertRaises(T.Abort):
+                    self.replace(libs)
+                self.assertTrue(a.file)
+
+    def test_only_replace_file_looks_in_a_renamed_folder(self):
+        """Replace corrupt file… and Remove this fake… ask as before, and a third library that can't be read still stops it"""
+        _d, libs, a = self.renamed()
+        it, f = a.get("/movie/12"), a.get("/moviefile/7")
+        with mock.patch.object(T, "connect", lambda *x, **k: libs):
+            self.assertIn("b still lists another name", T.file_delete_check(self.model, a, "kr", "radarr", it, f)["refused"])
+            self.assertEqual(T.file_delete_check(self.model, a, "kr", "radarr", it, f, replace=True)["refused"], "")
+            self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
+            self.assertIn("c couldn't be read", T.file_delete_check(self.model, a, "kr", "radarr", it, f, replace=True)["refused"])
+
     def test_the_same_file_under_another_title_through_a_second_mount(self):
         """b lists kr's file for another title id, c has a real copy: deleting it would take b's file"""
         d = os.path.realpath(self.folders("kr", "c"))

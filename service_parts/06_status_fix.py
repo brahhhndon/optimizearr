@@ -3763,6 +3763,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: {file_now_html(f, preview)}</p>{gap}{gone}"
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
+            + (f"<p>{_e(preview['found_words'])}</p>" if search and isinstance(preview, dict) and isinstance(preview.get("found_words"), str)
+               and preview["found_words"] else "")
             + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
                                 preview.get("kept") if isinstance(preview, dict) else None,
                                 preview.get("unchecked_words") if isinstance(preview, dict) else "")

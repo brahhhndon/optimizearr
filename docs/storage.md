@@ -123,7 +123,10 @@ already makes.
   doesn't count. Without a storage folder for either it can't look whether the
   file is really on the disk, and the confirm page says so. With a folder set for one or both it is refused unless the other copy is
   proven to be another file, and a whole one. A folder set for only one of the two is not enough: the page then names the
-  library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. One file that two libraries list is no second copy: the page
+  library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. When the
+  other library's movie folder was renamed and its app doesn't know, Replace file… goes on only if that library's own file is found under
+  the new name (the same file name and exact size, in a folder named after the movie); the confirm says where.
+  One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a

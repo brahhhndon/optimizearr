@@ -413,6 +413,9 @@ def same_file(sc, a, b, top=None):
     lt = _map_path(str(top), sc["path_map"]) if sc and top else None
     if there == "gone" and _was_here(la, lb, lt):
         return "moved" if not lt or _lies_in(os.path.dirname(la), lt) else "refiled"
+    # 1.3.2: the title's folder has a new name, and something was left in the old one: a file of b's name and size beside it is b's
+    if there == "gone" and lt and _same_name(sc, pa, pb) and _beside(os.path.dirname(la), lt) and on_disk(sc, pa, sb) != "cut":
+        return "refiled"
     if there in ("gone", "unread"):
         return there
     if bool(la) != bool(lb):
@@ -435,12 +438,82 @@ def same_file(sc, a, b, top=None):
     return "unsure" if named else ""
 
 
-def file_delete_check(model, cli, n, app, it, f, copy=False):
+def _bare(s):
+    """letters and digits only, to compare a title with a folder's name"""
+    return "".join(c for c in unicodedata.normalize("NFC", str(s)).casefold() if c.isalnum())
+
+
+def _may_be_anothers(sc, o, folder, places):
+    """can the folder here be the one of this title (a record of an app)? Anything that can't be told is a yes"""
+    if not o.get("path"):
+        return True
+    lp = _map_path(str(o["path"]), sc["path_map"])
+    if _paths_meet(_both_paths(sc, o["path"]), {folder, os.path.realpath(folder)}) or lp and _mounts_meet(lp, folder, places):
+        return True
+    if _disk_name(o["path"]) != _disk_name(folder):
+        return False
+    try:                                         # one name: another folder only when both are seen on one file system
+        return not lp or os.stat(lp).st_dev != os.stat(folder).st_dev
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def renamed_home(sc, ap, o, b, titles, places):
+    """1.3.2 (opt-167): the folder that holds another library's own file of a movie now, when that movie's folder got a new
+    name its app doesn't know; None when that isn't certain (the callers then refuse as before). ap: the path of the file that
+    would go. o: the other library's movie. b: its file, (arr path, size). titles: every other title of every library.
+    Certain means: the old folder is gone and the folder around it is there; exactly one folder beside it holds a whole file of b's
+    own name and exact size; that folder is called after the movie, with its year; no other title can have it; and the
+    file that would go has another name and another size, so it can't be b's"""
+    (pb, size), (la, lb, old) = b, (_map_path(str(x), sc["path_map"]) if sc and x else None for x in (ap, b[0], o.get("path")))
+    name, year = _bare(o.get("title") or ""), o.get("year")
+    if not (la and lb and old and name and _plain_int(year) and year > 0 and _plain_int(size) and size > 0):
+        return None
+    old = os.path.normpath(old)
+    if not _path_under(os.path.normpath(lb), old) or _same_name(sc, ap, pb):
+        return None
+    rel, root, hits = os.path.relpath(lb, old), os.path.dirname(old), []
+    try:
+        mine = os.stat(la)
+        if os.path.lexists(old) or not stat.S_ISREG(mine.st_mode) or mine.st_size == size:
+            return None
+        for x in sorted(os.listdir(root)):
+            try:
+                st = os.lstat(os.path.join(root, x, rel))
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            if st.st_size == size:
+                hits.append((x, st))
+        if len(hits) != 1:
+            return None
+        home = os.path.join(root, hits[0][0])
+        if not stat.S_ISREG(hits[0][1].st_mode) or os.path.realpath(os.path.join(home, rel)) != os.path.join(os.path.realpath(root), hits[0][0], rel):
+            return None                          # a link, or through one: what it leads to can be anything
+        if not _bare(hits[0][0]).startswith(name) or str(year) not in hits[0][0] or _lies_in(os.path.dirname(la), home):
+            return None
+        return None if any(_may_be_anothers(sc, t, home, places) for t in titles) else home
+    except OSError:                              # one of them couldn't be looked at
+        return None
+
+
+def _renamed_home_of(sc, cli, ap, o, b, others, x, places):
+    """renamed_home for the movie o of the library x, against the titles of every library as they are now"""
+    try:
+        return renamed_home(sc, ap, o, b, get_list(cli, "/movie") + [
+            t for y, (_c, _a, ts) in others.items() for t in ts if y != x or t.get("id") != o.get("id")], places)
+    except Exception:                            # noqa: BLE001  not read: not certain
+        return None
+
+
+def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
     may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
     nobody looked whether it is on the disk], "unchecked_words": that as a sentence}. Refused when another library lists this same file or can't be read; for
     Delete this copy… (copy) also when no other library has a copy of all of it now, or only one that failed the last
-    integrity scan"""
+    integrity scan. replace: Replace file… of a movie, which may go on when the other library's own file is found in its renamed
+    folder (renamed_home); "found_words" then says where. Delete this copy… stays refused and names that folder"""
     others, unread = others_now(model, n, app)
     places = {}
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
@@ -449,6 +522,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
         if copy and app == "sonarr" else set()
     found, kept, unchecked, unscanned = collections.defaultdict(list), [], [], []      # unscanned: 1.2.10, of a damaged movie
     scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
+    homes = {}                                   # {library: the new name of its folder}
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
@@ -459,6 +533,11 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                     continue
                 fs = _title_files(c, app, o)
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size")), o.get("path")) for p, g in fs]
+                if twin and app == "radarr" and (copy or replace) and len(fs) == 1 and said[0] in ("refiled", "gone"):
+                    home = _renamed_home_of(sc, cli, ap, o, (fs[0][0], fs[0][1].get("size")), others, x, places)
+                    if home:
+                        homes[x] = os.path.basename(home)
+                        said = [""] if replace else said
                 found[next((w for w in ("yes", "refiled", "moved", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
@@ -495,6 +574,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
         why = f"This file is {usenet}{'' if usenet.endswith(')') else ', and Optimizearr never deletes anything there'}."
     elif found["yes"]:
         why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
+    elif copy and not kept and homes and not found["moved"] and set(found["refiled"] + found["gone"]) <= set(homes):
+        why = (f"{', '.join(homes)} doesn't know the new name of its folder yet, so its copy can't be counted on. Set the folder there first "
+               f"(Edit → Path): {', '.join(dict.fromkeys(homes.values()))}. Then press Refresh & Scan on the title there.")
     elif found["refiled"] or found["moved"]:
         why = (f"{', '.join(found['refiled'] or found['moved'])} still lists another name for it, and that file isn't there, so this may be its "
                "file, renamed. " + ("Set its new folder there first (Edit → Path), then press Refresh & Scan on the title there." if found["refiled"] else
@@ -527,8 +609,16 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                "the title there.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": " ".join(
+    return {"refused": why, "kept": kept, "unchecked": unchecked, "found_words": "" if why or copy else renamed_home_words(homes),
+            "unchecked_words": " ".join(
         x for x in (copies_unchecked_words(unchecked), copies_unscanned_words(unscanned)) if x)}
+
+
+def renamed_home_words(homes):
+    """Replace file…: where the other libraries' own file was found, though they still list the old folder ({library: folder}),
+    or "" """
+    return " ".join(f"{x} still lists an old folder for this movie. Its own file is there under the new name, {h}, so it stays. "
+                    f"Set that folder in {x} too (Edit → Path), then press Refresh & Scan there." for x, h in homes.items())
 
 
 def copies_unscanned_words(libs):
