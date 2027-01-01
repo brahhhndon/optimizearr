@@ -86,10 +86,21 @@ class AfterDelete(SeerrBase):
         self.assertEqual(rc, 0, res)
         self.assertEqual(self.seerr_writes(), [("DELETE", "/api/v1/request/4"), ("DELETE", "/api/v1/media/41")])
 
+    def on_disk(self, root, i=9):
+        """Alpha in another library, with a storage folder for both and each file at its place (1.3.2: else Leaving Soon keeps the title)"""
+        for d in ("/movies/Alpha", root + "/Alpha"):
+            os.makedirs(self.tmp + "/disk" + d, exist_ok=True)
+            with open(self.tmp + "/disk" + d + "/Alpha.mkv", "w") as fh:
+                fh.write("x" * 9)
+        self.cfg["storage"] = {"path_map": {x: self.tmp + "/disk" + x for x in ("/movies", root)}}
+        self.write_cfg()
+        self.radarr.items[0]["movieFile"] = {"id": 10, "path": "/movies/Alpha/Alpha.mkv", "size": 9}
+        return dict(F.movie(i, "Alpha", 101), path=root + "/Alpha", movieFile={"id": 90, "path": root + "/Alpha/Alpha.mkv", "size": 9})
+
     def test_another_library_still_has_it(self):
         # the 4K library keeps Alpha: its request and Seerr's one entry for both stay
         self.fs.requests[0]["is4k"], self.fs.requests[2]["is4k"] = False, True
-        self.others["radarr-4k"].items = [dict(F.movie(9, "Alpha", 101), path="/uhd/Alpha")]
+        self.others["radarr-4k"].items = [self.on_disk("/uhd")]
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(res["preview"]["rows"][0]["elsewhere"], ["radarr-4k"])
         rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True, seerr_clear=True)
@@ -100,7 +111,7 @@ class AfterDelete(SeerrBase):
         self.cfg["leaving_soon"]["libraries"]["radarr-disney"] = {"section": "Movies", "watched_more_than_days": 365}
         self.write_cfg()
         two = self.others["radarr-disney"]
-        two.roots, two.items = [{"path": "/disney"}], [dict(F.movie(9, "Alpha", 101), path="/disney/Alpha")]
+        two.roots, two.items = [{"path": "/disney"}], [self.on_disk("/disney")]
         self.entries["radarr-disney"] = {"tmdb:101": dict(self.entries["radarr"]["tmdb:101"], id=9)}
         self.save_state()
         rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr-disney:tmdb:101", understood=True, seerr_clear=True)

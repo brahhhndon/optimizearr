@@ -231,9 +231,12 @@ Each title is checked when the confirm page is built and again in arrtool right 
 again, its tags read again): still a candidate by the rules, past its grace period, not played or requested in Seerr since it entered, not
 in Keep or tagged with a keep tag, not held, not one you added, and its folder used by no other library (every other
 Radarr or Sonarr is read; one that doesn't answer stops the title). When another library's file isn't where its app says,
-the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →
-Path). If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
-(`storage.path_map`) a renamed title folder isn't noticed. A whole title whose size changed while the confirm page was open
+the title stays too: it can be this one, renamed or moved. That holds for every file of the same title, wherever its folder is
+(1.3.2), so a missing HD file also holds the 4K one. The page names the library and the file. Look for it first; when the title's folder got a new
+name or place, set that there (Edit → Path). Then rescan it there.
+If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
+(`storage.path_map`) for both libraries nobody can look, so a title that another library has too is kept.
+A whole title whose size changed while the confirm page was open
 (a better copy came in) is skipped too, and so is a series kept by season when one of the seasons listed there changed size:
 open the page again. A Radarr or Sonarr that runs on Windows gives paths such as `D:\Movies`; the checks need Unix paths, so
 none of its whole titles is deleted from here. A title that fails is skipped with the reason; the

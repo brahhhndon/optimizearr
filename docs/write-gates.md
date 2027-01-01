@@ -1387,17 +1387,22 @@ These may act on any library in the config, protect mode included, unless noted.
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
     name in this file's folder that isn't there (it can be this file, renamed. Since 1.2.8 whatever size that app lists, also on two file
-    systems, and when the title's folder has a new name too; since 1.3.2 also when the old folder is still there and lies
-    beside this title's own, whatever the file is called and its size, for a movie and a series), or can't be read
-    (an answer that is no list, or no file for a title that says it has one, counts as not read).
+    systems, and when the title's folder has a new name too), or can't be read (an answer that is no list, or no file for a
+    title that says it has one, counts as not read).
+  - **The same title's files must all be there** (1.3.2), for a movie and a series: refused when another library of that app lists any
+    file of the same title (one TMDB or TVDB id) that isn't at its place, wherever this file lies, whatever the names and sizes. It can be this
+    file, renamed or moved. Also when something else lies at that place (empty, no plain file, or another size while this file has the
+    listed one), when nobody can look (no storage folder covers it, or its disk doesn't answer), and when this title or that one has no id. The
+    refusal names the library, the missing file and what to do. Another title's missing file stops nothing. `same_file` only says how sure it is. What gets
+    it going again: the right folder in that library and Refresh & Scan there, or for a movie `renamed_home` (below).
     **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
     the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
     storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
-    can list an old size); for any other name nobody looked whether it is on the disk: the confirm names that library
-    and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
-  - **The other library's movie folder has a new name** (1.3.2, `renamed_home`, **Replace file…** of a movie only): it may go on when
-    that library's own file is found beside the old folder. All of this must hold, read at the confirm and again right before the
+    can list an old size). Since 1.3.2 any other name is refused there too, until the storage folders are set (1.2.1 to 1.3.1 only said so).
+  - **The other library's movie folder has a new name** (1.3.2, `renamed_home`, **Replace file…** of a movie only): the one way past a file
+    of the same title that isn't at its place: it may go on when that library's own file is
+    found beside the old folder. All of this must hold, read at the confirm and again right before the
     delete: that file isn't where its app lists it, and the folder around its title's is there; exactly one folder beside it holds a
     file of that file's own name and exact size, not through a link; that folder is called after the movie, with its year; it can't be another title's, in any
     library; and the file that goes has another name and another size. Anything else, or anything that can't be looked at, is refused as
@@ -2098,6 +2103,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     file of the same name, or whose listed file isn't there. The size counts only where that folder isn't mapped here), when the same title's
     folder there is gone, or lacks a listed file, and this one can be it under a new name (1.2.8), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
+  - It refuses a title when another library lists any file of the same title that isn't at its place, that nobody can look for, or that is only a
+    link into this folder (1.3.2, `_same_title_lost`), wherever the two folders lie. A title without an id there counts as the same. No way past it here.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
   - No clear answer to a delete (1.1.6): the record is read once (GET), between two reads of `/system/status`. Only a 404
