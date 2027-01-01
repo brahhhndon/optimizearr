@@ -831,7 +831,7 @@ class ActConfirmed(Act):
                 ("only this library's folder, the other name is old", m, "/m/kr/P.mkv", 9, "/films/kr/Old.mkv", 8, none, "b has no storage folder"),
                 ("only the other library's folder, this name is old", films, "/m/kr/Old.mkv", 8, "/films/kr/P.mkv", 9, none, "kr has no storage folder"),
                 ("no size at all, no folders", none, "/m/kr/P.mkv", None, "/films/kr/P.mkv", 9, none, words),
-                ("a Windows app, no folders", none, "D:\\Films\\P\\p.mkv", 9, "/films/kr/P.mkv", 9, none, words),
+                ("a Windows app, no folders", none, "D:\\Films\\P\\p.mkv", 9, "/films/kr/P.mkv", 9, none, "kr gives Windows paths"),
                 ("no folders, another name", none, "/m/kr/P.mkv", 8, "/films/b/p-b.mkv", 9, none, "no storage folder is set"),
                 ("the accent in two ways, two file systems", both, f"/m/kr/{one}", 9, f"/films/kr/{two}", 9, far, words),
                 ("a symlink of another name, two file systems", both, "/m/b/link.mkv", 9, "/films/kr/P.mkv", 9, far, words),
@@ -1085,6 +1085,9 @@ class ActConfirmed(Act):
                     cli = mock.Mock(get=lambda p, rec=rec: [rec])
                     it = {"id": 12, "title": "Made Up", key + "Id": 5, "path": "/m/" + mine}
                     f = {"id": 7, "path": f"/m/{mine}/{sub}new.mkv", "size": 9}
+                    # a Mac's disk can take both spellings for one folder: then a scan there finds the file, and nothing is forgotten
+                    one = os.path.isdir(f"{d}/{old}") and os.path.samefile(f"{d}/{old}", f"{d}/{mine}")
+                    warned = "Rescan it there first" if one else "forget the file, and then this delete goes ahead"      # S1: what an early scan does
                     with self.subTest(app=app, mine=mine, left=left):
                         for other, want in ((o, True), (dict(o, **{key + "Id": 0}), True)):      # without an id it can be the same title
                             with mock.patch.object(T, "others_now", lambda *a, other=other: ({"b": (cli, app, [other])}, [])):
@@ -1092,8 +1095,9 @@ class ActConfirmed(Act):
                                     why = T.file_delete_check(self.model, mock.Mock(), "kr", app, it, f, replace=replace)["refused"]
                                     self.assertIn("own.mkv", why)
                                     self.assertIn("Refresh & Scan on the title", why)
+                                    self.assertIn(warned, why)
                             why = T.folder_delete_refusal(self.model, "/m/" + mine, {"b": (cli, app, [other])}, [], key=key + ":5")
-                            self.assertTrue(why)
+                            self.assertIn(warned, why)
                         # this title has no id: nobody knows which of b's it is
                         with mock.patch.object(T, "others_now", lambda *a: ({"b": (cli, app, [o])}, [])):
                             self.assertIn("so nobody can tell whether b has it too", T.file_delete_check(
@@ -1124,6 +1128,45 @@ class ActConfirmed(Act):
         self.assertIn("only a link to one in this folder", T.folder_delete_refusal(self.model, "/m/r1/New", {"b": (None, "radarr", [o])}, [], key="tmdb:5"))
         bad = {"b": (mock.Mock(get=lambda p: None), "radarr", [{"id": 30, "title": "P", "tmdbId": 5, "path": "/m/r2/Own", "hasFile": True}])}
         self.assertIn("b couldn't be read", T.folder_delete_refusal(self.model, "/m/r1/New", bad, [], key="tmdb:5"))
+
+    def test_a_folder_that_is_not_known_here_is_checked_before_a_scan(self):
+        """1.3.2 (S1): b's folder has no storage folder, and a file of its size lies in this one"""
+        d = os.path.realpath(os.path.join(self.tmp, "far"))
+        os.makedirs(d + "/P")
+        with open(d + "/P/new.mkv", "w") as fh:
+            fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        o = {"id": 30, "title": "P", "tmdbId": 5, "path": "/other/P", "hasFile": True, "movieFile": {"id": 70, "path": "/other/P/own.mkv", "size": 9}}
+        why = T.folder_delete_refusal(self.model, "/m/P", {"b": (None, "radarr", [o])}, [], key="tmdb:5")
+        self.assertIn("seen through a second mount. Check its folder there first (Edit → Path). Press Refresh & Scan", why)
+        self.assertIn("forget the file, and then this delete goes ahead", why)
+
+    def test_a_library_on_windows_is_told_what_can_work(self):
+        """1.3.2 (S2): no storage folder can cover its paths, so "set the folder" would never end the refusal"""
+        d = os.path.realpath(os.path.join(self.tmp, "win"))
+        os.makedirs(d + "/P")
+        with open(d + "/P/p.mkv", "w") as fh:
+            fh.write("x" * 9)
+        win, unix = ("D:\\Films\\P", "D:\\Films\\P\\"), ("/m/P", "/m/P/")
+        share = ("\\\\nas\\Films\\P", "\\\\nas\\Films\\P\\")
+        for maps in ({"/m": d}, None):
+            self.model.c["storage"] = {"path_map": maps} if maps else None
+            for mine, theirs, who in ((unix, win, "b gives"), (unix, share, "b gives"), (win, ("/n/P", "/n/P/"), "kr gives"), (win, share, "kr, b give")):
+                for name in ("p.mkv", "q.mkv"):
+                    with self.subTest(maps=bool(maps), mine=mine[0], theirs=theirs[0], name=name):
+                        o = {"id": 30, "title": "P", "tmdbId": 5, "path": theirs[0], "hasFile": True, "movieFile": {"id": 70, "path": theirs[1] + name, "size": 8}}
+                        with mock.patch.object(T, "others_now", lambda *a, o=o: ({"b": (mock.Mock(), "radarr", [o])}, [])):
+                            for copy in (False, True):
+                                why = T.file_delete_check(self.model, mock.Mock(), "kr", "radarr", {"id": 12, "title": "P", "tmdbId": 5, "path": mine[0]},
+                                                          {"id": 7, "path": mine[1] + "p.mkv", "size": 9}, copy=copy)["refused"]
+                                self.assertIn(who + " Windows paths, which no storage folder can cover" if who != "b gives" else "b gives Windows paths", why)
+                                self.assertIn("delete it in Radarr or Sonarr", why)
+                                self.assertNotIn("Settings", why)
+                        if mine is unix:
+                            o["path"] = o["path"][:-1] + "Other"          # a folder of another name: only the title is the same
+                            why = T.folder_delete_refusal(self.model, mine[0], {"b": (None, "radarr", [o])}, [], key="tmdb:5")
+                            self.assertIn("b gives Windows paths, which no storage folder can cover", why)
+                            self.assertIn("delete the title in Radarr or Sonarr", why)
 
     def test_leaving_soon_keeps_a_series_whose_old_folder_is_not_empty(self):
         """its own check (folder_delete_refusal) looks at the titles' folders, so a season folder hides nothing"""
@@ -1269,8 +1312,9 @@ class ActConfirmed(Act):
                 other = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key="tmdb:6")
             self.assertEqual("may keep its files" in other, want and "(2015)" not in path, path)     # another title's lost folder
             # 1.2.8 (L4-1): a scan of the title's old folder finds nothing, and then nothing refuses any more
-            self.assertEqual("Rescan it there first" in got, want and "(2015)" not in path, (path, got))
-            self.assertEqual("Set its new folder there first (Edit → Path), then rescan" in got, want and "(2015)" in path, (path, got))
+            self.assertEqual("Rescan it there first" in got, want and "(2015)" not in path and "nowhere" not in path, (path, got))
+            self.assertEqual("Check its folder there first (Edit → Path). Press" in got, want and "nowhere" in path, (path, got))     # 1.3.2: not seen from here
+            self.assertEqual("Set its new folder there first (Edit → Path). Press" in got, want and "(2015)" in path, (path, got))
             self.assertEqual("If b means another folder by this path, delete the title in Radarr" in got, path == "/m/kr/P", (path, got))
             self.assertEqual("may keep its files of P in the same folder" in got, want, (path, size, got))
 
@@ -1281,7 +1325,7 @@ class ActConfirmed(Act):
             os.makedirs(d + x)
         os.rename(d + "/kr/p-kr.mkv", d + "/kr/P/Season 01/new.mkv")
         self.model.c["storage"] = {"path_map": {"/m": d, "/disk1": d + "-disk1"}}
-        set_it, far = "Set its new folder there first (Edit → Path), then rescan", other_mount(d, d + "-disk1")
+        set_it, far = "Set its new folder there first (Edit → Path). Press Refresh & Scan on the title there only once", other_mount(d, d + "-disk1")
         for path, name, key, patch, want in (("/m/kr/P (2015)", "old.mkv", "tmdb:5", None, set_it), ("/m/kr/P (2015)", "old.mkv", "tmdb:6", None, None),
                                              ("/m/uhd/P (2015)", "old.mkv", "tmdb:5", None, "The missing file: old.mkv (b)"),     # 1.3.2: wherever it lies
                                              ("/m/uhd/P (2015)", "old.mkv", "tmdb:6", None, None),       # another title

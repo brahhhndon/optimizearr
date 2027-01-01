@@ -386,11 +386,16 @@ def _beside(a, b):
         return False
 
 
+# 1.3.2: an app that doesn't find a file forgets it, and then nothing here refuses any more: every refusal that asks for a scan says so
+SCAN_LAST = ("Press Refresh & Scan on the title there only once the folder is right and its disk is there, or when you are sure that the file is gone for good: "
+             "a scan that doesn't find it makes that library forget the file, and then this delete goes ahead")
+
+
 def _read_again(here, top):
     """what makes the other library find its files again: here is the folder they can be in, top its title's folder as this
     machine sees it. A scan looks only in the title's own folder: with a new name for that one it would find nothing, forget the
     files, and the next delete would take them (1.2.8, L4-1)"""
-    return "Rescan it there first" if _lies_in(here, top) else "Set its new folder there first (Edit → Path), then rescan it"
+    return "Rescan it there first" if _lies_in(here, top) else f"Set its new folder there first (Edit → Path). {SCAN_LAST}"
 
 
 def same_file(sc, a, b, top=None):
@@ -462,7 +467,17 @@ def _missing_words(lost, scan=True):
     a disk is away makes the app forget the file, and then nothing would refuse any more"""
     return ("The missing file: " + ", ".join(f"{names[0]}{f' and {len(names) - 1} more' if len(names) > 1 else ''} ({x})" for x, names in lost.items()) +
             ". Look for it first, and check that its disk is there. If its folder was renamed or moved, set the right one there (Edit → Path)." +
-            (" Then press Refresh & Scan on the title there." if scan else ""))
+            (f" {SCAN_LAST}." if scan else ""))
+
+
+def _on_windows(p):
+    """is this path of an app one of Windows ("D:\\Movies", or a share)? No storage folder can cover it: those need paths with "/" """
+    return re.match(r"[A-Za-z]:|\\\\", str(p or "")) is not None
+
+
+def _windows_words(names):
+    """why nobody can look at a file of these libraries"""
+    return f"{', '.join(names)} give{'s' if len(names) == 1 else ''} Windows paths, which no storage folder can cover"
 
 
 def _bare(s):
@@ -550,6 +565,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
     found, lost, hollow, kept, unscanned = *(collections.defaultdict(list) for _ in range(3)), [], []      # unscanned: 1.2.10, of a damaged movie
     scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
     homes = {}                                   # {library: the new name of its folder}
+    windows = [n] if _on_windows(ap) else []     # the libraries whose paths no storage folder can cover
     lp = _map_path(str(ap), sc["path_map"]) if sc and ap else None
     try:
         sizes = {f.get("size"), os.path.getsize(lp) if lp else None}      # as the app lists it, and as it is: None, not known
@@ -567,6 +583,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
                     continue
                 fs = _title_files(c, app, o)
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size")), o.get("path")) for p, g in fs]
+                windows += [x] if x not in windows and any(_on_windows(p) for p, _g in fs) else []
                 if twin and app == "radarr" and (copy or replace) and len(fs) == 1 and said[0] in ("refiled", "gone"):
                     home = _renamed_home_of(sc, cli, ap, o, (fs[0][0], fs[0][1].get("size")), others, x, places)
                     if home:
@@ -622,7 +639,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
                f"(Edit → Path): {', '.join(dict.fromkeys(homes.values()))}. Then press Refresh & Scan on the title there.")
     elif found["refiled"] or found["moved"]:
         why = (f"{', '.join(found['refiled'] or found['moved'])} still lists another name for it, and that file isn't there, so this may be its "
-               "file, renamed. " + ("Set its new folder there first (Edit → Path), then press Refresh & Scan on the title there." if found["refiled"] else
+               "file, renamed. " + (f"Set its new folder there first (Edit → Path). {SCAN_LAST}." if found["refiled"] else
                                     "Rescan it there first (Refresh & Scan on the title).") + f" {_missing_names(lost[(found['refiled'] or found['moved'])[0]])}.")
     elif found["gone"] and (kept or not copy):
         why = (f"{', '.join(found['gone'])} lists a file of it that isn't there, so this may be that file, renamed or moved. " +
@@ -633,6 +650,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
     elif unread:
         why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
                (" or no longer have its copy." if copy else "."))
+    elif windows and (found["half"] or found["unsure"] or found["unseen"]):
+        why = (f"{', '.join(found['half'] + found['unsure'] + found['unseen'])} lists a file of it, and nobody can look whether that is this same file: {_windows_words(windows)}. "
+               "If you know that they are two, delete it in Radarr or Sonarr.")
     elif found["half"]:
         bare = found["half"] if _map_path(ap, maps) else [n]
         why = (f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no storage folder set, so nobody can look whether {n} and {', '.join(found['half'])} list this "
@@ -783,7 +803,7 @@ def folder_delete_refusal(model, path, others, unread, key=None):
                 # 1.2.8 (108): a file that isn't where its app says can be here under a new name, whatever its size was
                 if far and (_held_alike(lp, lo, o["path"], fs) or lo and lost or _holds_size(lp, lost)):
                     return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, seen through a second mount"
-                            + (f". {_read_again(lp, lo) if lo else 'Rescan it there first'}. {_missing_names(p for p, _f in lost)}" if lost else ""))
+                            + (f". {_read_again(lp, lo) if lo else f'Check its folder there first (Edit → Path). {SCAN_LAST}'}. {_missing_names(p for p, _f in lost)}" if lost else ""))
                 continue
             fs = [p for p, _f in fs]
             seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
@@ -796,11 +816,11 @@ def folder_delete_refusal(model, path, others, unread, key=None):
                         f"{_read_again(lp, lo) if lo else 'Rescan it there first'}. {_missing_names(fs)}" +
                         (f". If {x} means another folder by this path, delete the title in Radarr/Sonarr instead"
                          if _paths_meet({str(path)}, {str(o['path'])}) else ""))
-    return _same_title_lost(sc, lp, others, key)
+    return _same_title_lost(sc, path, lp, others, key)
 
 
-def _same_title_lost(sc, lp, others, key):
-    """1.3.2: why a title's folder (lp: as it is here) must stay, or "": another library lists a file of the same title (key: "tmdb:1") that isn't at its
+def _same_title_lost(sc, path, lp, others, key):
+    """1.3.2: why a title's folder (path, lp: as it is here) must stay, or "": another library lists a file of the same title (key: "tmdb:1") that isn't at its
     place, that nobody can look for, or that is only a link into it. It can be one in this folder, wherever that lies"""
     for x, (cli, app, items) in others.items():
         pre = "tmdb:" if app == "radarr" else "tvdb:"
@@ -819,6 +839,9 @@ def _same_title_lost(sc, lp, others, key):
             if True in gone:
                 return (f"{what} that isn't there, so it may be one in this folder, renamed or moved. " +
                         _missing_words({x: [os.path.basename(str(p)) for (p, _f), g in zip(fs, gone) if g]}))
+            if None in gone and (_on_windows(path) or any(_on_windows(p) for p, _f in fs)):
+                return (f"{what}, and nobody can look whether that is one in this folder: {_windows_words(['this library'] if _on_windows(path) else [x])}. "
+                        "If you know that it isn't, delete the title in Radarr or Sonarr")
             if None in gone:
                 return (f"{what}, and nobody can look whether it is there or is one in this folder. Check that its disk answers, and that the storage folders of "
                         "both libraries are set (Settings → General → Folders)")

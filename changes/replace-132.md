@@ -9,5 +9,8 @@
   and name that library and the file.
 - **A title in two libraries needs storage folders for both** before one of its files can be deleted here. Without them nobody can
   look whether it is one file or two.
-- After the update: if you keep titles in two libraries, set the storage folder of each (Settings → General → Folders). For a
-  missing file, set the right folder in that library and press Refresh & Scan there.
+- **Look for a missing file before you scan.** Set its right folder in that library first, then press Refresh & Scan there. A scan
+  that doesn't find the file makes the library forget it, and then the delete goes ahead.
+- **Radarr or Sonarr on Windows:** no storage folder can cover paths such as `D:\Movies`, so these deletes refuse a title it shares
+  with another library. Delete that file in Radarr or Sonarr.
+- After the update: if you keep titles in two libraries, set the storage folder of each (Settings → General → Folders).

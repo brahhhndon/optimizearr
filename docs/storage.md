@@ -124,7 +124,10 @@ already makes.
   folder: without one nobody can look, and the page names the library whose folder to set. **When another library lists a file of the
   same title that isn't there, nothing of that title is deleted in any library**, because it may be this very file, renamed or moved. The
   page names the library and the missing file. Look for the file first, and check that its disk is there. Then set the right folder in that library (Edit →
-  Path) and press Refresh & Scan on the title. That holds for **Replace file…**, Replace corrupt file…, Remove this fake… and
+  Path). **Press Refresh & Scan on the title only after that**, or when you are sure that the file is gone for good: a scan that
+  doesn't find the file makes the library forget it, and then the delete goes ahead. A Radarr or Sonarr on Windows gives paths such as
+  `D:\Movies`, which no storage folder can cover, so a title it shares with another library is always refused here: delete that file in
+  Radarr or Sonarr. That holds for **Replace file…**, Replace corrupt file…, Remove this fake… and
   Leaving Soon too, so also for a title in an HD and a 4K library, and for a whole series when one of its episodes is missing. When the
   other library's movie folder was renamed and its app doesn't know, Replace file… goes on only if that library's own file is found under
   the new name (the same file name and exact size, in a folder named after the movie); the confirm says where.

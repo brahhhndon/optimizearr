@@ -1060,6 +1060,19 @@ class SecondServerPlex(SecondServer):
         self.ms.play(twin, NOW - DAY, uid=M.UID2)
         self.refused("radarr:tmdb:101", "last played 1 d ago in another library on Jellyfin")
 
+    def test_a_library_on_the_same_jellyfin_that_is_not_read_is_said(self):
+        """1.3.2 (S3): as on another server, by the sync and on the Delete confirm"""
+        self.ms.libs += [{"Name": "Everything", "CollectionType": None, "ItemId": "e" * 32, "Locations": ["/a"]},
+                         {"Name": "Home", "CollectionType": "homevideos", "ItemId": "f" * 32, "Locations": ["/h"]}]
+        said = [f"Jellyfin's library {x}: it isn't read, so no play there can keep a title here." for x in
+                ("Everything mixes movies and TV", "Home is one for home videos")]
+        got = self.ls_delete("radarr:tmdb:101", preview=True)[1]["preview"]
+        self.assertEqual([got["uncounted"].count(x) for x in said], [1, 1], got["uncounted"])
+        rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        for x in said:
+            self.assertIn(x, out)
+
     def leave_plex_out(self, off=False):
         self.cfg["plex"]["watch_history"] = off
         self.write_cfg()
