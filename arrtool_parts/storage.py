@@ -2837,7 +2837,7 @@ def quarantine_references(model, clients, snap, per=None):
             refs.add(os.path.normpath(lp))
             refs.add(os.path.realpath(lp))
             refs.update(os.path.normpath(lp) + x for x in UNFINISHED_EXTS)
-        why = _deluge_references(snap, refs)
+        why = _deluge_references(snap, refs) or _transmission_references(snap, refs)
         if why:
             return None, why
     return refs, ""
@@ -2851,6 +2851,19 @@ def _deluge_references(snap, refs):
             return f"Deluge's torrent {name} has a file with no path here, so a file it uses can't be ruled out"
         refs.update((os.path.normpath(p), os.path.realpath(p)))
     return why
+
+
+def _transmission_references(snap, refs):
+    """1.3.2: adds what Transmission's torrents are called in its folder for unfinished ones to refs -> "" or why it can't be told"""
+    tr, why = _transmission_places(snap, (snap.get("path_maps") or {}).get("transmission"))
+    if why or not tr["folder"]:
+        return why
+    if not tr["here"]:
+        return (f"Transmission keeps the unfinished torrent {tr['unfinished']} in a folder outside the path_map, so it can't be "
+                "ruled out") if tr["unfinished"] else ""
+    for x in tr["names"]:
+        refs.update((f"{tr['here']}/{x}", os.path.realpath(f"{tr['here']}/{x}")))
+    return ""
 
 
 def _move_no_replace(src, dst):

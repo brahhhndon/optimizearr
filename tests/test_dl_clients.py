@@ -255,6 +255,7 @@ def deluge(password="pw", connected=True):
             return FakeResp(dict(ans, error={"message": "Unknown method", "code": 2}))
         res = {"web.connected": connected, "daemon.get_version": "2.1.1",
                "web.update_ui": {"connected": True, "torrents": DE_TORRENTS, "stats": {}},
+               "core.get_session_state": list(DE_TORRENTS),
                "core.get_torrent_status": {"tracker_status": "Error: Unregistered torrent", "tracker_host": "pt",
                                            "files": [{"path": "M/m.mkv", "size": 9}], "file_priorities": [1]},
                "core.get_config_values": {"stop_seed_at_ratio": True, "stop_seed_ratio": 0.5,

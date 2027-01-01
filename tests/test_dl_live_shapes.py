@@ -3,7 +3,7 @@ Deluge 2.2.0 with libtorrent 2.0.13, rTorrent 0.16.28, qBittorrent 5.3.1), trimm
 for. The torrents are the live harness's own made-up ones. Each test is a bug the live run found in a reader that
 had been tested against hand-written fakes only. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import http.server, json, os, socket, sys, tempfile, threading, unittest, xmlrpc.client
+import http.server, json, os, socket, sys, tempfile, threading, types, unittest, xmlrpc.client
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,7 +61,8 @@ class Deluge22(unittest.TestCase):
                "total_size": 120000, "ratio": 0.0, "name": "Live.Dead.2018.720p.WEB-DL.x264-LIVE.mkv",
                "time_since_transfer": -1, "label": "radarr"}
         cl, _ = deluge({"web.connected": True, "daemon.get_version": "2.2.0",
-                        "web.update_ui": {"connected": True, "torrents": {H_DEAD: row}, "stats": {}}})
+                        "web.update_ui": {"connected": True, "torrents": {H_DEAD: row}, "stats": {}},
+                        "core.get_session_state": [H_DEAD]})
         snap = T.qbit_snapshot(DC.model(deluge={"url": "http://deluge:8112"}), {}, readers={"deluge": cl})
         self.assertTrue(snap["ok"], snap["why"])
         self.assertEqual(snap["version"], "2.2.0")
@@ -116,8 +117,62 @@ def deluge_daemon(state):
                                                  "torrents": {} if state["daemon"] else None}))
         if not state["daemon"]:
             raise socket.timeout("timed out")
-        return DC.FakeResp(dict(ans, result={"daemon.get_version": "2.2.0", "label.get_labels": ["radarr"]}.get(m)))
+        return DC.FakeResp(dict(ans, result={"daemon.get_version": "2.2.0", "label.get_labels": ["radarr"],
+                                             "core.get_session_state": []}.get(m)))
     return T.DelugeClient("http://deluge:8112", password="pw", opener=DC.FakeOpener(handler)), calls
+
+
+class DelugeJustStarted(unittest.TestCase):
+    """1.3.2 (opt-150): a live 2.1.1 says for about a second after its start that it is connected and has no torrent"""
+    def rows(self, lists, states):
+        """torrents() over what the web UI lists and what its daemon says, one answer a read (None: "Unknown method")"""
+        lists, states, calls = list(lists), list(states), []
+
+        def handler(req):
+            b = json.loads(req.data)
+            calls.append(b["method"])
+            ans = {"id": b["id"], "error": None, "result": True}
+            if b["method"] == "auth.login":
+                return DC.FakeResp(ans, {"Set-Cookie": "_session_id=s1; Path=/json"})
+            if b["method"] == "web.update_ui":
+                ans["result"] = {"connected": True, "stats": {}, "torrents": {h: {"hash": h, "name": h} for h in lists.pop(0)}}
+            elif b["method"] == "core.get_session_state":
+                ans["result"] = states.pop(0)
+                if ans["result"] is None:
+                    ans["error"] = {"message": "Unknown method", "code": 2}
+            return DC.FakeResp(ans)
+        cl = T.DelugeClient("http://deluge:8112", password="pw", opener=DC.FakeOpener(handler))
+        cl.LIST_AGAIN = 0
+        return cl, calls
+
+    def test_a_list_that_lacks_a_torrent_of_the_daemon_is_not_a_list(self):
+        for case, states in (("the daemon isn't ready either", [None] * 2), ("it has them all", [[H_DEAD, H_UNREG]] * 2)):
+            for listed in ([], [H_DEAD]):
+                with self.subTest(case, listed=listed):
+                    cl, _ = self.rows([listed] * 2, states)
+                    with self.assertRaisesRegex(T.TorrentClientError, "has just started"):
+                        cl.torrents()
+
+    def test_a_snapshot_then_says_it_was_not_read(self):
+        cl, _ = self.rows([[]] * 2, [[H_DEAD]] * 2)
+        cl.version = lambda: "2.1.1"
+        m = types.SimpleNamespace(c={"deluge": {"url": "http://deluge:8112"}, "instances": {}})
+        with mock.patch.object(T, "dl_client", lambda *a: (cl, "")), mock.patch.object(T, "arr_qb_clients", lambda *a, **k: {}):
+            snap = T.qbit_snapshot(m, {})
+        self.assertEqual((snap["ok"], snap["torrents"]), (False, {}))
+        self.assertIn("has just started", snap["why"])
+
+    def test_a_whole_list_and_an_empty_deluge_are_read(self):
+        for listed, states in (([H_DEAD], [[H_DEAD.upper()]]), ([], [[]]), ([H_DEAD, H_UNREG], [[H_DEAD]])):
+            cl, calls = self.rows([listed], states)
+            self.assertEqual([r["hash"] for r in cl.torrents()], listed)
+            self.assertEqual(calls.count("core.get_session_state"), 1)
+
+    def test_both_are_read_once_more(self):
+        """one added between the two reads, and a web UI that is whole a moment later"""
+        for first, states in (([H_DEAD], [[H_DEAD, H_UNREG]] * 2), ([], [None, [H_DEAD, H_UNREG]])):
+            cl, _ = self.rows([first, [H_DEAD, H_UNREG]], states)
+            self.assertEqual(len(cl.torrents()), 2)
 
 
 class DelugeDaemonLost(unittest.TestCase):

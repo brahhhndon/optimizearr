@@ -1781,9 +1781,10 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if app == "sonarr" and any(queue_grouped(x) for x in rs):
             held = held or "a grouped (Sonarr 5 /api/v5) queue record: this tool removes through /api/v3 ids, so " \
                            "it is not removed"
-        if t is not None and proto == "torrent":
-            held = held or queue_ignored(t, cfg)
-        held = held or download_ignored(model.c, dl, t, r.get("downloadClient"))
+        # 1.3.2: by told, so the owner's ignore rules also hold a torrent of a newer Lidarr, which names its protocol by its class
+        if told is not None:
+            held = held or queue_ignored(told, cfg)
+        held = held or download_ignored(model.c, dl, told, r.get("downloadClient"))
         leaving = leaving_title(model, n, cli, item, ctx) if enabled and app in ("radarr", "sonarr") else ""
         if cat != "malware":                         # that one still goes, without a new search (below)
             held = held or leaving

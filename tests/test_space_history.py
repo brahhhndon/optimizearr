@@ -832,6 +832,29 @@ class LidarrReadOnly(F.RV.Base):
         self.assertEqual(with_, without)
         self.assertEqual(s1, s2)
 
+    def test_the_owners_ignore_rules_hold_a_torrent_whatever_lidarr_calls_it(self):
+        """1.3.2 (opt-150): by the name of a newer Lidarr the rules never saw the torrent, and it left Lidarr's queue"""
+        t = {"state": "downloading", "category": "music", "tags": "keepme", "tracker": "https://pt.example/announce"}
+        none = {"trackers": [], "categories": [], "tags": []}
+        for word in (self.CLS, "torrent"):
+            rec = self.rec(2, "Band - LP", protocol=word, statusMessages=[{"title": "LP.exe", "messages": ["x"]}])
+            self.assertTrue(self.torrent_runs([rec], {"D2": t}, ignore=none)[0][2]["act"], word)
+            for k, v in (("trackers", "pt.example"), ("categories", "music"), ("tags", "keepme")):
+                r = self.torrent_runs([rec], {"D2": t}, ignore=dict(none, **{k: [v]}))[0][2]
+                self.assertEqual((r["act"], r["held"][:8]), (False, "ignored:"), (word, k))
+                with mock.patch.dict(self.model.c, {"ignored_downloads": {k: [v]}}):
+                    r = self.torrent_runs([rec], {"D2": t}, ignore=none)[0][2]
+                self.assertEqual((r["act"], r["held"][:8]), (False, "ignored:"), (word, k))
+
+    def test_an_older_lidarrs_torrent_goes_by_the_rules_of_a_torrent(self):
+        """Lidarr before 3.1.2 says "torrent": listed by the owner, it leaves the client, unless it is private or unknown there"""
+        cfg = dict(T.queue_clean_settings(self.model), remove_from_client=True, blocklist=True)
+        rec = self.rec(2, "Band - LP", statusMessages=[{"title": "LP.exe", "messages": ["x"]}])
+        for private in (True, None):
+            r = self.torrent_runs([rec], {"D2": {"state": "downloading", "private": private}})[0][2]
+            self.assertTrue(r["keep_in_client"], private)
+            self.assertIn("removeFromClient=false", T.queue_delete_path(dict(r), cfg, {}))
+
     def test_the_class_name_never_opens_a_torrents_removal(self):
         """the guard for later: read as "torrent" where a removal is decided, it would leave the client and be blocklisted"""
         cfg = dict(T.queue_clean_settings(self.model), remove_from_client=True, blocklist=True)

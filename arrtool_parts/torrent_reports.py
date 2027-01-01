@@ -327,6 +327,31 @@ def _deluge_paths(snap, path_map):
     return out, "", ""
 
 
+def _transmission_places(snap, path_map):
+    """1.3.2: where Transmission keeps unfinished torrents, when that is a folder of its own: its torrents say only where they
+    go when they are done -> {"folder": it as Transmission names it ("": none), "here": the same folder here, or None,
+    "names": every name its torrents can have there, "unfinished": one that isn't done, or ""}, why ("" when it is known)"""
+    cl = (snap.get("clients") or {}).get("transmission")
+    rows = [t for _h, t in torrent_rows_all(snap) if t.get("client_kind") == "transmission"]
+    out = {"folder": "", "here": None, "names": set(), "unfinished": ""}
+    if not rows and cl is None:
+        return out, ""
+    try:
+        at = cl.unfinished_folder()
+    except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+        return out, "Transmission didn't say where it keeps unfinished torrents, so a file it uses can't be ruled out"
+    if not at:
+        return out, ""
+    for t in rows:
+        nm = os.path.basename(str(t.get("content_path") or "")) or str(t.get("name") or "")
+        if nm and "/" not in nm:
+            out["names"].update((nm, *(nm + x for x in UNFINISHED_EXTS)))
+        if t.get("progress") != 1:
+            out["unfinished"] = out["unfinished"] or str(t.get("name") or t.get("hash") or "?")[:60]
+    here = _map_path(at, path_map or {})
+    return dict(out, folder=at, here=os.path.normpath(here) if here else None), ""
+
+
 def _orphan_doubt(snap):
     """1.2.10 (J1-2): why a file that "no torrent has" may still be a torrent's: a client Radarr or Sonarr names isn't read
     here, or none is set up at all. "" when every client was asked"""
@@ -372,6 +397,13 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
     for _name, lp in listed:
         if lp:
             owns(os.path.normpath(lp))
+    tr, tr_why = _transmission_places(snap, path_map)
+    untold = untold or tr_why
+    if tr["here"]:
+        owns(tr["here"])
+        owned.update(f"{tr['here']}/{x}" for x in tr["names"])
+    # not in path_map: it may still be in a folder looked in here, so its name and its torrents' names are never left behind
+    tr_loose = {os.path.basename(tr["folder"]), *tr["names"]} if tr["folder"] and not tr["here"] else set()
     roots = [os.path.normpath(r) for r in (roots or sorted(save_dirs))]
     # never the Usenet folders, however they are capitalized ("/Usenet/")
     roots = [r for r in roots if "/usenet/" not in (r + "/").lower()]
@@ -390,7 +422,7 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
             if p in roots or nm.startswith("_orphans") or nm in QUARANTINE_DIRS:
                 continue                    # the quarantine's own folder is never an orphan to quarantine again
             entries += 1
-            if p in owned or p in holders or (nm.startswith(".") and nm.endswith(".parts") and nm[1:-6].lower() in hashes):
+            if p in owned or p in holders or nm in tr_loose or (nm.startswith(".") and nm.endswith(".parts") and nm[1:-6].lower() in hashes):
                 continue
             try:
                 st = os.stat(p)
