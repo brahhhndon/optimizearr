@@ -68,6 +68,48 @@ class Page(SB._Sweep):
             fh.write('{"path": "/command", "phase": "attempt", "body": {"name": "MoviesSearch"\n')
         self.assertEqual(len(T.page_searches(self.model.state_dir, time.time() - DAY)), 2)
 
+    def test_one_stamped_by_a_clock_that_ran_ahead_counts_for_one_day_only(self):
+        """not all the time until its date comes (a day again then), and not at once as if it was never sent"""
+        real, off, sd = time.time, [0], self.model.state_dir
+        self.pressed(-60 * DAY, -60 * DAY)
+        d = os.path.join(sd, "journals")
+        with open(os.path.join(d, os.listdir(d)[0]), "a") as fh:         # and a damaged one from that day
+            fh.write('{"path": "/command", "phase": "attempt", "body": {"name": "MoviesSearch"\n')
+        self.pressed(60)
+        with mock.patch("time.time", lambda: real() + off[0]):
+            count = lambda **kw: len(T.page_searches(sd, time.time() - DAY, **kw))                 # noqa: E731
+            self.assertEqual(count(), 4)
+            self.assertFalse(os.path.exists(os.path.join(sd, T.PAGE_AHEAD_FILE)))                  # who only looks writes nothing
+            self.assertEqual(count(note=True), 4)
+            for days, n in ((0.9, 4), (1.1, 0), (30, 0), (58.5, 0), (60.01, 3), (70, 0)):
+                off[0] = days * DAY
+                self.assertEqual(count(note=days != 30), n, days)
+            self.assertEqual(T.load_json(os.path.join(sd, T.PAGE_AHEAD_FILE), "x"), {})
+
+    def test_a_clock_that_was_behind_hides_no_search_of_today(self):
+        """every right row looked ahead then, and was noted as first seen days ago"""
+        real, off, sd = time.time, [0], self.model.state_dir
+        self.pressed(3600, 7200)
+        d = os.path.join(sd, "journals")
+        with open(os.path.join(d, sorted(os.listdir(d))[-1]), "a") as fh:        # a damaged one too
+            fh.write('{"path": "/command", "phase": "attempt", "body": {"name": "MoviesSearch"\n')
+        with mock.patch("time.time", lambda: real() + off[0]):
+            for behind in (2 * DAY, 2000 * DAY):
+                off[0] = -behind
+                self.assertEqual(S.searches_last_day(sd, time.time()), 3)
+                off[0] = 300
+                self.assertEqual(S.searches_last_day(sd, time.time()), 3, behind)
+                self.assertEqual(len(T.page_searches(sd, time.time() - DAY, note=True)), 3)
+
+    def test_the_search_and_the_page_write_down_when_it_was_first_seen(self):
+        self.pressed(-60 * DAY)
+        p = os.path.join(self.model.state_dir, T.PAGE_AHEAD_FILE)
+        self.sweep(max_searches_per_day=5, max_searches_per_hour=0)
+        self.assertEqual(len(T.load_json(p, "x")), 1)
+        os.remove(p)
+        self.assertEqual(S.searches_last_day(self.model.state_dir, time.time()), 3)                # two of them the run's own
+        self.assertEqual(len(T.load_json(p, "x")), 1)
+
     def test_the_reason_says_how_many_came_from_the_page(self):
         self.pressed(60, 60)
         st = T.with_page_searches(self.model, {"radarr:9:": time.time() - 7200})

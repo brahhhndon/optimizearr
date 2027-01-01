@@ -157,11 +157,21 @@ def stamps_to_now(state, meta, when=None):
 SEARCH_COMMANDS = ("MoviesSearch", "SeriesSearch", "SeasonSearch", "EpisodeSearch")
 
 
-def page_searches(state_dir, since, cache=None):
+PAGE_AHEAD_FILE = "page-searches-ahead.json"     # {journal file:time it says: when a search stamped ahead of the clock was first seen}
+
+
+def page_searches(state_dir, since, cache=None, now=None, note=False):
     """1.3.1 (S5): the searches the page's buttons sent since then, from their attempt rows in journals/actions-*.jsonl: [time],
     or a str: which file can't be read, so that nobody knows how many. One whose row has no time, or is damaged, counts as sent
-    now. cache: a dict, for a caller that asks again and again: a file that didn't change isn't read again"""
+    now. cache: a dict, for a caller that asks again and again: a file that didn't change isn't read again.
+    One stamped ahead of now (the clock ran ahead, and is right again) was sent by now at the latest, so it counts from when it
+    was first seen, for a day, and not all the time until its date comes (then for a day
+    again). note: write that time down (PAGE_AHEAD_FILE); without it, it is now"""
     d, out, cache = os.path.join(state_dir, "journals"), [], {} if cache is None else cache
+    now = now or time.time()
+    seen = read_json_quiet(os.path.join(state_dir, PAGE_AHEAD_FILE))
+    seen = {k: v for k, v in seen.items() if isinstance(v, (int, float)) and v <= now + CLOCK_JUMP} if isinstance(seen, dict) else {}
+    was, today = dict(seen), f"actions-{datetime.datetime.fromtimestamp(now):%Y%m%d}.jsonl"
     try:
         names = sorted(f for f in os.listdir(d) if re.match(r"actions-\d{8}\.jsonl\Z", f))
     except FileNotFoundError:
@@ -177,7 +187,19 @@ def page_searches(state_dir, since, cache=None):
                     cache[f] = (st.st_size, st.st_mtime_ns, [t for x in fh for t in _page_search(x)])
         except OSError:
             return f"journals/{f} can't be read"
-        out += [time.time() if t is None else t for t in cache[f][2] if t is None or t >= since]
+        for t in cache[f][2]:
+            k = f"{f}:{'' if t is None else t}"
+            if f > today if t is None else t > now + CLOCK_JUMP:    # only while it is ahead: a clock that was behind is no reason to
+                t = seen.setdefault(k, now)                         # leave out a right one later
+            t = now if t is None else t
+            if t >= since:
+                out.append(t)
+    seen = {k: v for k, v in seen.items() if k >= first}            # its journal is out of the day: no longer asked for
+    if note and seen != was:
+        try:
+            write_json_atomic(os.path.join(state_dir, PAGE_AHEAD_FILE), seen)
+        except OSError:
+            pass                                                    # it counts as sent now until this can be written
     return out
 
 
@@ -207,10 +229,10 @@ def page_searches_said(state, since):
     return f", {n} from the page" if n else ""
 
 
-def with_page_searches(model, state, when=None, cache=None):
+def with_page_searches(model, state, when=None, cache=None, note=False):
     """1.3.1 (S5): the search's state with the page's own searches of the last day in it, for its limits and for what is shown of
     them (never saved), or a str: why they can't be counted"""
-    got = page_searches(model.state_dir, (when or time.time()) - 86400, cache)
+    got = page_searches(model.state_dir, (when or time.time()) - 86400, cache, note=note)
     if isinstance(got, str):
         return f"the searches sent from the page can't be counted, so the limit can't be kept ({got})"
     return {**state, **{f"{PAGE_KEY}{i}": t for i, t in enumerate(got)}}
@@ -272,7 +294,7 @@ class SweepDay:
 
     def sent(self):
         """with_page_searches, for cap_room, may_go and sweep_guards"""
-        return with_page_searches(self.model, self.state, self.now(), self.cache)
+        return with_page_searches(self.model, self.state, self.now(), self.cache, note=True)
 
 
 def cap_room(state, sw, cost, when=None):

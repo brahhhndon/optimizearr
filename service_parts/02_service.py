@@ -21377,7 +21377,7 @@ class Service(PushRetry):
             "recent_upgrades_total": len(recent_upgrades_feed(self.report("upgrades"), n=None)),
             "recent_searches": recent_searches(self.state_dir, ended=True),
             "sweep_day": sweep_day_counts(self.state_dir, self.clock()),
-            "sweep_page": len(sp) if isinstance(sp := arrtool.page_searches(self.state_dir, self.clock().timestamp() - 86400), list) else None,
+            "sweep_page": len(sp) if isinstance(sp := arrtool.page_searches(self.state_dir, (t := self.clock().timestamp()) - 86400, now=t), list) else None,
             "sweep_quiet": str((self.cfg.get("sweep") or {}).get("quiet_hours") or "")[:20],
             "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg"), "libs": p.get("libs")} for k, p in sorted(self.problems_now().items())],
             "digest_waiting": len(self.digest),

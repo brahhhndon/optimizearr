@@ -355,7 +355,7 @@ def searches_last_day(state_dir, now_ts):
         pass
     except (OSError, ValueError, TypeError, AttributeError):
         return None
-    page = arrtool.page_searches(state_dir, now_ts - 86400)       # 1.3.1 (S5): the same count as the search's own limit
+    page = arrtool.page_searches(state_dir, now_ts - 86400, now=now_ts, note=True)       # 1.3.1 (S5): the same count as the search's own limit
     return None if isinstance(page, str) else n + len(page)
 
 

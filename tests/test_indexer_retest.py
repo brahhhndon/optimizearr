@@ -634,9 +634,9 @@ class Held(Base):
         p = os.path.join(self.cfg["state_dir"], "sweep-state.json")
         if os.path.exists(p):
             os.remove(p)
-        with mock.patch.object(T, "page_searches", lambda *a: [START] * 2):
+        with mock.patch.object(T, "page_searches", lambda *a, **k: [START] * 2):
             self.held("used its 2 searches of the last 24 hours")
-        with mock.patch.object(T, "page_searches", lambda *a: "journals/actions-20260102.jsonl can't be read"):
+        with mock.patch.object(T, "page_searches", lambda *a, **k: "journals/actions-20260102.jsonl can't be read"):
             self.held("the searches sent from the page can't be counted")
 
     def test_an_indexer_of_another_prowlarr(self):

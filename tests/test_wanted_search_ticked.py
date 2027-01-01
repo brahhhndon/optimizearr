@@ -78,7 +78,7 @@ class Count(D.HttpBase):
         with open(os.path.join(d, "journals", f"actions-{day:%Y%m%d}.jsonl"), "w") as fh:
             fh.write(row(9) + row(9, "ok") + row(8, name="EpisodeSearch") + row(7, name="RefreshMovie") + row(90000) + "cut off")
         self.assertEqual(S.searches_last_day(d, now), 3)
-        with mock.patch.object(T, "page_searches", lambda *a: "it can't be read"):
+        with mock.patch.object(T, "page_searches", lambda *a, **k: "it can't be read"):
             self.assertIsNone(S.searches_last_day(d, now))
         with open(os.path.join(d, "sweep-state.json"), "w") as fh:
             fh.write("{")

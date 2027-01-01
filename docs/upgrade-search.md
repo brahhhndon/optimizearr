@@ -351,8 +351,9 @@ the page picks up an edit within a minute, with no restart):
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what the upgrade search sent; its **Now** card names those sent from the page.
   They go by the server's clock. If it jumps ahead, by days even, the searches really sent in the last day still count, for a day or
-  until the clock is right again (1.3.1). **One case stays open:** a server that starts while its clock is already more than a day
-  ahead. Nothing on it says so, and one more day's number of searches can go out, once.
+  until the clock is right again (1.3.1). A search sent from the page while the clock ran ahead counts for one day from when it is right
+  again, and for one more day when the date it was given comes. **One case stays open:** a server that starts while its clock
+  is already more than a day ahead. Nothing on it says so, and one more day's number of searches can go out, once.
 - `extra_searches_per_day` (1.3.0; 0 to 20, not set = 20, 0 = none): searches a day on top of the daily numbers of `cutoff`
   and `missing`, for both together. They go out only when no other lane has a title left, also none that waits for
   its lane's next day, and the two lanes' own numbers are used up. Only a lane whose number is the shipped 2, or not set, gets them: a number of your own stays its
