@@ -13511,7 +13511,7 @@ class Service(PushRetry):
         p = res["preview"]
         if "--seerr-only" not in args and not p.get("rows"):
             raise ValueError("nothing to delete: " + "; ".join(
-                f"{x.get('title')}: {x.get('why')}" for x in p.get("refused") or [] if isinstance(x, dict))[:400])
+                f"{x.get('title')}: {x.get('why')}" for x in p.get("refused") or [] if isinstance(x, dict))[:2500])
         return p
 
     def ls_delete(self, args, f):

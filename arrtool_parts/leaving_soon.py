@@ -2255,17 +2255,18 @@ def ls_other_plays(model, conf, names):
                         raise RuntimeError(f"its library {str(sec.get('title'))[:60]} lists no title (its disk may be away)")
                 if not found:
                     raise RuntimeError(f"it lists no title it knows by id in its {word} libraries")
-            for name in getattr(pc, "mixed_libs", None) or ():
-                notes.append((srv, None, f"{LS_LABEL[srv]}'s library {name} mixes movies and TV: it isn't read, so no play there can "
-                              "keep a title here.", True))
-            for name in getattr(pc, "other_libs", None) or ():
-                notes.append((srv, None, f"{LS_LABEL[srv]}'s library {name} is one for home videos: it isn't read, so no play there "
-                              "can keep a title here.", True))
+            notes += [(srv, None, w, True) for w in ls_libs_not_read(srv, pc)]
         except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
             raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title. "
                                f"{LS_LEAVE_OUT[srv]}. The error: {redact(str(e))[:120]}") from None
         out[srv] = dict(got)
     return out, notes
+
+
+def ls_libs_not_read(srv, pc):
+    """the libraries of a Jellyfin or Emby that no play is read from, each in words (ms_libraries skips them, and says which)"""
+    return [f"{LS_LABEL[srv]}'s library {name} {what}: it isn't read, so no play there can keep a title here."
+            for k, what in (("mixed_libs", "mixes movies and TV"), ("other_libs", "is one for home videos")) for name in getattr(pc, k, None) or ()]
 
 
 def ls_same_server_plays(model, pc, srv, sec, own, cache):
@@ -2296,6 +2297,7 @@ def ls_same_server_plays(model, pc, srv, sec, own, cache):
                 notes.append((f"{nid[2]} {nid[1]} in {name}: a play of one there can't keep a title here.", True))
             elif not cache[other["key"]]:
                 notes.append((f"{name} lists no title, so no play there can keep a title here.", True))
+        notes += [(w, True) for w in ls_libs_not_read(srv, pc)]
     except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
         raise RuntimeError(f"{LS_LABEL[srv]}'s other libraries couldn't be read, and a play there can keep a title. "
                            f"The error: {redact(str(e))[:120]}") from None
@@ -4157,7 +4159,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
                                                                                      LS_DELETE_HARD_MAX),
                                      "import_exclusion": conf["delete"]["add_import_exclusion"]})
     if not rows:
-        die("nothing to delete: " + "; ".join(f"{x['title']}: {x['why']}" for x in refused)[:400])
+        die("nothing to delete: " + "; ".join(f"{x['title']}: {x['why']}" for x in refused)[:2500])
     if not getattr(args, "understood", False):
         die(f"tick \"{LS_UNDERSTOOD}\" first: nothing was deleted")
     no_bin = sorted(n for n, p in recycle.items() if not p)

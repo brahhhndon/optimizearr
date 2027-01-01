@@ -167,7 +167,8 @@ class Delete(F.LsBase):
         self.assertEqual(res["preview"]["rows"], [])
         os.remove(os.path.join(d, "Alpha", "Alpha.2160p.mkv"))
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
-        self.assertIn("Rescan it there first", res["preview"]["refused"][0]["why"])
+        self.assertIn("Check its folder there first", res["preview"]["refused"][0]["why"])
+        self.assertIn(T.SCAN_LAST, res["preview"]["refused"][0]["why"])
         self.assertIn("If radarr-4k means another folder by this path, delete the title in Radarr", res["preview"]["refused"][0]["why"])
         # 1.2.8 (L4-1): its title folder has another name, and is still there: only the title's id tells
         os.makedirs(os.path.join(d, "Alpha (2010)"))
@@ -176,6 +177,20 @@ class Delete(F.LsBase):
         self.assertIn("Set its new folder there first", res["preview"]["refused"][0]["why"])
         rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
         self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
+        # 1.3.2 (P2): the answer to a press isn't cut before it says what an early scan does, whatever the title's length
+        long = "A Very Long Made Up Title " * 4
+        self.entries["radarr"]["tmdb:101"]["title"] = uhd.items[0]["title"] = long.strip()
+        self.save_state()
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
+        self.assertIn(T.SCAN_LAST, why)
+        self.assertIn("The missing file: Old.mkv", why)
+        # three titles refused at once: each says it
+        uhd.items += [dict(F.movie(7 + i, t, tmdb), path=f"/movies/{t} (2010)", movieFile={"id": 70 + i, "path": f"/movies/{t} (2010)/Old.mkv", "size": 5})
+                      for i, t, tmdb in ((1, "Bravo", 102), (2, "Charlie", 103))]
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", "radarr:tmdb:103", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
+        self.assertEqual(why.count(T.SCAN_LAST), 3, why)
         uhd.items = []
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(len(res["preview"]["rows"]), 1)
@@ -1060,6 +1075,19 @@ class SecondServerPlex(SecondServer):
         self.ms.play(twin, NOW - DAY, uid=M.UID2)
         self.refused("radarr:tmdb:101", "last played 1 d ago in another library on Jellyfin")
 
+    def test_a_library_on_the_same_jellyfin_that_is_not_read_is_said(self):
+        """1.3.2 (S3): as on another server, by the sync and on the Delete confirm"""
+        self.ms.libs += [{"Name": "Everything", "CollectionType": None, "ItemId": "e" * 32, "Locations": ["/a"]},
+                         {"Name": "Home", "CollectionType": "homevideos", "ItemId": "f" * 32, "Locations": ["/h"]}]
+        said = [f"Jellyfin's library {x}: it isn't read, so no play there can keep a title here." for x in
+                ("Everything mixes movies and TV", "Home is one for home videos")]
+        got = self.ls_delete("radarr:tmdb:101", preview=True)[1]["preview"]
+        self.assertEqual([got["uncounted"].count(x) for x in said], [1, 1], got["uncounted"])
+        rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        for x in said:
+            self.assertIn(x, out)
+
     def leave_plex_out(self, off=False):
         self.cfg["plex"]["watch_history"] = off
         self.write_cfg()
@@ -1748,6 +1776,23 @@ class Page(SC.Page):
                          "size": 4e9, "path": "/movies/Alpha", "seasons": None}],
                "refused": [{"title": "Bravo", "why": "kept (Keep on the Leaving Soon page)"}],
                "recycle": {"radarr": "/recycle"}, "total": 4e9, "seerr": True, "cap": 2}
+
+    def test_every_title_refused_says_what_an_early_scan_does(self):
+        """1.3.2 (Q1): then there is no confirm page, and this message is all the owner sees"""
+        self.start()
+        ck = self.set_password()
+        self.ls_cfg()
+        why = ("b lists a file of it that isn't there, so it may be one in this folder, renamed or moved. " +
+               T._missing_words({"b": ["Old.mkv"]}))
+        for n in (1, 4):
+            self.fake_run(dict(self.PREVIEW, rows=[], refused=[{"title": f"Made Up {i}", "why": why} for i in range(n)]))
+            with self.assertRaises(ValueError) as e:
+                self.svc.ls_delete_preview(["ls-delete", "--sel=radarr:tmdb:101"])
+            self.assertEqual(str(e.exception).count(T.SCAN_LAST), n, e.exception)
+            self.svc.flash.clear()
+            code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck), [("op", "delete"), ("sel", "radarr:tmdb:101")])
+            self.assertIn("error=", h["Location"])
+            self.assertEqual(str(list(self.svc.flash.values())).count("forget the file, and then this delete goes ahead"), n)       # the box holds it too
 
     def test_danger_confirm_then_the_command(self):
         self.start()
