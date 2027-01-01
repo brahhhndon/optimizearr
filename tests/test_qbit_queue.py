@@ -698,6 +698,50 @@ class TorrentAudit(unittest.TestCase):
                          name="Owned")}}
         self.pm = {"/data": os.path.join(self.tmp, "torrents")}
 
+    def transmission(self, at="/data/complete/movies/incomplete", on=True, rel="Half.mkv.part", progress=0.5):
+        """a torrent that Transmission keeps in its folder for unfinished ones, 30 days old -> (snapshot, its file)"""
+        old = time.time() - 30 * 86400
+        p = os.path.join(self.root, "incomplete", rel)
+        os.makedirs(os.path.dirname(p))
+        with open(p, "wb") as fh:
+            fh.write(b"x")
+        for x in (p, os.path.join(self.root, "incomplete")):
+            os.utime(x, (old, old))
+        cl = T.TransmissionClient("http://tr:9091")
+        cl.call = mock.Mock(return_value={"incomplete-dir-enabled": on, "incomplete-dir": at})
+        row = torrent("t", progress=progress, save_path="/data/complete/movies", content_path="/data/complete/movies/Half.mkv",
+                      name="Half.mkv", client_kind="transmission")
+        return dict(self.snap, torrents=dict(self.snap["torrents"], t=row), clients={"transmission": cl}), p
+
+    def left(self, snap, roots=None, pm=None):
+        rep = T.torrent_audit(snap, pm or self.pm, roots=roots, max_orphan_share=1)
+        return [os.path.relpath(o["path"], self.root) for o in rep["orphans"]], rep.get("orphans_untold")
+
+    def test_transmissions_folder_for_unfinished_torrents_is_not_left_behind(self):
+        """1.3.2 (opt-150): its torrents only say where they go once they are done"""
+        snap, _ = self.transmission()
+        inside = os.path.join(self.root, "incomplete")
+        self.assertEqual(self.left(snap), (["Bait S01E01.exe", "Leftover"], None))
+        self.assertEqual(self.left(snap, [inside]), ([], None))
+        with open(os.path.join(inside, "Gone.mkv.part"), "wb"):        # of a torrent that was removed: still listed
+            pass
+        os.utime(os.path.join(inside, "Gone.mkv.part"), (1e9, 1e9))
+        self.assertEqual(self.left(snap, [inside]), (["incomplete/Gone.mkv.part"], None))
+
+    def test_transmissions_unfinished_folder_that_is_not_in_path_map(self):
+        snap, _ = self.transmission("/half/incomplete")
+        self.assertEqual(self.left(snap), (["Bait S01E01.exe", "Leftover"], None))
+        self.assertEqual(self.left(snap, [os.path.join(self.root, "incomplete")]), ([], None))
+
+    def test_transmission_without_such_a_folder_or_an_answer(self):
+        snap, _ = self.transmission(on=False)
+        self.assertEqual(self.left(snap), (["Bait S01E01.exe", "Leftover", "incomplete"], None))
+        for bad in ({}, {"incomplete-dir-enabled": True}, {"incomplete-dir-enabled": "yes", "incomplete-dir": "/x"}):
+            snap["clients"]["transmission"].call.return_value = bad
+            got, why = self.left(snap)
+            self.assertEqual(got, [], bad)
+            self.assertIn("where it keeps unfinished torrents", why)
+
     def test_orphans_bait_and_hardlinks(self):
         rep = T.torrent_audit(self.snap, self.pm)
         paths = [os.path.basename(o["path"]) for o in rep["orphans"]]

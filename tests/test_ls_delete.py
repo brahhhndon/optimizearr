@@ -957,6 +957,80 @@ class SecondServer(F.LsBase):
         self.assertEqual((rc, res["deleted"]), (0, 1), res)
 
 
+class SameServer(F.LsBase):
+    """1.3.2 (opt-150): the same movie in a second library of the library's own Plex (4K beside HD)"""
+    def setUp(self):
+        super().setUp()
+        self.plex.movie("911", "Alpha in another name", 101, last=NOW - 800 * DAY, section="3")
+
+    def preview(self, sel="radarr:tmdb:101"):
+        rc, res, _ = self.ls_delete(sel, preview=True)
+        self.assertEqual(rc, 0, res)
+        p = res["preview"]
+        return [r["key"] for r in p["rows"]], [r["why"] for r in p["refused"]]
+
+    def test_a_play_in_the_other_library_keeps_it(self):
+        self.assertEqual(self.preview(), (["tmdb:101"], []))
+        self.plex.items["911"]["lastViewedAt"] = NOW - DAY
+        rows, why = self.preview()
+        self.assertEqual(rows, [])
+        self.assertIn("last played 1 d ago in another library on Plex", why[0])
+        rc, _res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertEqual(self.preview("radarr:tmdb:102"), (["tmdb:102"], []))
+        rc, _res, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["status"], "removed")
+
+    def test_it_never_picks_a_title_and_an_undated_play_keeps_it(self):
+        self.plex.items["11"]["lastViewedAt"] = NOW - DAY
+        self.assertEqual(self.preview()[0], [])                        # played here, long ago there
+        self.plex.items["11"]["lastViewedAt"] = NOW - 800 * DAY
+        self.plex.items["911"].update(lastViewedAt=None, viewCount=1)
+        self.assertIn("another library on Plex has it too and can't say when it was last played", self.preview()[1][0])
+
+    def test_a_play_while_the_confirm_page_is_open(self):
+        comp = T.leaving_soon_compute
+        for now_ in ("played", "playing"):
+            def late(*a, now_=now_, **k):
+                got = comp(*a, **k)
+                if now_ == "played":
+                    self.plex.items["911"]["lastViewedAt"] = NOW
+                else:
+                    self.plex.items["911"]["lastViewedAt"] = NOW - 800 * DAY
+                    self.plex.sessions = [{"ratingKey": "911"}]
+                return got
+            with mock.patch.object(T, "leaving_soon_compute", late):
+                rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+            self.assertEqual((rc, self.deletes(self.radarr)), (2, []), now_)
+            self.assertIn("read again just now", res)
+            self.plex.items["911"]["lastViewedAt"] = NOW - 800 * DAY
+
+    def test_an_unread_library_stops_and_an_empty_one_is_said(self):
+        self.plex.items.pop("911")
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual((rc, len(res["preview"]["rows"])), (0, 1))
+        self.assertIn("Plex's library Other lists no title, so no play there can keep a title here.", str(res["preview"]))
+        real = self.plex.handle
+        self.plex.handle = lambda m, p, *a: (500, {}) if p == "/library/sections/3/all" else real(m, p, *a)
+        for how in ({"preview": True}, {"understood": True}):
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", **how)
+            self.assertEqual(rc, 2)
+            self.assertIn("Plex's other libraries couldn't be read, and a play there can keep a title", res)
+        self.assertEqual(self.deletes(self.radarr), [])
+
+    def test_plex_with_its_watch_history_off_gives_only_its_own_library(self):
+        self.plex.items["911"]["lastViewedAt"] = NOW - DAY
+        self.cfg["plex"]["watch_history"] = False
+        self.write_cfg()
+        self.assertEqual(self.preview(), (["tmdb:101"], []))
+
+    def test_the_page_has_words_for_it(self):
+        self.assertEqual(S.ls_skip_words("last played N d ago in another library on Plex"), "played in another library of your media server")
+        self.assertEqual(S.ls_skip_words("another library on Plex has it too and can't say when it was last played"),
+                         "another library of your media server has it and keeps no date of its last play")
+
+
 class NoListOfLibraries:
     """for the classes whose other server is a Jellyfin or an Emby"""
     def test_an_answer_without_a_list_of_libraries_is_said_as_that(self):
@@ -975,6 +1049,16 @@ class SecondServerEmby(NoListOfLibraries, SecondServer):
 class SecondServerPlex(SecondServer):
     """the libraries are on Jellyfin, and Plex is the other one"""
     OWN = "jellyfin"
+
+    def test_a_play_in_another_library_on_the_same_jellyfin_keeps_it(self):
+        """1.3.2 (opt-150)"""
+        self.ms.libs.append({"Name": "Movies 4K", "CollectionType": "movies", "ItemId": "d" * 32, "Locations": ["/4k"]})
+        twin = self.ms.movie(77, "Alpha", 101, NOW - 900 * DAY, year=2001)
+        self.ms.items[twin]["_lib"] = "d" * 32
+        self.ms.play(twin, NOW - 800 * DAY)
+        self.assertEqual(self.ls_delete("radarr:tmdb:101", preview=True)[1]["preview"]["refused"], [])
+        self.ms.play(twin, NOW - DAY, uid=M.UID2)
+        self.refused("radarr:tmdb:101", "last played 1 d ago in another library on Jellyfin")
 
     def leave_plex_out(self, off=False):
         self.cfg["plex"]["watch_history"] = off
@@ -1327,7 +1411,7 @@ class SecondServerJellyfin(NoListOfLibraries, SecondServer):
         self.ms.libs.append({"Name": "Home", "CollectionType": "homevideos", "ItemId": "e" * 32, "Locations": ["/h"]})
         words = "Jellyfin's library Home is one for home videos: it isn't read, so no play there can keep a title here."
         _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
-        self.assertEqual(res["preview"]["uncounted"], [words])
+        self.assertEqual(res["preview"]["uncounted"], [words, "Plex's library Other lists no title, so no play there can keep a title here."])
         self.ms.libs.append({"Name": "New", "CollectionType": "movies", "Locations": ["/n"]})
         rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
         self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
@@ -1359,7 +1443,7 @@ class SecondServerJellyfin(NoListOfLibraries, SecondServer):
         _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(([r["key"] for r in res["preview"]["rows"]], self.ms.requests), (["tmdb:101"], []))
         said = ["Plays on Jellyfin aren't counted for libraries on Plex: Read watch history is off for it."]
-        self.assertEqual(res["preview"]["uncounted"], said)
+        self.assertEqual(res["preview"]["uncounted"], [*said, "Plex's library Other lists no title, so no play there can keep a title here."])
         words = "Plays on Jellyfin aren&#x27;t counted for libraries on Plex: Read watch history is off for it."
         self.assertIn(words, S.render_ls_delete_confirm("delete", res["preview"], ["radarr:tmdb:101"], False))
         self.assertNotIn("aren&#x27;t counted", S.render_ls_delete_confirm("delete", dict(res["preview"], uncounted=[]), [], False))

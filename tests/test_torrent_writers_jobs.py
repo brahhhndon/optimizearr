@@ -162,6 +162,9 @@ class Copies(_Tmp):
             def get(self, p, **k):
                 return {"app/version": "1", "transfer/info": {"connection_status": "connected"},
                         "torrents/info": self.ts}[p]
+
+            def unfinished_folder(self):
+                return ""
         qb = R([{"hash": H1, "name": "Movie", "save_path": "/q", "content_path": "/q/Movie", "progress": 1,
                  "private": False}])
         tr = R([{"hash": H1, "name": "Movie", "save_path": "/t", "content_path": "/t/Movie", "progress": 1,

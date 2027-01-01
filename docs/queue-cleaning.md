@@ -140,6 +140,7 @@ slow rules on, look at **Queue** once after updating: they work now.
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
   libraries, behind a red confirm; then only its queued downloads may go). Their rows say "only reports here".
   A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
+  Your ignore rules by tag, category and tracker hold a torrent in every Lidarr.
   So is one that Lidarr links to no title, in every Lidarr. A stall that only the torrent client knows of isn't listed for
   Lidarr.
 - **A title in a profile you are deleting.** While the library's `delete_profiles` names the title's profile, nothing scores the

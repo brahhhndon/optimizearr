@@ -653,18 +653,21 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     if not rows:
         return got
     tr = extra.get("_trace")
+    own = extra.get("own_server")              # its own server's other libraries (ls_same_server_plays)
     dark = next((srv for srv, r in rows if r.get("unread") or r.get("undated") or r.get("played") and not r.get("last")), None)
     last, srv = max((max(r.get("last") or 0, ((watch or {}).get(_plex_key(r.get("rk"))) or {}).get("last") or 0
                          if srv == "plex" else 0), srv) for srv, r in rows)
     if dark:
-        why = f"{LS_LABEL[dark]} has it too and can't say when it was last played"
+        why = f"another library on {LS_LABEL[dark]} has it too and can't say when it was last played" if dark == own else \
+            f"{LS_LABEL[dark]} has it too and can't say when it was last played"
     elif not last:
         return got
     else:
         again = _ls_judge_own(*args, dict(extra, last_now=max(last, extra.get("last_now") or 0), _trace=None))
         if again[0]:
             return again
-        why = f"last played {(now_ts - last) / 86400:.0f} d ago on {LS_LABEL[srv]}"
+        why = f"last played {(now_ts - last) / 86400:.0f} d ago in another library on {LS_LABEL[srv]}" if srv == own else \
+            f"last played {(now_ts - last) / 86400:.0f} d ago on {LS_LABEL[srv]}"
     if tr is not None:
         tr.append(("other media servers", False, why))
     return False, why, None
@@ -1248,13 +1251,18 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         for k, v in (opts.get("more") or {}).items():
             if k in ("watchlist", "plays", "people"):
                 extra[k] = v
-        extra["others"] = {s: d for s, d in ((opts.get("more") or {}).get("others") or {}).items() if s != ls_server(conf, n)}
+        own = ls_server(conf, n)
+        extra["others"] = {s: d for s, d in ((opts.get("more") or {}).get("others") or {}).items() if s != own}
+        same, same_notes = ls_same_server_plays(model, pc, own, sec, plex, plex_cache) if "others" in (opts.get("more") or {}) else ({}, [])
+        if same:
+            extra["others"][own], extra["own_server"] = same, own
         if lib.get("skip_watchlisted") and (opts.get("more") or {}).get("watchlist_note"):
             extra["notes"].append(opts["more"]["watchlist_note"])
         loose = (getattr(pc, "loose_plays", None) or {}).get(sec["key"])
         others = [(ls_loose_words(ls_server(conf, n), loose), True)] if loose else []
         others += [(w, warn) for s, kind, w, warn in (opts.get("more") or {}).get("other_notes") or [] if s != ls_server(conf, n) and
                   kind in (None, "movie" if app == "radarr" else "show")]
+        others += same_notes
         extra["notes"] += [w for w, _warn in others]
         extra["unseen"] = [w for w, warn in others if warn]
         if isinstance(pc, MediaServerClient) and (lib.get("keep_until_requester_watched") or
@@ -2258,6 +2266,40 @@ def ls_other_plays(model, conf, names):
                                f"{LS_LEAVE_OUT[srv]}. The error: {redact(str(e))[:120]}") from None
         out[srv] = dict(got)
     return out, notes
+
+
+def ls_same_server_plays(model, pc, srv, sec, own, cache):
+    """1.3.2: the same titles in the other libraries of a library's own media server (a 4K library beside it) -> ({state key: [each
+    item's row, as ls_plex_section gives it]}, notes [(words, True: the Delete confirm says it too)]). As on another server
+    (ls_other_plays), a play there can keep a title and never picks one, and a library that can't be read raises. One that
+    lists nothing is only said: an empty library beside the real one is no reason to stop. own: the library's own section, whose
+    items are left out; cache: the sections this run has read. A server with watch_history off gives only its own library"""
+    if (model.c.get(srv) or {}).get("watch_history") is False:
+        return {}, []
+    out, notes = collections.defaultdict(list), []
+    try:
+        if "sections" not in cache:
+            cache["sections"] = [{"key": str(d.get("key")), "title": d.get("title"), "type": d.get("type")} for d in
+                                 plex_rows(pc.get("/library/sections"), "/library/sections", "Directory")] if srv == "plex" else ms_libraries(pc)
+        for other in [x for x in cache["sections"] if x["type"] == sec["type"] and x["key"] != sec["key"]]:
+            if other["key"] not in cache:
+                cache[other["key"]] = ls_plex_section(pc, other)
+            name = f"{LS_LABEL[srv]}'s library {str(other.get('title'))[:60]}"
+            for k, r in cache[other["key"]].items():
+                mine = {x.get("rk") for x in (own.get(k) or {}).get("rows") or [own.get(k) or {}]}
+                out[k] += [x for x in r.get("rows") or [r] if x.get("rk") not in mine]
+            nid = (getattr(pc, "no_ids", None) or {}).get(other["key"])
+            loose = (getattr(pc, "loose_plays", None) or {}).get(other["key"])
+            if loose:
+                notes.append((f"{name}: {ls_loose_words(srv, loose)}", True))
+            if nid and nid[2]:
+                notes.append((f"{nid[2]} {nid[1]} in {name}: a play of one there can't keep a title here.", True))
+            elif not cache[other["key"]]:
+                notes.append((f"{name} lists no title, so no play there can keep a title here.", True))
+    except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
+        raise RuntimeError(f"{LS_LABEL[srv]}'s other libraries couldn't be read, and a play there can keep a title. "
+                           f"The error: {redact(str(e))[:120]}") from None
+    return {k: v for k, v in out.items() if v}, notes
 
 
 def ls_client(model, srv):

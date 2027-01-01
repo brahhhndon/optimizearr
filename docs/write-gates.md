@@ -2083,6 +2083,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     on, and nothing but false counts as off. A Plex that is left out is still asked for its sessions right before each delete
     (`ls_playing_on_plex`): a title playing there is refused, and no answer, or an error, refuses nothing. A server that lists no library,
     or one movie or TV library of it that lists no title (1.3.0), stops the delete too.
+  - The other libraries of the same kind on the library's own server are asked in the same way (1.3.2,
+    `ls_same_server_plays`), also right before the delete. One that can't be read refuses the whole delete. One that
+    lists no title stops nothing and is named on the confirm page. `watch_history: false` leaves them out.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or

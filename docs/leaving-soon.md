@@ -56,7 +56,10 @@ below are the same settings in the config file.
    movie or TV library there that lists no title, stops them too, since its disk may be away: the message names the library. Add a
    title to a library you never filled, or take it out there. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
-   episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
+   episodes under no show, are counted on the page.
+   **With two libraries of the same kind on one server**, such as HD and 4K, a play in the other library keeps the title too
+   (1.3.2). It never picks one. A library there that can't be read stops the sync and the delete, and the page names one that
+   lists no title. With that server's **Read watch history** off, only the library itself is read. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`. With it set, a request newer than
    the day a title entered takes it out again, so every run and every delete reads Seerr, and stops when it can't. A delete reads it
    again before each title (1.3.1). A title whose request has no date doesn't enter.
