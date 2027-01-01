@@ -296,7 +296,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.3.1`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.3.2`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 **Memory.** It grows with the number of files. With 44,500 made-up files the largest job, a first upgrade search, took 470 MB at its
 peak, a plan about 300 MB and the audit about 360 MB, on top of the page itself. A server with 2 GB can run it, but not beside much else.
@@ -319,7 +319,8 @@ Pull the new image (pin `:v<VERSION>` to update on purpose), restart the contain
 `plan` and read the plan before applying it. Nothing is written until you apply. From 1.2.10 on, each
 version's part of the [changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
 
-- **To 1.3.1 from 1.3.0:** nothing to apply.
+- **To 1.3.2 from 1.3.1 or 1.3.0, or 1.3.1 from 1.3.0:** nothing to apply. If you keep the same titles in two libraries, set the storage folder of
+  each (Settings → General → Folders): without both, 1.3.2 deletes no file of such a title.
 - **To 1.3.0 or later from a version before 1.3.0:** run the plan and Apply. Every Managed library has format changes, also when you changed
   nothing. If a file's score falls, the plan lists it under `FILES DEMOTED` and Apply asks for a tick. The upgrade search waits
   until you Apply.

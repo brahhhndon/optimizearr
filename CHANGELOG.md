@@ -3,6 +3,54 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.3.2 (2027-01-01)
+
+Fixes only. The most important one: a delete could take the one file that two libraries share, after its folder was renamed or moved. Leaving Soon also counts plays in a second library on the same server. Nothing that is off comes on, and there is no new setting.
+
+After the update: nothing to apply. No score, format or profile changed.
+
+**Storage**
+
+- **Compare with now counts a file that's missing on the disk as missing.** When the storage check looked for a file and
+  didn't find it, the comparison still counted it as there. The page now says how many such files there are.
+- **The comparison and its guide name one more thing they can't see:** a double episode that was split in two can hide
+  another lost episode of that season.
+
+**Queue**
+
+- **Removals you might regret** no longer says some are left out when a library had exactly 300 removals, and says how
+  many there were in all when there were more. That number comes with the report's next run.
+
+**Buttons and confirms**
+
+- **Replace file… works when the other library's movie folder was renamed.** It looks for that library's own file under the new
+  name and goes on only when it is certain. The confirm says which folder to set there. Otherwise it refuses, as before.
+- **Delete this copy… names the renamed folder** instead of saying this may be your only copy. It still refuses until the other library
+  has the new folder.
+- **Deletes refuse while another library lists a missing file of the same title.** It may be this very file, renamed or moved.
+  That holds for Replace file…, Delete this copy…, Replace corrupt file…, Remove this fake… and Leaving Soon. They name that
+  library and the file.
+- **They refuse only as long as that library lists the file.** Radarr and Sonarr also scan by themselves, every 24 and 12 hours
+  unless *Rescan after refresh* was changed there. A scan that doesn't find the file forgets it, and then these deletes go ahead.
+- **A title in two libraries needs storage folders for both** before one of its files can be deleted here. Without them nobody can
+  look whether it is one file or two.
+- **Look for a missing file before you scan.** Set its right folder in that library first, then press Refresh & Scan there. A scan
+  that doesn't find the file makes the library forget it, and then the delete goes ahead.
+- **Radarr or Sonarr on Windows:** no storage folder can cover paths such as `D:\Movies`, so these deletes refuse a title it shares
+  with another library. Delete that file in Radarr or Sonarr.
+- After the update: if you keep titles in two libraries, set the storage folder of each (Settings → General → Folders).
+
+**Torrent clients**
+
+- **Deluge right after a start.** For about a second its web page says it is connected and lists no torrent. That now counts as "not read", so jobs wait for the next run instead of taking every torrent for gone.
+- **Transmission's folder for unfinished torrents counts as in use.** Torrent check no longer calls that folder, or an old unfinished file in it, left behind, and Quarantine refuses those files.
+- **Your ignore rules hold Lidarr's torrents too.** With Lidarr 3.1.2 or newer, a rule by tag, category or tracker didn't hold its downloads in the queue.
+
+**Leaving Soon**
+
+- **A play in another library on the same server keeps a title.** With HD and 4K libraries on one Plex, Jellyfin or Emby, a movie watched in one no longer leaves from the other. A library that can't be read stops the sync and the delete.
+- **The page names a library on the same Jellyfin or Emby that isn't read,** because it mixes movies and TV or is for home videos: a play there can't keep a title.
+
 ## Version 1.3.1 (2027-01-01)
 
 Fixes only: Leaving Soon, the upgrade search's limits, Undo and the reports are more careful, and the image has the newest system packages. Nothing that is off comes on, and there is no new setting.
