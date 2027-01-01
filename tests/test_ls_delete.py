@@ -185,6 +185,12 @@ class Delete(F.LsBase):
         self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
         self.assertIn(T.SCAN_LAST, why)
         self.assertIn("The missing file: Old.mkv", why)
+        # three titles refused at once: each says it
+        uhd.items += [dict(F.movie(7 + i, t, tmdb), path=f"/movies/{t} (2010)", movieFile={"id": 70 + i, "path": f"/movies/{t} (2010)/Old.mkv", "size": 5})
+                      for i, t, tmdb in ((1, "Bravo", 102), (2, "Charlie", 103))]
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", "radarr:tmdb:103", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
+        self.assertEqual(why.count(T.SCAN_LAST), 3, why)
         uhd.items = []
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(len(res["preview"]["rows"]), 1)
@@ -1770,6 +1776,23 @@ class Page(SC.Page):
                          "size": 4e9, "path": "/movies/Alpha", "seasons": None}],
                "refused": [{"title": "Bravo", "why": "kept (Keep on the Leaving Soon page)"}],
                "recycle": {"radarr": "/recycle"}, "total": 4e9, "seerr": True, "cap": 2}
+
+    def test_every_title_refused_says_what_an_early_scan_does(self):
+        """1.3.2 (Q1): then there is no confirm page, and this message is all the owner sees"""
+        self.start()
+        ck = self.set_password()
+        self.ls_cfg()
+        why = ("b lists a file of it that isn't there, so it may be one in this folder, renamed or moved. " +
+               T._missing_words({"b": ["Old.mkv"]}))
+        for n in (1, 4):
+            self.fake_run(dict(self.PREVIEW, rows=[], refused=[{"title": f"Made Up {i}", "why": why} for i in range(n)]))
+            with self.assertRaises(ValueError) as e:
+                self.svc.ls_delete_preview(["ls-delete", "--sel=radarr:tmdb:101"])
+            self.assertEqual(str(e.exception).count(T.SCAN_LAST), n, e.exception)
+            self.svc.flash.clear()
+            code, _, h = self.req("POST", S.LS_DELETE_POST, self.html(ck), [("op", "delete"), ("sel", "radarr:tmdb:101")])
+            self.assertIn("error=", h["Location"])
+            self.assertEqual(str(list(self.svc.flash.values())).count("forget the file, and then this delete goes ahead"), n)       # the box holds it too
 
     def test_danger_confirm_then_the_command(self):
         self.start()

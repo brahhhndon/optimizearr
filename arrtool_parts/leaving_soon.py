@@ -4159,7 +4159,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
                                                                                      LS_DELETE_HARD_MAX),
                                      "import_exclusion": conf["delete"]["add_import_exclusion"]})
     if not rows:
-        die("nothing to delete: " + "; ".join(f"{x['title']}: {x['why']}" for x in refused)[:900])
+        die("nothing to delete: " + "; ".join(f"{x['title']}: {x['why']}" for x in refused)[:2500])
     if not getattr(args, "understood", False):
         die(f"tick \"{LS_UNDERSTOOD}\" first: nothing was deleted")
     no_bin = sorted(n for n, p in recycle.items() if not p)
