@@ -158,6 +158,20 @@ class Regrets(F.QueueClean):
             self.assertEqual(self.ask(self.A, 3800, final, 3800 - less), want, (final, less))
         self.assertEqual(self.ask(self.A, 3800, "Other-X", 100, downloadId="bb"), same)       # the very same download
 
+    def test_the_report_says_how_many_removals_there_were(self):
+        """1.3.2 (gone-8): it keeps the rows of the last 300 only"""
+        row = {"at": "2026-12-20T10:00:00", "instance": "sonarr", "seriesId": 1, "title": "M", "category": "stalled", "release": self.A,
+               "score": 1, "downloadId": "AA"}
+        for n, said in ((300, ""), (301, "Counted here: the last 300 of 301 removals of sonarr.")):
+            with mock.patch.object(T, "queue_clean_removals", lambda *a, n=n, **k: [dict(row) for _ in range(n)]):
+                self.run_cmd(T.cmd_removal_regret)
+            with open(T.state_path(self.model, "removal-regret.json")) as fh:
+                rep = json.load(fh)
+            self.assertEqual((len(rep["instances"]["sonarr"]["rows"]), rep["instances"]["sonarr"]["total"]), (300, n))
+            h = S.render_removal_regret(rep)
+            self.assertIn(said or "300 removed", h)
+            self.assertEqual("Counted here" in h, bool(said))
+
     def test_the_page_counts_it(self):
         self.ask(self.A, 3800, self.A, 3790)
         h = S.render_removal_regret(self.rep)

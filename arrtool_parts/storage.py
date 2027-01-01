@@ -2002,7 +2002,7 @@ def read_storage_copy(state_dir, name):
         return None
 
 
-STORAGE_GONE_KEEP = ("lib", "app", "item", "tmdb", "tvdb", "title", "year", "season", "size")      # what storage_gone reads, and path
+STORAGE_GONE_KEEP = ("lib", "app", "item", "tmdb", "tvdb", "title", "year", "season", "size", "gone")      # what storage_gone reads, and path
 
 
 def storage_slim():
@@ -2024,7 +2024,7 @@ def storage_copy_files(state_dir, name):
     data = read_storage_copy(state_dir, name)
     try:
         d = json.loads(gzip.decompress(data), object_hook=storage_slim()) if data else None
-    except (OSError, ValueError, EOFError, zlib.error):
+    except (OSError, ValueError, EOFError, zlib.error, RecursionError):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list) or not isinstance(d.get("libs"), dict):
         return None
@@ -2039,11 +2039,17 @@ def _files_merged(then, now_):
     return all(had) and {e for eps in had for e in eps} <= {e for r in now_ for e in episodes_in_name(name(r), sure=True)}
 
 
+def _files_there(rows):
+    """without those the storage check looked for and didn't find (storage_disk's "gone"). One it couldn't judge counts"""
+    return [r for r in rows if r.get("gone") != "gone"]
+
+
 def storage_gone(then, now_):
     """1.2.7 (I4-2): which titles and seasons have fewer files in the current list than in an older one -> {"rows": [{"lib",
     "title", "year", "season", "then", "now", "size_then", "size_now"}], the title that lost most first, "libs": {library: [files
     fewer, titles]} of each one compared, "not_then", "not_now": the libraries one list lacks, "part": those a list holds
-    only a part of}. then, now_: storage_copy_files' and read_storage_files' answers. Counted per title and season, never by
+    only a part of, "missing": {library: files the current list has and its own check didn't find on the disk}}. Such a file counts as
+    not there, in either list (1.3.2). then, now_: storage_copy_files' and read_storage_files' answers. Counted per title and season, never by
     file id: an upgrade is a new id and no loss. A title is found by the app's own id while that is still the same title, else
     (the app was built new) by its TMDB or TVDB id. A library that wasn't read in one of the lists is never "all gone\""""
     def by_title(d):
@@ -2057,10 +2063,11 @@ def storage_gone(then, now_):
                           if _plain_int(r.get(k)) and r[k] > 0), None)
     first = lambda t: next(iter(t.values()))[0]  # noqa: E731
     name = lambda r: (str(r.get("title") or "").casefold(), r.get("year"))  # noqa: E731
-    size = lambda rs: sum(_num(r.get("size")) or 0 for r in rs)  # noqa: E731
+    size = lambda rs: sum(r["size"] for r in rs if _num(r.get("size")) is not None and 0 <= r["size"] < 2 ** 63)  # noqa: E731
     old, new = by_title(then), by_title(now_)
     read = [d["libs"] if isinstance(d.get("libs"), dict) else {n: None for n in by} for d, by in ((then, old), (now_, new))]
-    out = {"rows": [], "libs": {}, "not_then": sorted(set(read[1]) - set(read[0])), "not_now": sorted(set(read[0]) - set(read[1])), "part": []}
+    out = {"rows": [], "libs": {}, "not_then": sorted(set(read[1]) - set(read[0])), "not_now": sorted(set(read[0]) - set(read[1])), "part": [],
+           "missing": {}}
     lost = []
     for lib in sorted(set(read[0]) & set(read[1])):
         have = [sum(len(rs) for t in by.get(lib, {}).values() for rs in t.values()) for by in (old, new)]
@@ -2068,6 +2075,9 @@ def storage_gone(then, now_):
             out["part"].append(lib)
             continue
         titles = new.get(lib, {})
+        missing = have[1] - sum(len(_files_there(rs)) for t in titles.values() for rs in t.values())
+        if missing:
+            out["missing"][lib] = missing
         ids = {ext(first(t)): t for t in titles.values() if ext(first(t))}
         n_files = n_titles = 0
         for k, t in old.get(lib, {}).items():
@@ -2075,10 +2085,10 @@ def storage_gone(then, now_):
             if same and name(a) != name(first(same)):
                 same = None                                  # renamed, or the app was built new and this id is another title now
             same = same or ids.get(ext(a)) or {}
+            both = [(s, _files_there(rs), _files_there(same.get(s, ()))) for s, rs in t.items()]
             rows = [{"lib": lib, "title": str(a.get("title") or "?"), "year": a.get("year"), "season": s, "then": len(rs),
-                     "now": len(same.get(s, ())), "size_then": size(rs), "size_now": size(same.get(s, ()))}
-                    for s, rs in t.items() if len(same.get(s, ())) < len(rs) and not (
-                        same.get(s) and _files_merged(rs, same[s]))]
+                     "now": len(here), "size_then": size(rs), "size_now": size(here)}
+                    for s, rs, here in both if len(here) < len(rs) and not (here and _files_merged(rs, here))]
             if rows:
                 n = sum(r["then"] - r["now"] for r in rows)
                 n_files, n_titles = n_files + n, n_titles + 1
@@ -2095,7 +2105,7 @@ def storage_copy_libs(state_dir, name):
         with gzip.open(os.path.join(state_dir, STORAGE_COPIES_DIR, name), "rb") as fh:
             head = fh.read(STORAGE_COPY_HEAD).decode("utf-8", "ignore")
         d = json.loads(head.partition(', "files": [')[0] + "}").get("libs")      # a quote inside a name is escaped
-    except (OSError, ValueError, EOFError, zlib.error, AttributeError):
+    except (OSError, ValueError, EOFError, zlib.error, AttributeError, RecursionError):
         return {}
     return {k: v for k, v in d.items() if _plain_int(v)} if isinstance(d, dict) else {}
 
@@ -2185,7 +2195,7 @@ def read_storage_files(state_dir, slim=False):
     try:
         with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
             d = json.load(fh, object_hook=storage_slim() if slim else None)
-    except (OSError, ValueError, EOFError, zlib.error):
+    except (OSError, ValueError, EOFError, zlib.error, RecursionError):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
         return None

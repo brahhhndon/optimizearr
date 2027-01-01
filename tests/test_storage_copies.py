@@ -380,6 +380,28 @@ class GoneSince(unittest.TestCase):
         self.assertEqual(gone([movie(1, 11, "A")], [movie(1, 99, "A")])[0], [])       # one title, its TMDB id put right
         self.assertEqual(gone([movie(1, 11, "A")], [movie(1, 11, "A: The Film")])[0], [])       # renamed: found by its TMDB id
 
+    def test_a_file_the_check_did_not_find_is_not_there(self):
+        """1.3.2 (gone-6): Radarr still lists it, and the storage check looked for it and didn't find it"""
+        lost = dict(movie(1), gone="gone")
+        rows, d = gone([movie(1), movie(2)], [lost, movie(2)])
+        self.assertEqual((rows, d["libs"], d["missing"], d["part"]), ([("Movie 1", None, 1, 0)], {"movies": [1, 1]}, {"movies": 1}, []))
+        self.assertEqual(d["rows"][0]["size_now"], 0)
+        self.assertEqual(gone([lost], [lost])[0], [])                        # not there then either: nothing is lost since
+        self.assertEqual(gone([lost], [movie(1)])[0], [])
+        for unsure in ("unread", "cut", "alike", "half", True, ["gone"]):    # it couldn't judge these
+            rows, d = gone([movie(1)], [dict(movie(1), gone=unsure)])
+            self.assertEqual((rows, d["missing"]), ([], {}))
+
+    def test_an_episode_file_that_was_not_found_holds_no_episode(self):
+        two = [episode(1, 1, "S01E01"), episode(1, 1, "S01E02")]
+        self.assertEqual(gone(two, [dict(episode(1, 1, "S01E01-E02"), gone="gone")])[0], [("Show 1", 1, 2, 0)])
+
+    def test_a_size_no_file_can_have_adds_nothing(self):
+        """1.3.2 (gone-7): only a hand edit writes one; the page stopped with an error"""
+        for bad in (10 ** 400, float("inf"), float("nan"), -5, "x", None):
+            d = gone([dict(movie(1), size=bad), movie(2)], [], "movies")[1]
+            self.assertEqual(sorted(r["size_then"] for r in d["rows"]), [0, 5 * 10 ** 9])
+
     def test_the_largest_loss_first(self):
         then = [movie(1, gb=9), movie(2, gb=50)] + [episode(1, 1, f"S01E0{n}") for n in (1, 2, 3)]
         self.assertEqual([r[0] for r in gone(then, [], "movies", "tv")[0]], ["Show 1", "Movie 2", "Movie 1"])
@@ -446,6 +468,19 @@ class GonePage(VR.Base):
             self.assertIn(w, h)
         self.assertNotIn("fewer files", h)
 
+    def test_files_the_check_did_not_find_are_said(self):
+        """1.3.2 (gone-6), from the files on the disk: the mark is read from the list, also by the page's own copy of it"""
+        self.go()
+        old, _ = self.lists([movie(1), movie(2)], [dict(movie(1), gone="gone"), movie(2)])
+        for held in (None, self.svc.storage_files):
+            S.STORAGE_GONE_LAST.clear()
+            self.assertEqual(S.storage_gone_read(self.svc.state_dir, old["name"], held)["libs"], {"movies": [1, 1]})
+        h = self.page(old["name"])
+        self.assertIn("<b>Counted as not there:</b> 1 file of movies that Radarr or Sonarr still lists, but the storage check didn't find", h)
+        self.assertIn("a double episode that was split in two, can hide a lost one", h)
+        self.assertNotIn("Counted as not there", S.render_storage_gone({"at": "2026-01-04T07:15:00", "name": "x"}, dict(
+            T.storage_gone(listing([movie(1)]), listing([movie(1)])), now_at="2026-01-11T07:15:00"), {}))
+
     def test_episodes_filed_in_another_season_are_not_called_fewer_files_of_the_library(self):
         """1.2.7 (gone-2): 24 files before and 24 after; it said "tv has 12 fewer files" """
         self.go()
@@ -462,7 +497,7 @@ class GonePage(VR.Base):
         at = os.path.join(sd, T.STORAGE_COPIES_DIR, old["name"])
         with open(at, "rb") as fh:
             data = fh.read()
-        for bad in (data[:40], b"x", b"", gzip.compress(b"[]"), gzip.compress(b'{"files": 1}')):
+        for bad in (data[:40], b"x", b"", gzip.compress(b"[]"), gzip.compress(b'{"files": 1}'), gzip.compress(b"[" * 200000)):
             with open(at, "wb") as fh:
                 fh.write(bad)
             self.assertIn("can't be read", S.storage_gone_read(sd, old["name"])["why"])
@@ -470,6 +505,16 @@ class GonePage(VR.Base):
         with open(at, "wb") as fh:
             fh.write(data)
         self.assertTrue(S.storage_gone_read(sd, old["name"])["rows"])          # a failed read isn't kept
+        with open(os.path.join(sd, T.STORAGE_FILES), "rb") as fh:
+            now_ = fh.read()
+        S.STORAGE_GONE_LAST.clear()
+        with open(os.path.join(sd, T.STORAGE_FILES), "wb") as fh:
+            fh.write(gzip.compress(b"[" * 200000))                             # 1.3.2 (gone-7): so deep that the reader gives up
+        self.assertIn("current file list can't be read", S.storage_gone_read(sd, old["name"])["why"])
+        self.assertEqual(self.ask(old["name"])[0], 200)
+        with open(os.path.join(sd, T.STORAGE_FILES), "wb") as fh:
+            fh.write(now_)
+        self.assertTrue(S.storage_gone_read(sd, old["name"])["rows"])
         with mock.patch.object(T, "read_storage_files", side_effect=AssertionError("read again")):
             self.assertTrue(S.storage_gone_read(sd, old["name"])["rows"])      # the last answer is
         with mock.patch.object(T, "now", lambda: START - datetime.timedelta(days=9)):

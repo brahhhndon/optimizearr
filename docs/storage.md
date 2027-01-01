@@ -185,11 +185,15 @@ library, path, size and quality of every file. It is a list only, not a backup o
 title that lost most first, with the files and sizes then and now, and as CSV or JSON.
 
 - It counts files per title and season, so an upgraded file is no loss. Two files that became one double episode are none
-  either, when the names say so. A new episode can hide a lost one of the same season.
+  either, when the names say so. A new episode can hide a lost one of the same season. So can a double episode that was
+  split: when E01-E02 and E03 became E01 and E03, there are two files before and after, and the lost E02 isn't listed.
 - A title is found by its id in the app. When Radarr or Sonarr was built new, it is found by its TMDB or TVDB id.
 - A library that wasn't read in one of the two lists is named as not compared, never as gone.
-- It shows what Radarr and Sonarr knew, not the disk. A title you deleted, moved to another library, or renamed when
-  one of the lists has no TMDB or TVDB id for it, or episodes moved to another season, look the same.
+- It shows what Radarr and Sonarr knew, not the disk. One exception (1.3.2): the storage check looks on the disk for the
+  files of titles that two libraries have, where it has a storage folder for them. One it didn't find counts as not there,
+  in either list, and the page says how many of those the current list has. One it couldn't judge counts as there.
+- A title you deleted, moved to another library, or renamed when one of the lists has no TMDB or TVDB id for it, or
+  episodes moved to another season, look the same as lost ones.
 - The count for a library adds up only what is missing. Files added elsewhere don't lower it.
 - It only reads, and it offers no search. One comparison runs at a time: another one is asked to try again in a minute.
 

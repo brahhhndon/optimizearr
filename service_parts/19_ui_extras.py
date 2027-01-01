@@ -1554,8 +1554,9 @@ def removal_reasons_html(rep, inst):
     for n, v in sorted(inst.items()):
         read = local_dt(v.get("kept_at") or rep.get("at"))           # a library not read this time keeps its older rows
         rows = [x for x in (v.get("rows") if isinstance(v.get("rows"), list) else []) if isinstance(x, dict)]
-        if len(rows) >= 300:                                         # cmd_removal_regret keeps so many
-            capped.append(n)
+        total = _int(v.get("total"))                                 # a report from before 1.3.2 doesn't say how many there were
+        if total > len(rows) or not total and len(rows) >= 300:      # cmd_removal_regret keeps so many rows
+            capped.append(f"{'' if total else 'at most '}the last {len(rows):,}{f' of {total:,}' if total else ''} removals of {_e(n)}")
         for x in rows:
             c, at = by[str(x.get("category") or "unknown reason").replace("_", " ")], local_dt(x.get("at"))
             c["all"] += 1
@@ -1583,7 +1584,7 @@ def removal_reasons_html(rep, inst):
         return ""
     return ("<h3>What came after, by reason</h3><ul>" + "".join(lis) + "</ul>"
             + ("<p class=mut>Nothing new is no loss when the title already had a file.</p>" if any(c["none"] for c in by.values()) else "")
-            + (f"<p class=mut>Only the last 300 removals of {', '.join(_e(n) for n in capped)} are counted.</p>" if capped else ""))
+            + (f"<p class=mut>Counted here: {', '.join(capped)}.</p>" if capped else ""))
 
 
 def render_removal_regret(rep, job=None, removing=False):
@@ -1610,8 +1611,8 @@ def render_removal_regret(rep, job=None, removing=False):
                    + "'>Settings → "
                    "Schedule</a>, Queue cleaning) and it has removed something.</p>")
         return fold_section("q-regret", title, "".join(out), count=0, open_=False)
-    inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \
-        if isinstance(rep.get("instances"), dict) else {}
+    inst = {str(k): v for k, v in (rep.get("instances") or {}).items()           # rows that are no list (a hand edit): not read
+            if isinstance(v, dict) and isinstance(v.get("rows") or [], list)} if isinstance(rep.get("instances"), dict) else {}
     if not inst:
         out.append(f"<p class=mut>Queue cleaning removed {plural(_int(rep.get('removals')), 'download')}, but no "
                    "library's history could be read to compare them. Check <a href='/apps'>Apps</a>, then run it "

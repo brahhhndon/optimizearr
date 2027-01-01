@@ -245,7 +245,7 @@ def cmd_removal_regret(model, args):
             if a and b:
                 ttr[r.get("indexer") or "?"].append((b - a).total_seconds() / 3600)
         med = {ix: round(sorted(v)[len(v) // 2], 1) for ix, v in ttr.items()}
-        out["instances"][n] = {"rows": rows[-300:], "regrets": sum(1 for x in rows if x["regret"]),
+        out["instances"][n] = {"rows": rows[-300:], "total": len(rows), "regrets": sum(1 for x in rows if x["regret"]),
                                "hours_to_removal_median": med}
         print(f"\n===== {n}: {len(rows)} removal(s), {out['instances'][n]['regrets']} regret(s)")
         for x in [x for x in rows if x["regret"]][:15]:
