@@ -6,7 +6,7 @@ Visual review round 26, second check: Status (/), To fix (/fix), Review one by o
 pages (items R1 to R16). Offline; made-up titles only.
 
 Run: python3 -m unittest discover -s tests -v"""
-import os, re, sys, unittest
+import datetime, os, re, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -195,9 +195,10 @@ class StatusBroken(unittest.TestCase):
         self.assertIn("ol.todo>li.bad .tdw>b:first-child", S.CSS)
 
     def test_each_item_counted_once(self):
+        since = (datetime.datetime.now() - datetime.timedelta(days=3)).isoformat(timespec="seconds")   # never "18 days ago"
         st = {"jobs": {}, "to_fix": {"problem": 7, "queue": 4, "loops": 1, "misscored": 3, "import": 2,
                                      "language": 1},
-              "problems": [{"key": "verify failed", "msg": "VERIFY FAILED: x", "since": "2026-12-14T10:00:00"}]}
+              "problems": [{"key": "verify failed", "msg": "VERIFY FAILED: x", "since": since}]}
         h = S.needs_you_html(st)
         self.assertIn("broken now", h)
         self.assertIn("· </span><a class=vlk href='/fix?tab=problems'>11 more problems</a>", h)
