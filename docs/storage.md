@@ -24,7 +24,7 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
    ([download-clients.md](download-clients.md#path_map-the-same-folder-as-each-side-sees-it)). The walk never enters
    the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000). A folder it can't
    read is named on Storage and To fix, never counted as empty: let the container's user (PUID and PGID) read it. Leaving Soon deletes nothing
-   there while another library could be using the same folder.
+   there while another library could be using the same folder, or lists a file of the same title that isn't there.
 2. **Read the Storage page** after the Sunday `storage-audit`, or press **Check again** on Storage (or **Run now** on Tasks).
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
    Read/Write; Compose: drop `:ro`), then **Settings → Rules → Quarantine rules**. To fix says so while the share is
@@ -120,10 +120,15 @@ already makes.
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
   reading that another library still has its own copy. A copy that failed the last integrity scan, and hasn't changed since,
-  doesn't count. Without a storage folder for either it can't look whether the
-  file is really on the disk, and the confirm page says so. With a folder set for one or both it is refused unless the other copy is
-  proven to be another file, and a whole one. A folder set for only one of the two is not enough: the page then names the
-  library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. One file that two libraries list is no second copy: the page
+  doesn't count. It is refused unless the other copy is proven to be another file, and a whole one. So both libraries need a storage
+  folder: without one nobody can look, and the page names the library whose folder to set. **When another library lists a file of the
+  same title that isn't there, nothing of that title is deleted in any library**, because it may be this very file, renamed or moved. The
+  page names the library and the missing file. Look for the file first, and check that its disk is there. Then set the right folder in that library (Edit →
+  Path) and press Refresh & Scan on the title. That holds for **Replace file…**, Replace corrupt file…, Remove this fake… and
+  Leaving Soon too, so also for a title in an HD and a 4K library, and for a whole series when one of its episodes is missing. When the
+  other library's movie folder was renamed and its app doesn't know, Replace file… goes on only if that library's own file is found under
+  the new name (the same file name and exact size, in a folder named after the movie); the confirm says where.
+  One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a
