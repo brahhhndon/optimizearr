@@ -788,7 +788,7 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
             die(f"{other} Nothing was deleted")
     if live and live.casefold() not in label.casefold():
         label = live                            # the journal and the message name the title it is, not the row's
-    check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
+    check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy, replace=not copy)
     if getattr(args, "preview", False):
         # read-only, for the confirm page: whether "also blocklist the release" may be offered
         bl = blocklist_release_check(cli, app, args.item, f) if args.after == "search" else \
@@ -807,6 +807,7 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
                 mm0.get("recycleBinCleanupDays")) else None
         pv["kept"] = check["kept"]
         pv["unchecked_words"] = check["unchecked_words"]
+        pv["found_words"] = check["found_words"]
         ap = _arr_file_path(it, f)              # the space it really frees (hardlinks, other copies)
         if args.after == "search":
             # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
@@ -864,8 +865,6 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
         cli.monitor_target = f"/{'movie' if app == 'radarr' else 'series'}/{args.item}"
         set_monitored(cli, app, args.item, False, None, n, label)
         then = "unmonitored it here"
-        if check["unchecked"]:
-            then += f". Not checked on the disk (no storage folder set for it): the copy in {', '.join(check['unchecked'])}"
     return out(ok=True, message=f"{n}: deleted the file of {label} (Radarr/Sonarr's recycle bin keeps it if one is set)"
                                 f"{blocked}; {then}")
 

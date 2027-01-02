@@ -24,7 +24,7 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
    ([download-clients.md](download-clients.md#path_map-the-same-folder-as-each-side-sees-it)). The walk never enters
    the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000). A folder it can't
    read is named on Storage and To fix, never counted as empty: let the container's user (PUID and PGID) read it. Leaving Soon deletes nothing
-   there while another library could be using the same folder.
+   there while another library could be using the same folder, or lists a file of the same title that isn't there.
 2. **Read the Storage page** after the Sunday `storage-audit`, or press **Check again** on Storage (or **Run now** on Tasks).
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
    Read/Write; Compose: drop `:ro`), then **Settings → Rules → Quarantine rules**. To fix says so while the share is
@@ -120,10 +120,19 @@ already makes.
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
   reading that another library still has its own copy. A copy that failed the last integrity scan, and hasn't changed since,
-  doesn't count. Without a storage folder for either it can't look whether the
-  file is really on the disk, and the confirm page says so. With a folder set for one or both it is refused unless the other copy is
-  proven to be another file, and a whole one. A folder set for only one of the two is not enough: the page then names the
-  library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. One file that two libraries list is no second copy: the page
+  doesn't count. It is refused unless the other copy is proven to be another file, and a whole one. So both libraries need a storage
+  folder: without one nobody can look, and the page names the library whose folder to set. **When another library lists a file of the
+  same title that isn't there, nothing of that title is deleted in any library**, because it may be this very file, renamed or moved. The
+  page names the library and the missing file. Look for the file first, and check that its disk is there. Then set the right folder in that library (Edit →
+  Path). **Press Refresh & Scan on the title only after that**, or when you are sure that the file is gone for good: a scan that
+  doesn't find the file makes the library forget it, and then the delete goes ahead. Radarr and Sonarr also scan by themselves (every 24 and 12 hours, unless Rescan after refresh was changed there), so
+  this holds a delete only until such a scan. A Radarr or Sonarr on Windows gives paths such as
+  `D:\Movies`, which no storage folder can cover, so a title it shares with another library is always refused here: delete that file in
+  Radarr or Sonarr. That holds for **Replace file…**, Replace corrupt file…, Remove this fake… and
+  Leaving Soon too, so also for a title in an HD and a 4K library, and for a whole series when one of its episodes is missing. When the
+  other library's movie folder was renamed and its app doesn't know, Replace file… goes on only if that library's own file is found under
+  the new name (the same file name and exact size, in a folder named after the movie); the confirm says where.
+  One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a
@@ -185,11 +194,15 @@ library, path, size and quality of every file. It is a list only, not a backup o
 title that lost most first, with the files and sizes then and now, and as CSV or JSON.
 
 - It counts files per title and season, so an upgraded file is no loss. Two files that became one double episode are none
-  either, when the names say so. A new episode can hide a lost one of the same season.
+  either, when the names say so. A new episode can hide a lost one of the same season. So can a double episode that was
+  split: when E01-E02 and E03 became E01 and E03, there are two files before and after, and the lost E02 isn't listed.
 - A title is found by its id in the app. When Radarr or Sonarr was built new, it is found by its TMDB or TVDB id.
 - A library that wasn't read in one of the two lists is named as not compared, never as gone.
-- It shows what Radarr and Sonarr knew, not the disk. A title you deleted, moved to another library, or renamed when
-  one of the lists has no TMDB or TVDB id for it, or episodes moved to another season, look the same.
+- It shows what Radarr and Sonarr knew, not the disk. One exception (1.3.2): the storage check looks on the disk for the
+  files of titles that two libraries have, where it has a storage folder for them. One it didn't find counts as not there,
+  in either list, and the page says how many of those the current list has. One it couldn't judge counts as there.
+- A title you deleted, moved to another library, or renamed when one of the lists has no TMDB or TVDB id for it, or
+  episodes moved to another season, look the same as lost ones.
 - The count for a library adds up only what is missing. Files added elsewhere don't lower it.
 - It only reads, and it offers no search. One comparison runs at a time: another one is asked to try again in a minute.
 

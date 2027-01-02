@@ -454,8 +454,10 @@ class ActConfirmed(Act):
         self.assertEqual(w, [("DELETE", "/moviefile/7", None),
                              ("POST", "/command", {"name": "MoviesSearch", "movieIds": [12]})])
         c.sent.clear()
-        # Delete this copy…: another library has the title with a file
-        other = self.lib("/hd/Parasite/Parasite.2019.mkv", 9)
+        # Delete this copy…: another library has the title with a file (1.3.2: one that is seen on the disk)
+        d = self.folders("b")
+        self.model.c["storage"] = {"path_map": {"/hd": d, "/kr": d + "/kr"}}
+        other = self.lib("/hd/b/p-b.mkv", 9)
         self.model.c["instances"]["b"] = {"app": "radarr", "mode": "protect"}
         recs["/movie/12"].update(tmdbId=496243, path="/kr/Parasite")
         self.run_act({"kr": (c, "radarr", "5.0"), "b": (other, "radarr", "5.0")}, do="delete-file", file=7,
@@ -492,7 +494,8 @@ class ActConfirmed(Act):
 
     def test_delete_this_copy_needs_another_copy_now(self):
         # A's copy goes, then B's: at the second press no other library has one, whatever the storage report says
-        a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)
+        self.model.c["storage"] = {"path_map": {"/m": self.folders("kr", "b")}}
+        a, b = self.lib("/m/kr/p-kr.mkv", 9), self.lib("/m/b/p-b.mkv", 9, fid=70, item=30)
         libs = self.two(a, b)
         pv = self.run_act(libs, do="delete-file", file=70, item=30, instance="b", after="unmonitor", preview=True)
         self.assertEqual((pv["preview"]["kept"], pv["preview"]["refused"]), ([["kr", "Bluray-1080p", 9]], None))
@@ -532,8 +535,8 @@ class ActConfirmed(Act):
                 fh.write("x" * 9)
         return d
 
-    def test_the_confirm_says_when_the_other_copy_was_not_looked_for_on_the_disk(self):
-        """1.2.1: without a storage folder a file both apps still list may be long gone. Words only: what is sent stays"""
+    def test_a_copy_nobody_can_look_for_stops_the_delete(self):
+        """without a storage folder a file both apps still list may be long gone, or be this one. 1.3.2: refused (since 1.2.1 it was words only)"""
         d = self.folders("kr", "b", "c")
         lib = lambda x, size, fid: self.lib(f"/m/{x}/p-{x}.mkv", size, fid=fid, item=12 if fid == 7 else fid)   # noqa: E731
         os.truncate(d + "/b/p-b.mkv", 8)
@@ -552,16 +555,21 @@ class ActConfirmed(Act):
                 a._send = lambda m, p, d_, s=a._send: {"recycleBin": rb} if (m, p) == (
                     "GET", "/config/mediamanagement") else s(m, p, d_)
                 pv = self.run_act(libs, do="delete-file", file=7, after="unmonitor", preview=True)["preview"]
+                case = (path_map, rb)
+                self.assertEqual(pv["unchecked_words"], "")
+                if unsure:
+                    self.assertIn(f"{unsure} lists a file of it, and nobody can look whether that one is there", pv["refused"], case)
+                    self.assertIn(f"Set the folders for kr and {unsure} first: Settings → General → Folders", pv["refused"], case)
+                    for after in ("unmonitor", "search"):
+                        with self.assertRaises(T.Abort):
+                            self.run_act(libs, do="delete-file", file=7, after=after, understood=True)
+                    self.assertEqual([x for x in a.sent if x[0] != "GET"], [])
+                    continue
                 self.assertIsNone(pv["refused"])
-                w, case = pv["unchecked_words"], (path_map, rb)
-                self.assertEqual(f" in {unsure} {'are' if ',' in unsure else 'is'} really" in w if unsure else not w, True, case)
                 h = S.act_confirm_text({"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite",
                                         "after": "unmonitor"}, pv)
-                self.assertEqual("check that the other cop" in S.confirm_flat(h), bool(unsure), case)
-                self.assertEqual("href='/settings?tab=general#folders'>set the storage folders" in h, bool(unsure), case)
                 self.assertEqual("gone for good" in h, not rb, case)
-                res = self.run_act(libs, do="delete-file", file=7, after="unmonitor", **({} if rb else {"understood": True}))
-                self.assertEqual("Not checked on the disk" in res["message"], bool(unsure), case)
+                self.run_act(libs, do="delete-file", file=7, after="unmonitor", **({} if rb else {"understood": True}))
                 self.assertEqual([x[:2] for x in a.sent if x[0] != "GET"], [("DELETE", "/moviefile/7"), ("PUT", "/movie/12")])
         # the preview couldn't be had: the page says what it said before
         h = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "kr", "item": "12", "file": "7",
@@ -582,7 +590,7 @@ class ActConfirmed(Act):
                 ("same name and size, no folders", None, "/z/p-kr.mkv", {"path": "/z/p-kr.mkv", "size": 9}, "can't be told from here"),
                 # 1.2.6: an app can list a size from before a replace, so the name alone is enough when nobody can look
                 ("same name and another size, no folders", None, "/z/p-kr.mkv", {"path": "/z/p-kr.mkv", "size": 5}, "can't be told from here"),
-                ("listed, gone from the disk, no folders", None, "/m/s/gone.mkv", {}, None)):
+                ("listed, gone from the disk, no folders", None, "/m/s/gone.mkv", {}, "nobody can look")):
             self.model.c["storage"] = {"path_map": {"/m": conf}} if conf else None
             a = self.lib("/m/kr/p-kr.mkv", 9)
             libs = self.two(a, self.lib(shared, third["size"] if "same name" in case else 8, fid=70, item=30))
@@ -597,7 +605,7 @@ class ActConfirmed(Act):
             else:
                 self.run_act(libs, do="delete-file", file=7, after="unmonitor")
                 self.assertIsNone(a.file, case)
-                self.assertEqual("in b, c are really on the disk" in pv["unchecked_words"], not conf, case)
+                self.assertEqual(pv["unchecked_words"], "", case)
 
     def test_a_copy_that_failed_the_integrity_scan_is_no_copy(self):
         """1.2.6: b's file is there and whole, and the scan already found that it doesn't play"""
@@ -675,7 +683,8 @@ class ActConfirmed(Act):
 
     def test_one_file_is_deleted_at_a_time(self):
         """two presses at once, one a library, would each still see the other's copy"""
-        a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)
+        self.model.c["storage"] = {"path_map": {"/m": self.folders("kr", "b")}}
+        a, b = self.lib("/m/kr/p-kr.mkv", 9), self.lib("/m/b/p-b.mkv", 9, fid=70, item=30)
         real = T._run_lock
         with real(T.state_path(self.model, "delete-file.lock")) as held, \
                 mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
@@ -757,11 +766,12 @@ class ActConfirmed(Act):
                     a, o = self.lib("/m/kr/p-kr.mkv", 9), self.lib(path, size, fid=70, item=30)
                     pv = self.run_act(self.two(a, o), do="delete-file", file=7, after=after, preview=True)["preview"]
                     # Replace file… looks for a new copy: only one file in both libraries stops it
-                    if want and not (after == "search" and want == cut):
-                        self.assertIn(want, pv["refused"], case)
+                    if want and not (after == "search" and case == "cut short"):
+                        said = "what lies there now is empty or not the size" if want == cut and after == "search" else want      # 1.3.2
+                        self.assertIn(said, pv["refused"], case)
                         with self.assertRaises(T.Abort) as cm:
                             self.run_act(self.two(a, o), do="delete-file", file=7, after=after)
-                        self.assertIn(want, str(cm.exception), case)
+                        self.assertIn(said, str(cm.exception), case)
                         self.assertTrue(a.file, case)
                         self.assertEqual([x for x in a.sent + o.sent if x[0] != "GET"], [], case)
                     elif after == "unmonitor":
@@ -821,8 +831,8 @@ class ActConfirmed(Act):
                 ("only this library's folder, the other name is old", m, "/m/kr/P.mkv", 9, "/films/kr/Old.mkv", 8, none, "b has no storage folder"),
                 ("only the other library's folder, this name is old", films, "/m/kr/Old.mkv", 8, "/films/kr/P.mkv", 9, none, "kr has no storage folder"),
                 ("no size at all, no folders", none, "/m/kr/P.mkv", None, "/films/kr/P.mkv", 9, none, words),
-                ("a Windows app, no folders", none, "D:\\Films\\P\\p.mkv", 9, "/films/kr/P.mkv", 9, none, words),
-                ("no folders, another name: the warning of 1.2.1", none, "/m/kr/P.mkv", 8, "/films/b/p-b.mkv", 9, none, False),
+                ("a Windows app, no folders", none, "D:\\Films\\P\\p.mkv", 9, "/films/kr/P.mkv", 9, none, "kr gives Windows paths"),
+                ("no folders, another name", none, "/m/kr/P.mkv", 8, "/films/b/p-b.mkv", 9, none, "no storage folder is set"),
                 ("the accent in two ways, two file systems", both, f"/m/kr/{one}", 9, f"/films/kr/{two}", 9, far, words),
                 ("a symlink of another name, two file systems", both, "/m/b/link.mkv", 9, "/films/kr/P.mkv", 9, far, words),
                 ("two file systems, another size on the disk", both, "/m/kr/P.mkv", 9, "/films/b/P.mkv", 5, far, False)):
@@ -847,12 +857,14 @@ class ActConfirmed(Act):
         d = os.path.realpath(self.folders("kr", "b", "c"))
         os.rename(d + "/kr", d + "/Film")
         os.mkdir(d + "/b/Film")
+        open(d + "/b/Film/none.mkv", "w").close()
         os.symlink(d, d + "-again")
         self.addCleanup(os.remove, d + "-again")
         real = os.path.realpath
         same = mock.patch.object(os.path, "realpath", lambda p, **k: p if p.startswith(d + "-again") else real(p, **k))
         far, again, disk1 = other_mount(d, d + "-disk1"), {"/m": d, "/films": d + "-again"}, {"/m": d, "/films": d + "-disk1"}
         yes, moved, half = "b lists this same file", "b still lists another name", "b has no storage folder"
+        left = "b lists a file of it that isn't there, so this may be that file, renamed or moved. The missing file: old.mkv (b)."
         for case, folders, b, bsize, tmdb, patch, want in (
                 ("two mounts", again, "/films/Film/p-kr.mkv", 9, 496243, same, yes),
                 ("two mounts, an old size", again, "/films/Film/p-kr.mkv", 8, 496243, same, yes),
@@ -865,15 +877,19 @@ class ActConfirmed(Act):
                 ("only this folder, an old name", {"/m": d}, "/films/Film/old.mkv", 8, 496243, same, half),
                 ("only the other folder, an old name", {"/films": d}, "/films/Film/old.mkv", 8, 496243, same, "kr has no storage folder"),
                 ("a real copy", again, "/films/b/p-b.mkv", 9, 496243, same, None),
-                ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, None),
-                ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, None),
+                # 1.3.2: this can be its file, wherever the two folders lie (they went ahead before). Another title's file is not it
+                ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, left),
+                ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, left),
+                ("an empty file lies at its place", again, "/films/b/Film/none.mkv", 8, 496243, same, "what lies there now is empty"),
+                ("another title, a folder of the same name, its file went", again, "/films/b/Film/old.mkv", 8, 1, same, None),
+                ("another title's file went from its folder", again, "/films/b/old.mkv", 8, 1, same, None),
                 # 1.2.8 (108): the size that app knows can be old too, so this can be the one file (it was "a real copy" before)
                 ("the same, a folder of the same name, another size", disk1, "/films/b/Film/old.mkv", 8, 496243, far, moved),
                 ("two file systems, an old name and an old size", disk1, "/films/Film/old.mkv", 5, 496243, far, moved),
                 ("an old folder name", again, "/films/Film (2015)/old.mkv", 5, 496243, same, moved),
                 ("an old folder name, two file systems", disk1, "/films/Film (2015)/old.mkv", 5, 496243, far, moved),
-                ("a folder that went from another library's folder", again, "/films/b/Film (2015)/old.mkv", 5, 496243, same, None),
-                ("a library that isn't there at all", again, "/films/uhd/Film/old.mkv", 5, 496243, same, None)):
+                ("a folder that went from another library's folder", again, "/films/b/Film (2015)/old.mkv", 5, 496243, same, left),
+                ("a library that isn't there at all", again, "/films/uhd/Film/old.mkv", 5, 496243, same, left)):
             self.model.c["storage"] = {"path_map": folders}
             self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
             for after in ("search", "unmonitor"):
@@ -889,10 +905,291 @@ class ActConfirmed(Act):
                     self.assertIn(want, pv["refused"] or "")
                     if want == moved:                # 1.2.8 (L4-1): a scan can't find it when the title's folder has a new name
                         self.assertEqual("Set its new folder there first" in pv["refused"], "(2015)" in b, case)
-                        self.assertEqual("Rescan it there first" in pv["refused"], "(2015)" not in b, case)
+                        self.assertEqual("Check its folder there first" in pv["refused"], "(2015)" not in b, case)
+                        self.assertIn(T.SCAN_LAST, pv["refused"])
                     with self.assertRaises(T.Abort):
                         self.run_act(libs, do="delete-file", file=7, after=after)
                     self.assertTrue(x.file)
+
+    def renamed(self, **kw):
+        """kr's 4K file and b's own file of one movie in one folder of movies; b's folder got a new name that b doesn't
+        know -> (the movies folder here, the libraries, kr's client)"""
+        d = os.path.realpath(os.path.join(self.tmp, "ren"))
+        shutil.rmtree(d, True)
+        v = dict({"mine": "Parasite 4K/uhd.mkv", "size": 20, "old": "Parasite (2019)", "file": "hd.mkv", "listed": 9, "app": 20, "year": 2019,
+                  "here": {"Parasite (2019) {tmdb-496243}/hd.mkv": 9}, "others": []}, **kw)
+        for x, n in {v["mine"]: v["size"], **v["here"]}.items():
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * n)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        a, b = self.lib("/m/" + v["mine"], v["app"]), self.lib(f"/m/{v['old']}/{v['file']}", v["listed"], fid=70, item=30)
+        for c, more in ((a, v["others"]), (b, [])):
+            old = c._send
+            c._send = lambda m, p, body, old=old, more=more: [dict(i, year=v["year"]) for i in old(m, p, body)] + more \
+                if (m, p) == ("GET", "/movie") else old(m, p, body)
+        return d, self.two(a, b), a
+
+    def replace(self, libs, **kw):
+        return self.run_act(libs, **dict({"do": "delete-file", "file": 7, "after": "search"}, **kw))
+
+    def test_replace_file_finds_the_other_librarys_file_in_its_renamed_folder(self):
+        """1.3.2 (opt-167)"""
+        d, libs, a = self.renamed()
+        pv = self.replace(libs, preview=True)["preview"]
+        self.assertIsNone(pv["refused"])
+        self.assertIn("b still lists an old folder for this movie. Its own file is there under the new name, Parasite (2019) {tmdb-496243}",
+                      pv["found_words"])
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite"}
+        for after, words, said in (("search", pv["found_words"], True), ("search", "", False), ("unmonitor", pv["found_words"], False)):
+            page = S.act_confirm_text(dict(form, after=after), dict(pv, found_words=words))
+            self.assertEqual("b still lists an old folder for this movie" in page, said, (after, words))
+        self.assertIn("&lt;b&gt;", S.act_confirm_text(dict(form, after="search"), dict(pv, found_words="<b>")))
+        self.replace(libs)
+        self.assertEqual([x[:2] for x in a.sent if x[0] != "GET"], [("DELETE", "/moviefile/7"), ("POST", "/command")])
+        # Delete this copy… would leave only a file that its app can't find: refused, and it says where that file is
+        _d, libs, a = self.renamed()
+        pv = self.replace(libs, after="unmonitor", preview=True)["preview"]
+        self.assertIn("b doesn't know the new name of its folder yet", pv["refused"])
+        self.assertIn("Parasite (2019) {tmdb-496243}", pv["refused"])
+        self.assertEqual(pv["found_words"], "")
+        with self.assertRaises(T.Abort):
+            self.replace(libs, after="unmonitor")
+        self.assertTrue(a.file)
+
+    def test_replace_file_still_refuses_when_the_renamed_folder_is_not_certain(self):
+        new, other = "Parasite (2019) {tmdb-496243}", {"id": 99, "title": "X", "tmdbId": 5, "hasFile": False}
+        for case, kw in (
+                ("nothing is there", {"here": {}}),
+                ("this file is the other library's, its folder renamed", {"mine": new + "/hd.mkv", "size": 9, "app": 9, "here": {}}),
+                ("the same, and that app knows an old size", {"mine": new + "/hd.mkv", "here": {}}),
+                ("this file has the other's size", {"size": 9, "app": 9}),
+                ("the same, its own app knows an old size", {"size": 9}),
+                ("this file has the other's name", {"mine": "Parasite 4K/hd.mkv"}),
+                ("another size there", {"here": {new + "/hd.mkv": 8}}),
+                ("another name there", {"here": {new + "/new.mkv": 9}}),
+                ("two folders have it", {"here": {new + "/hd.mkv": 9, "Parasite 2019/hd.mkv": 9}}),
+                ("a folder that isn't called after the movie", {"here": {".recycle/hd.mkv": 9}}),
+                ("the same, with the year in its name", {"here": {"Old 2019/hd.mkv": 9}}),
+                ("another year", {"here": {"Parasite (1982)/hd.mkv": 9}}),
+                ("no year known", {"year": 0}),
+                ("both files in one folder", {"mine": new + "/uhd.mkv"}),
+                ("another title has that folder", {"others": [dict(other, path="/m/" + new)]}),
+                ("one that can't be looked at has that name", {"others": [dict(other, path="/far/" + new)]}),
+                ("a title without a folder", {"others": [other]})):
+            with self.subTest(case):
+                _d, libs, a = self.renamed(**kw)
+                pv = self.replace(libs, preview=True)["preview"]
+                self.assertIn("b still lists another name for it", pv["refused"] or "")
+                self.assertEqual(pv["found_words"], "")
+                with self.assertRaises(T.Abort):
+                    self.replace(libs)
+                self.assertTrue(a.file)
+
+    def test_replace_file_still_refuses_behind_a_link_or_a_list_it_cannot_read(self):
+        new = "Parasite (2019) {tmdb-496243}"
+        for case in ("folder", "file", "disk", "list"):
+            with self.subTest(case):
+                d, libs, a = self.renamed(here={new + "/hd.mkv": 9, **({"Parasite 2019/hd.mkv": 9} if case == "disk" else {})})
+                stop, old, lst = mock.patch.object(os, "getpid", os.getpid), a._send, os.lstat
+                if case in ("folder", "file"):
+                    os.makedirs(d + "/away")
+                    x = f"{d}/{new}" + ("/hd.mkv" if case == "file" else "")
+                    os.rename(x, d + "/away/x")
+                    os.symlink(d + "/away/x", x)
+                elif case == "disk":
+                    def dead(p, *r, **k):
+                        if str(p).endswith("Parasite 2019/hd.mkv"):      # a second one, maybe: nobody knows
+                            raise OSError(5, "Input/output error")
+                        return lst(p, *r, **k)
+                    stop = mock.patch.object(os, "lstat", dead)
+                else:
+                    a._send = lambda m, p, body, old=old: None if (m, p) == ("GET", "/movie") else old(m, p, body)
+                with stop:
+                    self.assertIn("b still lists another name for it", self.replace(libs, preview=True)["preview"]["refused"] or "")
+                    with self.assertRaises(T.Abort):
+                        self.replace(libs)
+                self.assertTrue(a.file)
+
+    def test_the_other_librarys_own_file_is_found_beside_an_old_folder_that_is_still_there(self):
+        here = {"Parasite (2019) {tmdb-496243}/hd.mkv": 9, "Parasite (2019)/x.nfo": 1}
+        _d, libs, a = self.renamed(here=here)
+        pv = self.replace(libs, preview=True)["preview"]
+        self.assertEqual((pv["refused"], "Parasite (2019) {tmdb-496243}" in pv["found_words"]), (None, True))
+        self.assertIn("b doesn't know the new name of its folder yet", self.replace(libs, after="unmonitor", preview=True)["preview"]["refused"])
+        self.replace(libs)
+        self.assertIsNone(a.file)
+        # its file is where b lists it: nothing to look for, whatever lies beside it
+        d, libs, a = self.renamed(here=dict(here, **{"Parasite (2019)/hd.mkv": 9}))
+        pv = self.replace(libs, preview=True)["preview"]
+        self.assertEqual((pv["refused"], pv["found_words"]), (None, ""))
+        shutil.rmtree(d + "/Parasite (2019) {tmdb-496243}")
+        self.assertIsNone(T.renamed_home(T._storage_conf(self.model), "/m/Parasite 4K/uhd.mkv", {
+            "title": "Parasite", "year": 2019, "path": "/m/Parasite (2019)"}, ("/m/Parasite (2019)/hd.mkv", 9), [], {}))
+
+    def test_the_other_librarys_file_stays_when_its_old_folder_is_not_empty(self):
+        """1.3.2: one file that both list; its folder got a new name, and b's old folder still has something in it"""
+        new, left = "Parasite (2019) {tmdb-496243}/", "b lists a file of it that isn't there, so this may be that file, renamed or moved"
+        for name in ("hd.mkv", "new.mkv", "Sub/new.mkv"):        # the file got a new name too, or lies deeper
+            for size in (9, 20):                                 # b can list an old size
+                with self.subTest(name, size=size):
+                    _d, libs, a = self.renamed(mine=new + name, size=size, app=size, here={"Parasite (2019)/x.nfo": 1})
+                    old, top = a._send, "/m/" + new.rstrip("/")
+                    a._send = lambda m, p, body, old=old, top=top: dict(old(m, p, body), path=top) if (m, p) == ("GET", "/movie/12") else old(m, p, body)
+                    self.assertIn(left, self.replace(libs, preview=True)["preview"]["refused"] or "")
+                    with self.assertRaises(T.Abort):
+                        self.replace(libs)
+                    self.assertTrue(a.file)
+                    with mock.patch.object(T, "connect", lambda *x, libs=libs, **k: libs):      # Replace corrupt file… asks this
+                        self.assertIn(left, T.file_delete_check(self.model, a, "kr", "radarr", a.get("/movie/12"), a.file)["refused"])
+
+    def test_the_other_librarys_episode_stays_when_its_old_folder_is_not_empty(self):
+        """1.3.2: the same for a series, whose files lie in season folders (Replace file…, Replace corrupt file…, Remove this fake…)"""
+        d = os.path.realpath(os.path.join(self.tmp, "tv"))
+        new, old = "Show (2019) {tvdb-1}", "Show (2019)"
+        for x in (f"{new}/Season 01/e1.mkv", f"{old}/Season 01/e1.nfo", "Other (2001)/Season 01/x.mkv", "far/Show 4K/Season 01/e1.mkv"):
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        self.model.c["instances"] = {"kr": {"app": "sonarr", "mode": "protect"}, "b": {"app": "sonarr", "mode": "protect"}}
+        for mine, listed, size, tvdb, want in (
+                (f"{new}/Season 01/e1.mkv", "Season 01/e1.mkv", 9, 1, True), (f"{new}/Season 01/e1.mkv", "Season 01/old.mkv", 9, 1, True),
+                (f"{new}/Season 01/e1.mkv", "Season 01/old.mkv", 5, 1, True), (f"{new}/Season 01/e1.mkv", "Season 1/old.mkv", 5, 1, True),
+                (f"{new}/Season 01/e1.mkv", "old.mkv", 5, 1, True),
+                (f"{new}/Season 01/e1.mkv", "Season 01/old.mkv", 5, 2, False),            # another series
+                ("far/Show 4K/Season 01/e1.mkv", "Season 01/old.mkv", 5, 1, True)):        # wherever this file lies
+            it = {"id": 12, "title": "Show", "tvdbId": 1, "path": "/m/" + mine.split("/Season")[0]}
+            o = {"id": 30, "title": "Show", "tvdbId": tvdb, "path": f"/m/{old}", "statistics": {"episodeFileCount": 1}}
+            cli = mock.Mock(get=lambda p, o=o, f={"id": 70, "seriesId": 30, "path": f"/m/{old}/{listed}", "size": size}: [o] if p == "/series" else [f])
+            with mock.patch.object(T, "connect", lambda *x, cli=cli, **k: {"b": (cli, "sonarr", "4.0")}):
+                for replace in (True, False):
+                    why = T.file_delete_check(self.model, mock.Mock(), "kr", "sonarr", it, {"id": 7, "path": "/m/" + mine, "size": 9}, replace=replace)["refused"]
+                    self.assertEqual("so this may be that file, renamed or moved" in why if want else not why, True, (mine, listed, size, tvdb, why))
+
+    def test_the_same_title_wherever_its_missing_file_was(self):
+        """1.3.2: one file. b lists it in an older folder, which has another name, another spelling, another letter's folder or another root. The one-file
+        deletes and Leaving Soon ask the same: is a file of the same title not at its place?"""
+        d = os.path.realpath(os.path.join(self.tmp, "any"))
+        for app, sub, key in (("radarr", "", "tmdb"), ("sonarr", "Season 01/", "tvdb")):
+            for mine, old in (("r1/Made UP (2019)", "r1/Made Up (2019)"), ("r1/Caf\u00e9 (2019)", "r1/Cafe\u0301 (2019)"), ("r2/New (2019)", "r1/Made Up (2019)"),
+                              ("r1/N/New (2019)", "r1/M/Made Up (2019)")):
+                for left in (True, False):
+                    shutil.rmtree(d, True)
+                    self.model.c["storage"] = {"path_map": {"/m": d}}
+                    for x in (f"{mine}/{sub}new.mkv", *([f"{old}/x.nfo"] if left else ())):
+                        os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+                        with open(f"{d}/{x}", "w") as fh:
+                            fh.write("x" * 9)
+                    rec = {"id": 70, "path": f"/m/{old}/{sub}own.mkv", "size": 8}
+                    o = {"id": 30, "title": "Made Up", key + "Id": 5, "path": "/m/" + old, "hasFile": True, "statistics": {"episodeFileCount": 1}}
+                    cli = mock.Mock(get=lambda p, rec=rec: [rec])
+                    it = {"id": 12, "title": "Made Up", key + "Id": 5, "path": "/m/" + mine}
+                    f = {"id": 7, "path": f"/m/{mine}/{sub}new.mkv", "size": 9}
+                    warned = "forget the file, and then this delete goes ahead"      # S1: what an early scan does
+                    with self.subTest(app=app, mine=mine, left=left):
+                        for other, want in ((o, True), (dict(o, **{key + "Id": 0}), True)):      # without an id it can be the same title
+                            with mock.patch.object(T, "others_now", lambda *a, other=other: ({"b": (cli, app, [other])}, [])):
+                                for replace in (True, False):
+                                    why = T.file_delete_check(self.model, mock.Mock(), "kr", app, it, f, replace=replace)["refused"]
+                                    self.assertIn("own.mkv", why)
+                                    self.assertIn("Refresh & Scan on the title", why)
+                                    self.assertIn(warned, why)
+                            why = T.folder_delete_refusal(self.model, "/m/" + mine, {"b": (cli, app, [other])}, [], key=key + ":5")
+                            self.assertIn(warned, why)
+                        # this title has no id: nobody knows which of b's it is
+                        with mock.patch.object(T, "others_now", lambda *a: ({"b": (cli, app, [o])}, [])):
+                            self.assertIn("so nobody can tell whether b has it too", T.file_delete_check(
+                                self.model, mock.Mock(), "kr", app, dict(it, **{key + "Id": None}), f)["refused"])
+                        # another title with the same lost file doesn't hold it, as far as its folder has another name
+                        if "New" in mine:
+                            self.assertEqual(T.folder_delete_refusal(self.model, "/m/" + mine, {"b": (cli, app, [o])}, [], key=key + ":6"), "")
+
+    def test_leaving_soon_asks_for_every_file_of_the_same_title(self):
+        """1.3.2: one that is there lets it go; missing, empty, or one that nobody can look for doesn't"""
+        d = os.path.realpath(os.path.join(self.tmp, "ls2"))
+        for x, n in (("r1/New/new.mkv", 9), ("r2/Own/own.mkv", 8), ("r2/Own/empty.mkv", 0), ("r2/Own/other.mkv", 5)):
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * n)
+        for maps, name, size, want in (({"/m": d}, "own.mkv", 8, ""), ({"/m": d}, "own.mkv", 800, ""), ({"/m": d}, "gone.mkv", 8, "The missing file: gone.mkv (b)"),
+                                       ({"/m": d}, "empty.mkv", 8, "The missing file: empty.mkv (b)"), ({"/m": d}, "other.mkv", 9, "The missing file: other.mkv (b)"),
+                                       ({"/m/r1": d + "/r1"}, "own.mkv", 8, "nobody can look"), ({"/m/r2": d + "/r2"}, "own.mkv", 8, "nobody can look"),
+                                       (None, "own.mkv", 8, "nobody can look")):
+            self.model.c["storage"] = {"path_map": maps} if maps else None
+            o = {"id": 30, "title": "P", "tmdbId": 5, "path": "/m/r2/Own", "hasFile": True, "movieFile": {"id": 70, "path": "/m/r2/Own/" + name, "size": size}}
+            for app_has, key in ((o, "tmdb:5"), (dict(o, tmdbId=0), "tmdb:5"), (o, "tmdb:6"), (o, "tvdb:5")):
+                got = T.folder_delete_refusal(self.model, "/m/r1/New", {"b": (None, "radarr", [app_has])}, [], key=key)
+                self.assertEqual(want in got and bool(got) == bool(want) if key == "tmdb:5" else not got, True, (maps, name, size, key, got))
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        os.symlink(d + "/r1/New/new.mkv", d + "/r2/Own/link.mkv")                 # there by name, and the file is the one in this folder
+        o["movieFile"] = {"id": 70, "path": "/m/r2/Own/link.mkv", "size": 9}
+        self.assertIn("only a link to one in this folder", T.folder_delete_refusal(self.model, "/m/r1/New", {"b": (None, "radarr", [o])}, [], key="tmdb:5"))
+        bad = {"b": (mock.Mock(get=lambda p: None), "radarr", [{"id": 30, "title": "P", "tmdbId": 5, "path": "/m/r2/Own", "hasFile": True}])}
+        self.assertIn("b couldn't be read", T.folder_delete_refusal(self.model, "/m/r1/New", bad, [], key="tmdb:5"))
+
+    def test_a_folder_that_is_not_known_here_is_checked_before_a_scan(self):
+        """1.3.2 (S1): b's folder has no storage folder, and a file of its size lies in this one"""
+        d = os.path.realpath(os.path.join(self.tmp, "far"))
+        os.makedirs(d + "/P")
+        with open(d + "/P/new.mkv", "w") as fh:
+            fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        o = {"id": 30, "title": "P", "tmdbId": 5, "path": "/other/P", "hasFile": True, "movieFile": {"id": 70, "path": "/other/P/own.mkv", "size": 9}}
+        why = T.folder_delete_refusal(self.model, "/m/P", {"b": (None, "radarr", [o])}, [], key="tmdb:5")
+        self.assertIn("seen through a second mount. Check its folder there first (Edit → Path). Press Refresh & Scan", why)
+        self.assertIn("forget the file, and then this delete goes ahead", why)
+
+    def test_a_library_on_windows_is_told_what_can_work(self):
+        """1.3.2 (S2): no storage folder can cover its paths, so "set the folder" would never end the refusal"""
+        d = os.path.realpath(os.path.join(self.tmp, "win"))
+        os.makedirs(d + "/P")
+        with open(d + "/P/p.mkv", "w") as fh:
+            fh.write("x" * 9)
+        win, unix = ("D:\\Films\\P", "D:\\Films\\P\\"), ("/m/P", "/m/P/")
+        share = ("\\\\nas\\Films\\P", "\\\\nas\\Films\\P\\")
+        for maps in ({"/m": d}, None):
+            self.model.c["storage"] = {"path_map": maps} if maps else None
+            for mine, theirs, who in ((unix, win, "b gives"), (unix, share, "b gives"), (win, ("/n/P", "/n/P/"), "kr gives"), (win, share, "kr, b give")):
+                for name in ("p.mkv", "q.mkv"):
+                    with self.subTest(maps=bool(maps), mine=mine[0], theirs=theirs[0], name=name):
+                        o = {"id": 30, "title": "P", "tmdbId": 5, "path": theirs[0], "hasFile": True, "movieFile": {"id": 70, "path": theirs[1] + name, "size": 8}}
+                        with mock.patch.object(T, "others_now", lambda *a, o=o: ({"b": (mock.Mock(), "radarr", [o])}, [])):
+                            for copy in (False, True):
+                                why = T.file_delete_check(self.model, mock.Mock(), "kr", "radarr", {"id": 12, "title": "P", "tmdbId": 5, "path": mine[0]},
+                                                          {"id": 7, "path": mine[1] + "p.mkv", "size": 9}, copy=copy)["refused"]
+                                self.assertIn(who + " Windows paths, which no storage folder can cover" if who != "b gives" else "b gives Windows paths", why)
+                                self.assertIn("delete it in Radarr or Sonarr", why)
+                                self.assertNotIn("Settings", why)
+                        if mine is unix:
+                            o["path"] = o["path"][:-1] + "Other"          # a folder of another name: only the title is the same
+                            why = T.folder_delete_refusal(self.model, mine[0], {"b": (None, "radarr", [o])}, [], key="tmdb:5")
+                            self.assertIn("b gives Windows paths, which no storage folder can cover", why)
+                            self.assertIn("delete the title in Radarr or Sonarr", why)
+
+    def test_leaving_soon_keeps_a_series_whose_old_folder_is_not_empty(self):
+        """its own check (folder_delete_refusal) looks at the titles' folders, so a season folder hides nothing"""
+        d = os.path.realpath(os.path.join(self.tmp, "ls"))
+        for x in ("Show (2019) {tvdb-1}/Season 01/e1.mkv", "Show (2019)/Season 01/e1.nfo"):
+            os.makedirs(os.path.dirname(f"{d}/{x}"), exist_ok=True)
+            with open(f"{d}/{x}", "w") as fh:
+                fh.write("x" * 9)
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        for name in ("e1.mkv", "old.mkv"):
+            for size in (9, 5):
+                o = {"id": 30, "title": "Show", "tvdbId": 1, "path": "/m/Show (2019)", "statistics": {"episodeFileCount": 1}}
+                cli = mock.Mock(get=lambda p, n=name, s=size: [{"id": 70, "seriesId": 30, "path": "/m/Show (2019)/Season 01/" + n, "size": s}])
+                self.assertIn("under a new name", T.folder_delete_refusal(self.model, "/m/Show (2019) {tvdb-1}", {"b": (cli, "sonarr", [o])}, [], key="tvdb:1"))
+
+    def test_only_replace_file_looks_in_a_renamed_folder(self):
+        """Replace corrupt file… and Remove this fake… ask as before, and a third library that can't be read still stops it"""
+        _d, libs, a = self.renamed()
+        it, f = a.get("/movie/12"), a.get("/moviefile/7")
+        with mock.patch.object(T, "connect", lambda *x, **k: libs):
+            self.assertIn("b still lists another name", T.file_delete_check(self.model, a, "kr", "radarr", it, f)["refused"])
+            self.assertEqual(T.file_delete_check(self.model, a, "kr", "radarr", it, f, replace=True)["refused"], "")
+            self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
+            self.assertIn("c couldn't be read", T.file_delete_check(self.model, a, "kr", "radarr", it, f, replace=True)["refused"])
 
     def test_the_same_file_under_another_title_through_a_second_mount(self):
         """b lists kr's file for another title id, c has a real copy: deleting it would take b's file"""
@@ -1014,8 +1311,10 @@ class ActConfirmed(Act):
                 other = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key="tmdb:6")
             self.assertEqual("may keep its files" in other, want and "(2015)" not in path, path)     # another title's lost folder
             # 1.2.8 (L4-1): a scan of the title's old folder finds nothing, and then nothing refuses any more
-            self.assertEqual("Rescan it there first" in got, want and "(2015)" not in path, (path, got))
-            self.assertEqual("Set its new folder there first (Edit → Path), then rescan" in got, want and "(2015)" in path, (path, got))
+            self.assertEqual("Check its folder there first (Edit → Path). Press" in got, want and "(2015)" not in path, (path, got))
+            if want:                         # 1.3.2 (P1): in this very folder too, a scan doesn't always find it
+                self.assertIn(T.SCAN_LAST, got, path)
+            self.assertEqual("Set its new folder there first (Edit → Path). Press" in got, want and "(2015)" in path, (path, got))
             self.assertEqual("If b means another folder by this path, delete the title in Radarr" in got, path == "/m/kr/P", (path, got))
             self.assertEqual("may keep its files of P in the same folder" in got, want, (path, size, got))
 
@@ -1026,13 +1325,14 @@ class ActConfirmed(Act):
             os.makedirs(d + x)
         os.rename(d + "/kr/p-kr.mkv", d + "/kr/P/Season 01/new.mkv")
         self.model.c["storage"] = {"path_map": {"/m": d, "/disk1": d + "-disk1"}}
-        set_it, far = "Set its new folder there first (Edit → Path), then rescan", other_mount(d, d + "-disk1")
+        set_it, far = "Set its new folder there first (Edit → Path). Press Refresh & Scan on the title there only once", other_mount(d, d + "-disk1")
         for path, name, key, patch, want in (("/m/kr/P (2015)", "old.mkv", "tmdb:5", None, set_it), ("/m/kr/P (2015)", "old.mkv", "tmdb:6", None, None),
-                                             ("/m/uhd/P (2015)", "old.mkv", "tmdb:5", None, None),       # a library with a folder of its own
+                                             ("/m/uhd/P (2015)", "old.mkv", "tmdb:5", None, "The missing file: old.mkv (b)"),     # 1.3.2: wherever it lies
+                                             ("/m/uhd/P (2015)", "old.mkv", "tmdb:6", None, None),       # another title
                                              ("/disk1/uhd/P (2015)", "old.mkv", "tmdb:5", far, set_it),   # nothing tells on two disks
                                              ("/m/kr/P/Old P", "old.mkv", "tmdb:5", None, set_it),        # a scan in there finds nothing
                                              ("/m/kr/P/Gone", "old.mkv", "tmdb:5", None, set_it),
-                                             ("/m/kr", "P/old.mkv", "tmdb:5", None, "Rescan it there first")):
+                                             ("/m/kr", "P/old.mkv", "tmdb:5", None, "Check its folder there first (Edit → Path). Press Refresh & Scan on the title there only once")):
             o = {"id": 3, "title": "P", "tmdbId": 5, "path": path, "hasFile": True, "movieFile": {"id": 1, "path": f"{path}/{name}", "size": 9}}
             with patch or mock.patch.object(os, "getpid", os.getpid):
                 got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key=key)

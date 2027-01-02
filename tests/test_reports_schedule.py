@@ -242,7 +242,7 @@ class RegretView(unittest.TestCase):
                                  "Not upgrade: 1 removed. 1 got a copy later, 1 with no known score."])
         self.assertNotIn("%", " ".join(lines))
         self.assertNotIn("because", " ".join(lines))
-        self.assertNotIn("last 300", t)
+        self.assertNotIn("Counted here", t)
         no_loss = "Nothing new is no loss when the title already had a file."
         self.assertIn(no_loss, t)
         self.assertNotIn(no_loss, self.reasons(rows[:4])[1])                 # nothing to explain
@@ -266,10 +266,21 @@ class RegretView(unittest.TestCase):
 
     def test_the_300_rows_and_odd_ones(self):
         lines, t = self.reasons([self.row(1)] * 300, [self.row(1)] * 299)
-        self.assertIn("Only the last 300 removals of lib0 are counted.", t)
+        self.assertIn("Counted here: at most the last 300 removals of lib0.", t)     # a report from before 1.3.2 doesn't say how many
         self.assertIn("Stalled: 599 removed.", lines[0])
         lines, _ = self.reasons([None, "x", {}, {"category": ["a"]}, self.row(1, None)])
         self.assertEqual(sum(int(re.search(r": (\d+) removed", x).group(1)) for x in lines), 3)
+
+    def test_exactly_300_removals_are_all_of_them(self):
+        """1.3.2 (gone-8): the page said only the last 300 were counted, with none left out"""
+        self.assertNotIn("Counted here", self.reasons([self.row(1)] * 300, total=300)[1])
+        self.assertIn("Counted here: the last 300 of 1,412 removals of lib0.", self.reasons([self.row(1)] * 300, total=1412)[1])
+
+    def test_rows_that_are_no_list_are_no_page_error(self):
+        """1.3.2 (gone-7)"""
+        for bad in (5, "x", {"a": 1}, True):
+            t = words(S.render_removal_regret({"at": "x", "removals": 1, "instances": {"radarr": {"rows": bad}}}, {}))
+            self.assertIn("removed 1 download, but no library's history could be read", t)
 
     def test_no_regrets(self):
         rep = {"at": "x", "removals": 1, "instances": {"radarr": {"rows": [REGRET["instances"]["radarr"]["rows"][1]],

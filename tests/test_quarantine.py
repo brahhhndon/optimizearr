@@ -456,6 +456,29 @@ class Move(unittest.TestCase):
             self.assertIsNotNone(T.quarantine_references(self.m, self.clients, snap)[0])
 
 
+    def test_transmissions_folder_for_unfinished_torrents_counts(self):
+        """1.3.2 (opt-150): a file there is in use, and not known is refused"""
+        folder, name = os.path.split(self.stray)
+        row = {"hash": "h", "name": name, "save_path": "/data/done", "content_path": f"/data/done/{name}", "progress": 0.5,
+               "client_kind": "transmission"}
+        here = "/data/" + os.path.relpath(folder, self.root)
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for at, progress, said in ((lambda: here, 0.5, "still used by a torrent"), (lambda: "/else", 0.5, "outside the path_map"),
+                                   (down, 0.5, "where it keeps unfinished torrents"), (lambda: "/else", 1, ""), (lambda: "", 0.5, "")):
+            snap = {"configured": True, "ok": True, "path_maps": {"transmission": {"/data": self.root}},
+                    "torrents": {"h": dict(row, progress=progress)}, "clients": {"transmission": mock.Mock(unfinished_folder=at)}}
+            refs, why = T.quarantine_references(self.m, self.clients, snap)
+            if said.startswith("still"):
+                self.assertIn(said, T.quarantine_refusal(self.stray, [self.root], refs)[3])
+            elif said:
+                self.assertIsNone(refs)
+                self.assertIn(said, why)
+            else:
+                self.assertNotIn(self.stray, refs, why)
+
+
 class Page(SC.Page):
     def test_untracked_rows_get_the_button_and_confirm_has_the_tick_box(self):
         self.start()

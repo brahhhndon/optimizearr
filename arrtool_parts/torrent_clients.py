@@ -474,6 +474,15 @@ class TransmissionClient(_TorrentReader):
     LINT_KEYS = ("start-added-torrents", "rename-partial-files", "incomplete-dir-enabled", "seedRatioLimited",
                  "seedRatioLimit", "download-dir")
 
+    def unfinished_folder(self):
+        """1.3.2: the folder Transmission keeps unfinished torrents in ("" when that is off), from session-get. Raises when it
+        doesn't say"""
+        s = self.call("session-get", fields=["incomplete-dir-enabled", "incomplete-dir"])
+        on, at = s.get("incomplete-dir-enabled"), s.get("incomplete-dir")
+        if not isinstance(on, bool) or on and not (isinstance(at, str) and at.startswith("/")):
+            raise TorrentClientError("Transmission session-get didn't say where unfinished torrents are kept")
+        return at.rstrip("/") if on else ""
+
     def lint_settings(self):
         """the session settings torrent_client_lint reads (session-get: read-only)"""
         s = self.call("session-get", fields=list(self.LINT_KEYS))
@@ -521,7 +530,7 @@ class DelugeClient(_TorrentReader):
     what = "Deluge"
     BASIC_AUTH = False
     READ_METHODS = frozenset({"auth.login", "web.connected", "web.update_ui", "core.get_torrents_status",
-                              "core.get_torrent_status", "core.get_config_values", "daemon.get_version",
+                              "core.get_torrent_status", "core.get_session_state", "core.get_config_values", "daemon.get_version",
                               "daemon.info", "label.get_labels", "label.get_options"})
     KEYS = ["name", "hash", "state", "progress", "private", "save_path", "download_location", "ratio", "seeding_time",
             "total_size", "total_wanted", "time_added", "completed_time", "label", "tracker_status", "tracker_host", "total_remaining",
@@ -614,6 +623,30 @@ class DelugeClient(_TorrentReader):
         return self.call("daemon.info")
 
     def torrents(self):
+        """1.3.2: a list that lacks a torrent the daemon has is no list. Measured on a live 2.1.1 with 2,000 and 8,000 torrents:
+        for about a second after a start the web UI says it is connected and lists none. The daemon then knows them all,
+        or answers "Unknown method". One added between the two reads is in the next list, so both are read once more"""
+        for again in (False, True):
+            listed = self._listed()
+            try:
+                ids = self.call("core.get_session_state")
+            except TorrentClientError as e:
+                if "unknown method" not in str(e).lower():
+                    raise
+                ids = None
+            else:
+                if not isinstance(ids, (list, tuple)):
+                    raise TorrentClientError("Deluge core.get_session_state did not return a list")
+            if ids is not None and {str(x).lower() for x in ids} <= {str(h).lower() for h in listed}:
+                return [self._row(h, t) for h, t in listed.items() if isinstance(t, dict)]
+            if not again:
+                time.sleep(self.LIST_AGAIN)
+        raise TorrentClientError("Deluge has just started and its web UI doesn't list every torrent yet: try again in a minute")
+
+    LIST_AGAIN = 2                    # seconds before a list that isn't whole is read again
+
+    def _listed(self):
+        """the web UI's own copy of the torrent list"""
         res = self.call("web.update_ui", self.KEYS, {})
         if isinstance(res, dict) and res.get("connected") is False:     # then "torrents" is None
             self._daemon_lost = True
@@ -621,7 +654,7 @@ class DelugeClient(_TorrentReader):
         if not isinstance(res, dict) or not isinstance(res.get("torrents"), dict):
             raise TorrentClientError("Deluge web.update_ui did not return a torrent list")
         self._daemon_lost = False
-        return [self._row(h, t) for h, t in res["torrents"].items() if isinstance(t, dict)]
+        return res["torrents"]
 
     @staticmethod
     def _row(h, t):

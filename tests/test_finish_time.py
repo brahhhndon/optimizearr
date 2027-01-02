@@ -49,6 +49,8 @@ def deluge(done, added=NOW - 90 * DAY):
             return DC.FakeResp(dict(ans, result=True), {"Set-Cookie": "_session_id=s1; Path=/json"})
         if b["method"] == "web.connected":
             return DC.FakeResp(dict(ans, result=True))
+        if b["method"] == "core.get_session_state":
+            return DC.FakeResp(dict(ans, result=[HASH]))
         return DC.FakeResp(dict(ans, result={"connected": True, "stats": {}, "torrents": {
             HASH: {k: v for k, v in row.items() if k in b["params"][0]}}}))
     return T.DelugeClient("http://deluge:8112", password="pw", opener=DC.FakeOpener(handler))

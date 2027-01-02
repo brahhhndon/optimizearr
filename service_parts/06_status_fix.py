@@ -3435,8 +3435,8 @@ def import_confirm_text(f, preview):
 def copies_kept_html(f, freed_said=False, live=None, unchecked=""):
     """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay. live: the
     preview's own list, read from the other libraries just now; without it (the preview couldn't be had) no copy is
-    called kept: the storage report can be a week old. unchecked: arrtool's sentence on a copy nobody looked for on the
-    disk (copies_unchecked_words)"""
+    called kept: the storage report can be a week old. unchecked: arrtool's sentence on a copy that the
+    integrity scan hasn't read yet (copies_unscanned_words)"""
     try:
         k = COPIES_KEPT_FN(str(f.get("instance") or ""), f.get("item"), f.get("file")) or {}
     except Exception:
@@ -3453,8 +3453,7 @@ def copies_kept_html(f, freed_said=False, live=None, unchecked=""):
         bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", <span class=nw>{_e(q)}</span>" if q else "")
                                           + f", <span class=nw>{_e(size_text(b))}</span>"
                                           for n, q, b in keeps) + ".")
-    warn = _e(unchecked).replace("set the storage folders", "<a href='/settings?tab=general#folders'>set the storage folders</a>") \
-        if keeps and isinstance(unchecked, str) else ""
+    warn = _e(unchecked) if keeps and isinstance(unchecked, str) else ""
     return (f"<p>{' '.join(bits)}</p>" if bits else "") + (f"<p class=warn>{warn}</p>" if warn else "")
 
 
@@ -3763,6 +3762,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: {file_now_html(f, preview)}</p>{gap}{gone}"
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
+            + (f"<p>{_e(preview['found_words'])}</p>" if search and isinstance(preview, dict) and isinstance(preview.get("found_words"), str)
+               and preview["found_words"] else "")
             + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
                                 preview.get("kept") if isinstance(preview, dict) else None,
                                 preview.get("unchecked_words") if isinstance(preview, dict) else "")

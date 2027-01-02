@@ -352,7 +352,8 @@ resolved once space-pause holds no torrent it stopped; until then it stays up an
   set. rTorrent's limits are not read.
 
 A torrent whose history lookup fails, or whose files can't be read, is left out of these lists rather than
-guessed at. The cross-seed, orphan and untracked sections walk the folders, so they don't run during an Unraid
+guessed at. Transmission names only the folder a torrent goes to once it is done, so its folder for unfinished torrents is
+read from its settings and counts as in use. The cross-seed, orphan and untracked sections walk the folders, so they don't run during an Unraid
 parity check.
 
 ## Protocol notes
@@ -405,7 +406,7 @@ parity check.
     maps assume one. (Several qBittorrents are: `fleet` checks each server against the arr download clients that
     point at it.)
   - Deluge: `auth.login`, `web.connected`, `web.update_ui`, `core.get_torrents_status`, `core.get_torrent_status`,
-    `core.get_config_values`, `daemon.get_version`, (Deluge 1.3) `daemon.info`, and the Label plugin's
+    `core.get_session_state` (the daemon's own list, so a list the web UI hasn't filled yet counts as not read), `core.get_config_values`, `daemon.get_version`, (Deluge 1.3) `daemon.info`, and the Label plugin's
     `label.get_labels` and `label.get_options`.
   - rTorrent: `system.client_version`, `system.api_version`, `d.multicall2`, `f.multicall`, `t.multicall`,
     `method.get` (only for `event.download.erased`) and `d.custom5` (one hash, read before each erase). The

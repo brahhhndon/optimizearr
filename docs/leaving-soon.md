@@ -56,7 +56,10 @@ below are the same settings in the config file.
    movie or TV library there that lists no title, stops them too, since its disk may be away: the message names the library. Add a
    title to a library you never filled, or take it out there. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
-   episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
+   episodes under no show, are counted on the page.
+   **With two libraries of the same kind on one server**, such as HD and 4K, a play in the other library keeps the title too
+   (1.3.2). It never picks one. A library there that can't be read stops the sync and the delete, and the page names one that
+   lists no title, or that isn't read because it mixes movies and TV or is for home videos. With that server's **Read watch history** off, only the library itself is read. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`. With it set, a request newer than
    the day a title entered takes it out again, so every run and every delete reads Seerr, and stops when it can't. A delete reads it
    again before each title (1.3.1). A title whose request has no date doesn't enter.
@@ -231,9 +234,14 @@ Each title is checked when the confirm page is built and again in arrtool right 
 again, its tags read again): still a candidate by the rules, past its grace period, not played or requested in Seerr since it entered, not
 in Keep or tagged with a keep tag, not held, not one you added, and its folder used by no other library (every other
 Radarr or Sonarr is read; one that doesn't answer stops the title). When another library's file isn't where its app says,
-the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →
-Path). If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
-(`storage.path_map`) a renamed title folder isn't noticed. A whole title whose size changed while the confirm page was open
+the title stays too: it can be this one, renamed or moved. That holds for every file of the same title, wherever its folder is
+(1.3.2), so a missing HD file also holds the 4K one. The page names the library and the file. Look for it first; when the title's folder got a new
+name or place, set that there (Edit → Path). Rescan it there only after that, or when you are sure that the file is gone for good: a scan
+that doesn't find the file makes that library forget it, and then the delete goes ahead. Radarr and Sonarr also scan by themselves (every 24 and 12 hours, unless Rescan after refresh was changed there),
+so this keeps a title only until such a scan.
+If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
+(`storage.path_map`) for both libraries nobody can look, so a title that another library has too is kept.
+A whole title whose size changed while the confirm page was open
 (a better copy came in) is skipped too, and so is a series kept by season when one of the seasons listed there changed size:
 open the page again. A Radarr or Sonarr that runs on Windows gives paths such as `D:\Movies`; the checks need Unix paths, so
 none of its whole titles is deleted from here. A title that fails is skipped with the reason; the

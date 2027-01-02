@@ -134,9 +134,14 @@ def render_storage_gone(c, got, q):
                       (got["part"], "too large for the list, which holds only a part of it")):
         if ns:
             out.append(f"<p class=mut><b>Not compared:</b> {', '.join(_e(n) for n in ns)} ({words}).</p>")
+    missing = got.get("missing") or {}
+    if missing:
+        out.append("<p class=mut><b>Counted as not there:</b> " + ", ".join(f"{plural(v, 'file')} of {_e(n)}" for n, v in sorted(missing.items()))
+                   + " that Radarr or Sonarr still lists, but the storage check didn't find on the disk.</p>")
     out.append(f"<p class=mut>Compared with the last storage check ({when_text(got['now_at'])}). This counts the files Radarr and Sonarr "
-               "knew, not the disk. A title you deleted, moved to another library, or renamed when the list has no TMDB or TVDB id for "
-               "it, or episodes moved to another season, look the same as lost ones. An upgraded file is no loss. A new episode can hide a lost one of the same season.</p>")
+               "knew, not the disk: the check looks there only for titles that two libraries have. A title you deleted, moved to another "
+               "library, or renamed when the list has no TMDB or TVDB id for it, or episodes moved to another season, look the same as lost ones. An upgraded file is no loss. "
+               "A new episode, or a double episode that was split in two, can hide a lost one of the same season.</p>")
     if rows:
         pages = -(-len(rows) // STORAGE_GONE_PAGE)
         p = min(max(1, _int(q.get("page")) or 1), pages)

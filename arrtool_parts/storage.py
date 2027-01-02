@@ -386,11 +386,16 @@ def _beside(a, b):
         return False
 
 
+# 1.3.2: an app that doesn't find a file forgets it, and then nothing here refuses any more: every refusal that asks for a scan says so
+SCAN_LAST = ("Press Refresh & Scan on the title there only once the folder is right and its disk is there, or when you are sure that the file is gone for good: "
+             "a scan that doesn't find it makes that library forget the file, and then this delete goes ahead")
+
+
 def _read_again(here, top):
     """what makes the other library find its files again: here is the folder they can be in, top its title's folder as this
     machine sees it. A scan looks only in the title's own folder: with a new name for that one it would find nothing, forget the
     files, and the next delete would take them (1.2.8, L4-1)"""
-    return "Rescan it there first" if _lies_in(here, top) else "Set its new folder there first (Edit → Path), then rescan it"
+    return f"{'Check its' if _lies_in(here, top) else 'Set its new'} folder there first (Edit → Path). {SCAN_LAST}"
 
 
 def same_file(sc, a, b, top=None):
@@ -435,33 +440,167 @@ def same_file(sc, a, b, top=None):
     return "unsure" if named else ""
 
 
-def file_delete_check(model, cli, n, app, it, f, copy=False):
+def _not_there(sc, p, size, here):
+    """1.3.2: is the file that another library lists for the same title not at its place? Then any file of that title can be it, renamed or
+    moved, wherever it lies. True also for an empty one, for no plain file, and for a file of another size when here(size) finds one of the listed
+    size in what would be deleted. None: nobody can look (no storage folder, or its disk doesn't answer)"""
+    there = on_disk(sc, p, size)
+    if there in (None, "unread"):
+        return None
+    if there == "cut":
+        try:
+            st = os.stat(_map_path(str(p), sc["path_map"]))
+        except OSError:
+            return None
+        return not stat.S_ISREG(st.st_mode) or not st.st_size or here(size)
+    return there == "gone"
+
+
+def _missing_names(paths):
+    """the files that aren't at their place, by name: the first one, and how many more"""
+    names = [os.path.basename(str(p)) for p in paths]
+    return f"The missing file: {names[0]}{f' and {len(names) - 1} more' if len(names) > 1 else ''}"
+
+
+def _missing_words(lost, scan=True):
+    """which files aren't there ({library: [names]}), and what to do about it. scan: False where the file that stays may be the only copy: a scan while
+    a disk is away makes the app forget the file, and then nothing would refuse any more"""
+    return ("The missing file: " + ", ".join(f"{names[0]}{f' and {len(names) - 1} more' if len(names) > 1 else ''} ({x})" for x, names in lost.items()) +
+            ". Look for it first, and check that its disk is there. If its folder was renamed or moved, set the right one there (Edit → Path)." +
+            (f" {SCAN_LAST}." if scan else ""))
+
+
+def _on_windows(p):
+    """is this path of an app one of Windows ("D:\\Movies", or a share)? No storage folder can cover it: those need paths with "/" """
+    return re.match(r"[A-Za-z]:|\\\\", str(p or "")) is not None
+
+
+def _windows_words(names):
+    """why nobody can look at a file of these libraries"""
+    return f"{', '.join(names)} give{'s' if len(names) == 1 else ''} Windows paths, which no storage folder can cover"
+
+
+def _bare(s):
+    """letters and digits only, to compare a title with a folder's name"""
+    return "".join(c for c in unicodedata.normalize("NFC", str(s)).casefold() if c.isalnum())
+
+
+def _may_be_anothers(sc, o, folder, places):
+    """can the folder here be the one of this title (a record of an app)? Anything that can't be told is a yes"""
+    if not o.get("path"):
+        return True
+    lp = _map_path(str(o["path"]), sc["path_map"])
+    if _paths_meet(_both_paths(sc, o["path"]), {folder, os.path.realpath(folder)}) or lp and _mounts_meet(lp, folder, places):
+        return True
+    if _disk_name(o["path"]) != _disk_name(folder):
+        return False
+    try:                                         # one name: another folder only when both are seen on one file system
+        return not lp or os.stat(lp).st_dev != os.stat(folder).st_dev
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def renamed_home(sc, ap, o, b, titles, places):
+    """1.3.2 (opt-167): the folder that holds another library's own file of a movie now, when that movie's folder got a new
+    name its app doesn't know; None when that isn't certain (the callers then refuse as before). ap: the path of the file that
+    would go. o: the other library's movie. b: its file, (arr path, size). titles: every other title of every library.
+    Certain means: b isn't where its app lists it, and the folder around its title's old one is there; exactly one folder beside it holds a whole file of b's
+    own name and exact size; that folder is called after the movie, with its year; no other title can have it; and the
+    file that would go has another name and another size, so it can't be b's"""
+    (pb, size), (la, lb, old) = b, (_map_path(str(x), sc["path_map"]) if sc and x else None for x in (ap, b[0], o.get("path")))
+    name, year = _bare(o.get("title") or ""), o.get("year")
+    if not (la and lb and old and name and _plain_int(year) and year > 0 and _plain_int(size) and size > 0):
+        return None
+    old = os.path.normpath(old)
+    if not _path_under(os.path.normpath(lb), old) or _same_name(sc, ap, pb):
+        return None
+    rel, root, hits = os.path.relpath(lb, old), os.path.dirname(old), []
+    try:
+        mine = os.stat(la)
+        if os.path.lexists(lb) or not stat.S_ISREG(mine.st_mode) or mine.st_size == size:
+            return None
+        for x in sorted(os.listdir(root)):
+            try:
+                st = os.lstat(os.path.join(root, x, rel))
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            if st.st_size == size:
+                hits.append((x, st))
+        if len(hits) != 1:
+            return None
+        home = os.path.join(root, hits[0][0])
+        if not stat.S_ISREG(hits[0][1].st_mode) or os.path.realpath(os.path.join(home, rel)) != os.path.join(os.path.realpath(root), hits[0][0], rel):
+            return None                          # a link, or through one: what it leads to can be anything
+        if not _bare(hits[0][0]).startswith(name) or str(year) not in hits[0][0] or _lies_in(os.path.dirname(la), home):
+            return None
+        return None if any(_may_be_anothers(sc, t, home, places) for t in titles) else home
+    except OSError:                              # one of them couldn't be looked at
+        return None
+
+
+def _renamed_home_of(sc, cli, ap, o, b, others, x, places):
+    """renamed_home for the movie o of the library x, against the titles of every library as they are now"""
+    try:
+        return renamed_home(sc, ap, o, b, get_list(cli, "/movie") + [
+            t for y, (_c, _a, ts) in others.items() for t in ts if y != x or t.get("id") != o.get("id")], places)
+    except Exception:                            # noqa: BLE001  not read: not certain
+        return None
+
+
+def file_delete_check(model, cli, n, app, it, f, copy=False, replace=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
-    may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
-    nobody looked whether it is on the disk], "unchecked_words": that as a sentence}. Refused when another library lists this same file or can't be read; for
+    may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked_words": what nobody checked of those}. Refused when another library lists this same file, lists a file of the same title that isn't
+    at its place or that nobody can look for (1.3.2), or can't be read; for
     Delete this copy… (copy) also when no other library has a copy of all of it now, or only one that failed the last
-    integrity scan"""
+    integrity scan. replace: Replace file… of a movie, which may go on when the other library's own file is found in its renamed
+    folder (renamed_home); "found_words" then says where. Delete this copy… stays refused and names that folder"""
     others, unread = others_now(model, n, app)
     places = {}
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
     mine, folders = _both_paths(sc, ap) if ap else set(), {_disk_name(x) for x in re.split(r"[\\/]", str(ap or ""))[:-1] if x}
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
-    found, kept, unchecked, unscanned = collections.defaultdict(list), [], [], []      # unscanned: 1.2.10, of a damaged movie
+    found, lost, hollow, kept, unscanned = *(collections.defaultdict(list) for _ in range(3)), [], []      # unscanned: 1.2.10, of a damaged movie
     scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
+    homes = {}                                   # {library: the new name of its folder}
+    windows = [n] if _on_windows(ap) else []     # the libraries whose paths no storage folder can cover
+    lp = _map_path(str(ap), sc["path_map"]) if sc and ap else None
+    try:
+        sizes = {f.get("size"), os.path.getsize(lp) if lp else None}      # as the app lists it, and as it is: None, not known
+    except OSError:
+        sizes = {None}
+    no_id = [x for x, (_c, _a, items) in others.items() if items and not it.get(key)]
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
                 twin = bool(it.get(key)) and o.get(key) == it[key]
-                if not twin and not (mine and o.get("path") and (_paths_meet(mine, _both_paths(sc, o["path"])) or
+                maybe = twin or not o.get(key)   # a title without an id can be this one
+                if not maybe and not (mine and o.get("path") and (_paths_meet(mine, _both_paths(sc, o["path"])) or
                                                                  _mapped_meet(sc, ap, o["path"], places) or
                                                                  _disk_name(o["path"]) in folders)):
                     continue
                 fs = _title_files(c, app, o)
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size")), o.get("path")) for p, g in fs]
-                found[next((w for w in ("yes", "refiled", "moved", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
+                windows += [x] if x not in windows and any(_on_windows(p) for p, _g in fs) else []
+                if twin and app == "radarr" and (copy or replace) and len(fs) == 1 and said[0] in ("refiled", "gone"):
+                    home = _renamed_home_of(sc, cli, ap, o, (fs[0][0], fs[0][1].get("size")), others, x, places)
+                    if home:
+                        homes[x] = os.path.basename(home)
+                        said = [""] if replace else said
+                for i, (p, g) in enumerate(fs):
+                    if said[i] in ("", "cut") and maybe and x not in homes:
+                        gone = _not_there(sc, p, g.get("size"), lambda size: size in sizes or None in sizes)
+                        said[i] = "unseen" if gone is None else said[i]
+                        if gone:                 # something lies at its place that isn't it
+                            hollow[x].append(os.path.basename(str(p)))
+                    elif said[i] == "gone" and not maybe:
+                        said[i] = ""             # another title's
+                    if said[i] in ("gone", "moved", "refiled"):
+                        lost[x].append(os.path.basename(str(p)))
+                found[next((w for w in ("yes", "refiled", "moved", "half", "unsure", "alike", "unread", "unseen", "gone", "cut") if w in said), "")].append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
-                blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
                     continue
                 bad = {g.get("id") for p, g in fs if g.get("id") in own and sc and
@@ -472,7 +611,6 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                             if isinstance(e, dict) and e.get("episodeFileId") in own}
                     if not eps or not eps <= set(have):
                         continue
-                    blind &= {have[e] for e in eps}
                     bad &= {have[e] for e in eps}
                 elif set(own) - bad:                 # another file of the movie there is fine
                     own, bad = {i: g for i, g in own.items() if i not in bad}, set()
@@ -482,8 +620,6 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                 big = max(own.values(), key=lambda g: g.get("size") or 0)
                 q = ((big.get("quality") or {}).get("quality") or {}) if isinstance(big.get("quality"), dict) else {}
                 kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
-                if blind:
-                    unchecked.append(x)
                 if app == "radarr" and sc and integrity_failed(scan, _map_path(ap, sc["path_map"]) or "") and integrity_not_scanned(
                         scan, _map_path(str(next((p for p, g in fs if g is big), "")), sc["path_map"]) or ""):
                     unscanned.append(x)
@@ -495,13 +631,27 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
         why = f"This file is {usenet}{'' if usenet.endswith(')') else ', and Optimizearr never deletes anything there'}."
     elif found["yes"]:
         why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
+    elif no_id:
+        why = (f"This title has no {'TMDB' if app == 'radarr' else 'TVDB'} id in {n}, so nobody can tell whether {', '.join(no_id)} has it too and lists this same file. "
+               "Refresh it there first.")
+    elif copy and not kept and homes and not found["moved"] and set(found["refiled"] + found["gone"]) <= set(homes):
+        why = (f"{', '.join(homes)} doesn't know the new name of its folder yet, so its copy can't be counted on. Set the folder there first "
+               f"(Edit → Path): {', '.join(dict.fromkeys(homes.values()))}. Then press Refresh & Scan on the title there.")
     elif found["refiled"] or found["moved"]:
         why = (f"{', '.join(found['refiled'] or found['moved'])} still lists another name for it, and that file isn't there, so this may be its "
-               "file, renamed. " + ("Set its new folder there first (Edit → Path), then press Refresh & Scan on the title there." if found["refiled"] else
-                                    "Rescan it there first (Refresh & Scan on the title)."))
+               "file, renamed. " + f"{'Set its new' if found['refiled'] else 'Check its'} folder there first (Edit → Path). {SCAN_LAST}. {_missing_names(lost[(found['refiled'] or found['moved'])[0]])}.")
+    elif found["gone"] and (kept or not copy):
+        why = (f"{', '.join(found['gone'])} lists a file of it that isn't there, so this may be that file, renamed or moved. " +
+               _missing_words({x: lost[x] for x in found["gone"]}))
+    elif hollow and (kept or not copy):
+        why = (f"{', '.join(hollow)} lists a file of it, but what lies there now is empty or not the size its app gives, so this may be that file, renamed or moved. " +
+               _missing_words(hollow))
     elif unread:
         why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
                (" or no longer have its copy." if copy else "."))
+    elif windows and (found["half"] or found["unsure"] or found["unseen"]):
+        why = (f"{', '.join(found['half'] + found['unsure'] + found['unseen'])} lists a file of it, and nobody can look whether that is this same file: {_windows_words(windows)}. "
+               "If you know that they are two, delete it in Radarr or Sonarr.")
     elif found["half"]:
         bare = found["half"] if _map_path(ap, maps) else [n]
         why = (f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no storage folder set, so nobody can look whether {n} and {', '.join(found['half'])} list this "
@@ -515,36 +665,36 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     elif found["unread"]:
         why = (f"{', '.join(found['unread'])} lists a file of it that can't be read here just now, so it may be this same file, or "
                "this may be your only copy. Check that disk first.")
+    elif found["unseen"]:
+        why = (f"{', '.join(found['unseen'])} lists a file of it, and nobody can look whether that one is there or is this same file, because no storage folder is set for it. "
+               f"Set the folders for {n} and {', '.join(found['unseen'])} first: Settings → General → Folders.")
     elif copy and not kept and found["bad"]:
         why = (f"The copy in {', '.join(found['bad'])} failed the last integrity scan, so this may be your only good copy. See "
                "To fix → Files that won't play.")
     elif copy and not kept and found["gone"]:
         why = (f"{', '.join(found['gone'])} lists a copy of it, but that file isn't on the disk here, so this may be your only copy. "
-               "Check first that the disk it should be on is there.")
+               "Check first that the disk it should be on is there. " + _missing_words({x: lost[x] for x in found["gone"]}, scan=False))
     elif copy and not kept and found["cut"]:
         why = (f"{', '.join(found['cut'])} lists a copy of it, but that file is empty or not the size its app gives, so "
                "this may be your only whole copy. Play the other one to the end first. If it is fine, press Refresh & Scan on "
                "the title there.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": " ".join(
-        x for x in (copies_unchecked_words(unchecked), copies_unscanned_words(unscanned)) if x)}
+    return {"refused": why, "kept": kept, "found_words": "" if why or copy else renamed_home_words(homes),
+            "unchecked_words": copies_unscanned_words(unscanned)}
+
+
+def renamed_home_words(homes):
+    """Replace file…: where the other libraries' own file was found, though they still list the old folder ({library: folder}),
+    or "" """
+    return " ".join(f"{x} still lists an old folder for this movie. Its own file is there under the new name, {h}, so it stays. "
+                    f"Set that folder in {x} too (Edit → Path), then press Refresh & Scan there." for x, h in homes.items())
 
 
 def copies_unscanned_words(libs):
     """a damaged movie's other copy that the integrity scan hasn't read yet (libs: where it is), or "" """
     return (f"The other copy ({', '.join(libs)}) hasn't been scanned yet, so it may be damaged too: play it first."
             if libs else "")
-
-
-def copies_unchecked_words(unchecked):
-    """Delete this copy…: which of the copies that stay (file_delete_check) nobody looked for on the disk, or "" """
-    if not unchecked:
-        return ""
-    one = len(unchecked) == 1
-    return (f"Optimizearr can't check that the {'other copy' if one else 'other copies'} in {', '.join(unchecked)} "
-            f"{'is' if one else 'are'} really on the disk, because {'its storage folder isn' if one else 'their storage folders aren'}'t set. "
-            "Open the title there first, or set the storage folders.")
 
 
 def _mounts_meet(a, b, seen):
@@ -648,11 +798,11 @@ def folder_delete_refusal(model, path, others, unread, key=None):
                 if lost and lost_dir:
                     own = "doesn't hold all of them" if os.path.lexists(lo) else "isn't there"
                     return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name: its own "
-                            f"{own}. {_read_again(lp, lo)}")
+                            f"{own}. {_read_again(lp, lo)}. {_missing_names(p for p, _f in lost)}")
                 # 1.2.8 (108): a file that isn't where its app says can be here under a new name, whatever its size was
                 if far and (_held_alike(lp, lo, o["path"], fs) or lo and lost or _holds_size(lp, lost)):
                     return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, seen through a second mount"
-                            + (". " + (_read_again(lp, lo) if lo else "Rescan it there first") if lost else ""))
+                            + (f". {_read_again(lp, lo) if lo else f'Check its folder there first (Edit → Path). {SCAN_LAST}'}. {_missing_names(p for p, _f in lost)}" if lost else ""))
                 continue
             fs = [p for p, _f in fs]
             seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
@@ -662,9 +812,38 @@ def folder_delete_refusal(model, path, others, unread, key=None):
             if fs:
                 return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name. "
                         # 1.2.8 (L4-4): two apps can each call a folder of their own by this path; no scan ever ends that
-                        f"{_read_again(lp, lo) if lo else 'Rescan it there first'}" +
+                        f"{_read_again(lp, lo) if lo else f'Check its folder there first (Edit → Path). {SCAN_LAST}'}. {_missing_names(fs)}" +
                         (f". If {x} means another folder by this path, delete the title in Radarr/Sonarr instead"
                          if _paths_meet({str(path)}, {str(o['path'])}) else ""))
+    return _same_title_lost(sc, path, lp, others, key)
+
+
+def _same_title_lost(sc, path, lp, others, key):
+    """1.3.2: why a title's folder (path, lp: as it is here) must stay, or "": another library lists a file of the same title (key: "tmdb:1") that isn't at its
+    place, that nobody can look for, or that is only a link into it. It can be one in this folder, wherever that lies"""
+    for x, (cli, app, items) in others.items():
+        pre = "tmdb:" if app == "radarr" else "tvdb:"
+        for o in items if str(key or "").startswith(pre) else ():
+            if o.get(WATCH_ID[app]) and f"{pre}{o[WATCH_ID[app]]}" != key:
+                continue
+            try:
+                fs = _title_files(cli, app, o)
+            except Exception:                    # noqa: BLE001
+                return f"{x} couldn't be read, and it may use the same files"
+            gone = [_not_there(sc, p, f.get("size"), lambda size: _holds_size(lp, [(p, f)])) if lp and p else None for p, f in fs]
+            what = f"{x} lists a file of {str(o.get('title') or '?')[:80]}"
+            # its name is there, and the file behind it is in this folder (a symlink)
+            if lp and any(_lies_in(os.path.dirname(os.path.realpath(_map_path(str(p), sc["path_map"]) or "/")), lp) for (p, _f), g in zip(fs, gone) if g is False):
+                return f"{what} that is only a link to one in this folder. Put a file of its own there first"
+            if True in gone:
+                return (f"{what} that isn't there, so it may be one in this folder, renamed or moved. " +
+                        _missing_words({x: [os.path.basename(str(p)) for (p, _f), g in zip(fs, gone) if g]}))
+            if None in gone and (_on_windows(path) or any(_on_windows(p) for p, _f in fs)):
+                return (f"{what}, and nobody can look whether that is one in this folder: {_windows_words(['this library'] if _on_windows(path) else [x])}. "
+                        "If you know that it isn't, delete the title in Radarr or Sonarr")
+            if None in gone:
+                return (f"{what}, and nobody can look whether it is there or is one in this folder. Check that its disk answers, and that the storage folders of "
+                        "both libraries are set (Settings → General → Folders)")
     return ""
 
 
@@ -2002,7 +2181,7 @@ def read_storage_copy(state_dir, name):
         return None
 
 
-STORAGE_GONE_KEEP = ("lib", "app", "item", "tmdb", "tvdb", "title", "year", "season", "size")      # what storage_gone reads, and path
+STORAGE_GONE_KEEP = ("lib", "app", "item", "tmdb", "tvdb", "title", "year", "season", "size", "gone")      # what storage_gone reads, and path
 
 
 def storage_slim():
@@ -2024,7 +2203,7 @@ def storage_copy_files(state_dir, name):
     data = read_storage_copy(state_dir, name)
     try:
         d = json.loads(gzip.decompress(data), object_hook=storage_slim()) if data else None
-    except (OSError, ValueError, EOFError, zlib.error):
+    except (OSError, ValueError, EOFError, zlib.error, RecursionError):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list) or not isinstance(d.get("libs"), dict):
         return None
@@ -2039,11 +2218,17 @@ def _files_merged(then, now_):
     return all(had) and {e for eps in had for e in eps} <= {e for r in now_ for e in episodes_in_name(name(r), sure=True)}
 
 
+def _files_there(rows):
+    """without those the storage check looked for and didn't find (storage_disk's "gone"). One it couldn't judge counts"""
+    return [r for r in rows if r.get("gone") != "gone"]
+
+
 def storage_gone(then, now_):
     """1.2.7 (I4-2): which titles and seasons have fewer files in the current list than in an older one -> {"rows": [{"lib",
     "title", "year", "season", "then", "now", "size_then", "size_now"}], the title that lost most first, "libs": {library: [files
     fewer, titles]} of each one compared, "not_then", "not_now": the libraries one list lacks, "part": those a list holds
-    only a part of}. then, now_: storage_copy_files' and read_storage_files' answers. Counted per title and season, never by
+    only a part of, "missing": {library: files the current list has and its own check didn't find on the disk}}. Such a file counts as
+    not there, in either list (1.3.2). then, now_: storage_copy_files' and read_storage_files' answers. Counted per title and season, never by
     file id: an upgrade is a new id and no loss. A title is found by the app's own id while that is still the same title, else
     (the app was built new) by its TMDB or TVDB id. A library that wasn't read in one of the lists is never "all gone\""""
     def by_title(d):
@@ -2057,10 +2242,11 @@ def storage_gone(then, now_):
                           if _plain_int(r.get(k)) and r[k] > 0), None)
     first = lambda t: next(iter(t.values()))[0]  # noqa: E731
     name = lambda r: (str(r.get("title") or "").casefold(), r.get("year"))  # noqa: E731
-    size = lambda rs: sum(_num(r.get("size")) or 0 for r in rs)  # noqa: E731
+    size = lambda rs: sum(r["size"] for r in rs if _num(r.get("size")) is not None and 0 <= r["size"] < 2 ** 63)  # noqa: E731
     old, new = by_title(then), by_title(now_)
     read = [d["libs"] if isinstance(d.get("libs"), dict) else {n: None for n in by} for d, by in ((then, old), (now_, new))]
-    out = {"rows": [], "libs": {}, "not_then": sorted(set(read[1]) - set(read[0])), "not_now": sorted(set(read[0]) - set(read[1])), "part": []}
+    out = {"rows": [], "libs": {}, "not_then": sorted(set(read[1]) - set(read[0])), "not_now": sorted(set(read[0]) - set(read[1])), "part": [],
+           "missing": {}}
     lost = []
     for lib in sorted(set(read[0]) & set(read[1])):
         have = [sum(len(rs) for t in by.get(lib, {}).values() for rs in t.values()) for by in (old, new)]
@@ -2068,6 +2254,9 @@ def storage_gone(then, now_):
             out["part"].append(lib)
             continue
         titles = new.get(lib, {})
+        missing = have[1] - sum(len(_files_there(rs)) for t in titles.values() for rs in t.values())
+        if missing:
+            out["missing"][lib] = missing
         ids = {ext(first(t)): t for t in titles.values() if ext(first(t))}
         n_files = n_titles = 0
         for k, t in old.get(lib, {}).items():
@@ -2075,10 +2264,10 @@ def storage_gone(then, now_):
             if same and name(a) != name(first(same)):
                 same = None                                  # renamed, or the app was built new and this id is another title now
             same = same or ids.get(ext(a)) or {}
+            both = [(s, _files_there(rs), _files_there(same.get(s, ()))) for s, rs in t.items()]
             rows = [{"lib": lib, "title": str(a.get("title") or "?"), "year": a.get("year"), "season": s, "then": len(rs),
-                     "now": len(same.get(s, ())), "size_then": size(rs), "size_now": size(same.get(s, ()))}
-                    for s, rs in t.items() if len(same.get(s, ())) < len(rs) and not (
-                        same.get(s) and _files_merged(rs, same[s]))]
+                     "now": len(here), "size_then": size(rs), "size_now": size(here)}
+                    for s, rs, here in both if len(here) < len(rs) and not (here and _files_merged(rs, here))]
             if rows:
                 n = sum(r["then"] - r["now"] for r in rows)
                 n_files, n_titles = n_files + n, n_titles + 1
@@ -2095,7 +2284,7 @@ def storage_copy_libs(state_dir, name):
         with gzip.open(os.path.join(state_dir, STORAGE_COPIES_DIR, name), "rb") as fh:
             head = fh.read(STORAGE_COPY_HEAD).decode("utf-8", "ignore")
         d = json.loads(head.partition(', "files": [')[0] + "}").get("libs")      # a quote inside a name is escaped
-    except (OSError, ValueError, EOFError, zlib.error, AttributeError):
+    except (OSError, ValueError, EOFError, zlib.error, AttributeError, RecursionError):
         return {}
     return {k: v for k, v in d.items() if _plain_int(v)} if isinstance(d, dict) else {}
 
@@ -2185,7 +2374,7 @@ def read_storage_files(state_dir, slim=False):
     try:
         with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
             d = json.load(fh, object_hook=storage_slim() if slim else None)
-    except (OSError, ValueError, EOFError, zlib.error):
+    except (OSError, ValueError, EOFError, zlib.error, RecursionError):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
         return None
@@ -2837,7 +3026,7 @@ def quarantine_references(model, clients, snap, per=None):
             refs.add(os.path.normpath(lp))
             refs.add(os.path.realpath(lp))
             refs.update(os.path.normpath(lp) + x for x in UNFINISHED_EXTS)
-        why = _deluge_references(snap, refs)
+        why = _deluge_references(snap, refs) or _transmission_references(snap, refs)
         if why:
             return None, why
     return refs, ""
@@ -2851,6 +3040,19 @@ def _deluge_references(snap, refs):
             return f"Deluge's torrent {name} has a file with no path here, so a file it uses can't be ruled out"
         refs.update((os.path.normpath(p), os.path.realpath(p)))
     return why
+
+
+def _transmission_references(snap, refs):
+    """1.3.2: adds what Transmission's torrents are called in its folder for unfinished ones to refs -> "" or why it can't be told"""
+    tr, why = _transmission_places(snap, (snap.get("path_maps") or {}).get("transmission"))
+    if why or not tr["folder"]:
+        return why
+    if not tr["here"]:
+        return (f"Transmission keeps the unfinished torrent {tr['unfinished']} in a folder outside the path_map, so it can't be "
+                "ruled out") if tr["unfinished"] else ""
+    for x in tr["names"]:
+        refs.update((f"{tr['here']}/{x}", os.path.realpath(f"{tr['here']}/{x}")))
+    return ""
 
 
 def _move_no_replace(src, dst):
