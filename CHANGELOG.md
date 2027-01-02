@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Version 1.3.2 (2027-01-01)
+## Version 1.3.2 (2027-01-02)
 
 Fixes only. The most important one: a delete could take the one file that two libraries share, after its folder was renamed or moved. Leaving Soon also counts plays in a second library on the same server. Nothing that is off comes on, and there is no new setting.
 
